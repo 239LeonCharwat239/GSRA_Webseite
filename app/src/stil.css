@@ -784,3 +784,7 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .alle-tabelle th { position: sticky; top: 0; background: var(--flaeche, #11151c); }
 .alle-tabelle td:first-child { font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
 .alle-tabelle td:nth-child(2) { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; max-width: 260px; }
+
+/* Aufzeichnen und Abspielen */
+.live-warten-knoepfe { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.aufz-leiste { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; }

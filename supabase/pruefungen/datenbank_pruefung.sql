@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–062)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–063)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 213 Funktionen, 67 Tabellen, 0 Spalten-Rechte, 233 Zugriffsregeln,
---          274 Prüfregeln, 46 Trigger, 8 Speicher, 5 Zeitpläne.
+-- Erfasst: 215 Funktionen, 67 Tabellen, 0 Spalten-Rechte, 240 Zugriffsregeln,
+--          274 Prüfregeln, 46 Trigger, 9 Speicher, 5 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -16,6 +16,8 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.admin_warn_user(_report_id uuid, _text text)', 'admin_warn_user', '13412667ef887554e02c22a77daea1c2', true, 'search_path=public', false, true, true),
     ('public.app_link_approve(_challenge text, _geraet text)', 'app_link_approve', '281ea6365d361201fd2f6c54199f5e7b', true, 'search_path=public', false, true, true),
     ('public.app_link_take(_code_hash text, _challenge text)', 'app_link_take', '34cc7c9e814f92df52c5af17ef9969fa', true, 'search_path=public', false, false, true),
+    ('public.aufzeichnung_erlaubt(_name text)', 'aufzeichnung_erlaubt', 'a87505675f5e05e1c7d4e059e4e48c83', true, 'search_path=public', false, true, true),
+    ('public.aufzeichnung_hochladen_erlaubt(_name text)', 'aufzeichnung_hochladen_erlaubt', 'bcf1f47315c7a5c6a70e6503e8164425', true, 'search_path=public', false, true, true),
     ('public.block_user(_other uuid)', 'block_user', '6879112a15f0e211f3649f7ee45859c6', true, 'search_path=public', false, true, true),
     ('public.can_edit_group_profile(_chat text)', 'can_edit_group_profile', 'c3f2603e587a9121bcded4b603559241', true, 'search_path=public', false, true, true),
     ('public.can_post_in_chat(_chat_id uuid)', 'can_post_in_chat', '0789d2a5e8eaafc91ab454f9b8281994', true, 'search_path=public', false, true, true),
@@ -491,6 +493,13 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('public', 'user_warnings', 'GSRA Moderation sieht Verwarnungen', 'r', true, 'authenticated', '19a9481e5307ccb75a2db40dc292a15e', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('public', 'user_warnings', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
     ('storage', 'objects', 'Eingeloggte Nutzer können Setups hochladen', 'a', true, 'public', 'd41d8cd98f00b204e9800998ecf8427e', 'b326b5062b2f0e69046810717534cb09', false, true),
+    ('storage', 'objects', 'GSRA Aufzeichnungen hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', '0122fa53fa456e3958080b49a0bb4020', true, false),
+    ('storage', 'objects', 'GSRA Aufzeichnungen hochladen (Sperre)', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', 'b8c11ed0e9f1757661a7ee5a24b50a06', true, false),
+    ('storage', 'objects', 'GSRA Aufzeichnungen lesen', 'r', true, 'authenticated', '8662c90801147db7dd7acc135c190d39', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Aufzeichnungen löschen', 'd', true, 'authenticated', '8662c90801147db7dd7acc135c190d39', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Aufzeichnungen löschen (Sperre)', 'd', false, 'public', '0d02edb0fe020a4badce4710d9a0b648', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Aufzeichnungen nicht ändern', 'w', false, 'public', 'a5905a2a50b82a4228fa50c752f04005', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Aufzeichnungen nur eigene (Sperre)', 'r', false, 'public', '0d02edb0fe020a4badce4710d9a0b648', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Bilder hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', '8e8f3451869b17d1a978c9bdc70c1304', true, false),
     ('storage', 'objects', 'GSRA Chat-Anhänge nicht auflistbar', 'r', false, 'public', 'e7ed572706075709f98440b1d97663cb', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Chat-Anhänge nicht überschreibbar', 'w', false, 'public', '44f6c9f2f2a520be6712d9f0e921933f', '44f6c9f2f2a520be6712d9f0e921933f', true, false),
@@ -845,6 +854,7 @@ etr(schema, tab, name, fn) as (values
     ('public', 'user_warnings', 'gsra_moderation_log', 'moderation_log_write'),
     ('public', 'user_warnings', 'gsra_painter_license_warning', 'painter_license_auto_revoke')),
 eb(id, public, groesse, mime, mig) as (values
+    ('aufzeichnungen', false, 52428800::bigint, 'application/gzip,application/octet-stream', true),
     ('avatars', true, 5242880::bigint, 'image/gif,image/jpeg,image/png,image/webp', true),
     ('chat_attachments', false, 52428800::bigint, 'application/vnd.gsra.setup,audio/mp4,audio/mpeg,audio/ogg,audio/wav,audio/webm,image/gif,image/heic,image/heif,image/jpeg,image/png,image/webp,video/3gpp,video/mp4,video/quicktime,video/webm', true),
     ('liveries', true, 3145728::bigint, 'image/jpeg,image/png,image/webp', true),
@@ -1043,7 +1053,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 062' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 063' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL] =
-    Array.from({ length: 62 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 62);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL] =
+    Array.from({ length: 63 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 63);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -608,7 +608,9 @@ if (ZAHLUNG_SQL) {
         });
         await as(U.tim, async () => {
             const r = await one(`select public.last_seen_of('${U.tim}') as s`);
-            check("Selbst: genaue Zeit", r.s?.exact === true && r.s.online === false && new Date(r.s.last_seen_at).getMinutes() !== 0, JSON.stringify(r.s));
+            // genau = gespeicherte Zeit (vorher: „Minute ≠ 0“ – schlug um xx:17 Uhr fehl, weil 2 h 17 min abgezogen werden)
+            const gespeichert = (await db.query(`select last_seen_at from public.user_presence where user_id = '${U.tim}'`)).rows[0]?.last_seen_at;
+            check("Selbst: genaue Zeit", r.s?.exact === true && r.s.online === false && new Date(r.s.last_seen_at).getTime() === new Date(gespeichert).getTime(), JSON.stringify(r.s));
         });
         await as(U.seller, async () => {
             const friends = Number((await one(`select count(*) as n from public.friendships where status = 'accepted' and ((user_id = '${U.seller}' and friend_id = '${U.tim}') or (user_id = '${U.tim}' and friend_id = '${U.seller}'))`)).n);
@@ -4337,6 +4339,55 @@ if (RE_MERKEN_SQL && RE_CHAT_SQL) {
         check("062: normale Anfragen bekommen weiter höchstens 20 Einträge (mit Herkunft)", funk?.erlaubt === true && funk.gedaechtnis.length <= 20 && funk.gedaechtnis[0].quelle != null, JSON.stringify(funk?.gedaechtnis?.length));
     } else {
         check("062 fehlt im Ordner supabase/migrations", false);
+    }
+}
+
+// --- 063: Sitzungs-Aufzeichnungen im eigenen GSRA-Konto (privat) ---
+{
+    const A = "70000000-0000-0000-0000-000000000163", B = "70000000-0000-0000-0000-000000000164";
+    await db.exec(`insert into auth.users (id) values ('${A}'), ('${B}') on conflict do nothing;
+      insert into public.profiles (id, username) values ('${A}', 'Aufzeichnung Anton'), ('${B}', 'Bruno Beispiel') on conflict do nothing;`);
+    const hoch = (uid, name) => as(uid, async () => q(`insert into storage.objects (bucket_id, name) values ('aufzeichnungen', '${name}') returning id`));
+    if (AUFZ_SQL) {
+        await db.exec(readFileSync(AUFZ_SQL, "utf8"));
+        const ctl63 = await db.exec(readFileSync(AUFZ_SQL, "utf8")); // zweiter Lauf
+        const rows63 = ctl63[ctl63.length - 1].rows;
+        console.log("Kontrolle 063:\n  " + rows63.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 063: bereit, Gäste ausgeschlossen", rows63.map(r => r.ergebnis).join(",") === "bereit,ja", rows63.map(r => r.ergebnis).join(", "));
+        const ok = await hoch(A, `${A}/aufzeichnung-2026-11-29-Spa-Race.gsra`);
+        check("063: eigene Aufzeichnung hochladen", ok.error === null && ok.rows.length === 1, ok.error || "");
+        const sieht = await as(A, async () => q(`select name from storage.objects where bucket_id = 'aufzeichnungen'`));
+        check("063: eigene Aufzeichnungen sichtbar", sieht.rows.length === 1, JSON.stringify(sieht.rows));
+        const fremdSieht = await as(B, async () => q(`select name from storage.objects where bucket_id = 'aufzeichnungen'`));
+        check("063 verboten: fremde Aufzeichnungen sehen", fremdSieht.rows.length === 0, JSON.stringify(fremdSieht.rows));
+        const adminSieht = await as(U.admin, async () => q(`select name from storage.objects where bucket_id = 'aufzeichnungen'`));
+        check("063 verboten: auch Admins lesen nicht mit", adminSieht.rows.length === 0, JSON.stringify(adminSieht.rows));
+        for (const [text, wer, name] of [
+            ["in fremden Ordner", B, `${A}/aufzeichnung-x.gsra`],
+            ["falscher Dateiname", A, `${A}/hack.exe`],
+            ["Pfad-Trick", A, `${A}/../${B}/aufzeichnung-x.gsra`],
+            ["ohne Ordner", A, `aufzeichnung-x.gsra`],
+            ["Gesperrter", U.seller, `${U.seller}/aufzeichnung-x.gsra`],
+            ["Gast", null, `x/aufzeichnung-x.gsra`],
+        ]) {
+            const r = await hoch(wer, name);
+            check(`063 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || "durchgelassen!");
+        }
+        const aendern = await as(A, async () => q(`update storage.objects set name = '${A}/aufzeichnung-neu.gsra' where bucket_id = 'aufzeichnungen' returning id`));
+        check("063 verboten: Aufzeichnung ändern/überschreiben", aendern.error !== null || aendern.rows.length === 0, aendern.error || "durchgelassen!");
+        const fremdLoeschen = await as(B, async () => q(`delete from storage.objects where bucket_id = 'aufzeichnungen' returning id`));
+        check("063 verboten: fremde Aufzeichnung löschen", fremdLoeschen.error !== null || fremdLoeschen.rows.length === 0, fremdLoeschen.error || "durchgelassen!");
+        // höchstens 20 je Person
+        for (let i = 0; i < 19; i++) await hoch(A, `${A}/aufzeichnung-nr-${i}.gsra`);
+        const zuViel = await hoch(A, `${A}/aufzeichnung-nr-99.gsra`);
+        check("063: höchstens 20 Aufzeichnungen je Person", zuViel.error !== null || zuViel.rows.length === 0, zuViel.error || "durchgelassen!");
+        const loeschen = await as(A, async () => q(`delete from storage.objects where bucket_id = 'aufzeichnungen' and name = '${A}/aufzeichnung-nr-0.gsra' returning id`));
+        check("063: eigene Aufzeichnung löschen", loeschen.rows.length === 1, loeschen.error || JSON.stringify(loeschen.rows));
+        const privat = await one(`select public, file_size_limit from storage.buckets where id = 'aufzeichnungen'`);
+        check("063: Speicher privat, höchstens 50 MB", privat.public === false && Number(privat.file_size_limit) === 52428800, JSON.stringify(privat));
+        await db.exec(`delete from storage.objects where bucket_id = 'aufzeichnungen'`);
+    } else {
+        check("063 fehlt im Ordner supabase/migrations", false);
     }
 }
 

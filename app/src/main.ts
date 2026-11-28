@@ -20,6 +20,8 @@ import { abstandSatz, type Gegner } from "./vorlagen.ts";
 import { Feldrunden, deltaZu, verlustIn, type FeldRunde } from "./feldreferenz.ts";
 import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, VorfallZaehler, type Einschlag } from "./crash.ts";
 import { aenderung, iratingAntwort, iratingFrage, iratingLage } from "./irating.ts";
+import { Aufzeichner, lesen, Wiedergabe, type Aufnahme } from "./aufzeichnung.ts";
+import { hochladen as kontoHochladen, holen as kontoHolen, liste as kontoListe, loeschen as kontoLoeschen } from "./aufzeichnung-konto.ts";
 import { bilanzSatz, bremsStellen, bremsStellenAusReferenz, Mitfahrer, mitfahrBefehl } from "./mitfahren.ts";
 import { istStrategieFrage, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
@@ -127,7 +129,7 @@ async function referenzenAktualisieren(erzwingen = false) {
 function feldRundeMelden(f: Feld) {
   const s = schnellsteGleichesAuto();
   const auto = s ? (sitzung?.fahrer ?? []).find((x) => x.idx === s.idx)?.fahrzeug : null;
-  if (!s || !istApp || demo.laeuft || !angemeldet() || !feldTeilenAn() || s.idx === f.ich) return;
+  if (!s || !istApp || demo.laeuft || ausWiedergabe || !angemeldet() || !feldTeilenAn() || s.idx === f.ich) return;
   if (!sitzung?.strecke || !sitzung.fahrzeug || !auto || auto !== sitzung.fahrzeug) return; // nur sicher gleiches Auto
   const kennung = `${sitzung.strecke}|${auto}|${s.zeit.toFixed(3)}`;
   if (geteilt.has(kennung)) return;
@@ -298,7 +300,7 @@ function boxFunk(frage: string): string | null {
   if (art === "sprit") return empfehlung(boxLage(), en) ?? (en ? "I need a few clean laps to know your fuel use and the laps left." : "Dafür brauche ich ein paar Runden Verbrauch und die Restzeit oder Restrunden des Rennens.");
   const wunsch = boxWunschLesen(frage);
   if (!wunsch) return null;
-  if (!istApp || demo.laeuft || !status?.verbunden) return en ? "I can only set the box while iRacing is running." : "Die Box kann ich nur einstellen, wenn iRacing läuft.";
+  if (!istApp || demo.laeuft || ausWiedergabe || !status?.verbunden) return en ? "I can only set the box while iRacing is running." : "Die Box kann ich nur einstellen, wenn iRacing läuft.";
   const lage = boxLage();
   const { befehle, liter } = boxBefehle(wunsch, lage);
   if (!befehle.length) return boxAntwort(wunsch, lage, liter, en);
@@ -312,6 +314,137 @@ function boxFunk(frage: string): string | null {
 const strafenWaechter = new StrafenWaechter();
 
 const demo = new DemoQuelle((liste) => proben(liste), (f) => feldAufnehmen(f));
+
+// ---------------------------------------------------------------- Aufzeichnen und Abspielen (aufzeichnung.ts)
+// Jede echte Sitzung wird kompakt aufgezeichnet und beim Ende (oder Wechsel Training → Rennen) gespeichert –
+// OneDrive\GSRA\Aufzeichnungen bzw. Dokumente\GSRA\Aufzeichnungen. Abspielen läuft wie eine echte Sitzung, aber ohne
+// Wirkung nach außen: keine KI-Kosten, keine Uploads, keine Box-Befehle an iRacing, nichts ins Rundenarchiv.
+let aufzeichner: Aufzeichner | null = null;
+let ausWiedergabe = false; // Daten stammen aus einer Wiedergabe (bleibt bis zur nächsten echten Sitzung)
+const aufzeichnungAn = () => {
+  if (!istApp || ausWiedergabe) return false;
+  try { return localStorage.getItem("gsra-aufzeichnen") !== "0"; } catch { return true; }
+};
+function aufzeichnerHolen(): Aufzeichner {
+  if (aufzeichner?.voll) void aufzeichnungSichern();
+  if (!aufzeichner) {
+    aufzeichner = new Aufzeichner();
+    if (sitzung) aufzeichner.sitzung(sitzung);
+  }
+  return aufzeichner;
+}
+/** Aufzeichnung speichern (ab einer Minute Daten); Antwort: Pfad oder null */
+async function aufzeichnungSichern(): Promise<string | null> {
+  const a = aufzeichner;
+  aufzeichner = null;
+  if (!a || !istApp || a.anzahl < 60 * 60) return null;
+  const s = sitzung;
+  const name = [a.erstellt.slice(0, 16).replace(/[T:]/g, "-"), s?.strecke, s?.sitzungsart].filter(Boolean).join("-")
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9-]+/g, "-").slice(0, 80);
+  try {
+    const bytes = await a.datei();
+    const { invoke } = await import("@tauri-apps/api/core");
+    const pfad = await invoke<string>("aufzeichnung_speichern", bytes, { headers: { "x-name": name } });
+    hinweis(`Sitzung aufgezeichnet (${Math.round(bytes.length / 1024 / 1024 * 10) / 10} MB): ${pfad}`, "ok");
+    // auf Wunsch zusätzlich ins eigene GSRA-Konto (privat) – zum Abholen auf einem anderen Rechner
+    if (kontoUploadAn() && angemeldet()) {
+      void kontoHochladen(name, bytes).then(
+        () => hinweis("Aufzeichnung liegt jetzt auch in deinem GSRA-Konto – auf dem anderen Rechner unter „Meine Aufzeichnungen“.", "ok"),
+        (e) => hinweis(`Nicht ins Konto geladen: ${e instanceof Error ? e.message : e}`, "fehler"),
+      );
+    }
+    return pfad;
+  } catch (e) {
+    hinweis(`Aufzeichnung nicht gespeichert: ${typeof e === "string" ? e : e instanceof Error ? e.message : "Fehler"}`, "fehler");
+    return null;
+  }
+}
+
+const kontoUploadAn = () => { try { return localStorage.getItem("gsra-aufz-konto") === "1"; } catch { return false; } };
+/** Meine Aufzeichnungen im GSRA-Konto: abspielen, auf diesen PC speichern, löschen (nur textContent) */
+async function kontoAufzeichnungenZeigen() {
+  const text = $("lKontoAufzText");
+  const ul = $("lKontoAufzListe");
+  if (!angemeldet()) {
+    text.textContent = "Melde dich in der App an, um deine Aufzeichnungen zu sehen.";
+    ul.replaceChildren();
+    return;
+  }
+  text.textContent = "Lade …";
+  try {
+    const eintraege = await kontoListe();
+    text.textContent = eintraege.length ? `${eintraege.length} von höchstens 20 Aufzeichnungen – nur du siehst sie.` : "Noch keine Aufzeichnungen im Konto. Schalte auf dem Renn-PC „Auch in mein GSRA-Konto laden“ ein.";
+    ul.replaceChildren(...eintraege.map((e) => {
+      const li = neu("li");
+      li.append(neu("strong", "", e.name.replace(/^aufzeichnung-|\.gsra$/g, "")), neu("small", "", `${Math.round(e.groesse / 1024 / 102.4) / 10} MB${e.datum ? ` · ${new Date(e.datum).toLocaleString("de-DE")}` : ""}`));
+      const knopf = (t: string, f: () => Promise<void>) => {
+        const b = neu("button", "knopf leise", t);
+        b.type = "button";
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          try { await f(); } catch (err) { hinweis(err instanceof Error ? err.message : String(err), "fehler"); } finally { b.disabled = false; }
+        });
+        return b;
+      };
+      li.append(
+        knopf("Abspielen", async () => {
+          const a = await lesen(await kontoHolen(e.pfad));
+          wiedergabe.faktor = Number($<HTMLSelectElement>("zeitraffer").value) || 1;
+          wiedergabeStarten(a, e.name);
+        }),
+        knopf("Auf diesen PC", async () => {
+          if (!istApp) throw new Error("Speichern geht in der App.");
+          const { invoke } = await import("@tauri-apps/api/core");
+          const pfad = await invoke<string>("aufzeichnung_speichern", await kontoHolen(e.pfad), { headers: { "x-name": e.name.replace(/\.gsra$/, "") } });
+          hinweis(`Gespeichert: ${pfad}`, "ok");
+        }),
+        knopf("Löschen", async () => {
+          if (!window.confirm(`Aufzeichnung „${e.name}“ aus deinem Konto löschen?`)) return;
+          await kontoLoeschen(e.pfad);
+          await kontoAufzeichnungenZeigen();
+        }),
+      );
+      return li;
+    }));
+  } catch (err) {
+    text.textContent = err instanceof Error ? err.message : "Laden hat nicht geklappt.";
+  }
+}
+
+const wiedergabe = new Wiedergabe(
+  (liste) => proben(liste),
+  (f) => feldAufnehmen(f),
+  (s) => statusSetzen({ simulation: "iracing", verbunden: true, meldung: "Wiedergabe einer Aufzeichnung", sitzung: s }),
+  () => wiedergabeBeenden(true),
+);
+let wiedergabeName = "";
+function wiedergabeStarten(a: Aufnahme, name: string) {
+  if (demo.laeuft) demo.stop();
+  if (wiedergabe.laeuft) wiedergabe.stop();
+  aufzeichner = null;
+  ausWiedergabe = true;
+  wiedergabeName = name;
+  statusSetzen({ simulation: "iracing", verbunden: false, meldung: null, sitzung: null });
+  statusSetzen({ simulation: "iracing", verbunden: true, meldung: "Wiedergabe einer Aufzeichnung", sitzung: a.sitzungen[0]?.sitzung ?? null });
+  wiedergabe.start(a);
+  hinweis(`Wiedergabe: ${name} – ${Math.round((a.proben.length / 60 / 60) * 10) / 10} min. Ohne KI-Kosten, ohne Uploads.`, "ok");
+  reiterZeigen("live");
+}
+function wiedergabeBeenden(amEnde = false) {
+  if (wiedergabe.laeuft) wiedergabe.stop();
+  if (status?.verbunden && ausWiedergabe) statusSetzen({ simulation: "iracing", verbunden: false, meldung: null, sitzung: null });
+  if (amEnde) hinweis(`Wiedergabe von ${wiedergabeName} fertig – die Nachbesprechung folgt wie nach einem echten Rennen.`, "ok");
+}
+async function wiedergabeAusDatei(datei: File) {
+  if (datei.size > 300 * 1024 * 1024) return hinweis("Die Aufzeichnung ist zu groß.", "fehler");
+  try {
+    const a = await lesen(await datei.arrayBuffer());
+    wiedergabe.faktor = Number($<HTMLSelectElement>("zeitraffer").value) || 1;
+    wiedergabeStarten(a, datei.name);
+  } catch (e) {
+    hinweis(e instanceof Error ? e.message : "Die Datei ist keine GSRA-Aufzeichnung.", "fehler");
+  }
+}
 // Messenger: der Messenger der Webseite (1:1, Wunsch 27.11.) – in der App nur der rote Punkt für neue Nachrichten
 
 const laenge = () => sitzung?.streckenlaengeM ?? (groessterMeter > 500 ? groessterMeter : null);
@@ -445,6 +578,12 @@ function allesZuruecksetzen() {
 }
 
 $("demoKnopf").addEventListener("click", () => {
+  if (wiedergabe.laeuft) {
+    wiedergabeBeenden();
+    statusZeigen();
+    return;
+  }
+  ausWiedergabe = false;
   if (demo.laeuft) {
     demo.stop();
     void nachbesprechung(true); // Sitzung vorbei → Nachbesprechung kommt von selbst
@@ -458,23 +597,72 @@ $("demoKnopf").addEventListener("click", () => {
 $<HTMLSelectElement>("zeitraffer").addEventListener("change", (e) => {
   const v = Number((e.target as HTMLSelectElement).value);
   demo.faktor = [1, 4, 12].includes(v) ? v : 1;
+  wiedergabe.faktor = [1, 4, 12, 60].includes(v) ? v : 1;
 });
+$<HTMLInputElement>("wDatei").addEventListener("change", (e) => {
+  const datei = (e.target as HTMLInputElement).files?.[0];
+  if (datei) void wiedergabeAusDatei(datei);
+  (e.target as HTMLInputElement).value = "";
+});
+$("lAufzSpeichern").addEventListener("click", async () => {
+  if (!aufzeichner || aufzeichner.anzahl < 60 * 60) return hinweis("Noch nicht genug aufgezeichnet (mindestens eine Minute im Auto).", "fehler");
+  await aufzeichnungSichern();
+});
+$("lAufzOrdner").addEventListener("click", async () => {
+  if (!istApp) return hinweis("Den Ordner öffnet die App.", "fehler");
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke<string>("aufzeichnungen_ordner").then((p) => hinweis(`Aufzeichnungen: ${p}`, "ok"), (e) => hinweis(String(e), "fehler"));
+});
+{
+  const konto = $<HTMLInputElement>("lAufzKonto");
+  konto.checked = kontoUploadAn();
+  konto.addEventListener("change", () => { try { localStorage.setItem("gsra-aufz-konto", konto.checked ? "1" : "0"); } catch { /* egal */ } });
+  $<HTMLDetailsElement>("lKontoAufz").addEventListener("toggle", (e) => { if ((e.target as HTMLDetailsElement).open) void kontoAufzeichnungenZeigen(); });
+}
+{
+  const an = $<HTMLInputElement>("lAufzAn");
+  try { an.checked = localStorage.getItem("gsra-aufzeichnen") !== "0"; } catch { an.checked = true; }
+  an.addEventListener("change", () => {
+    try { localStorage.setItem("gsra-aufzeichnen", an.checked ? "1" : "0"); } catch { /* egal */ }
+    if (!an.checked) aufzeichner = null;
+  });
+}
+// Entwicklung: ?wiedergabe=datei.gsra spielt eine Aufzeichnung aus privat-testdaten/ im Schnelldurchlauf ab
+if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
+  const name = new URLSearchParams(location.search).get("wiedergabe");
+  if (name && /^[\w.-]+\.gsra$/.test(name)) {
+    void fetch(`/__privat/${encodeURIComponent(name)}`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((b) => lesen(b)).then((a) => {
+        wiedergabe.faktor = Number(new URLSearchParams(location.search).get("faktor")) || 60;
+        wiedergabeStarten(a, name);
+      }, (e) => hinweis(`Aufzeichnung ${name}: ${e instanceof Error ? e.message : e}`, "fehler"));
+  }
+}
 
 async function appVerbinden() {
   const { listen } = await import("@tauri-apps/api/event");
   const { invoke } = await import("@tauri-apps/api/core");
   await listen<Probe[]>("gsra://proben", (e) => {
-    if (!demo.laeuft && Array.isArray(e.payload)) proben(e.payload);
+    if (demo.laeuft || wiedergabe.laeuft || !Array.isArray(e.payload)) return;
+    if (aufzeichnungAn()) for (const p of e.payload) aufzeichnerHolen().probe(p);
+    proben(e.payload);
   });
   await listen<Sitzung>("gsra://sitzung", (e) => {
-    if (!demo.laeuft) {
+    if (!demo.laeuft && !wiedergabe.laeuft) {
+      if (aufzeichnungAn()) aufzeichnerHolen().sitzung(e.payload);
       sitzung = e.payload;
       statusZeigen();
     }
   });
-  await listen<Status>("gsra://status", (e) => statusSetzen(e.payload));
+  await listen<Status>("gsra://status", (e) => {
+    // die echte Simulation hat immer Vorrang vor einer Wiedergabe
+    if (e.payload.verbunden && wiedergabe.laeuft) wiedergabeBeenden();
+    statusSetzen(e.payload);
+  });
   await listen<Feld>("gsra://feld", (e) => {
-    if (!demo.laeuft) feldAufnehmen(e.payload);
+    if (demo.laeuft || wiedergabe.laeuft) return;
+    if (aufzeichnungAn()) aufzeichnerHolen().feld(e.payload);
+    feldAufnehmen(e.payload);
   });
   statusSetzen(await invoke<Status>("status"));
 }
@@ -483,15 +671,17 @@ function statusSetzen(s: Status) {
   const vorher = status?.verbunden;
   status = s;
   if (s.verbunden && !vorher) {
-    // Simulation erkannt: Demo beenden, neu anfangen
+    // Simulation erkannt (oder Wiedergabe gestartet): Demo beenden, neu anfangen
     if (demo.laeuft) demo.stop();
     allesZuruecksetzen();
   } else if (vorher && !s.verbunden && !demo.laeuft) {
-    // Simulation beendet (Sitzung verlassen) → Nachbesprechung kommt von selbst
+    // Simulation beendet (Sitzung verlassen) → Aufzeichnung sichern, Nachbesprechung kommt von selbst
+    void aufzeichnungSichern();
     void nachbesprechung(true);
   }
   if (!demo.laeuft && s.sitzung) {
     if (sitzung && (sitzung.strecke !== s.sitzung.strecke || sitzung.fahrzeug !== s.sitzung.fahrzeug || sitzung.sitzungsart !== s.sitzung.sitzungsart)) {
+      void aufzeichnungSichern(); // neue Sitzung (z. B. Training → Rennen): eigene Datei
       fahrverhalten.zuruecksetzen();
       strategieWaechter.zuruecksetzen();
       vorfallZaehler.zuruecksetzen();
@@ -637,7 +827,7 @@ function rundeFertig(r: Runde) {
   if (beste && beste.punkte.length > 10) kurvenMarken = kurvenFinden(spur(beste), laenge() ?? 4000).map((k) => ({ i: k.scheitel, text: String(k.nr) }));
   if (beste === r) letzterVerlust = null;
   // Rundenarchiv: jede Runde mit Messpunkten auf diesem PC ablegen (Strecken-Kärtchen im Vergleich)
-  void ablegen(r, {
+  if (!ausWiedergabe) void ablegen(r, {
     strecke: sitzung?.strecke ?? (demo.laeuft ? "Demo-Strecke" : null), fahrzeug: sitzung?.fahrzeug ?? (demo.laeuft ? "Demo-Auto" : null),
     laengeM: laenge(), sitzung: sitzung?.sitzungsart ?? (demo.laeuft ? "Demo" : null),
   }).then((ok) => { if (ok && aktiverReiter === "vergleich") void streckenZeigen(); }, () => { /* ohne Archiv weiter */ });
@@ -707,7 +897,7 @@ function funkMelden(vorlage: string, lage: Record<string, unknown>) {
   $("lFunkText").textContent = vorlage;
   quelle.textContent = "Kurz gesagt";
   quelle.className = "";
-  if (!angemeldet() || !kiVerfuegbar()) {
+  if (!angemeldet() || ausWiedergabe || !kiVerfuegbar()) {
     if (funkE.vorlesen) void vorlesen(vorlage);
     return;
   }
@@ -900,7 +1090,7 @@ async function nachbesprechung(automatisch: boolean) {
   const b = berichtErstellen(zaehler.runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
   const vorlage = b.saetze.join(" ");
   try {
-    if (angemeldet() && kiVerfuegbar("nachbesprechung")) {
+    if (angemeldet() && !ausWiedergabe && kiVerfuegbar("nachbesprechung")) {
       status.textContent = "Dein Renningenieur schaut sich die Sitzung an …";
       chat?.melden(pruefSatz(persoenlichkeit?.art ?? "kumpel"), "pruefen");
       const e = await kiFragen("nachbesprechung", kiLage({ ...berichtLage(), phase: "nachbesprechung" }));
@@ -1268,7 +1458,7 @@ let sprachfrageZeit = 0;
 function chatEinrichten() {
   chat = new Chat($("cListe"), {
     lage: () => kiLage(chatLage()),
-    angemeldet,
+    angemeldet: () => angemeldet() && !ausWiedergabe, // Wiedergabe: ohne KI-Kosten
     art: () => persoenlichkeit?.art ?? "kumpel",
     name: () => persoenlichkeit?.name ?? "Renningenieur",
     lokal: lokaleAntwort,
@@ -1422,7 +1612,7 @@ function rundenZeigen() {
     const td = neu("td", "r-aktionen");
     // Teilen nur für die schnellste SAUBERE Runde (Wunsch 28.11.: ungültige Runden blockieren – neben der Strecke,
     // Vorfallpunkte); ist die Bestzeit selbst nicht sauber, steht dort der Grund
-    const teilbar = istApp && !demo.laeuft && angemeldet() && Boolean(sitzung?.strecke && sitzung.fahrzeug);
+    const teilbar = istApp && !demo.laeuft && !ausWiedergabe && angemeldet() && Boolean(sitzung?.strecke && sitzung.fahrzeug);
     if (teilbar && r === beste && r.sperre && r !== besteSauber) {
       const gesperrt = neu("button", "knopf leise", "Nicht teilbar");
       gesperrt.type = "button";
@@ -2075,6 +2265,8 @@ window.setInterval(() => {
     ["Topspeed", a.topspeedJetztKmh != null ? `${a.topspeedJetztKmh} km/h (vorher ${a.topspeedVorherKmh})` : "unverändert"],
     ["Letzte Runde", letzte ? (letzte.gueltig ? "gültig" : `ungültig – ${letzte.grund ?? ""}`) : "–"],
     ["Piepton", mitfahrer ? `an – ${mitfahrer.stellen.length} Bremspunkte` : "aus"],
+    ["Aufzeichnung", wiedergabe.laeuft ? `Wiedergabe ${wiedergabeName}: ${Math.round(wiedergabe.stand * 100)} %`
+      : aufzeichner ? `läuft – ${Math.round(aufzeichner.anzahl / 60 / 6) / 10} min, wird beim Sitzungsende gespeichert` : aufzeichnungAn() ? "wartet auf iRacing" : "aus"],
   ];
   $("lRohListe").replaceChildren(...zeilen.flatMap(([k, v]) => [neu("dt", "", k), neu("dd", "", v)]));
 }, 500);

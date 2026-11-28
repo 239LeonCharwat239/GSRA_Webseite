@@ -26,6 +26,8 @@ import { bilanzSatz, bremsStellen, bremsStellenAusReferenz, Mitfahrer, mitfahrBe
 import { istStrategieFrage, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz } from "../src/strategie.ts";
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, spritBisZiel, type BoxLage } from "../src/boxenfunk.ts";
 import { amSatzende } from "../src/kuerzen.ts";
+import { Aufzeichner, lesen as aufnahmeLesen, Wiedergabe } from "../src/aufzeichnung.ts";
+import { kontoName } from "../src/aufzeichnung-konto.ts";
 import { spracheVonText, SPRECH_SPRACHEN, LAENDERCODE } from "../src/sprachen.ts";
 import { aufraeumen, entpacken, packen, streckenKarten, BESTE_JE_AUTO, LETZTE_JE_AUTO, type ArchivRunde } from "../src/rundenarchiv.ts";
 import { ANSAGE_SPRACHEN, absicht, ansage, FERTIGE_SAETZE, nichtVerstanden, ordnungWort, pruefenIn, zahlenAusschreiben, zahlIn, zahlWort, zumSprechen } from "../src/ansagen.ts";
@@ -1001,4 +1003,52 @@ test("X je Vorfall, Einschlag aus Kollision, Schaden über die Fahrhöhe, Ausspr
   // Aussprache
   assert.match(zumSprechen("iRacing zeigt 2345 iRating", "de"), /Ei-Rehsing zeigt 2345 Ei-Rating/);
   assert.match(zumSprechen("iRacing", "en"), /eye-racing/);
+});
+
+test("Aufzeichnung: Demo-Sitzung packen, lesen und abspielen – Werte, Feld und Sitzungsinfo bleiben erhalten", async () => {
+  const fahrt = new DemoFahrt(7);
+  const rec = new Aufzeichner();
+  const sitzung = fahrt.sitzung();
+  rec.sitzung(sitzung);
+  const original: Probe[] = [];
+  for (let i = 0; i < 60 * 200; i++) {
+    const p = { ...fahrt.weiter(1 / 60), vorfallLog: i === 5000 ? 0x0408 : 0, fahrhoehe: [0.05, null, 0.06, 0.06], flaggen: 0x10000 | 0x1 } as Probe;
+    original.push(p);
+    rec.probe(p);
+    if (i % 6 === 0) rec.feld(fahrt.feld());
+  }
+  const datei = await rec.datei("Test");
+  assert.ok(datei[0] === 0x1f && datei[1] === 0x8b, "gzip");
+  assert.ok(datei.length < 60 * 200 * 40, `klein: ${datei.length} Bytes`);
+  const a = await aufnahmeLesen(datei);
+  assert.equal(a.proben.length, original.length);
+  assert.equal(a.sitzungen[0].sitzung.strecke, sitzung.strecke);
+  assert.ok(a.felder.length >= 300 && a.felder.length <= 410, `Feld höchstens zweimal pro Sekunde: ${a.felder.length}`);
+  const i = 3333;
+  assert.equal(a.proben[i].zeit, original[i].zeit, "Zeit exakt (f64)");
+  assert.ok(Math.abs((a.proben[i].tempo ?? 0) - (original[i].tempo ?? 0)) < 1e-4);
+  assert.equal(a.proben[i].gang, original[i].gang);
+  assert.equal(a.proben[i].aufStrecke, original[i].aufStrecke);
+  assert.equal(a.proben[5000].vorfallLog, 0x0408);
+  assert.equal(a.proben[i].flaggen, 0x10001, "Flaggen exakt");
+  assert.deepEqual(a.proben[i].fahrhoehe?.map((x) => (x == null ? null : Math.round(x * 1000))), [50, null, 60, 60]);
+  // Wiedergabe: alle Messpunkte in Reihenfolge, Feld und Sitzung kommen an, „fertig“ am Ende
+  let n = 0, f = 0, s = 0, fertig = false, vorher = -Infinity, sortiert = true;
+  const w = new Wiedergabe((l) => { for (const p of l) { if ((p.zeit ?? 0) < vorher) sortiert = false; vorher = p.zeit ?? vorher; n++; } }, () => f++, () => s++, () => { fertig = true; });
+  w.aufnahme = a;
+  for (let t = 0; t < 400 && !fertig; t++) w.schritt(1);
+  assert.equal(n, original.length);
+  assert.ok(sortiert && f === a.felder.length && s === 1 && fertig);
+  // fremde Dateien werden abgelehnt
+  await assert.rejects(() => aufnahmeLesen(new TextEncoder().encode("kein GSRA")), /Keine GSRA-Aufzeichnung/);
+});
+
+test("Aufzeichnung im Konto: Dateiname passt zur Datenbank-Regel", () => {
+  const regel = /^aufzeichnung-[A-Za-z0-9-]{1,80}\.gsra$/;
+  for (const roh of ["2026-11-29-15-30-Nürburgring Grand-Prix-Strecke-Race", "aufzeichnung-x.gsra", "../../böse/datei", "", "Spa: Rennen (GT3) #1"]) {
+    const n = kontoName(roh);
+    assert.match(n, regel, `${roh} → ${n}`);
+  }
+  assert.equal(kontoName("2026-11-29-Spa-Race"), "aufzeichnung-2026-11-29-Spa-Race.gsra");
+  assert.equal(kontoName("Nürburgring"), "aufzeichnung-Nurburgring.gsra");
 });

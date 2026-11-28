@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod anmeldung;
+mod aufzeichnung;
 mod boxenfunk;
 mod lenkrad;
 mod live;
@@ -36,6 +37,8 @@ fn main() {
             live::status,
             live::telemetrie_alle,
             live::telemetrie_speichern,
+            aufzeichnung::aufzeichnung_speichern,
+            aufzeichnung::aufzeichnungen_ordner,
             anmeldung::anmeldung_starten,
             anmeldung::anmeldung_abbrechen,
             webbereich::bereich_zeigen,

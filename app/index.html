@@ -93,6 +93,7 @@
           <option value="1">Echtzeit</option>
           <option value="4">4× schneller</option>
           <option value="12">12× schneller</option>
+          <option value="60">60× schneller (nur Wiedergabe)</option>
         </select>
       </div>
     </div>
@@ -183,7 +184,11 @@
           <li><b>2</b><span>Auf die Strecke fahren</span></li>
           <li><b>3</b><span>Losfahren – der Rest läuft von selbst</span></li>
         </ol>
-        <button class="knopf" type="button" id="lDemo">Mit der Demo ausprobieren</button>
+        <div class="live-warten-knoepfe">
+          <button class="knopf" type="button" id="lDemo">Mit der Demo ausprobieren</button>
+          <label class="knopf leise datei" title="Eine aufgezeichnete Sitzung (.gsra) abspielen – wie ein echtes Rennen, aber ohne KI-Kosten und ohne Uploads">Aufzeichnung abspielen
+            <input type="file" id="wDatei" accept=".gsra"></label>
+        </div>
       </div>
 
       <!-- Cockpit: die wichtigsten Werte groß -->
@@ -246,6 +251,17 @@
       <details class="karte roh-werte" id="lRoh">
         <summary>Werte aus iRacing prüfen <small>X, Strecke, Flaggen, Schaden – zum Testen</small></summary>
         <dl class="roh-liste" id="lRohListe"></dl>
+        <div class="aufz-leiste">
+          <label class="schalter" title="Jede Sitzung wird kompakt aufgezeichnet und beim Ende gespeichert (OneDrive bzw. Dokumente › GSRA › Aufzeichnungen, die 30 neuesten). Damit lassen sich Rennen später nachstellen und prüfen. Die Datei enthält die Namen der Fahrer deiner Sitzung."><input type="checkbox" id="lAufzAn"> Sitzungen aufzeichnen</label>
+          <button type="button" class="knopf leise" id="lAufzSpeichern">Jetzt speichern</button>
+          <button type="button" class="knopf leise" id="lAufzOrdner">Ordner öffnen</button>
+          <label class="schalter" title="Nach dem Speichern zusätzlich in dein GSRA-Konto laden (privat, nur du) – so holst du sie auf einem anderen Rechner ab, ohne gemeinsamen Ordner. Höchstens 20 Aufzeichnungen im Konto."><input type="checkbox" id="lAufzKonto"> Auch in mein GSRA-Konto laden</label>
+        </div>
+        <details class="alle-werte" id="lKontoAufz">
+          <summary>Meine Aufzeichnungen im GSRA-Konto <small>auf einem anderen Rechner hochgeladene Rennen abholen</small></summary>
+          <p class="hinweis" id="lKontoAufzText">Melde dich in der App an, um deine Aufzeichnungen zu sehen.</p>
+          <ul class="ref-liste" id="lKontoAufzListe"></ul>
+        </details>
         <details class="alle-werte" id="lAlle">
           <summary>Alle Werte aus iRacing <small id="lAlleAnzahl">jede Variable, die iRacing gerade liefert</small></summary>
           <div class="alle-leiste">
