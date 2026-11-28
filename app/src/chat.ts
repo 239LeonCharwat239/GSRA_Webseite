@@ -6,10 +6,12 @@
 //  * Alles per textContent; der Verlauf bleibt nur in dieser Sitzung der App (wird nicht gespeichert).
 import { kiFragen, kiVerfuegbar } from "./ki.ts";
 import { ansage, nochDran, pruefenIn } from "./ansagen.ts";
+import { variieren } from "./abwechslung.ts";
 
 export type ChatBeitrag = { wer: "fahrer" | "ingenieur"; text: string };
 export type ChatUmgebung = {
-  lage: () => Record<string, unknown>;
+  /** Messwerte für die KI – mit Frage nur die passenden (lage-auswahl.ts) */
+  lage: (frage?: string) => Record<string, unknown>;
   angemeldet: () => boolean;
   art: () => string;
   name: () => string;
@@ -82,7 +84,9 @@ export class Chat {
     return el;
   }
 
-  private sagen(text: string, klasse = "", wichtig = false) {
+  private sagen(roh: string, klasse = "", wichtig = false) {
+    // feste Sätze abwechseln (abwechslung.ts) – KI-Antworten bleiben, wie sie sind
+    const text = variieren(roh);
     const b: ChatBeitrag = { wer: "ingenieur", text };
     this.verlauf.push(b);
     this.blase(b, klasse);
@@ -138,7 +142,7 @@ export class Chat {
       }, 2500),
       window.setTimeout(() => this.u.warten?.(nochDran(code)), 9000),
     ];
-    const e = await kiFragen(schwierig ? "analyse" : "frage", this.u.lage(), { frage, verlauf: vorher });
+    const e = await kiFragen(schwierig ? "analyse" : "frage", this.u.lage(frage), { frage, verlauf: vorher });
     uhren.forEach((u) => window.clearTimeout(u));
     wartet?.remove();
     if (nr !== this.laeuft && !schwierig) return; // überholt von einer neueren Frage

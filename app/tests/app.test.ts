@@ -28,6 +28,9 @@ import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMess
 import { amSatzende } from "../src/kuerzen.ts";
 import { Aufzeichner, lesen as aufnahmeLesen, Wiedergabe } from "../src/aufzeichnung.ts";
 import { kontoName } from "../src/aufzeichnung-konto.ts";
+import { lageFuer, themen } from "../src/lage-auswahl.ts";
+import { CRASH_VARIANTEN, variieren, waehle } from "../src/abwechslung.ts";
+import { crashSatz } from "../src/crash.ts";
 import { spracheVonText, SPRECH_SPRACHEN, LAENDERCODE } from "../src/sprachen.ts";
 import { aufraeumen, entpacken, packen, streckenKarten, BESTE_JE_AUTO, LETZTE_JE_AUTO, type ArchivRunde } from "../src/rundenarchiv.ts";
 import { ANSAGE_SPRACHEN, absicht, ansage, FERTIGE_SAETZE, nichtVerstanden, ordnungWort, pruefenIn, zahlenAusschreiben, zahlIn, zahlWort, zumSprechen } from "../src/ansagen.ts";
@@ -1051,4 +1054,35 @@ test("Aufzeichnung im Konto: Dateiname passt zur Datenbank-Regel", () => {
   }
   assert.equal(kontoName("2026-11-29-Spa-Race"), "aufzeichnung-2026-11-29-Spa-Race.gsra");
   assert.equal(kontoName("Nürburgring"), "aufzeichnung-Nurburgring.gsra");
+});
+
+test("Kosten: nur passende Daten je Frage; unklare Fragen bekommen alles", () => {
+  const lage = { anlass: "frage", phase: "rennen", strecke: "Spa", platz: 5, sprit_l: 20, verbrauch_pro_runde_l: 2.5, boxenstopp: {}, strategie: {},
+    vor_mir: { name: "A" }, hinter_mir: { name: "B" }, ich: {}, schaden: "kein", letzte_runde_text: "2:18,1", gegen_schnellsten: {}, vergleich: {} };
+  const sprit = lageFuer("Wie viel Sprit habe ich noch?", lage);
+  assert.ok("sprit_l" in sprit && "strategie" in sprit && "strecke" in sprit);
+  assert.ok(!("vor_mir" in sprit) && !("gegen_schnellsten" in sprit) && !("vergleich" in sprit), Object.keys(sprit).join(","));
+  const gegner = lageFuer("Wer ist hinter mir?", lage);
+  assert.ok("hinter_mir" in gegner && !("sprit_l" in gegner));
+  assert.deepEqual(lageFuer("Erzähl mal was", lage), lage, "kein Thema: alles");
+  assert.deepEqual([...themen("Wo verliere ich Zeit in Kurve 4?")], ["zeit"]);
+  assert.ok(themen("Lohnt sich ein Boxenstopp für Reifen?").has("strategie"));
+});
+
+test("Abwechslung: feste Sätze in mehreren Fassungen, nie zweimal hintereinander gleich", () => {
+  let letzte = "";
+  for (let i = 0; i < 30; i++) {
+    const s = waehle("test", ["a", "b", "c"], () => 0.1); // gleicher Zufall: trotzdem nie zweimal dasselbe
+    assert.notEqual(s, letzte);
+    letzte = s;
+  }
+  const crash = new Set(Array.from({ length: 40 }, () => crashSatz("de")));
+  assert.ok(crash.size >= 3, `Crash-Sätze: ${crash.size}`);
+  for (const s of crash) assert.ok(CRASH_VARIANTEN.de.includes(s));
+  assert.equal(crashSatz("bg"), "Добре ли си? Това беше силен удар. Ако колата дърпа или се държи странно, влез в бокса.", "andere Sprachen: ihr Satz");
+  const box = new Set(Array.from({ length: 30 }, () => variieren("Box ist eingestellt: 20 Liter, vier neue Reifen.")));
+  assert.ok(box.size >= 2 && [...box].every((s) => s.endsWith(": 20 Liter, vier neue Reifen.")), [...box].join(" | "));
+  assert.equal(variieren("Eine KI-Antwort bleibt wie sie ist."), "Eine KI-Antwort bleibt wie sie ist.");
+  const muss = new Set(Array.from({ length: 30 }, () => variieren("Diese Runde musst du rein, sonst reicht der Sprit nicht.")));
+  assert.ok(muss.size >= 2);
 });

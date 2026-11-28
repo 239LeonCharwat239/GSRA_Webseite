@@ -218,6 +218,15 @@ function antwortSauber(t: string, max: number, abgebrochen = false): string {
     .replace(/\n{3,}/g, "\n\n").trim().replace(/^["„»]|["“«]$/g, ""), max, abgebrochen);
 }
 
+// Kosten je Anfrage messen (Wunsch 29.11.: „erst messen“) – Preise je Million Tokens in US-Dollar
+// (Eingabe, Ausgabe inkl. Nachdenken, aus dem Cache gelesen, in den Cache geschrieben)
+const PREISE = { haiku: [0.10, 0.50, 0.01, 0.125], sonnet: [2, 10, 0.10, 2.5] } as const;
+export function kostenUsd(modell: "haiku" | "sonnet", u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): number {
+  const [ein, aus, lesen, schreiben] = PREISE[modell];
+  return (u.input_tokens * ein + u.output_tokens * aus + (u.cache_read_input_tokens ?? 0) * lesen + (u.cache_creation_input_tokens ?? 0) * schreiben) / 1_000_000;
+}
+const kostenText = (modell: "haiku" | "sonnet", u: Parameters<typeof kostenUsd>[1]) => `${(kostenUsd(modell, u) * 100).toFixed(3)} US-Cent`;
+
 /** Verdichtetes Gedächtnis aus der KI-Antwort lesen (höchstens 10 Einträge, nur erlaubte Arten) */
 function eintraegeLesen(text: string): Array<{ art: string; text: string }> {
   const liste: Array<{ art: string; text: string }> = [];
@@ -307,7 +316,7 @@ Deno.serve(async (req) => {
         model: "claude-sonnet-5-5",
         max_tokens: 1500,
         thinking: { type: "between_tools" },
-        output_config: { effort: "medium" },
+        output_config: { effort: "low" }, // Kosten (Wunsch 29.11.): Zusammenfassen braucht keinen hohen Aufwand
         system: GEDAECHTNIS_AUFTRAG,
         messages: [{ role: "user", content: `<eintraege>\n${JSON.stringify(eintraege)}\n</eintraege>` }],
       });
@@ -316,7 +325,7 @@ Deno.serve(async (req) => {
       if (!neu.length) return antwort({ fehler: "Gedächtnis bleibt wie es ist.", grund: "leer" }, 502);
       const { data: anzahl, error: fehler } = await db.rpc("race_engineer_memory_compact", { _eintraege: neu });
       if (fehler) return antwort({ fehler: "Gedächtnis bleibt wie es ist.", grund: "datenbank" }, 502);
-      console.log(`Renningenieur gedaechtnis: ${eintraege.length} Einträge → ${anzahl} verdichtet`);
+      console.log(`Renningenieur gedaechtnis: ${eintraege.length} Einträge → ${anzahl} verdichtet, Kosten ≈ ${kostenText("sonnet", v.usage)}`);
       return antwort({ text: `${anzahl}`, art, anzahl, gedaechtnis: neu });
     }
     const system = [
@@ -336,11 +345,12 @@ Deno.serve(async (req) => {
         })
       : art === "analyse"
         ? await ki.messages.create({
-            // Gründliche Antwort: kurz nachdenken lassen (die App hat schon „Wir schauen uns das an“ gesagt)
+            // Gründliche Antwort: kurz nachdenken lassen (die App hat schon „Wir schauen uns das an“ gesagt).
+            // Aufwand „low“ statt „medium“ (Wunsch 29.11.: Kosten senken) – denkt kürzer, antwortet schneller
             model: "claude-sonnet-5-5",
             max_tokens: 4000,
             thinking: { type: "adaptive" },
-            output_config: { effort: "medium" },
+            output_config: { effort: "low" },
             system,
             messages,
           })
@@ -348,13 +358,13 @@ Deno.serve(async (req) => {
             model: "claude-sonnet-5-5",
             max_tokens: 2000, // vorher 1200 – die Nachbesprechung brach manchmal mitten im Satz ab
             thinking: { type: "between_tools" },
-            output_config: { effort: "medium" },
+            output_config: { effort: "low" }, // Kosten (Wunsch 29.11.)
             system,
             messages,
           });
     // Kontrolle Prompt-Caching (nur Zahlen, keine Inhalte): „gelesen“ > 0 heißt, die Grundregeln kamen zu 10 % des Preises
     const u = nachricht.usage;
-    console.log(`Renningenieur ${art}: Cache gelesen ${u.cache_read_input_tokens ?? 0}, geschrieben ${u.cache_creation_input_tokens ?? 0}, neu ${u.input_tokens}, Antwort ${u.output_tokens}`);
+    console.log(`Renningenieur ${art}: Cache gelesen ${u.cache_read_input_tokens ?? 0}, geschrieben ${u.cache_creation_input_tokens ?? 0}, neu ${u.input_tokens}, Antwort ${u.output_tokens}, Kosten ≈ ${kostenText(schnell ? "haiku" : "sonnet", u)}`);
     if (nachricht.stop_reason === "refusal") return antwort({ fehler: "Dazu sagt der Renningenieur nichts.", grund: "abgelehnt" }, 422);
     const kiText = nachricht.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join(" ");
     // Nur die Nachbesprechung darf sich etwas merken; aus allen anderen Antworten werden solche Zeilen entfernt

@@ -21,6 +21,8 @@ import { Feldrunden, deltaZu, verlustIn, type FeldRunde } from "./feldreferenz.t
 import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, VorfallZaehler, type Einschlag } from "./crash.ts";
 import { aenderung, iratingAntwort, iratingFrage, iratingLage } from "./irating.ts";
 import { Aufzeichner, lesen, Wiedergabe, type Aufnahme } from "./aufzeichnung.ts";
+import { lageFuer } from "./lage-auswahl.ts";
+import { waehle } from "./abwechslung.ts";
 import { hochladen as kontoHochladen, holen as kontoHolen, liste as kontoListe, loeschen as kontoLoeschen } from "./aufzeichnung-konto.ts";
 import { bilanzSatz, bremsStellen, bremsStellenAusReferenz, Mitfahrer, mitfahrBefehl } from "./mitfahren.ts";
 import { istStrategieFrage, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
@@ -116,6 +118,9 @@ let referenzen: Referenz[] = [];
 let referenzFuer = "";
 const geteilt = new Set<string>();
 const geteilteRunden = new WeakMap<object, string>(); // eigene Runden, die geteilt wurden (Knopf zeigt „zurücknehmen“)
+const nachbesprechungModus = (): "rennen" | "immer" | "nie" => {
+  try { const w = localStorage.getItem("gsra-nachbesprechung"); return w === "immer" || w === "nie" ? w : "rennen"; } catch { return "rennen"; }
+};
 const signaltoeneAn = () => { try { return localStorage.getItem("gsra-signaltoene") !== "0"; } catch { return true; } };
 const feldTeilenAn = () => { try { return localStorage.getItem("gsra-feld-teilen") !== "0"; } catch { return true; } };
 const sitzungsInfo = (): SitzungsInfo => ({ strecke: sitzung?.strecke ?? null, fahrzeug: sitzung?.fahrzeug ?? null, laengeM: laenge() });
@@ -786,7 +791,7 @@ function rundeFertig(r: Runde) {
   if (!r.gueltig) text = `Runde ${r.nr} zählt nicht (${r.grund ?? "ungültig"}).`;
   else if (beste === r) {
     const zweite = zaehler.runden.filter((x) => x.gueltig && x !== r).reduce<Runde | null>((b, x) => (!b || x.zeit < b.zeit ? x : b), null);
-    text = `Neue Bestzeit: ${zeitText(r.zeit)}${zweite ? ` – ${zahl(zweite.zeit - r.zeit, 3)} s schneller als vorher` : ""}. Stark!`;
+    text = `${waehle("bestzeit-anfang", ["Neue Bestzeit:", "Bestzeit!", "Das ist deine schnellste Runde:"])} ${zeitText(r.zeit)}${zweite ? ` – ${zahl(zweite.zeit - r.zeit, 3)} s schneller als vorher` : ""}. ${waehle("bestzeit-ende", ["Stark!", "Sauber!", "So geht das!", "Richtig gut!", "Weiter so!"])}`;
   } else if (beste) {
     const v = vergleichen(spur(beste), spur(r), laenge() ?? 4000);
     letzterVerlust = verlustJeAbschnitt(v.delta);
@@ -814,7 +819,10 @@ function rundeFertig(r: Runde) {
   const vorlage = code === "de"
     ? [sparSatz ?? text, schnellster, abstandSatz(persoenlichkeit?.art ?? "kumpel", gegner.vor, gegner.hinter)].filter(Boolean).join(" ")
     : rundenSatz(code, r, beste, gegner);
-  funkMelden(vorlage, { ...rundenLage(r, befund), vor_mir: gegner.vor, hinter_mir: gegner.hinter });
+  // KI nur, wenn die Runde etwas Besonderes hat (Kosten, Wunsch 29.11.) – sonst sofort der fertige Satz
+  const besonders = beste === r || (befund != null && befund.verlust > 0.4)
+    || (gegner.vor != null && gegner.vor.abstand <= 1) || (gegner.hinter != null && gegner.hinter.abstand <= 0.8) || r.nr % 5 === 0;
+  funkMelden(vorlage, { ...rundenLage(r, befund), vor_mir: gegner.vor, hinter_mir: gegner.hinter }, besonders);
   mitfahrenRunde(r, beste);
   if (zielFlaggeGesehen && istRennen(sitzung?.sitzungsart ?? null)) zielflagge(); // über die Linie unter Karierter
   // Strategie meldet sich von selbst: Plan, Box-Fenster offen, „diese Runde rein“ (nur im Rennen)
@@ -891,13 +899,15 @@ function rundenLage(r: Runde, b: Befund | undefined): Record<string, unknown> {
 }
 
 /** Ansage nach der Runde: Vorlage sofort, angemeldet danach die Formulierung des KI-Renningenieurs */
-function funkMelden(vorlage: string, lage: Record<string, unknown>) {
+/** Funkspruch nach der Runde: fertiger Satz sofort; die KI formuliert nur, wenn die Runde etwas Besonderes hat und
+ *  vorgelesen wird (Kosten senken, Wunsch 29.11.) */
+function funkMelden(vorlage: string, lage: Record<string, unknown>, besonders = true) {
   const nr = ++funkNr;
   const quelle = $("lFunkQuelle");
   $("lFunkText").textContent = vorlage;
   quelle.textContent = "Kurz gesagt";
   quelle.className = "";
-  if (!angemeldet() || ausWiedergabe || !kiVerfuegbar()) {
+  if (!angemeldet() || ausWiedergabe || !besonders || !funkE.vorlesen || !kiVerfuegbar()) {
     if (funkE.vorlesen) void vorlesen(vorlage);
     return;
   }
@@ -949,6 +959,10 @@ function funkEinrichten() {
     funkSpeichern(funkE);
   };
   for (const f of [vorlesenFeld, klangFeld, spotterFeld, namenFeld, laut, $("fStimme")]) f.addEventListener("change", merken);
+  // Nachbesprechung von selbst: nur nach Rennen (Standard), nach jeder Sitzung oder nie
+  const nbFeld = $<HTMLSelectElement>("fNachbesprechung");
+  nbFeld.value = nachbesprechungModus();
+  nbFeld.addEventListener("change", () => { try { localStorage.setItem("gsra-nachbesprechung", nbFeld.value); } catch { /* egal */ } });
   // Signaltöne der Sprechtaste (Wunsch 29.11.) – eigener Schalter, nur auf diesem PC gemerkt
   const toeneFeld = $<HTMLInputElement>("fSignaltoene");
   toeneFeld.checked = signaltoeneAn();
@@ -1049,14 +1063,22 @@ function zielSatz(en: boolean): string | null {
   const plus = l.ich?.irating ? aenderung(l.ich.irating, l.klasse.map((x) => x.irating as number), Math.min(ende, l.klasse.length || ende)) : null;
   const ir = plus != null ? (en ? ` Estimate: about ${plus > 0 ? "+" : ""}${plus} iRating.` : ` Schätzung: etwa ${plus > 0 ? "+" : ""}${plus} iRating.`) : "";
   const diff = start != null ? start - ende : 0;
+  // mehrere Fassungen je Fall (abwechslung.ts) – klingt nicht jedes Mal gleich
+  const fall = diff > 0 ? "vor" : diff < 0 ? "zurueck" : "gehalten";
   if (en) {
-    const kern = diff > 0 ? `Chequered flag! Great race – from P${start} up to P${ende}.` : diff < 0 ? `Chequered flag! P${ende} – not everything went right today, that's what the debrief is for.` : `Chequered flag! P${ende}, position held – clean drive home.`;
-    return `${kern}${ir} Debrief is coming up.`;
+    const kern = waehle(`ziel-en-${fall}`, {
+      vor: [`Chequered flag! Great race – from P${start} up to P${ende}.`, `That's the flag! P${ende}, you gained ${diff} places – brilliant.`, `Flag's out – P${ende}! Fought your way up from P${start}, well done.`],
+      zurueck: [`Chequered flag! P${ende} – not everything went right today, that's what the debrief is for.`, `That's the flag, P${ende}. Tough one – we'll look at it together.`, `Flag's out. P${ende} – we lost a few places, but we'll learn from it.`],
+      gehalten: [`Chequered flag! P${ende}, position held – clean drive home.`, `That's the flag – P${ende}, held it all the way. Solid.`, `Flag's out, P${ende}. Kept it clean and kept your spot.`],
+    }[fall]);
+    return `${kern}${ir} ${waehle("ziel-en-schluss", ["Debrief is coming up.", "Let's talk it through in a moment.", "Debrief in a minute."])}`;
   }
-  const kern = diff > 0 ? `Zielflagge! Starkes Rennen – du hast dich von Platz ${start} auf Platz ${ende} vorgearbeitet.`
-    : diff < 0 ? `Zielflagge! Platz ${ende} – heute lief nicht alles rund, aber genau dafür gibt es die Nachbesprechung.`
-    : `Zielflagge! Platz ${ende} gehalten – sauber nach Hause gefahren.`;
-  return `${kern}${ir} Gleich kommt die Nachbesprechung.`;
+  const kern = waehle(`ziel-de-${fall}`, {
+    vor: [`Zielflagge! Starkes Rennen – du hast dich von Platz ${start} auf Platz ${ende} vorgearbeitet.`, `Das ist die Flagge! Platz ${ende}, ${diff} ${diff === 1 ? "Platz" : "Plätze"} gutgemacht – richtig stark.`, `Zielflagge – Platz ${ende}! Von ${start} nach vorne gekämpft, klasse gemacht.`],
+    zurueck: [`Zielflagge! Platz ${ende} – heute lief nicht alles rund, aber genau dafür gibt es die Nachbesprechung.`, `Das ist die Flagge, Platz ${ende}. War ein zähes Rennen – wir schauen es uns gleich zusammen an.`, `Zielflagge. Platz ${ende} – ein paar Plätze verloren, aber daraus lernen wir.`],
+    gehalten: [`Zielflagge! Platz ${ende} gehalten – sauber nach Hause gefahren.`, `Das ist die Flagge – Platz ${ende}, die ganze Zeit gehalten. Solide.`, `Zielflagge, Platz ${ende}. Sauber gefahren und den Platz verteidigt.`],
+  }[fall]);
+  return `${kern}${ir} ${waehle("ziel-de-schluss", ["Gleich kommt die Nachbesprechung.", "Gleich sprechen wir drüber.", "Nachbesprechung kommt gleich."])}`;
 }
 function zielflagge() {
   if (zielGesagt) return;
@@ -1075,6 +1097,13 @@ async function nachbesprechung(automatisch: boolean) {
     return;
   }
   if (nachbesprechungLaeuft || (automatisch && phase === "nachbesprechung")) return;
+  // Von selbst nur, wenn gewünscht (Wunsch 29.11.: im Training nicht nach jeder kurzen Sitzung – kostet KI) und ab 3 Runden
+  if (automatisch) {
+    const modus = nachbesprechungModus();
+    const rennen = istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null));
+    const ganze = zaehler.runden.filter((r) => r.punkte.length > 10 && !r.inBox).length;
+    if (modus === "nie" || (modus === "rennen" && !rennen) || ganze < 3) return;
+  }
   nachbesprechungLaeuft = true;
   phaseSetzen("nachbesprechung");
   if (automatisch) {
@@ -1457,7 +1486,8 @@ let chat: Chat | null = null;
 let sprachfrageZeit = 0;
 function chatEinrichten() {
   chat = new Chat($("cListe"), {
-    lage: () => kiLage(chatLage()),
+    // nur die zur Frage passenden Messwerte (in der Nachbesprechung alles – da geht es um die ganze Sitzung)
+    lage: (frage) => kiLage(frage && phase !== "nachbesprechung" ? lageFuer(frage, chatLage()) : chatLage()),
     angemeldet: () => angemeldet() && !ausWiedergabe, // Wiedergabe: ohne KI-Kosten
     art: () => persoenlichkeit?.art ?? "kumpel",
     name: () => persoenlichkeit?.name ?? "Renningenieur",

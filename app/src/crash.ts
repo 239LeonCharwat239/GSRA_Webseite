@@ -6,6 +6,7 @@
 // Danach fragt der Renningenieur mit einem fertigen Satz (ohne KI-Kosten) „Alles okay?“, und die KI bekommt den Einschlag
 // zusammen mit Fleischball-Flagge und Motor-Warnungen mit, wenn man nach Schaden fragt.
 import type { Probe } from "./typen.ts";
+import { CRASH_VARIANTEN, waehle } from "./abwechslung.ts";
 
 const G = 9.81;
 const SPITZE_G = 4.5; // so stark muss die Spitze sein …
@@ -177,7 +178,9 @@ export const CRASH_SAETZE: Record<string, string> = {
   lt: "Ar viskas gerai? Tai buvo stiprus smūgis. Jei automobilis traukia ar elgiasi keistai, užsuk į boksus.",
   mt: "Kollox sew? Dik kienet daqqa qawwija. Jekk il-karozza tiġbed jew tħossha stramba, idħol fil-pits.",
 };
-export const crashSatz = (sprache: string) => CRASH_SAETZE[sprache] ?? CRASH_SAETZE.de;
+/** Deutsch und Englisch mit mehreren Fassungen (abwechslung.ts), die übrigen Sprachen mit ihrem Satz */
+export const crashSatz = (sprache: string) =>
+  sprache === "de" || sprache === "en" ? waehle(`crash-${sprache}`, CRASH_VARIANTEN[sprache]) : CRASH_SAETZE[sprache] ?? CRASH_SAETZE.de;
 
 // ---------------------------------------------------------------- Schaden aus dem Fahrverhalten (Fund 28./29.11.)
 // iRacing gibt Apps während der Fahrt keinen Schadenswert (auch Crew Chief & Co. bekommen keinen) – die Reparaturzeit
