@@ -118,6 +118,8 @@ let referenzen: Referenz[] = [];
 let referenzFuer = "";
 const geteilt = new Set<string>();
 const geteilteRunden = new WeakMap<object, string>(); // eigene Runden, die geteilt wurden (Knopf zeigt „zurücknehmen“)
+/** Von selbst erst ab so vielen ganzen Runden (Wunsch 29.11.: bei 3 Runden streuen die Werte noch zu stark) */
+const NACHBESPRECHUNG_AB_RUNDEN = 5;
 const nachbesprechungModus = (): "rennen" | "immer" | "nie" => {
   try { const w = localStorage.getItem("gsra-nachbesprechung"); return w === "immer" || w === "nie" ? w : "rennen"; } catch { return "rennen"; }
 };
@@ -1097,12 +1099,12 @@ async function nachbesprechung(automatisch: boolean) {
     return;
   }
   if (nachbesprechungLaeuft || (automatisch && phase === "nachbesprechung")) return;
-  // Von selbst nur, wenn gewünscht (Wunsch 29.11.: im Training nicht nach jeder kurzen Sitzung – kostet KI) und ab 3 Runden
+  // Von selbst nur, wenn gewünscht (Wunsch 29.11.: im Training nicht nach jeder kurzen Sitzung – kostet KI) und ab 5 ganzen Runden
   if (automatisch) {
     const modus = nachbesprechungModus();
     const rennen = istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null));
     const ganze = zaehler.runden.filter((r) => r.punkte.length > 10 && !r.inBox).length;
-    if (modus === "nie" || (modus === "rennen" && !rennen) || ganze < 3) return;
+    if (modus === "nie" || (modus === "rennen" && !rennen) || ganze < NACHBESPRECHUNG_AB_RUNDEN) return;
   }
   nachbesprechungLaeuft = true;
   phaseSetzen("nachbesprechung");
