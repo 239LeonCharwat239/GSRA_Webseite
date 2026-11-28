@@ -40,6 +40,18 @@ export class CrashWaechter {
     this.letzter = null;
   }
 
+  /** Einschlag, den iRacing selbst meldet (Vorfall „Kollision mit Wand/Auto“) – falls die Messung ihn nicht sah */
+  melden(zeit: number, vorfaelle: number): Einschlag | null {
+    if (this.letzter && zeit >= this.letzter.zeit && zeit - this.letzter.zeit < RUHE_S) {
+      this.letzter.vorfaelle = Math.max(this.letzter.vorfaelle, vorfaelle);
+      return null;
+    }
+    const tempo = Math.max(0, ...this.verlauf.map((x) => x.tempo));
+    const g = Math.max(0, ...this.verlauf.map((x) => x.g ?? 0));
+    this.letzter = { zeit, g: Math.round(g * 10) / 10, tempoVorherKmh: Math.round(tempo), vorfaelle };
+    return this.letzter;
+  }
+
   /** Neuer Messpunkt; gibt den Einschlag zurück, sobald einer erkannt ist (einmal je Ereignis) */
   aufnehmen(p: Probe): Einschlag | null {
     const zeit = p.zeit;
@@ -106,10 +118,12 @@ export function schadenBild(p: Probe | null, einschlag: Einschlag | null, jetzt:
   const einschlagText = einschlag && vor != null && vor <= 20 * 60
     ? { vor_s: vor, staerke_g: einschlag.g, tempo_vorher_kmh: einschlag.tempoVorherKmh, vorfallpunkte_dazu: einschlag.vorfaelle }
     : null;
-  const spuerbar = aus && (aus.lenkungSchiefGrad != null || aus.topspeedJetztKmh != null)
+  const hoehe = fahrhoeheText(aus?.fahrhoeheMm);
+  const spuerbar = aus && (aus.lenkungSchiefGrad != null || aus.topspeedJetztKmh != null || hoehe)
     ? {
         ...(aus.lenkungSchiefGrad != null ? { lenkrad_auf_geraden_schief_grad: aus.lenkungSchiefGrad } : {}),
         ...(aus.topspeedJetztKmh != null ? { topspeed_vorher_kmh: aus.topspeedVorherKmh, topspeed_jetzt_kmh: aus.topspeedJetztKmh } : {}),
+        ...(hoehe ? { fahrhoehe_anders_mm: hoehe } : {}),
       }
     : null;
   const laeuft = aus?.messung && (!aus.messung.lenkung || !aus.messung.topspeed)
@@ -165,24 +179,33 @@ export const CRASH_SAETZE: Record<string, string> = {
 };
 export const crashSatz = (sprache: string) => CRASH_SAETZE[sprache] ?? CRASH_SAETZE.de;
 
-// ---------------------------------------------------------------- Schaden aus dem Fahrverhalten (Fund 28.11.)
-// iRacing meldet die Reparaturzeit (PitRepairLeft) meist erst in der Box – „womöglich Schaden, aber ich sehe nichts“.
-// Was man im Fahren SIEHT: Nach einem Einschlag steht das Lenkrad auf Geraden schief (Spur/Aufhängung verbogen) und
-// der Topspeed fällt (Aero, Motor). Beides misst die App selbst und vergleicht mit der Zeit vor dem Einschlag.
+// ---------------------------------------------------------------- Schaden aus dem Fahrverhalten (Fund 28./29.11.)
+// iRacing gibt Apps während der Fahrt keinen Schadenswert (auch Crew Chief & Co. bekommen keinen) – die Reparaturzeit
+// (PitRepairLeft) meist erst in der Box. Was man im Fahren MESSEN kann: Nach einem Einschlag steht das Lenkrad auf
+// Geraden schief (Spur/Aufhängung verbogen), die Fahrhöhe einer Ecke ändert sich (Rad/Aufhängung/Reifen) und der
+// Topspeed fällt (Aero, Motor). Das misst die App selbst und vergleicht mit der Zeit vor dem Einschlag.
 
 const GERADE_TEMPO = 27; // m/s (~100 km/h)
 const GERADE_QUER = 1.5; // m/s² – kaum Querkraft
 const LENK_FENSTER = 900; // Messpunkte (~15 s Geradeaus-Fahrt bei 60 Hz)
+const ECKEN_NAMEN = { de: ["vorne links", "vorne rechts", "hinten links", "hinten rechts"], en: ["front left", "front right", "rear left", "rear right"] };
 
 export type Auswirkung = {
   lenkungSchiefGrad: number | null; topspeedVorherKmh: number | null; topspeedJetztKmh: number | null; ausfluege: number;
+  /** Fahrhöhe nach dem Einschlag gegenüber vorher in mm je Ecke (VL, VR, HL, HR); null = unauffällig oder keine Daten */
+  fahrhoeheMm?: Array<number | null> | null;
   /** nach einem Einschlag: was schon gemessen ist (null = kein Einschlag) */
   messung: { lenkung: boolean; topspeed: boolean } | null;
 };
 
+type Summe = { s: number; n: number };
+const leer4 = (): Summe[] => [0, 0, 0, 0].map(() => ({ s: 0, n: 0 }));
+
 export class Fahrverhalten {
   private vorCrash: number[] = []; // Lenkwinkel geradeaus vor dem Einschlag (rad)
   private nachCrash: number[] = [];
+  private hoeheVor = leer4(); // Fahrhöhe je Ecke auf Geraden (Meter, Summe und Anzahl)
+  private hoeheNach = leer4();
   private topVorher = 0; // höchstes Tempo vor dem Einschlag (m/s)
   private topRunde = 0; // höchstes Tempo seit dem Einschlag in der aktuellen Runde
   private topLetzte: number | null = null; // höchstes Tempo der letzten ganzen Runde nach dem Einschlag
@@ -195,6 +218,8 @@ export class Fahrverhalten {
   zuruecksetzen() {
     this.vorCrash = [];
     this.nachCrash = [];
+    this.hoeheVor = leer4();
+    this.hoeheNach = leer4();
     this.topVorher = 0;
     this.topRunde = 0;
     this.topLetzte = null;
@@ -209,6 +234,7 @@ export class Fahrverhalten {
   einschlag() {
     this.crash = true;
     this.nachCrash = [];
+    this.hoeheNach = leer4();
     this.topRunde = 0;
     this.topLetzte = null;
   }
@@ -232,6 +258,11 @@ export class Fahrverhalten {
     const geradeaus = v > GERADE_TEMPO && p.querBeschl != null && Math.abs(p.querBeschl) < GERADE_QUER
       && (p.gas ?? 0) > 0.8 && (p.bremse ?? 0) < 0.05 && p.lenkung != null && Math.abs(p.lenkung) < 0.5;
     if (!geradeaus) return;
+    (p.fahrhoehe ?? []).forEach((h, i) => {
+      if (h == null || i > 3) return;
+      const z = (this.crash ? this.hoeheNach : this.hoeheVor)[i];
+      if (z.n < 5000) { z.s += h; z.n++; }
+    });
     const ziel = this.crash ? this.nachCrash : this.vorCrash;
     ziel.push(p.lenkung as number);
     if (ziel.length > LENK_FENSTER) ziel.shift();
@@ -249,17 +280,46 @@ export class Fahrverhalten {
     const vorher = this.topVorher > 0 ? Math.round(this.topVorher * 3.6) : null;
     const jetzt = this.topLetzte != null ? Math.round(this.topLetzte * 3.6) : null;
     const verlust = vorher != null && jetzt != null && vorher - jetzt >= 4;
+    // Fahrhöhe: mindestens 8 mm Unterschied an einer Ecke (je 120 Messpunkte vorher und nachher)
+    const hoehen = this.crash
+      ? this.hoeheVor.map((a, i) => {
+          const b = this.hoeheNach[i];
+          if (a.n < 120 || b.n < 120) return null;
+          const mm = Math.round((b.s / b.n - a.s / a.n) * 1000);
+          return Math.abs(mm) >= 8 ? mm : null;
+        })
+      : null;
     return {
       lenkungSchiefGrad: schief, topspeedVorherKmh: verlust ? vorher : null, topspeedJetztKmh: verlust ? jetzt : null, ausfluege: this.ausfluege,
+      fahrhoeheMm: hoehen && hoehen.some((x) => x != null) ? hoehen : null,
       messung: this.crash ? { lenkung: this.nachCrash.length >= 120, topspeed: this.topLetzte != null } : null,
     };
   }
+}
+
+/** Fahrhöhen-Abweichung für die KI: { vorne_links: -14, … } */
+export function fahrhoeheText(mm: Array<number | null> | null | undefined): Record<string, number> | null {
+  if (!mm) return null;
+  const namen = ["vorne_links", "vorne_rechts", "hinten_links", "hinten_rechts"];
+  const r: Record<string, number> = {};
+  mm.forEach((x, i) => { if (x != null) r[namen[i]] = x; });
+  return Object.keys(r).length ? r : null;
 }
 
 /** Nach einem Einschlag das Messergebnis von selbst ansagen (wie der Crew Chief in iRacing: „aero damage is slowing
  *  you“) – jedes Ergebnis einmal; gesagt merkt sich, was schon angesagt ist. Deutsch oder Englisch. */
 export function schadenMeldung(a: Auswirkung, gesagt: Set<string>, en: boolean): string | null {
   if (!a.messung) return null;
+  const hoehe = a.fahrhoeheMm;
+  if (hoehe && !gesagt.has("hoehe")) {
+    gesagt.add("hoehe");
+    let i = 0;
+    hoehe.forEach((x, j) => { if (x != null && (hoehe[i] == null || Math.abs(x) > Math.abs(hoehe[i] as number))) i = j; });
+    const mm = hoehe[i] as number;
+    const ecke = (en ? ECKEN_NAMEN.en : ECKEN_NAMEN.de)[i];
+    return en ? `Damage check: ride height ${ecke} is ${Math.abs(mm)} mm ${mm < 0 ? "lower" : "higher"} than before – suspension or tyre damage. I would box.`
+      : `Schaden-Check: Die Fahrhöhe ${ecke} ist ${Math.abs(mm)} Millimeter ${mm < 0 ? "tiefer" : "höher"} als vorher – Aufhängung oder Reifen sind beschädigt. Ich würde reinkommen.`;
+  }
   if (a.lenkungSchiefGrad != null && !gesagt.has("lenkung")) {
     gesagt.add("lenkung");
     const g = String(a.lenkungSchiefGrad).replace(".", en ? "." : ",");
@@ -269,13 +329,46 @@ export function schadenMeldung(a: Auswirkung, gesagt: Set<string>, en: boolean):
   if (a.topspeedJetztKmh != null && a.topspeedVorherKmh != null && !gesagt.has("topspeed")) {
     gesagt.add("topspeed");
     const d = a.topspeedVorherKmh - a.topspeedJetztKmh;
-    return en ? `Damage check: you've lost about ${d} km/h of top speed (${a.topspeedJetztKmh} instead of ${a.topspeedVorherKmh}) – probably aero or engine damage.`
+    return en ? `Damage check: you have lost about ${d} km/h of top speed (${a.topspeedJetztKmh} instead of ${a.topspeedVorherKmh}) – probably aero or engine damage.`
       : `Schaden-Check: Dir fehlen etwa ${d} km/h Topspeed (${a.topspeedJetztKmh} statt ${a.topspeedVorherKmh}) – wahrscheinlich Aero- oder Motorschaden.`;
   }
-  if (a.messung.lenkung && a.messung.topspeed && a.lenkungSchiefGrad == null && a.topspeedJetztKmh == null && !gesagt.has("ok")) {
+  if (a.messung.lenkung && a.messung.topspeed && a.lenkungSchiefGrad == null && a.topspeedJetztKmh == null && !hoehe && !gesagt.has("ok")) {
     gesagt.add("ok");
     return en ? "Good news: after the hit I can't measure anything wrong with the car – steering straight, top speed as before."
       : "Gute Nachricht: Nach dem Einschlag messe ich am Auto nichts Auffälliges – Lenkung gerade, Topspeed wie vorher.";
   }
   return null;
+}
+
+// ---------------------------------------------------------------- X je Vorfall (Fund 29.11.: X stimmten nicht)
+// iRacing meldet jeden Vorfall in „PlayerIncidents“: unteres Byte die Art, oberes Byte die X-Stufe. Die App zählt
+// mit – als weitere Quelle neben den Zählern, die iRacing nicht in jeder Sitzungsart füllt.
+export type Vorfall = { art: number; x: number; text: string };
+const VORFALL_ART: Record<number, string> = { 1: "Kontrolle verloren", 2: "neben der Strecke", 4: "Kontakt mit der Wand", 5: "Einschlag in die Wand", 7: "Kontakt mit einem Auto", 8: "Kollision mit einem Auto" };
+const X_STUFE: Record<number, number> = { 1: 0, 2: 1, 3: 2, 4: 4 };
+
+export class VorfallZaehler {
+  private vorher = 0;
+  summe = 0;
+  liste: Vorfall[] = [];
+
+  zuruecksetzen() {
+    this.vorher = 0;
+    this.summe = 0;
+    this.liste = [];
+  }
+
+  /** neuer Wert von PlayerIncidents; gibt den Vorfall zurück, wenn ein neuer gemeldet wurde */
+  aufnehmen(log: number | null | undefined): Vorfall | null {
+    if (log == null || !Number.isFinite(log) || log === this.vorher) return null;
+    this.vorher = log;
+    const art = log & 0xff, stufe = (log >> 8) & 0xff;
+    // „läuft noch“ (3, 6) und leere Meldungen nicht doppelt zählen
+    if (!art || art === 3 || art === 6 || !(stufe in X_STUFE)) return null;
+    const v = { art, x: X_STUFE[stufe], text: VORFALL_ART[art] ?? "Vorfall" };
+    this.summe += v.x;
+    this.liste.push(v);
+    if (this.liste.length > 50) this.liste.shift();
+    return v;
+  }
 }

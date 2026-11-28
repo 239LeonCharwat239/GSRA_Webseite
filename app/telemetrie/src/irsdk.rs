@@ -241,6 +241,17 @@ pub fn variablen_lesen(b: &[u8], anzahl: usize, zeilen_laenge: usize) -> Result<
     Ok(liste)
 }
 
+/// Beschreibung und Einheit jeder Variablen (für die vollständige Liste „Alle Werte aus iRacing“, Wunsch 29.11.)
+pub fn variablen_texte(b: &[u8], anzahl: usize) -> Vec<(String, String, String)> {
+    (0..anzahl.min(MAX_VARIABLEN))
+        .filter_map(|i| {
+            let v = b.get(i * VARIABLE_LAENGE..(i + 1) * VARIABLE_LAENGE)?;
+            let name = feld_text(&v[16..48]);
+            (!name.is_empty()).then(|| (name, feld_text(&v[48..112]), feld_text(&v[112..144])))
+        })
+        .collect()
+}
+
 /// Wert einer Variablen (erstes Element) als Zahl; `None`, wenn nicht lesbar oder nicht endlich
 pub fn wert(zeile: &[u8], v: &Variable) -> Option<f64> {
     let s = zeile.get(v.offset..v.offset.checked_add(v.typ.groesse())?)?;
@@ -300,7 +311,7 @@ pub struct Feld {
 }
 
 /// Die Werte, die die App braucht (Namen wie im iRacing-SDK)
-const NAMEN: [&str; 33] = [
+const NAMEN: [&str; 39] = [
     "SessionTime",
     "Lap",
     "LapDistPct",
@@ -341,6 +352,13 @@ const NAMEN: [&str; 33] = [
     "FastRepairAvailable",
     "SessionTimeRemain",
     "SessionLapsRemainEx",
+    // Fund 29.11. (offizielles Rennen): X je Vorfall mit Art, Rennende (karierte Flagge), Fahrhöhen für Schäden
+    "PlayerIncidents",
+    "SessionState",
+    "LFrideHeight",
+    "RFrideHeight",
+    "LRrideHeight",
+    "RRrideHeight",
 ];
 
 /// Zuordnung Name → Variable (fehlende Werte bleiben leer)
@@ -425,6 +443,9 @@ impl Karte {
             fast_repair_frei: z(30).filter(|x| x.is_finite() && (0.0..100.0).contains(x)).map(|x| x as i32),
             rest_zeit: z(31).filter(|x| x.is_finite() && (0.0..604_000.0).contains(x)),
             rest_runden: z(32).filter(|x| x.is_finite() && (0.0..32_000.0).contains(x)).map(|x| x as i32),
+            vorfall_log: z(33).filter(|x| x.is_finite() && *x >= 0.0).map(|x| (x as i64 as u32) & 0xffff),
+            sitzung_status: z(34).map(|x| x as i32).filter(|x| (0..=7).contains(x)),
+            fahrhoehe: (35..39).map(|i| z(i).filter(|x| x.is_finite() && x.abs() < 2.0)).collect(),
         }
     }
 }
@@ -479,6 +500,12 @@ pub struct Probe {
     pub rest_zeit: Option<f64>,
     /// Restrunden der Sitzung (SessionLapsRemainEx; fehlt bei unbegrenzt)
     pub rest_runden: Option<i32>,
+    /// letzter Vorfall (PlayerIncidents): unteres Byte Art (2 neben der Strecke, 4/5 Wand, 7/8 Auto …), oberes Byte X
+    pub vorfall_log: Option<u32>,
+    /// Zustand der Sitzung (SessionState): 4 Rennen läuft, 5 karierte Flagge, 6 Auslaufrunde
+    pub sitzung_status: Option<i32>,
+    /// Fahrhöhe je Ecke in Metern (VL, VR, HL, HR) – fehlt, wenn das Auto sie nicht liefert
+    pub fahrhoehe: Vec<Option<f64>>,
 }
 
 /// Strecke und Fahrzeug aus der Sitzungsinfo (nur, was die App anzeigt)
@@ -509,6 +536,10 @@ pub struct FahrerInfo {
     pub lizenz: String,
     /// Vorfallpunkte („X“) in dieser Sitzung (CurDriverIncidentCount); fehlt, wenn iRacing sie nicht zeigt
     pub vorfaelle: Option<i32>,
+    /// Fahrzeugklasse (CarClassID) – iRating wird je Klasse gewertet
+    pub klasse: Option<i32>,
+    /// X laut Ergebnisliste der laufenden Sitzung (ResultsPositions › Incidents) – zweite Quelle
+    pub vorfaelle_ergebnis: Option<i32>,
 }
 
 /// Fahrerliste aus dem Block „Drivers:“ (je Eintrag „- CarIdx: …“, „UserName: …“, „CarNumber: …“)
@@ -542,6 +573,8 @@ fn fahrer_lesen(yaml: &str) -> Vec<FahrerInfo> {
             f.lizenz = sauber(w).map(|s| s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == ' ' || *c == '.').take(12).collect()).unwrap_or_default();
         } else if let Some(w) = t.strip_prefix("CurDriverIncidentCount:") {
             f.vorfaelle = w.trim().parse::<i32>().ok().filter(|x| (0..1000).contains(x));
+        } else if let Some(w) = t.strip_prefix("CarClassID:") {
+            f.klasse = w.trim().parse::<i32>().ok().filter(|x| (0..100_000).contains(x));
         } else if t.starts_with("CarIsPaceCar: 1") || t.starts_with("IsSpectator: 1") {
             *aus = true;
         } else if !t.is_empty() && !z.starts_with(' ') {
@@ -550,6 +583,39 @@ fn fahrer_lesen(yaml: &str) -> Vec<FahrerInfo> {
         }
     }
     abschliessen(aktuell.take(), &mut liste);
+    liste
+}
+
+/// X je Auto aus der Ergebnisliste der laufenden Sitzung („SessionInfo › Sessions › ResultsPositions“)
+fn ergebnis_vorfaelle(yaml: &str) -> Vec<(i32, i32)> {
+    let aktuell = yaml_wert(yaml.lines(), "CurrentSessionNum").and_then(|w| w.trim().parse::<i32>().ok());
+    let Some(aktuell) = aktuell else { return Vec::new() };
+    let mut liste = Vec::new();
+    let (mut in_sitzung, mut idx) = (false, None::<i32>);
+    for z in yaml.lines() {
+        let t = z.trim_start();
+        if let Some(w) = t.strip_prefix("- SessionNum:") {
+            in_sitzung = w.trim().parse::<i32>().ok() == Some(aktuell);
+            continue;
+        }
+        if !z.starts_with(' ') && !t.is_empty() {
+            in_sitzung = false; // nächster Hauptabschnitt
+        }
+        if !in_sitzung {
+            continue;
+        }
+        if t.starts_with("- Position:") {
+            idx = None;
+        } else if let Some(w) = t.strip_prefix("CarIdx:") {
+            idx = w.trim().parse::<i32>().ok().filter(|i| (0..MAX_AUTOS as i32).contains(i));
+        } else if let Some(w) = t.strip_prefix("Incidents:") {
+            if let (Some(i), Ok(x)) = (idx, w.trim().parse::<i32>()) {
+                if (0..1000).contains(&x) && liste.len() < MAX_AUTOS {
+                    liste.push((i, x));
+                }
+            }
+        }
+    }
     liste
 }
 
@@ -633,7 +699,12 @@ pub fn sitzung_lesen(yaml: &str) -> Sitzung {
     let tank_l = zahl_vor("DriverCarFuelMaxLtr")
         .map(|l| l * zahl_vor("DriverCarMaxFuelPct").filter(|p| *p > 0.0 && *p <= 1.0).unwrap_or(1.0))
         .filter(|l| l.is_finite() && *l > 1.0 && *l < 1000.0);
-    Sitzung { strecke, streckenlaenge_m, fahrzeug, sitzungsart, fahrer: fahrer_lesen(yaml), tank_l }
+    let mut fahrer = fahrer_lesen(yaml);
+    let ergebnis = ergebnis_vorfaelle(yaml);
+    for f in &mut fahrer {
+        f.vorfaelle_ergebnis = ergebnis.iter().find(|(i, _)| *i == f.idx).map(|(_, x)| *x);
+    }
+    Sitzung { strecke, streckenlaenge_m, fahrzeug, sitzungsart, fahrer, tank_l }
 }
 
 #[cfg(test)]
@@ -680,6 +751,8 @@ pub mod testdaten {
                 ("EngineWarnings", Typ::Ganzzahl),
                 ("PlayerCarDriverIncidentCount", Typ::Ganzzahl),
                 ("PlayerCarTeamIncidentCount", Typ::Ganzzahl),
+                ("PlayerIncidents", Typ::Bitfeld),
+                ("SessionState", Typ::Ganzzahl),
             ] {
                 vars.push((n.to_string(), t, o));
                 o += t.groesse();
@@ -755,11 +828,11 @@ mod tests {
         let b = bau.bauen(1, &[("Speed", 50.0)]);
         let k = kopf_lesen(&b).unwrap();
         assert!(k.verbunden());
-        assert_eq!(k.anzahl_variablen, 26);
+        assert_eq!(k.anzahl_variablen, 28);
         assert_eq!(k.neueste_zeile(), 1);
         k.pruefen(b.len()).unwrap();
-        let vars = variablen_lesen(&b[VAR_START..], 26, bau.zeilen_laenge).unwrap();
-        assert_eq!(vars.len(), 26);
+        let vars = variablen_lesen(&b[VAR_START..], 28, bau.zeilen_laenge).unwrap();
+        assert_eq!(vars.len(), 28);
         assert_eq!(vars[0].name, "SessionTime");
         assert_eq!(vars[0].typ, Typ::Doppelt);
     }
@@ -781,9 +854,9 @@ mod tests {
             ("CarLeftRight", 2.0),
         ]);
         let k = kopf_lesen(&b).unwrap();
-        let vars = variablen_lesen(&b[VAR_START..], 26, bau.zeilen_laenge).unwrap();
+        let vars = variablen_lesen(&b[VAR_START..], 28, bau.zeilen_laenge).unwrap();
         let karte = Karte::aus(&vars);
-        assert_eq!(karte.vorhanden(), 26);
+        assert_eq!(karte.vorhanden(), 28);
         let i = k.neueste_zeile();
         let o = k.puffer[i].offset as usize;
         let p = karte.probe(&b[o..o + bau.zeilen_laenge], k.puffer[i].tick);
@@ -813,7 +886,7 @@ mod tests {
             ("EngineWarnings", 1.0 + 4.0 + 16.0),
         ]);
         let k = kopf_lesen(&b).unwrap();
-        let vars = variablen_lesen(&b[VAR_START..], 26, bau.zeilen_laenge).unwrap();
+        let vars = variablen_lesen(&b[VAR_START..], 28, bau.zeilen_laenge).unwrap();
         let karte = Karte::aus(&vars);
         let o = k.puffer[0].offset as usize;
         let p = karte.probe(&b[o..o + bau.zeilen_laenge], 1);
@@ -824,6 +897,13 @@ mod tests {
         let b2 = bau.bauen(0, &[("PlayerCarMyIncidentCount", 0.0), ("PlayerCarDriverIncidentCount", 6.0), ("PlayerCarTeamIncidentCount", 2.0)]);
         let o2 = kopf_lesen(&b2).unwrap().puffer[0].offset as usize;
         assert_eq!(karte.probe(&b2[o2..o2 + bau.zeilen_laenge], 1).vorfaelle, Some(6));
+        // letzter Vorfall: Kontakt mit Auto (8), 4 X (0x0400); Rennende (5 = karierte Flagge)
+        let b3 = bau.bauen(0, &[("PlayerIncidents", (0x0400 | 0x0008) as f64), ("SessionState", 5.0)]);
+        let o3 = kopf_lesen(&b3).unwrap().puffer[0].offset as usize;
+        let p3 = karte.probe(&b3[o3..o3 + bau.zeilen_laenge], 1);
+        assert_eq!(p3.vorfall_log, Some(0x0408));
+        assert_eq!(p3.sitzung_status, Some(5));
+        assert_eq!(p3.fahrhoehe, vec![None, None, None, None], "nicht geliefert = leer");
         assert_eq!(p.lage, Some(0), "neben der Strecke");
         assert_eq!(p.flaggen.map(|f| f & 0x0010_0000 != 0), Some(true), "Fleischball");
         assert_eq!(p.motor_warnung, Some(21));
@@ -832,7 +912,7 @@ mod tests {
     #[test]
     fn spotter_nur_bekannte_werte() {
         let bau = Bau::standard();
-        let vars = variablen_lesen(&bau.bauen(0, &[])[VAR_START..], 26, bau.zeilen_laenge).unwrap();
+        let vars = variablen_lesen(&bau.bauen(0, &[])[VAR_START..], 28, bau.zeilen_laenge).unwrap();
         let karte = Karte::aus(&vars);
         for (roh, erwartet) in [(0.0, Some(0)), (1.0, Some(1)), (6.0, Some(6)), (7.0, None), (-3.0, None), (99999.0, None)] {
             let b = bau.bauen(0, &[("CarLeftRight", roh)]);
@@ -861,7 +941,7 @@ mod tests {
     fn unendliche_und_nan_werte_werden_verworfen() {
         let bau = Bau::standard();
         let b = bau.bauen(0, &[("Speed", f64::NAN), ("SessionTime", f64::INFINITY)]);
-        let vars = variablen_lesen(&b[VAR_START..], 26, bau.zeilen_laenge).unwrap();
+        let vars = variablen_lesen(&b[VAR_START..], 28, bau.zeilen_laenge).unwrap();
         let k = kopf_lesen(&b).unwrap();
         let o = k.puffer[0].offset as usize;
         let p = Karte::aus(&vars).probe(&b[o..o + bau.zeilen_laenge], 1);
@@ -919,6 +999,11 @@ mod tests {
     fn sitzungsinfo_strecke_fahrzeug_art() {
         let yaml = "---\nWeekendInfo:\n TrackName: spa\n TrackDisplayName: Circuit de Spa-Francorchamps\n TrackLength: 6.93 km\nSessionInfo:\n CurrentSessionNum: 1\n Sessions:\n - SessionNum: 0\n   SessionType: Practice\n - SessionNum: 1\n   SessionType: Race\nDriverInfo:\n DriverCarIdx: 2\n Drivers:\n - CarIdx: 0\n   CarScreenName: Pace Car\n - CarIdx: 2\n   CarScreenName: \"Porsche 911 GT3 R\"\n";
         let s = sitzung_lesen(yaml);
+        // X aus der Ergebnisliste der laufenden Sitzung (nur SessionNum = CurrentSessionNum)
+        let erg = "SessionInfo:\n CurrentSessionNum: 1\n Sessions:\n - SessionNum: 0\n   ResultsPositions:\n   - Position: 1\n     CarIdx: 2\n     Incidents: 9\n - SessionNum: 1\n   ResultsPositions:\n   - Position: 1\n     CarIdx: 2\n     Incidents: 4\n   - Position: 2\n     CarIdx: 5\n     Incidents: 0\nDriverInfo:\n Drivers:\n - CarIdx: 2\n   UserName: Ich\n   CarClassID: 77\n";
+        assert_eq!(ergebnis_vorfaelle(erg), vec![(2, 4), (5, 0)]);
+        let se = sitzung_lesen(erg);
+        assert_eq!((se.fahrer[0].vorfaelle_ergebnis, se.fahrer[0].klasse), (Some(4), Some(77)));
         assert_eq!(sitzung_lesen("DriverCarFuelMaxLtr: 120.000 l\nDriverCarMaxFuelPct: 0.500 %\n").tank_l, Some(60.0));
         assert_eq!(sitzung_lesen("DriverCarFuelMaxLtr: 0.5 l\n").tank_l, None);
         assert_eq!(s.strecke.as_deref(), Some("Circuit de Spa-Francorchamps"));
@@ -980,7 +1065,7 @@ mod tests {
         let yaml = "DriverInfo:\n DriverCarIdx: 1\n Drivers:\n - CarIdx: 0\n   UserName: Pace Car\n   CarNumber: \"0\"\n   CarIsPaceCar: 1\n - CarIdx: 1\n   UserName: Anna Beispiel\n   CarNumber: \"27\"\n   CarScreenName: BMW M4 GT3\n   IRating: 2345\n   LicString: A 4.99\n   CurDriverIncidentCount: 3\n   CarIsPaceCar: 0\n   IsSpectator: 0\n - CarIdx: 2\n   UserName: <script>alert(1)</script>\u{0007}Böse\n   CarNumber: \"7<b>\"\n - CarIdx: 3\n   UserName: Zuschauer Zoe\n   IsSpectator: 1\n - CarIdx: 99\n   UserName: Zu Hoch\nSplitTimeInfo:\n Sectors:\n - CarIdx: 5\n";
         let f = fahrer_lesen(yaml);
         assert_eq!(f.len(), 2, "{f:?}");
-        assert_eq!(f[0], FahrerInfo { idx: 1, name: "Anna Beispiel".into(), nummer: "27".into(), fahrzeug: "BMW M4 GT3".into(), irating: Some(2345), lizenz: "A 4.99".into(), vorfaelle: Some(3) });
+        assert_eq!(f[0], FahrerInfo { idx: 1, name: "Anna Beispiel".into(), nummer: "27".into(), fahrzeug: "BMW M4 GT3".into(), irating: Some(2345), lizenz: "A 4.99".into(), vorfaelle: Some(3), klasse: None, vorfaelle_ergebnis: None });
         assert_eq!(f[1].idx, 2);
         assert!(!f[1].name.contains('\u{7}'));
         assert_eq!(f[1].nummer, "7b");

@@ -54,6 +54,19 @@ pub struct Leser {
     sitzung_stand: Option<i32>,
     zeile: Vec<u8>,
     feld_gewuenscht: bool,
+    // Für „Alle Werte aus iRacing“ (Wunsch 29.11.: wirklich alle Daten sehen): jede Variable mit Text, Sitzungsinfo roh
+    alle_vars: Vec<irsdk::Variable>,
+    alle_texte: Vec<(String, String, String)>,
+    sitzung_roh: String,
+}
+
+/// Eine Variable der Simulation mit aktuellem Wert (bei Feldern je Auto bis zu 64 Werte)
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AlleWert {
+    pub name: String,
+    pub einheit: String,
+    pub beschreibung: String,
+    pub werte: Vec<Option<f64>>,
 }
 
 const VERSUCHE: usize = 3;
@@ -66,6 +79,30 @@ impl Leser {
     /// Beim nächsten gelesenen Messpunkt auch den Stand aller Autos liefern
     pub fn feld_anfordern(&mut self) {
         self.feld_gewuenscht = true;
+    }
+
+    /// Alle Variablen der Simulation mit ihrem Wert aus der zuletzt vollständig gelesenen Zeile
+    pub fn alle_werte(&self) -> Vec<AlleWert> {
+        if self.zeile.is_empty() {
+            return Vec::new();
+        }
+        self.alle_vars
+            .iter()
+            .map(|v| {
+                let (beschreibung, einheit) = self
+                    .alle_texte
+                    .iter()
+                    .find(|(n, _, _)| *n == v.name)
+                    .map(|(_, b, e)| (b.clone(), e.clone()))
+                    .unwrap_or_default();
+                AlleWert { name: v.name.clone(), einheit, beschreibung, werte: irsdk::werte(&self.zeile, v, irsdk::MAX_AUTOS) }
+            })
+            .collect()
+    }
+
+    /// Die Sitzungsinfo der Simulation als Text (YAML) – Strecke, Wetter, alle Fahrer, Ergebnisse, Setup …
+    pub fn sitzung_roh(&self) -> &str {
+        &self.sitzung_roh
     }
 
     /// Vergisst alles (z. B. nach einem Neustart der Simulation)
@@ -100,6 +137,8 @@ impl Leser {
             }
             let vars = irsdk::variablen_lesen(&b, n, kopf.zeilen_laenge as usize)?;
             self.karte = Some(Karte::aus(&vars));
+            self.alle_texte = irsdk::variablen_texte(&b, n);
+            self.alle_vars = vars;
             self.schluessel = schluessel;
             self.sitzung_stand = None;
             self.letzter_tick = None;
@@ -109,7 +148,9 @@ impl Leser {
         if kopf.sitzung_laenge > 0 && self.sitzung_stand != Some(kopf.sitzung_stand) {
             let mut b = vec![0u8; kopf.sitzung_laenge as usize];
             if s.kopieren(kopf.sitzung_offset as usize, &mut b) {
-                lesung.sitzung = Some(irsdk::sitzung_lesen(&irsdk::latin1(&b)));
+                let text = irsdk::latin1(&b);
+                lesung.sitzung = Some(irsdk::sitzung_lesen(&text));
+                self.sitzung_roh = text.chars().take(2_000_000).collect();
                 self.sitzung_stand = Some(kopf.sitzung_stand);
             }
         }
@@ -171,6 +212,11 @@ mod tests {
         // zweiter Aufruf: gleicher Tick, gleiche Sitzungsinfo → nichts
         let r2 = l.lesen(&b).unwrap();
         assert!(r2.verbunden && r2.probe.is_none() && r2.sitzung.is_none());
+        // alle Werte: jede Variable mit Wert, Sitzungsinfo als Text
+        let alle = l.alle_werte();
+        assert_eq!(alle.len(), 28);
+        assert_eq!(alle.iter().find(|w| w.name == "Speed").map(|w| w.werte.clone()), Some(vec![Some(80.0)]));
+        assert!(l.sitzung_roh().contains("Monza"));
     }
 
     #[test]

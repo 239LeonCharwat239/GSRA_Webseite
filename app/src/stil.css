@@ -771,3 +771,16 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .roh-liste { display: grid; grid-template-columns: minmax(150px, max-content) 1fr; gap: 4px 14px; margin: 12px 0 0; font-size: 13px; }
 .roh-liste dt { color: var(--leise); }
 .roh-liste dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* Alle Werte aus iRacing (Prüf-Fenster) */
+.alle-werte { margin-top: 12px; }
+.alle-werte summary { cursor: pointer; font-weight: 700; }
+.alle-werte summary small { margin-left: 8px; font-weight: 400; color: var(--leise); }
+.alle-leiste { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.alle-leiste input { flex: 1 1 220px; min-width: 0; }
+.alle-tabelle { max-height: 420px; overflow: auto; border: 1px solid var(--rand); border-radius: 8px; }
+.alle-tabelle table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.alle-tabelle th, .alle-tabelle td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--rand); vertical-align: top; }
+.alle-tabelle th { position: sticky; top: 0; background: var(--flaeche, #11151c); }
+.alle-tabelle td:first-child { font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
+.alle-tabelle td:nth-child(2) { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; max-width: 260px; }

@@ -246,6 +246,15 @@
       <details class="karte roh-werte" id="lRoh">
         <summary>Werte aus iRacing prüfen <small>X, Strecke, Flaggen, Schaden – zum Testen</small></summary>
         <dl class="roh-liste" id="lRohListe"></dl>
+        <details class="alle-werte" id="lAlle">
+          <summary>Alle Werte aus iRacing <small id="lAlleAnzahl">jede Variable, die iRacing gerade liefert</small></summary>
+          <div class="alle-leiste">
+            <input type="search" id="lAlleSuche" placeholder="Suchen, z. B. Incident, Repair, Tire, rideHeight" aria-label="Werte durchsuchen">
+            <button type="button" class="knopf leise" id="lAlleSpeichern" title="Speichert alle Werte und die Sitzungsinfo als Datei in Dokumente/GSRA – zum Auswerten oder Weitergeben. Enthält die Namen der Fahrer deiner Sitzung.">Als Datei speichern</button>
+          </div>
+          <div class="alle-tabelle"><table><thead><tr><th>Name</th><th>Wert</th><th>Einheit</th><th>Bedeutung</th></tr></thead><tbody id="lAlleZeilen"></tbody></table></div>
+          <p class="hinweis" id="lAlleHinweis">Nur in der App mit laufendem iRacing. Alles bleibt auf deinem PC.</p>
+        </details>
       </details>
     </section>
 

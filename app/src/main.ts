@@ -8,7 +8,7 @@ import { DemoQuelle } from "./demo.ts";
 import { Diagramme, verlaufZeichnen, type Plot } from "./diagramm.ts";
 import type { Feld, Probe, Sitzung, Status } from "./typen.ts";
 import { angemeldet, beiKontoWechsel, hinweis, kontoStarten } from "./konto-ansicht.ts";
-import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
+import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
 import { spracheName, spracheVonText } from "./sprachen.ts";
 import { gedaechtnisVerdichten, kiFragen, kiVerfuegbar, merkenSpeichern, persoenlichkeitLaden, type Persoenlichkeit } from "./ki.ts";
@@ -18,12 +18,13 @@ import { Chat, pruefSatz, pruefSaetze } from "./chat.ts";
 import { Spotter, spotterSatz } from "./spotter.ts";
 import { abstandSatz, type Gegner } from "./vorlagen.ts";
 import { Feldrunden, deltaZu, verlustIn, type FeldRunde } from "./feldreferenz.ts";
-import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, type Einschlag } from "./crash.ts";
+import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, VorfallZaehler, type Einschlag } from "./crash.ts";
+import { aenderung, iratingAntwort, iratingFrage, iratingLage } from "./irating.ts";
 import { bilanzSatz, bremsStellen, bremsStellenAusReferenz, Mitfahrer, mitfahrBefehl } from "./mitfahren.ts";
 import { istStrategieFrage, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
 import { referenzAnsicht } from "./referenz-ansicht.ts";
-import { fahrerSatz, NachbarWaechter, StrafenWaechter, strafeAus, strafeSatz, werMitInfo, type Strafe } from "./fahrer-info.ts";
+import { detailAntwort, detailFrage, fahrerSatz, NachbarWaechter, StrafenWaechter, strafeAus, strafeSatz, werMitInfo, type Strafe } from "./fahrer-info.ts";
 import { eigeneRundeTeilen, feldRundeTeilen, referenzenLaden, referenzLoeschen, type Referenz, type SitzungsInfo } from "./referenz.ts";
 import { namenErsetzen } from "./datenschutz.ts";
 import { karteBauen, karteZeichnen, verlustJeAbschnitt, type Karte } from "./strecke.ts";
@@ -174,7 +175,9 @@ let mitfahrenGeplant = false; // „die nächste Runde auf Piepton“: startet a
 function mitfahrVorlage(en: boolean): { stellen: number[]; quelle: string; art: "referenz" | "eigene" } | null {
   const L = laenge();
   if (!L) return null;
-  const eigene = zaehler.beste && zaehler.beste.punkte.length > 10 ? zaehler.beste : null;
+  // deine Bestzeit – oder (Fund 29.11.: im Rennen ist wegen X oft keine Runde „gültig“) die schnellste ganze Runde
+  const ganz = zaehler.runden.filter((r) => r.punkte.length > 10 && !r.inBox && (r.gueltig || /Strecke|Vorfall/.test(r.grund ?? "")));
+  const eigene = zaehler.beste && zaehler.beste.punkte.length > 10 ? zaehler.beste : ganz.reduce<Runde | null>((b, r) => (!b || r.zeit < b.zeit ? r : b), null);
   const ref = referenzen.find((r) => r.bremse);
   if (ref?.bremse && (!eigene || ref.zeit < eigene.zeit)) {
     return { stellen: bremsStellenAusReferenz(ref.bremse, L), quelle: `${en ? "the GSRA reference lap" : "der GSRA-Referenzrunde"} ${zeitText(ref.zeit)}`, art: "referenz" };
@@ -491,6 +494,9 @@ function statusSetzen(s: Status) {
     if (sitzung && (sitzung.strecke !== s.sitzung.strecke || sitzung.fahrzeug !== s.sitzung.fahrzeug || sitzung.sitzungsart !== s.sitzung.sitzungsart)) {
       fahrverhalten.zuruecksetzen();
       strategieWaechter.zuruecksetzen();
+      vorfallZaehler.zuruecksetzen();
+      zielGesagt = false;
+      zielFlaggeGesehen = false;
     }
     sitzung = s.sitzung;
     void referenzenAktualisieren();
@@ -514,6 +520,19 @@ function proben(liste: Probe[]) {
     }
     if (!demo.laeuft) fahrverhalten.aufnehmen(p);
     if (mitfahrer && p.anteil != null && mitfahrer.aufnehmen(p.anteil, p.tempo ?? 0, p.bremse ?? 0)) piepen(funkE);
+    // X je Vorfall aus iRacings Vorfall-Protokoll; Kollision mit Wand/Auto zählt als Einschlag (Schaden-Check startet)
+    const vorfall = demo.laeuft ? null : vorfallZaehler.aufnehmen(p.vorfallLog);
+    if (vorfall && p.zeit != null && (vorfall.art === 5 || vorfall.art === 8 || vorfall.x >= 4)) {
+      const e = crashWaechter.melden(p.zeit, vorfall.x);
+      if (e) {
+        fahrverhalten.einschlag();
+        schadenGesagt.clear();
+        nachEinschlag(e);
+      }
+    }
+    // Zielflagge: karierte Flagge (SessionFlags) oder Sitzung „checkered“ – angesagt wird beim Überfahren der Linie
+    if (!demo.laeuft && (((p.flaggen ?? 0) & 0x0001) !== 0 || (p.sitzungStatus ?? 0) >= 5)) zielFlaggeGesehen = true;
+    if (!demo.laeuft && (p.sitzungStatus ?? 0) === 6 && istRennen(sitzung?.sitzungsart ?? null)) zielflagge(); // Auslaufrunde
     const strafe = demo.laeuft ? null : strafenWaechter.pruefen(p.flaggen);
     if (strafe) chat?.melden(fahrerSatz(ansageSprache(), strafe === "strafe" ? "duStrafe" : strafe === "verwarnung" ? "duVerwarnung" : "duReparatur"), "", true);
     const r = zaehler.aufnehmen(p);
@@ -537,6 +556,7 @@ function proben(liste: Probe[]) {
  *  oder weiterfährt; höchstens einmal pro Minute */
 const crashWaechter = new CrashWaechter();
 const fahrverhalten = new Fahrverhalten(); // Schaden aus dem Fahrverhalten (schiefe Lenkung, Topspeed) und eigene Ausflug-Zählung
+const vorfallZaehler = new VorfallZaehler(); // X je Vorfall aus iRacings Vorfall-Protokoll (PlayerIncidents)
 // Ergebnis der Schadensmessung nach einem Einschlag von selbst ansagen (einmal je Ergebnis, alle 2 s geprüft)
 const schadenGesagt = new Set<string>();
 window.setInterval(() => {
@@ -606,6 +626,7 @@ function rundeFertig(r: Runde) {
     : rundenSatz(code, r, beste, gegner);
   funkMelden(vorlage, { ...rundenLage(r, befund), vor_mir: gegner.vor, hinter_mir: gegner.hinter });
   mitfahrenRunde(r, beste);
+  if (zielFlaggeGesehen && istRennen(sitzung?.sitzungsart ?? null)) zielflagge(); // über die Linie unter Karierter
   // Strategie meldet sich von selbst: Plan, Box-Fenster offen, „diese Runde rein“ (nur im Rennen)
   if (!demo.laeuft && istRennen(sitzung?.sitzungsart ?? null)) {
     const en = ansageSprache() !== "de";
@@ -826,28 +847,54 @@ function phaseSetzen(p: typeof phase) {
   $("cSchnellDanach").hidden = p !== "nachbesprechung";
 }
 
+/** Zielflagge (Fund 29.11.: bei der karierten Flagge kam nichts): sofort ein Satz am Funk mit Plätzen und
+ *  iRating-Schätzung, die Nachbesprechung folgt nach der Auslaufrunde */
+let zielGesagt = false;
+let zielFlaggeGesehen = false;
+function zielSatz(en: boolean): string | null {
+  const start = beobachter.startPlatz;
+  const ende = platzJetzt() ?? beobachter.platz;
+  if (ende == null) return null;
+  const l = iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null);
+  const plus = l.ich?.irating ? aenderung(l.ich.irating, l.klasse.map((x) => x.irating as number), Math.min(ende, l.klasse.length || ende)) : null;
+  const ir = plus != null ? (en ? ` Estimate: about ${plus > 0 ? "+" : ""}${plus} iRating.` : ` Schätzung: etwa ${plus > 0 ? "+" : ""}${plus} iRating.`) : "";
+  const diff = start != null ? start - ende : 0;
+  if (en) {
+    const kern = diff > 0 ? `Chequered flag! Great race – from P${start} up to P${ende}.` : diff < 0 ? `Chequered flag! P${ende} – not everything went right today, that's what the debrief is for.` : `Chequered flag! P${ende}, position held – clean drive home.`;
+    return `${kern}${ir} Debrief is coming up.`;
+  }
+  const kern = diff > 0 ? `Zielflagge! Starkes Rennen – du hast dich von Platz ${start} auf Platz ${ende} vorgearbeitet.`
+    : diff < 0 ? `Zielflagge! Platz ${ende} – heute lief nicht alles rund, aber genau dafür gibt es die Nachbesprechung.`
+    : `Zielflagge! Platz ${ende} gehalten – sauber nach Hause gefahren.`;
+  return `${kern}${ir} Gleich kommt die Nachbesprechung.`;
+}
+function zielflagge() {
+  if (zielGesagt) return;
+  zielGesagt = true;
+  const satz = zielSatz(ansageSprache() !== "de");
+  if (satz) chat?.melden(satz, "nachbesprechung", true);
+  // Nachbesprechung nach der Auslaufrunde (oder spätestens, wenn du die Sitzung verlässt)
+  window.setTimeout(() => void nachbesprechung(true), 25_000);
+}
+
 async function nachbesprechung(automatisch: boolean) {
   const status = $("bKiStatus");
-  if (!zaehler.runden.some((r) => r.gueltig)) {
-    if (!automatisch) status.textContent = "Für eine Nachbesprechung brauche ich mindestens eine gültige Runde.";
+  // mindestens eine vollständige Runde (auch ungültige zählen – im Rennen sind wegen X oft viele ungültig)
+  if (!zaehler.runden.some((r) => r.gueltig || (r.punkte.length > 10 && !r.inBox))) {
+    if (!automatisch) status.textContent = "Für eine Nachbesprechung brauche ich mindestens eine ganze Runde.";
     return;
   }
-  if (nachbesprechungLaeuft) return;
+  if (nachbesprechungLaeuft || (automatisch && phase === "nachbesprechung")) return;
   nachbesprechungLaeuft = true;
   phaseSetzen("nachbesprechung");
   if (automatisch) {
     reiterZeigen("chat");
     hinweis("Sitzung vorbei – dein Renningenieur bespricht sie jetzt mit dir.", "ok");
-    // Von selbst ein kurzer Abschluss am Funk (Wunsch 27.11.: „Starkes Rennen, bis auf Platz 8 vorgearbeitet – gleich
-    // folgt die Nachbesprechung“); Plätze aus der offiziellen Wertung, nur im Rennen
-    const start = beobachter.startPlatz;
-    const ende = beobachter.platz;
-    if (ansageSprache() === "de" && istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null)) && start != null && ende != null) {
-      const diff = start - ende;
-      const satz = diff > 0 ? `Zielflagge! Starkes Rennen – du hast dich von Platz ${start} auf Platz ${ende} vorgearbeitet. Gleich kommt die Nachbesprechung.`
-        : diff < 0 ? `Zielflagge! Platz ${ende} – heute lief nicht alles rund, aber genau dafür gibt es die Nachbesprechung. Die kommt gleich.`
-        : `Zielflagge! Platz ${ende} gehalten – sauber nach Hause gefahren. Gleich kommt die Nachbesprechung.`;
-      chat?.melden(satz, "nachbesprechung");
+    // Abschluss am Funk, falls die Zielflagge nicht schon angesagt wurde (z. B. Training verlassen)
+    if (!zielGesagt && istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null))) {
+      zielGesagt = true;
+      const satz = zielSatz(ansageSprache() !== "de");
+      if (satz) chat?.melden(satz, "nachbesprechung", true);
     }
   }
   const b = berichtErstellen(zaehler.runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
@@ -1085,6 +1132,46 @@ function chatLage(): Record<string, unknown> {
   };
 }
 
+/** Eigene X aus allen Quellen: Telemetrie-Zähler, Fahrerliste, Ergebnisliste, eigene Zählung je Vorfall – der höchste */
+function meineX(): number | null {
+  const p = zaehler.jetzt;
+  const ich = letztesFeld?.ich;
+  const info = ich != null ? (sitzung?.fahrer ?? []).find((x) => x.idx === ich) : undefined;
+  const werte = [p?.vorfaelle, info?.vorfaelle, info?.vorfaelleErgebnis, vorfallZaehler.summe > 0 ? vorfallZaehler.summe : null]
+    .filter((x): x is number => x != null && x >= 0);
+  return werte.length ? Math.max(...werte) : null;
+}
+/** Kurzinfo für Detailfragen („Wie viel iRating hat der vor mir?“, „Wie viele X habe ich?“) */
+function detailInfo(wer: "vor" | "hinter" | "ich") {
+  if (wer === "ich") {
+    const ich = letztesFeld?.ich;
+    const info = ich != null ? (sitzung?.fahrer ?? []).find((x) => x.idx === ich) : undefined;
+    return { name: info?.name ?? "", nummer: info?.nummer ?? "", irating: info?.irating ?? null, lizenz: info?.lizenz || null, vorfaelle: meineX() };
+  }
+  const n = nachbarn()[wer];
+  if (!n) return null;
+  const info = (sitzung?.fahrer ?? []).find((x) => x.idx === n.idx);
+  return { name: n.name, nummer: n.nummer, irating: n.irating, lizenz: n.lizenz, vorfaelle: n.vorfaelle ?? info?.vorfaelleErgebnis ?? null };
+}
+/** „Stopp“, „sei ruhig“ → still; „Funk an“, „du darfst wieder“ → wieder melden (Wunsch 29.11.) */
+function ruheBefehl(frage: string): "still" | "an" | null {
+  const t = frage.toLowerCase().replace(/^\s*(hey\s+\w+[,!.]?\s*)/, "").trim();
+  if (/^(stopp?|halt|ruhe|still|leise|klappe|sei\s+(bitte\s+)?(mal\s+)?(ruhig|leise|still)|bitte\s+(ruhig|leise|still)|shut\s+up|be\s+quiet|quiet|silence|stop\s+talking)\b/.test(t)) return "still";
+  if (/(funk\s+(wieder\s+)?an|du\s+(darfst|kannst)\s+wieder|melde?\s+dich\s+wieder|sprich\s+wieder|wieder\s+reden|radio\s+on|you\s+can\s+talk\s+again)/.test(t)) return "an";
+  return null;
+}
+function ruheUmschalten(still: boolean): string {
+  const en = ansageSprache() !== "de";
+  if (still) funkStoppen();
+  funkE = { ...funkE, vorlesen: !still };
+  funkSpeichern(funkE);
+  const feld = document.getElementById("fVorlesen") as HTMLInputElement | null;
+  if (feld) feld.checked = !still;
+  return still
+    ? (en ? "Okay, I'll keep quiet. Only important calls. Say \"radio on\" when you want me back." : "Alles klar, ich bin still – nur noch Wichtiges. Sag „Funk an“, wenn ich mich wieder melden soll.")
+    : (en ? "I'm back on the radio." : "Alles klar, ich melde mich wieder jede Runde.");
+}
+
 /** Strategie für die KI (feste Rechnung der App – die KI erklärt sie nur) */
 function strategieLageKi(): Record<string, unknown> | null {
   const p = strategiePlan();
@@ -1124,7 +1211,14 @@ function meineFahrerLage(): Record<string, unknown> {
     irating: info?.irating ?? null,
     lizenz: info?.lizenz || null,
     // höchster Wert aus Telemetrie (eigener/Fahrer/Team-Zähler) und Fahrerliste der Sitzung
-    vorfallpunkte_x: Math.max(p?.vorfaelle ?? -1, info?.vorfaelle ?? -1) >= 0 ? Math.max(p?.vorfaelle ?? -1, info?.vorfaelle ?? -1) : null,
+    vorfallpunkte_x: meineX(),
+    letzte_vorfaelle: vorfallZaehler.liste.slice(-5).map((v) => `${v.x} X – ${v.text}`),
+    irating_lage: (() => {
+      const l = iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null);
+      const pl = platzJetzt();
+      const sch = l.ich?.irating && pl ? aenderung(l.ich.irating, l.klasse.map((x) => x.irating as number), Math.min(pl, l.klasse.length)) : null;
+      return l.klasse.length ? { staerke_des_felds: l.sof, mein_rang_nach_irating: l.rang, von: l.klasse.length, staerkster: l.staerkster ? `${l.staerkster.name} (${l.staerkster.irating})` : null, schaetzung_aenderung_auf_aktuellem_platz: sch } : null;
+    })(),
     // eigene Zählung der App (iRacing zählt X nicht in jeder Sitzungsart, z. B. nicht im Test Drive)
     ausfluege_neben_strecke_gezaehlt: fahrverhalten.ausfluege,
     einschlaege_gemessen: crashWaechter.letzter ? 1 : 0,
@@ -1181,6 +1275,14 @@ function chatEinrichten() {
     befehl: (frage) => {
       const b = mitfahrBefehl(frage);
       if (b) return mitfahrenUmschalten(b === "an", /n(ä|ae)chste\w*\s+runde|next\s+lap/i.test(frage));
+      const ruhe = ruheBefehl(frage);
+      if (ruhe) return ruheUmschalten(ruhe === "still");
+      const en = (persoenlichkeit?.sprache && persoenlichkeit.sprache !== "auto") ? persoenlichkeit.sprache !== "de" : boxEnglisch(frage);
+      // iRating-Fragen und Detailfragen: nur das Gefragte (Fund 29.11.: „er labert zu viel“)
+      const ir = iratingFrage(frage);
+      if (ir) return iratingAntwort(ir, iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null), platzJetzt(), en);
+      const detail = detailFrage(frage);
+      if (detail) return detailAntwort(detail, detailInfo(detail.wer), en);
       return boxFunk(frage);
     },
     sprache: (frage) => ansageSprache(frage),
@@ -1957,6 +2059,11 @@ window.setInterval(() => {
   const zeilen: Array<[string, string]> = [
     ["X (Telemetrie)", p?.vorfaelle != null ? `${p.vorfaelle} X` : "– (liefert iRacing nicht)"],
     ["X (Fahrerliste)", info?.vorfaelle != null ? `${info.vorfaelle} X` : "–"],
+    ["X (Ergebnisliste)", info?.vorfaelleErgebnis != null ? `${info.vorfaelleErgebnis} X` : "–"],
+    ["X (je Vorfall gezählt)", `${vorfallZaehler.summe} X${vorfallZaehler.liste.length ? ` – zuletzt: ${vorfallZaehler.liste.at(-1)!.text}` : ""}`],
+    ["X für den Renningenieur", meineX() != null ? `${meineX()} X` : "–"],
+    ["Sitzung", p?.sitzungStatus != null ? (["", "ins Auto", "Aufwärmen", "Einführungsrunde", "Rennen läuft", "karierte Flagge", "Auslaufrunde", ""][p.sitzungStatus] || String(p.sitzungStatus)) : "–"],
+    ["Fahrhöhe VL/VR/HL/HR", p?.fahrhoehe?.some((x) => x != null) ? p.fahrhoehe.map((x) => (x == null ? "–" : `${Math.round(x * 1000)} mm`)).join(" / ") : "– (liefert dieses Auto nicht)"],
     ["Ausflüge (selbst gezählt)", String(a.ausfluege)],
     ["Lage", p?.lage != null ? (LAGE_TEXT[String(p.lage)] ?? String(p.lage)) : "–"],
     ["Flaggen", p?.flaggen != null ? (s === "strafe" ? "Strafe offen" : s === "verwarnung" ? "Verwarnung" : s === "reparatur" ? "Fleischball" : "keine") : "–"],
@@ -1971,6 +2078,43 @@ window.setInterval(() => {
   ];
   $("lRohListe").replaceChildren(...zeilen.flatMap(([k, v]) => [neu("dt", "", k), neu("dd", "", v)]));
 }, 500);
+
+// „Alle Werte aus iRacing“ (Wunsch 29.11.: wirklich alle Daten) – jede Variable mit aktuellem Wert, durchsuchbar,
+// als Datei speicherbar. Nur Anzeige auf dem PC (textContent), nichts wird gesendet.
+type AlleWert = { name: string; einheit: string; beschreibung: string; werte: Array<number | null> };
+const alleText = (w: AlleWert) => {
+  const zahlen = w.werte.map((x) => (x == null ? "–" : Number.isInteger(x) ? String(x) : x.toFixed(3)));
+  return zahlen.length > 8 ? `${zahlen.slice(0, 8).join(" · ")} … (${zahlen.length})` : zahlen.join(" · ");
+};
+window.setInterval(async () => {
+  const alle = document.getElementById("lAlle") as HTMLDetailsElement | null;
+  if (!alle?.open || !istApp) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  const stand = await invoke<{ werte: AlleWert[]; sitzung: string } | null>("telemetrie_alle").catch(() => null);
+  if (!stand) {
+    $("lAlleHinweis").textContent = "Noch keine Daten – läuft iRacing und bist du im Auto?";
+    return;
+  }
+  const suche = ($<HTMLInputElement>("lAlleSuche").value || "").trim().toLowerCase();
+  const passend = stand.werte.filter((w) => !suche || w.name.toLowerCase().includes(suche) || w.beschreibung.toLowerCase().includes(suche));
+  $("lAlleAnzahl").textContent = `${stand.werte.length} Werte, Sitzungsinfo ${Math.round(stand.sitzung.length / 1024)} KB`;
+  $("lAlleZeilen").replaceChildren(...passend.slice(0, 400).map((w) => {
+    const tr = neu("tr");
+    tr.append(neu("td", "", w.name), neu("td", "", alleText(w)), neu("td", "", w.einheit), neu("td", "", w.beschreibung));
+    return tr;
+  }));
+  $("lAlleHinweis").textContent = passend.length > 400 ? `${passend.length} Treffer – die ersten 400 stehen hier, die Suche grenzt ein.` : "Alles bleibt auf deinem PC.";
+}, 1000);
+$("lAlleSpeichern").addEventListener("click", async () => {
+  if (!istApp) return hinweis("Speichern geht in der App.", "fehler");
+  const { invoke } = await import("@tauri-apps/api/core");
+  try {
+    const pfad = await invoke<string>("telemetrie_speichern");
+    hinweis(`Gespeichert: ${pfad}`, "ok");
+  } catch (e) {
+    hinweis(typeof e === "string" ? e : "Speichern hat nicht geklappt.", "fehler");
+  }
+});
 $("sForm").addEventListener("input", () => spritZeigen());
 $("sForm").addEventListener("submit", (e) => e.preventDefault());
 
@@ -2036,7 +2180,11 @@ const sprechtaste = sprechtasteEinrichten(istApp, (text) => {
   const satz = nichtVerstanden(code);
   if (aktiverReiter !== "chat") hinweis(satz, "fehler");
   void sprechen(satz, { ...funkE, vorlesen: true }, { sprache: code, stimmlage: persoenlichkeit?.stimme ?? "ruhig" });
-}, (art) => { if (signaltoeneAn()) signalton(art, funkE); }).catch(() => null);
+}, (art) => {
+  // Taste gedrückt / Signalwort gehört: Renningenieur hört sofort auf zu reden (Wunsch 29.11.)
+  if (art === "an") funkStoppen();
+  if (signaltoeneAn()) signalton(art, funkE);
+}).catch(() => null);
 
 // Eigene Stimme (geklont aus einer Aufnahme mit Zustimmung, nur auf dem PC)
 void eigeneStimmeEinrichten(istApp, hinweis, () => funkE, () => persoenlichkeit?.name ?? "Kim",

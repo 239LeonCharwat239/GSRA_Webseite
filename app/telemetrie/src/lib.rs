@@ -16,4 +16,4 @@ pub mod leser;
 pub mod windows;
 
 pub use irsdk::{FahrerInfo, Feld, Probe, Sitzung};
-pub use leser::{Lesung, Leser, Speicher};
+pub use leser::{AlleWert, Lesung, Leser, Speicher};

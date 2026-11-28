@@ -641,6 +641,12 @@ export function zumSprechen(text: string, code: string): string {
   const s = sprache(code);
   const [liter, sekunden, kmh, meter] = s.e;
   let t = text
+    // Aussprache (Fund 29.11.: „iRacing“ klang wie „E-Racing“): wie ein Simracer es sagt
+    .replace(/\biRacing\b/gi, code === "de" ? "Ei-Rehsing" : "eye-racing")
+    .replace(/\bi-?Rating\b/gi, code === "de" ? "Ei-Rating" : "eye-rating")
+    .replace(/\bSafety[- ]?Rating\b/gi, code === "de" ? "Säifti-Rating" : "safety rating")
+    .replace(/\bFast Repair\b/gi, code === "de" ? "Fast-Ripär" : "fast repair")
+    .replace(/(\d+)\s?X\b/g, code === "de" ? "$1 X" : "$1 x")
     // Rundenzeit 1:27,120 → „1 27,1“ (so sagt man es am Funk)
     .replace(/\b(\d{1,2}):(\d{2})[,.](\d)\d{0,2}\b/g, (_, m: string, ss: string, z: string) => `${m} ${ss}${s.punkt ? "." : ","}${z}`)
     .replace(/(\d)\s?km\/h\b/g, `$1 ${kmh}`)

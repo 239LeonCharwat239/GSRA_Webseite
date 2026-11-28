@@ -46,6 +46,12 @@ export type Probe = {
   /** Restzeit (s) und Restrunden der Sitzung – fehlen bei unbegrenzt */
   restZeit?: number | null;
   restRunden?: number | null;
+  /** letzter Vorfall: unteres Byte Art (1 Kontrolle verloren, 2 neben der Strecke, 4/5 Wand, 7/8 Auto), oberes Byte X-Stufe */
+  vorfallLog?: number | null;
+  /** Sitzung: 4 Rennen läuft, 5 karierte Flagge, 6 Auslaufrunde */
+  sitzungStatus?: number | null;
+  /** Fahrhöhe je Ecke in Metern (VL, VR, HL, HR) */
+  fahrhoehe?: Array<number | null>;
 };
 
 export type FahrerInfo = {
@@ -54,6 +60,8 @@ export type FahrerInfo = {
   fahrzeug?: string;
   /** iRating, Lizenz mit Safety Rating („A 4.99“), Vorfallpunkte („X“) – Wunsch 28.11. */
   irating?: number | null; lizenz?: string; vorfaelle?: number | null;
+  /** Fahrzeugklasse (iRating wird je Klasse gewertet) und X laut Ergebnisliste der Sitzung */
+  klasse?: number | null; vorfaelleErgebnis?: number | null;
 };
 
 export type Sitzung = {

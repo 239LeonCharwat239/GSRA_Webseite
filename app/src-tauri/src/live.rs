@@ -7,8 +7,9 @@
 //! * `gsra://proben`  – Liste von Messpunkten (siehe gsra_telemetrie::Probe)
 //! * `gsra://feld`    – Stand aller Autos (zehnmal pro Sekunde) für Rennbericht, Zweikämpfe und die Referenz aus der Lobby
 
-use gsra_telemetrie::{Probe, Sitzung};
+use gsra_telemetrie::{AlleWert, Probe, Sitzung};
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -19,6 +20,40 @@ pub struct Status {
     pub verbunden: bool,
     pub meldung: Option<String>,
     pub sitzung: Option<Sitzung>,
+}
+
+// „Alle Werte aus iRacing“ (Wunsch 29.11.: wirklich alle Daten): die Oberfläche fragt an, der Live-Thread legt beim
+// nächsten Lesen einen Schnappschuss aller Variablen und der Sitzungsinfo ab. Bleibt auf dem PC.
+static ROH_WUNSCH: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RohStand {
+    pub werte: Vec<AlleWert>,
+    pub sitzung: String,
+}
+
+#[derive(Default)]
+pub struct Roh(pub Mutex<Option<RohStand>>);
+
+/// Letzter Schnappschuss; fordert zugleich einen neuen an (die Oberfläche fragt jede Sekunde, solange sie ihn zeigt)
+#[tauri::command]
+pub fn telemetrie_alle(roh: State<'_, Roh>) -> Option<RohStand> {
+    ROH_WUNSCH.store(true, Ordering::Relaxed);
+    roh.0.lock().ok().and_then(|r| r.clone())
+}
+
+/// Schnappschuss als Datei in „Dokumente/GSRA“ speichern (zum Auswerten oder Weitergeben); Antwort: Pfad
+#[tauri::command]
+pub fn telemetrie_speichern(app: AppHandle, roh: State<'_, Roh>) -> Result<String, String> {
+    let stand = roh.0.lock().ok().and_then(|r| r.clone()).ok_or("Noch keine Daten – ist iRacing verbunden?")?;
+    let ordner = app.path().document_dir().map_err(|e| e.to_string())?.join("GSRA");
+    std::fs::create_dir_all(&ordner).map_err(|e| e.to_string())?;
+    let sek = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let pfad = ordner.join(format!("iracing-daten-{sek}.json"));
+    let text = serde_json::to_string_pretty(&stand).map_err(|e| e.to_string())?;
+    std::fs::write(&pfad, text).map_err(|e| e.to_string())?;
+    Ok(pfad.display().to_string())
 }
 
 /// Letzter Stand – die Oberfläche fragt ihn beim Start ab (Ereignisse davor hätte sie verpasst)
@@ -84,6 +119,12 @@ fn schleife(app: AppHandle) {
                     }
                     if let Some(f) = l.feld {
                         let _ = app.emit_to("main", "gsra://feld", f);
+                    }
+                    if ROH_WUNSCH.swap(false, Ordering::Relaxed) {
+                        let stand = RohStand { werte: leser.alle_werte(), sitzung: leser.sitzung_roh().to_string() };
+                        if let Ok(mut r) = app.state::<Roh>().0.lock() {
+                            *r = Some(stand);
+                        }
                     }
                 }
                 Err(e) => {

@@ -126,3 +126,39 @@ export class NachbarWaechter {
     return melden;
   }
 }
+
+// ---------------------------------------------------------------- Nur das Gefragte (Fund 29.11.)
+// „Wie viel iRating hat der vor mir?“ → nur das iRating, nicht noch Lizenz und X dazu.
+export type DetailFrage = { wer: "vor" | "hinter" | "ich"; was: "irating" | "lizenz" | "x" };
+
+export function detailFrage(text: string): DetailFrage | null {
+  const t = text.toLowerCase();
+  const was = /i-?\s?rating|ei-?\s?rating/.test(t) ? "irating"
+    : /safety|säifti|\blizenz|\blicen[cs]e|\bsr\b/.test(t) ? "lizenz"
+    : /\bx\b|vorfall|vorfälle|incident/.test(t) ? "x" : null;
+  if (!was) return null;
+  const wer = /hinter\s*(mir|dir)?|hintermann|\bbehind\b/.test(t) ? "hinter"
+    : /\bvor\s*(mir|dir)|vordermann|\bahead\b|in\s+front/.test(t) ? "vor"
+    : /\b(ich|habe\s+ich|hab\s+ich|meine?n?|mir)\b|\b(i|my|me)\b/.test(t) ? "ich" : null;
+  return wer ? { wer, was } : null;
+}
+
+type Kurzinfo = { name: string; nummer: string; irating?: number | null; lizenz?: string | null; vorfaelle?: number | null } | null;
+
+export function detailAntwort(f: DetailFrage, info: Kurzinfo, en: boolean): string {
+  const ich = f.wer === "ich";
+  if (!info) return ich ? (en ? "iRacing isn't giving me that for you right now." : "Das liefert mir iRacing für dich gerade nicht.") : en ? "There's nobody there." : "Da ist gerade niemand.";
+  const name = ich ? null : `${info.nummer ? `#${info.nummer} ` : ""}${info.name}`;
+  const fehlt = en ? "iRacing isn't showing that right now." : "Das zeigt iRacing gerade nicht.";
+  if (f.was === "irating") {
+    if (!info.irating) return fehlt;
+    const z = info.irating.toLocaleString(en ? "en-US" : "de-DE");
+    return ich ? (en ? `You have ${z} iRating.` : `Du hast ${z} iRating.`) : en ? `${name}: ${z} iRating.` : `${name}: ${z} iRating.`;
+  }
+  if (f.was === "lizenz") {
+    if (!info.lizenz) return fehlt;
+    return ich ? (en ? `Your licence: ${info.lizenz}.` : `Deine Lizenz: ${info.lizenz}.`) : `${name}: ${info.lizenz}.`;
+  }
+  if (info.vorfaelle == null) return fehlt;
+  return ich ? (en ? `You have ${info.vorfaelle} x.` : `Du hast ${info.vorfaelle} X.`) : en ? `${name}: ${info.vorfaelle} x.` : `${name}: ${info.vorfaelle} X.`;
+}

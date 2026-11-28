@@ -27,12 +27,15 @@ fn main() {
                 .build(),
         )
         .manage(live::Zustand::default())
+        .manage(live::Roh::default())
         .manage(webbereich::Bereiche::default())
         .manage(sprache::Sprache::default())
         .manage(lenkrad::Lenkrad::default())
         .manage(stimme::Stimme::default())
         .invoke_handler(tauri::generate_handler![
             live::status,
+            live::telemetrie_alle,
+            live::telemetrie_speichern,
             anmeldung::anmeldung_starten,
             anmeldung::anmeldung_abbrechen,
             webbereich::bereich_zeigen,

@@ -19,8 +19,9 @@ import { abstandSatz, rufname } from "../src/vorlagen.ts";
 import { Feldrunden, deltaZu, verlustIn } from "../src/feldreferenz.ts";
 import { namenErsetzen } from "../src/datenschutz.ts";
 import { aufRaster, PUNKTE, verdichten, zeitverlauf } from "../src/referenz.ts";
-import { CRASH_SAETZE, CrashWaechter, Fahrverhalten, schadenBild, schadenMeldung } from "../src/crash.ts";
-import { FAHRER_SAETZE, NachbarWaechter, StrafenWaechter, strafeAus, werMitInfo } from "../src/fahrer-info.ts";
+import { CRASH_SAETZE, CrashWaechter, Fahrverhalten, schadenBild, schadenMeldung, VorfallZaehler } from "../src/crash.ts";
+import { aenderung, iratingAntwort, iratingFrage, iratingLage, staerke } from "../src/irating.ts";
+import { detailAntwort, detailFrage, FAHRER_SAETZE, NachbarWaechter, StrafenWaechter, strafeAus, werMitInfo } from "../src/fahrer-info.ts";
 import { bilanzSatz, bremsStellen, bremsStellenAusReferenz, Mitfahrer, mitfahrBefehl } from "../src/mitfahren.ts";
 import { istStrategieFrage, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz } from "../src/strategie.ts";
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, spritBisZiel, type BoxLage } from "../src/boxenfunk.ts";
@@ -936,4 +937,68 @@ test("Strategie: Stopps, Box-Fenster, Sparen statt Stopp, Wiedereinstieg, Ansage
   // Fragen
   for (const f of ["Was ist die Strategie?", "Wann soll ich rein?", "Wie viele Stopps brauche ich?", "When should I pit?"]) assert.ok(istStrategieFrage(f), f);
   assert.ok(!istStrategieFrage("Wer ist vor mir?"));
+});
+
+
+test("iRating: Schätzung, Stärke des Felds, Rang, nur das Gefragte", () => {
+  // gleich starkes Feld: Sieg gibt Plus, letzter Platz Minus, Mitte etwa 0
+  const feld = Array.from({ length: 10 }, () => 2000);
+  assert.ok(aenderung(2000, feld, 1)! > 40, String(aenderung(2000, feld, 1)));
+  assert.ok(aenderung(2000, feld, 10)! < -40, String(aenderung(2000, feld, 10)));
+  assert.ok(Math.abs(aenderung(2000, feld, 5)!) < 15, String(aenderung(2000, feld, 5)));
+  // stärkerer Fahrer gewinnt weniger für denselben Platz
+  const gemischt = [1500, 1800, 2000, 2200, 3500];
+  assert.ok(aenderung(3500, gemischt, 1)! < aenderung(1500, gemischt, 1)!);
+  assert.equal(staerke(feld), 2000);
+  const fahrer = [
+    { idx: 1, name: "Ich", nummer: "7", irating: 2100, klasse: 5 },
+    { idx: 2, name: "Max Muster", nummer: "12", irating: 4512, klasse: 5 },
+    { idx: 3, name: "Anna", nummer: "3", irating: 1800, klasse: 5 },
+    { idx: 4, name: "GTP-Fahrer", nummer: "1", irating: 6000, klasse: 9 },
+  ];
+  const l = iratingLage(fahrer, 1);
+  assert.equal(l.klasse.length, 3, "nur die eigene Klasse");
+  assert.equal(l.rang, 2);
+  assert.equal(l.staerkster?.name, "Max Muster");
+  assert.equal(iratingAntwort("staerkster", l, 2, false), "#12 Max Muster mit 4.512 iRating.");
+  assert.equal(iratingAntwort("rang", l, 2, false), "Vom iRating her bist du auf Rang 2 von 3 (2.100).");
+  assert.match(iratingAntwort("gewinn", l, 2, false), /^Schätzung: Auf Platz 2 etwa [+-]\d+ iRating, einen Platz weiter vorn [+-]\d+\.$/);
+  for (const [t, f] of [["Wie viel iRating kann ich gewinnen?", "gewinn"], ["Wer hat das meiste iRating?", "staerkster"], ["Auf welchem Rang bin ich vom iRating her?", "rang"], ["Wie stark ist das Feld, SOF?", "sof"]] as const) assert.equal(iratingFrage(t), f, t);
+  assert.equal(iratingFrage("Wie viel iRating hat der vor mir?"), null, "das ist eine Detailfrage");
+  // nur das Gefragte
+  const d = detailFrage("Wie viel iRating hat der Fahrer vor mir?")!;
+  assert.deepEqual(d, { wer: "vor", was: "irating" });
+  assert.equal(detailAntwort(d, { name: "Anna Beispiel", nummer: "27", irating: 2345, lizenz: "A 4.99", vorfaelle: 3 }, false), "#27 Anna Beispiel: 2.345 iRating.");
+  assert.deepEqual(detailFrage("Wie viele X habe ich?"), { wer: "ich", was: "x" });
+  assert.equal(detailAntwort({ wer: "ich", was: "x" }, { name: "", nummer: "", vorfaelle: 6 }, false), "Du hast 6 X.");
+  assert.deepEqual(detailFrage("Welches Safety Rating hat der hinter mir?"), { wer: "hinter", was: "lizenz" });
+  assert.equal(detailFrage("Wer ist vor mir?"), null, "ganze Auskunft wie bisher");
+});
+
+test("X je Vorfall, Einschlag aus Kollision, Schaden über die Fahrhöhe, Aussprache", () => {
+  const v = new VorfallZaehler();
+  assert.equal(v.aufnehmen(0), null);
+  assert.deepEqual(v.aufnehmen(0x0202), { art: 2, x: 1, text: "neben der Strecke" });
+  assert.equal(v.aufnehmen(0x0202), null, "gleicher Wert zählt nicht doppelt");
+  assert.equal(v.aufnehmen(0x0303), null, "„läuft noch“ zählt nicht");
+  assert.deepEqual(v.aufnehmen(0x0408), { art: 8, x: 4, text: "Kollision mit einem Auto" });
+  assert.equal(v.summe, 5);
+  // Einschlag von iRacing gemeldet
+  const w = new CrashWaechter();
+  assert.ok(w.melden(100, 4));
+  assert.equal(w.melden(103, 4), null, "gleiches Ereignis");
+  // Fahrhöhe: vorne links nach dem Einschlag 20 mm tiefer
+  const f = new Fahrverhalten();
+  const p = (zeit: number, hoehe: number[]): Probe => ({ zeit, runde: 1, tempo: 50, lenkung: 0, querBeschl: 0.2, gas: 1, bremse: 0, aufStrecke: true, inBox: false, lage: 3, fahrhoehe: hoehe }) as Probe;
+  for (let i = 0; i < 300; i++) f.aufnehmen(p(i / 60, [0.05, 0.05, 0.06, 0.06]));
+  f.einschlag();
+  for (let i = 0; i < 300; i++) f.aufnehmen(p(10 + i / 60, [0.03, 0.05, 0.06, 0.06]));
+  const a = f.auswirkung();
+  assert.deepEqual(a.fahrhoeheMm, [-20, null, null, null]);
+  assert.match(schadenMeldung(a, new Set(), false)!, /Fahrhöhe vorne links ist 20 Millimeter tiefer/);
+  const bild = schadenBild({ zeit: 20, reparatur: 0, flaggen: 0 } as Probe, null, 20, a) as Record<string, any>;
+  assert.deepEqual(bild.am_auto_gemessen.fahrhoehe_anders_mm, { vorne_links: -20 });
+  // Aussprache
+  assert.match(zumSprechen("iRacing zeigt 2345 iRating", "de"), /Ei-Rehsing zeigt 2345 Ei-Rating/);
+  assert.match(zumSprechen("iRacing", "en"), /eye-racing/);
 });
