@@ -3,7 +3,7 @@
 // plus ein paar Grundangaben. Weniger Daten = weniger Kosten, schneller und eine kürzere, passendere Antwort.
 // Ist kein Thema erkennbar, geht wie bisher alles mit (lieber vollständig als falsch).
 
-export type Thema = "sprit" | "strategie" | "schaden" | "gegner" | "zeit";
+export type Thema = "sprit" | "strategie" | "schaden" | "gegner" | "zeit" | "wetter";
 
 const THEMEN: Array<[Thema, RegExp]> = [
   ["sprit", /sprit|tank|benzin|verbrauch|liter|nachtank|fuel|petrol/i],
@@ -11,6 +11,7 @@ const THEMEN: Array<[Thema, RegExp]> = [
   ["schaden", /schaden|kaputt|beschädigt|reparatur|fast\s*repair|crash|unfall|einschlag|abgerissen|gebrochen|damage|repair|\bzieht\b|lenkung/i],
   ["gegner", /vor\s+mir|hinter\s+mir|vordermann|hintermann|gegner|i-?\s?rating|lizenz|safety|abstand|überhol|zweikampf|\bplatz\b|position|\bx\b|vorfall|strafe|ahead|behind|\bgap\b|penalt/i],
   ["zeit", /runde|zeit|schneller|langsam|kurve|brems|verlier|bestzeit|delta|sektor|\blap\b|faster|slower|corner|brak|line|linie/i],
+  ["wetter", /wetter|regen|regnet|nass|trocken|temperatur|wind(?!schatten)|wolken|sonne|weather|rain|wet\b|dry\b|temperature|cloud|slicks?|wets/i],
 ];
 
 const BASIS = ["anlass", "phase", "sitzung", "strecke", "fahrzeug", "aktuelle_runde", "gefahrene_runden", "platz"];
@@ -21,6 +22,7 @@ const JE_THEMA: Record<Thema, string[]> = {
   gegner: ["vor_mir", "hinter_mir", "ich", "zweikaempfe"],
   zeit: ["letzte_runde_s", "letzte_runde_text", "letzte_runde_gueltig", "bestzeit_s", "bestzeit_text", "schnitt_s",
     "letzte_runde_groesster_verlust", "im_schnitt_verlust", "gegen_schnellsten", "vergleich", "sparen"],
+  wetter: ["wetter", "boxenstopp", "strategie", "letzte_runde_text", "bestzeit_text"],
 };
 
 export function themen(frage: string): Set<Thema> {

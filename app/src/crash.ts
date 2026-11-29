@@ -42,6 +42,12 @@ export class CrashWaechter {
     this.letzter = null;
   }
 
+  /** Beschleunigung über die letzten 50 ms gemittelt (g) – so wie man den Einschlag spürt, ohne einzelne Messspitzen */
+  private glatt(zeit: number): number | null {
+    const w = this.verlauf.filter((x) => zeit - x.zeit <= 0.05 && x.g != null).map((x) => x.g as number);
+    return w.length ? w.reduce((a, b) => a + b, 0) / w.length : null;
+  }
+
   /** Einschlag, den iRacing selbst meldet (Vorfall „Kollision mit Wand/Auto“) – falls die Messung ihn nicht sah */
   melden(zeit: number, vorfaelle: number): Einschlag | null {
     if (this.letzter && zeit >= this.letzter.zeit && zeit - this.letzter.zeit < RUHE_S) {
@@ -75,9 +81,14 @@ export class CrashWaechter {
       this.vorfaelle = p.vorfaelle;
     }
 
-    // Laufendes Ereignis: stärkste Spitze nachtragen, sonst nichts Neues
+    // Laufendes Ereignis: stärkste Spitze nachtragen, sonst nichts Neues. Fund 29.11.: Der Fahrer meinte „vor 4 Sekunden“,
+    // gesagt wurde „vor 12“ – gezählt wurde ab dem ersten Ausschlag (Wegrutschen), nicht ab dem Einschlag in die Wand.
+    // Jetzt zählt der letzte harte Treffer des Ereignisses; die Stärke ist über 50 ms gemittelt (einzelne Messspitzen
+    // von iRacing ergaben sonst über 100 g).
     if (this.letzter && zeit - this.letzter.zeit < RUHE_S) {
-      if (zeit - this.letzter.zeit < 1 && g != null) this.letzter.g = Math.max(this.letzter.g, Math.round(g * 10) / 10);
+      const gl = this.glatt(zeit);
+      if (gl != null && gl >= SPITZE_G && gl >= this.letzter.g * 0.6 && zeit - this.letzter.zeit >= 0.3) this.letzter.zeit = zeit;
+      if (gl != null && zeit - this.letzter.zeit < 1) this.letzter.g = Math.max(this.letzter.g, Math.round(gl * 10) / 10);
       if (neueVorfaelle > this.letzter.vorfaelle) this.letzter.vorfaelle = neueVorfaelle;
       return null;
     }
@@ -96,10 +107,19 @@ export class CrashWaechter {
     if (!spitze && !einbruch && !kontakt) return null;
 
     const tempoVorher = Math.max(...this.verlauf.map((x) => x.tempo));
-    const staerke = Math.max(g ?? 0, einbruch ? (vorherMax - tempo) / 3.6 / EINBRUCH_S / G : 0);
+    const staerke = Math.max(this.glatt(zeit) ?? 0, einbruch ? (vorherMax - tempo) / 3.6 / EINBRUCH_S / G : 0);
     this.letzter = { zeit, g: Math.round(staerke * 10) / 10, tempoVorherKmh: Math.round(tempoVorher), vorfaelle: Math.max(0, neueVorfaelle) };
     return this.letzter;
   }
+}
+
+/** Wie lange ist der Einschlag her – in Worten, mit etwas Abwechslung */
+export function wannText(vorS: number, zufall: () => number = Math.random): string {
+  if (vorS <= 10) return waehle("wann-eben", ["gerade eben", "eben gerade", "unmittelbar eben"], zufall);
+  if (vorS <= 25) return waehle("wann-paar", ["vor ein paar Sekunden", "vor wenigen Sekunden"], zufall);
+  if (vorS <= 50) return "vor etwa einer halben Minute";
+  if (vorS <= 90) return "vor etwa einer Minute";
+  return `vor etwa ${Math.round(vorS / 60)} Minuten`;
 }
 
 /** Schaden für den Renningenieur: Reparaturzeit (falls iRacing sie schon meldet), Fleischball, Motor-Warnungen und
@@ -121,8 +141,9 @@ export function schadenBild(p: Probe | null, einschlag: Einschlag | null, jetzt:
     w & 0x40 ? "Öltemperatur" : null,
   ].filter((x): x is string => Boolean(x));
   const vor = einschlag && jetzt != null && jetzt >= einschlag.zeit ? Math.round(jetzt - einschlag.zeit) : null;
+  // „wann“ als Wort (Wunsch 29.11.: „unmittelbar eben“ statt einer Sekundenzahl, die bis zur Antwort schon nicht mehr stimmt)
   const einschlagText = einschlag && vor != null && vor <= 20 * 60
-    ? { vor_s: vor, staerke_g: einschlag.g, tempo_vorher_kmh: einschlag.tempoVorherKmh, vorfallpunkte_dazu: einschlag.vorfaelle }
+    ? { wann: wannText(vor), vor_s: vor, staerke_g: einschlag.g, tempo_vorher_kmh: einschlag.tempoVorherKmh, vorfallpunkte_dazu: einschlag.vorfaelle }
     : null;
   const hoehe = fahrhoeheText(aus?.fahrhoeheMm);
   const spuerbar = aus && (aus.lenkungSchiefGrad != null || aus.topspeedJetztKmh != null || hoehe)
@@ -214,10 +235,14 @@ export class Fahrverhalten {
   private nachCrash: number[] = [];
   private hoeheVor = leer4(); // Fahrhöhe je Ecke auf Geraden (Meter, Summe und Anzahl)
   private hoeheNach = leer4();
-  private topVorher = 0; // höchstes Tempo vor dem Einschlag (m/s)
-  private topRunde = 0; // höchstes Tempo seit dem Einschlag in der aktuellen Runde
+  // Topspeed (Fund 29.11. Oschersleben: „34 km/h weniger“, obwohl nichts kaputt war): verglichen wird der typische
+  // Höchstwert ganzer Runden vor dem Einschlag (Median, also ohne einzelne Windschatten-Runde) mit der ersten GANZEN
+  // Runde danach – nicht mit dem Reststück der Unfallrunde
+  private topListe: number[] = []; // Höchsttempo je ganzer Runde vor dem Einschlag (m/s), die letzten 5
+  private topRunde = 0; // höchstes Tempo in der laufenden Runde
   private topLetzte: number | null = null; // höchstes Tempo der letzten ganzen Runde nach dem Einschlag
   private crash = false;
+  private crashRunde: number | null = null;
   private runde: number | null = null;
   // Ausflüge wie iRacing zählen (ausflug.ts, Fund 29.11. Monza: kurzes Flackern am Randstein ist kein Ausflug)
   private readonly ausflug = new AusflugErkennung<null>();
@@ -228,18 +253,35 @@ export class Fahrverhalten {
     this.nachCrash = [];
     this.hoeheVor = leer4();
     this.hoeheNach = leer4();
-    this.topVorher = 0;
+    this.topListe = [];
     this.topRunde = 0;
     this.topLetzte = null;
     this.crash = false;
+    this.crashRunde = null;
     this.runde = null;
     this.ausflug.zuruecksetzen();
     this.ausfluege = 0;
   }
 
-  /** Einschlag erkannt: ab jetzt wird „nachher“ gemessen */
+  /** Gab es einen Einschlag, dessen Auswirkung gemessen wird? */
+  get nachEinschlag(): boolean {
+    return this.crash;
+  }
+
+  /** Auto ist wieder heil (Reparatur, Garage, Abschleppen): „nachher“-Messung verwerfen, Grundwerte des Autos behalten */
+  repariert() {
+    this.crash = false;
+    this.crashRunde = null;
+    this.nachCrash = [];
+    this.hoeheNach = leer4();
+    this.topRunde = 0;
+    this.topLetzte = null;
+  }
+
+  /** Einschlag erkannt: ab jetzt wird „nachher“ gemessen (Topspeed erst ab der nächsten ganzen Runde) */
   einschlag() {
     this.crash = true;
+    this.crashRunde = this.runde;
     this.nachCrash = [];
     this.hoeheNach = leer4();
     this.topRunde = 0;
@@ -258,12 +300,16 @@ export class Fahrverhalten {
     if (p.inBox || p.aufStrecke === false) return;
     const v = p.tempo ?? 0;
     if (p.runde != null && p.runde !== this.runde) {
-      if (this.crash && this.runde != null && this.topRunde > 0) this.topLetzte = this.topRunde;
+      if (this.runde != null && this.topRunde > 0) {
+        if (!this.crash) {
+          this.topListe.push(this.topRunde);
+          if (this.topListe.length > 5) this.topListe.shift();
+        } else if (this.crashRunde == null || this.runde > this.crashRunde) this.topLetzte = this.topRunde;
+      }
       this.topRunde = 0;
       this.runde = p.runde;
     }
-    if (this.crash) this.topRunde = Math.max(this.topRunde, v);
-    else this.topVorher = Math.max(this.topVorher, v);
+    this.topRunde = Math.max(this.topRunde, v);
     const geradeaus = v > GERADE_TEMPO && p.querBeschl != null && Math.abs(p.querBeschl) < GERADE_QUER
       && (p.gas ?? 0) > 0.8 && (p.bremse ?? 0) < 0.05 && p.lenkung != null && Math.abs(p.lenkung) < 0.5;
     if (!geradeaus) return;
@@ -286,9 +332,12 @@ export class Fahrverhalten {
       const grad = ((mittel(this.nachCrash) - basis) * 180) / Math.PI;
       if (Math.abs(grad) >= 2) schief = Math.round(Math.abs(grad) * 10) / 10;
     }
-    const vorher = this.topVorher > 0 ? Math.round(this.topVorher * 3.6) : null;
+    const sortiert = [...this.topListe].sort((a, b) => a - b);
+    const median = sortiert.length ? sortiert[Math.floor(sortiert.length / 2)] : null;
+    const vorher = median != null && median > 0 ? Math.round(median * 3.6) : null;
     const jetzt = this.topLetzte != null ? Math.round(this.topLetzte * 3.6) : null;
-    const verlust = vorher != null && jetzt != null && vorher - jetzt >= 4;
+    // spürbar: mindestens 4 % bzw. 6 km/h (Windschatten macht schon ein paar km/h aus)
+    const verlust = vorher != null && jetzt != null && vorher - jetzt >= Math.max(6, vorher * 0.04);
     // Fahrhöhe: mindestens 8 mm Unterschied an einer Ecke (je 120 Messpunkte vorher und nachher)
     const hoehen = this.crash
       ? this.hoeheVor.map((a, i) => {

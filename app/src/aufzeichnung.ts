@@ -59,6 +59,19 @@ const SPALTEN: Spalte[] = [
     lesen: (p) => p.fahrhoehe?.[i],
     schreiben: (p, x) => { (p.fahrhoehe ??= [null, null, null, null])[i] = x; },
   })),
+  // Wunsch 29.11.: Wetter, Reifenmischung, Kennung der Sitzung (ältere Dateien haben diese Spalten nicht – dann leer)
+  { name: "luftTemp", typ: "f32", lesen: (p) => p.luftTemp, schreiben: (p, x) => { p.luftTemp = x; } },
+  { name: "streckeTemp", typ: "f32", lesen: (p) => p.streckeTemp, schreiben: (p, x) => { p.streckeTemp = x; } },
+  { name: "wind", typ: "f32", lesen: (p) => p.wind, schreiben: (p, x) => { p.wind = x; } },
+  { name: "windRichtung", typ: "f32", lesen: (p) => p.windRichtung, schreiben: (p, x) => { p.windRichtung = x; } },
+  { name: "feuchte", typ: "f32", lesen: (p) => p.feuchte, schreiben: (p, x) => { p.feuchte = x; } },
+  { name: "regen", typ: "f32", lesen: (p) => p.regen, schreiben: (p, x) => { p.regen = x; } },
+  { name: "himmel", typ: "f32", lesen: (p) => p.himmel, schreiben: (p, x) => { p.himmel = ganz(x); } },
+  { name: "naesse", typ: "f32", lesen: (p) => p.naesse, schreiben: (p, x) => { p.naesse = ganz(x); } },
+  { name: "nassErklaert", typ: "f32", lesen: (p) => bool(p.nassErklaert), schreiben: (p, x) => { p.nassErklaert = x == null ? null : x !== 0; } },
+  { name: "reifenMischung", typ: "f32", lesen: (p) => p.reifenMischung, schreiben: (p, x) => { p.reifenMischung = ganz(x); } },
+  { name: "boxMischung", typ: "f32", lesen: (p) => p.boxMischung, schreiben: (p, x) => { p.boxMischung = ganz(x); } },
+  { name: "sitzungId", typ: "f64", lesen: (p) => p.sitzungId, schreiben: (p, x) => { p.sitzungId = ganz(x); } },
 ];
 const FELD_WERTE = ["anteil", "runde", "platz", "inBox", "letzte", "beste", "flaggen"] as const;
 

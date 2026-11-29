@@ -764,6 +764,17 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .ref-liste .ref-zeit { font-variant-numeric: tabular-nums; color: var(--gelb); min-width: 82px; }
 .ref-liste small { color: var(--leise); }
 .ref-liste .knopf { margin-left: auto; }
+/* Aufzeichnungen im GSRA-Konto (Fund 29.11.: Knöpfe nicht zentriert): Name links, Knöpfe rechts, alles mittig */
+.aufz-liste { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.aufz-liste li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; padding: 10px 12px; border: 1px solid var(--rand-stark); border-radius: 10px; background: rgba(255, 255, 255, 0.02); }
+.aufz-name { display: grid; gap: 2px; min-width: 0; }
+.aufz-name strong { overflow-wrap: anywhere; }
+.aufz-name small { color: var(--leise); }
+.aufz-knoepfe { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+@media (max-width: 640px) {
+  .aufz-liste li { grid-template-columns: minmax(0, 1fr); }
+  .aufz-knoepfe { justify-content: flex-start; }
+}
 
 /* Prüf-Fenster „Werte aus iRacing“ (Live) */
 .roh-werte summary { cursor: pointer; font-weight: 700; }

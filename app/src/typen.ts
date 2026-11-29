@@ -52,6 +52,22 @@ export type Probe = {
   sitzungStatus?: number | null;
   /** Fahrhöhe je Ecke in Metern (VL, VR, HL, HR) */
   fahrhoehe?: Array<number | null>;
+  /** Wetter (Wunsch 29.11.): Luft- und Streckentemperatur °C, Wind m/s und Richtung (Bogenmaß, woher), Luftfeuchte und
+   *  Regen (Anteil 0…1, manche Versionen Prozent), Himmel 0 klar … 3 bedeckt, Nässe 1 trocken … 7 extrem nass */
+  luftTemp?: number | null;
+  streckeTemp?: number | null;
+  wind?: number | null;
+  windRichtung?: number | null;
+  feuchte?: number | null;
+  regen?: number | null;
+  himmel?: number | null;
+  naesse?: number | null;
+  nassErklaert?: boolean | null;
+  /** Reifenmischung jetzt / für den nächsten Stopp (Index wie Sitzung.reifenMischungen) */
+  reifenMischung?: number | null;
+  boxMischung?: number | null;
+  /** Kennung der Sitzung (SessionUniqueID) – neue Sitzung = neue Kennung */
+  sitzungId?: number | null;
 };
 
 export type FahrerInfo = {
@@ -73,6 +89,10 @@ export type Sitzung = {
   fahrer?: FahrerInfo[];
   /** nutzbare Tankgröße in Litern */
   tankL?: number | null;
+  /** offizielle Zahl der Kurven (TrackNumTurns) – für Kurvennummern wie auf dem Streckenplan */
+  kurvenAnzahl?: number | null;
+  /** Reifenmischungen des Autos nach iRacing-Index, z. B. ["Hard", "Wet"] */
+  reifenMischungen?: string[];
 };
 
 /** Stand aller Autos (Index = Auto im Feld der Simulation); viermal pro Sekunde */

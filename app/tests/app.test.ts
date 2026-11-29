@@ -4,7 +4,7 @@ import { fehlendeWoerter, TESTSAETZE, trefferquote, woerter } from "../src/sprac
 // Aufruf: npm test   (Node führt TypeScript direkt aus)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Rundenzaehler, type Punkt } from "../src/runden.ts";
+import { Rundenzaehler, type Punkt, type Runde } from "../src/runden.ts";
 import { abtasten, kurvenFinden, vergleichen, zeitBei, RASTER } from "../src/analyse.ts";
 import { bisZiel, verbrauchProRunde, rundenzeitSchnitt } from "../src/sprit.ts";
 import { DemoFahrt, DEMO_KURVEN, DEMO_LAENGE, DEMO_BOXENSTOPP_ALLE, idealeFahrweise, profil, type Profil } from "../src/demo.ts";
@@ -33,7 +33,12 @@ import { CRASH_VARIANTEN, variieren, waehle } from "../src/abwechslung.ts";
 import { crashSatz } from "../src/crash.ts";
 import { spracheVonText, SPRECH_SPRACHEN, LAENDERCODE } from "../src/sprachen.ts";
 import { aufraeumen, entpacken, packen, streckenKarten, BESTE_JE_AUTO, LETZTE_JE_AUTO, type ArchivRunde } from "../src/rundenarchiv.ts";
-import { korrekturSatz, ortText, outlapSatz, ungueltigSatz } from "../src/rundenansage.ts";
+import { korrekturSatz, ortText, outlapSatz, startSatz, ungueltigSatz } from "../src/rundenansage.ts";
+import { mischungIndex, raederIn, reifenNachher, setupAntwort, zeitrennenRunden } from "../src/boxenfunk.ts";
+import { rundenzeitRennen, verbrauchStrategie } from "../src/sprit.ts";
+import { wannText } from "../src/crash.ts";
+import { reifenRat, wetterBericht, wetterFrage } from "../src/wetter.ts";
+import { kurvenBezeichnung, offizielleKurvenFinden } from "../src/kurven-offiziell.ts";
 import { funkCheckAntwort, istFunkCheck } from "../src/funkcheck.ts";
 import { istSchwierig } from "../src/chat.ts";
 import { ANSAGE_SPRACHEN, absicht, ansage, FERTIGE_SAETZE, nichtVerstanden, ordnungWort, pruefenIn, zahlenAusschreiben, zahlIn, zahlWort, zumSprechen } from "../src/ansagen.ts";
@@ -924,6 +929,154 @@ test("Motor-Warnungen: bei stehendem Motor kein Benzin-/Öldruck (Fund 29.11. Mo
   assert.equal(schadenBild(p({ motorWarnung: 0x04, drehzahl: 300, lage: 1 }), null, 10), "kein Schaden gemeldet und kein Einschlag gemessen", "Box, Motor startet");
 });
 
+test("Oschersleben (Fund 29.11.): Piepton ausschalten in allen Formulierungen", () => {
+  for (const f of ["Schalte den Piepton bitte aus", "Ich möchte nicht mehr mit dir gemeinsam fahren", "Hör auf zu piepen", "Keine Pieptöne mehr",
+    "Bremspunkte bitte ausschalten", "Mitfahren beenden", "Stop beeping", "No more ride along", "Mach die Bremspunkte aus"]) assert.equal(mitfahrBefehl(f), "aus", f);
+  for (const f of ["Fahr eine Runde mit mir", "Können wir eine Runde zusammenfahren?", "Piepton wieder an", "Zeig mir die Bremspunkte"]) assert.equal(mitfahrBefehl(f), "an", f);
+});
+
+test("Box per Zuruf (Fund 29.11.): „vorne rechts nicht wechseln“, „alle außer …“, Regenreifen, Druck, Setup ehrlich", () => {
+  const lage = { sprit: 20, verbrauch: 2, rundenzeit: 100, anteil: 0.5, restZeit: null, restRunden: null, tank: 60, boxVerlust: null };
+  const arten = (text: string, extra: Record<string, unknown> = {}) => boxBefehle(boxWunschLesen(text)!, { ...lage, ...extra }).befehle.map((b) => `${b.art}${b.wert != null ? `=${b.wert}` : ""}`);
+  // vorher vier Reifen eingestellt (PitSvFlags 0x0f): vorne rechts raus
+  assert.deepEqual(arten("Reifen vorne rechts möchte ich nicht wechseln", { haken: 0x0f }), ["keine_reifen", "reifen_vl", "reifen_hl", "reifen_hr"]);
+  // vorher nichts eingestellt: es bleibt bei keinem Reifen – und die Antwort sagt das
+  assert.deepEqual(arten("Reifen vorne rechts möchte ich nicht wechseln", { haken: 0 }), ["keine_reifen"]);
+  assert.match(boxAntwort(boxWunschLesen("Reifen vorne rechts möchte ich nicht wechseln")!, { ...lage, haken: 0x0f }, null, false), /vorne rechts bleibt drauf/);
+  assert.deepEqual(arten("Alle Reifen außer vorne rechts"), ["keine_reifen", "reifen_vl", "reifen_hl", "reifen_hr"]);
+  assert.deepEqual(arten("Vier neue Reifen, aber vorne rechts nicht"), ["keine_reifen", "reifen_vl", "reifen_hl", "reifen_hr"]);
+  assert.deepEqual(arten("Vier neue Reifen und vorne rechts nicht"), ["keine_reifen", "reifen_vl", "reifen_hl", "reifen_hr"]);
+  assert.deepEqual(arten("Neue Reifen vorne links und rechts"), ["keine_reifen", "reifen_vl", "reifen_vr"]);
+  assert.deepEqual(arten("Box: nur die Hinterreifen"), ["keine_reifen", "reifen_hl", "reifen_hr"]);
+  assert.deepEqual(arten("Change all tyres except the front right"), ["keine_reifen", "reifen_vl", "reifen_hl", "reifen_hr"]);
+  assert.deepEqual(raederIn("rechts vorne"), ["vr"]);
+  assert.deepEqual(raederIn("die linke seite"), ["vl", "hl"]);
+  // Regenreifen in allen Varianten: Mischung „Wet“ aus der Liste des Autos, dazu vier Reifen
+  for (const t of ["Regenreifen drauf", "Box, nasse Reifen bitte", "Mach Regen-Reifen drauf", "Wets please", "Box for rain tyres"]) {
+    assert.deepEqual(arten(t, { mischungen: ["Hard", "Wet"] }), ["keine_reifen", "reifen_vl", "reifen_vr", "reifen_hl", "reifen_hr", "reifenmischung=1"], t);
+  }
+  assert.deepEqual(arten("Slicks drauf", { mischungen: ["Hard", "Wet"] }).at(-1), "reifenmischung=0");
+  assert.equal(mischungIndex("nass", ["Hard"]), null, "Auto ohne Regenreifen");
+  assert.match(boxAntwort(boxWunschLesen("Regenreifen drauf")!, { ...lage, mischungen: ["Hard"] }, null, false), /keine Regenreifen/);
+  // Reifendruck in bar/kPa/psi
+  assert.deepEqual(arten("Vier Reifen mit 1,8 bar"), ["keine_reifen", "reifen_vl=180", "reifen_vr=180", "reifen_hl=180", "reifen_hr=180"]);
+  assert.equal(arten("Reifen vorne 26 psi").at(-1), "reifen_vr=179");
+  // Setup kann iRacing über die Schnittstelle nicht – ehrlich sagen; keine Verwechslung mit Windschatten oder Box
+  assert.match(setupAntwort("Stell die Fahrzeughöhe etwas höher", false) ?? "", /Garage/);
+  assert.match(setupAntwort("Can you lower the ride height?", true) ?? "", /garage/);
+  assert.equal(setupAntwort("Wie viel Windschatten habe ich?", false), null);
+  assert.equal(setupAntwort("Box: 20 Liter", false), null);
+  assert.deepEqual(reifenNachher({ ...boxWunschLesen("keine Reifen")! }, 0x0f), []);
+});
+
+test("Strategie (Fund 29.11. Oschersleben): Führender vor dir, letzte Runde, robuste Rundenzeit", () => {
+  // nach Runde 8: 98 s Restzeit, Führender 0,135 Runden vor dir → noch 2 Runden (nicht 1 – so ging der Sprit aus)
+  assert.equal(zeitrennenRunden(0.0001, 98, 98.5, 0.135, 98), 2 - 0.0001);
+  assert.equal(zeitrennenRunden(0.0001, 98, 98.5, null, null), 2 - 0.0001, "knapp an der Linie: lieber eine Runde mehr");
+  assert.equal(zeitrennenRunden(0.0001, 50, 98.5, 0, null), 1 - 0.0001, "du führst, Zeit läuft in dieser Runde ab");
+  const lage = { sprit: 1.64, verbrauch: 1.06, rundenzeit: 98.75, anteil: 0.0001, restZeit: 98, restRunden: null, tank: 50, boxVerlust: null, fuehrungVorRunden: 0.16, fuehrungRundenzeit: 97.9 };
+  const p = planen({ ...lage, runde: 9 })!;
+  assert.equal(p.zielRunde, 10);
+  assert.equal(p.fensterBis, 9, "Box spätestens am Ende von Runde 9 – Runde 10 ist die letzte");
+  // letzte Runde, Sprit zu knapp: kein „rein“, sondern ehrlich sparen
+  const letzte = planen({ ...lage, sprit: 0.59, restZeit: 0, runde: 10 })!;
+  assert.equal(letzte.zuSpaet, true);
+  assert.match(planSatz(letzte, false), /zu spät.*0,5 Liter/);
+  const w = new StrategieWaechter();
+  const saetze = w.pruefen(letzte, 10, false).map((x) => x.text);
+  assert.ok(!saetze.some((s) => /musst du rein/.test(s)), saetze.join(" | "));
+  // Rundenzeit: Median ohne Box, auch ungültige Runden; Verbrauch: der höhere Schnitt
+  const r = (zeit: number, sprit: number, extra: Partial<Runde> = {}) => ({ nr: 1, zeit, gueltig: false, grund: "Vorfallpunkte in der Runde", sprit, spritEnde: null, inBox: false, punkte: [], ...extra }) as Runde;
+  const runden = [r(100.8, 1.03), r(98.3, 1.05), r(98.3, 1.09), r(97.8, 1.07), r(140, 1.0, { inBox: true })];
+  assert.equal(rundenzeitRennen(runden), 98.3);
+  assert.ok((verbrauchStrategie(runden) ?? 0) > 1.06);
+  // „Fenster offen“ nur einmal je Plan
+  const w2 = new StrategieWaechter();
+  const plan = { runden: 6, fehlt: 2, stopps: 1, fensterVon: 3, fensterBis: 8, liter: 2, sparenL: null, sparenProzent: null, sparenGrenzeS: null, zielRunde: 9 };
+  const alle = [3, 4, 5].flatMap((n) => w2.pruefen({ ...plan, fensterVon: n }, n, false).map((x) => x.text));
+  assert.equal(alle.filter((t) => /Fenster ist offen/.test(t)).length, 0, "Plan-Satz nennt das Fenster schon");
+  assert.equal(alle.filter((t) => /^Strategie/.test(t)).length, 1);
+});
+
+test("Einschlag (Fund 29.11.): Zeit ab dem letzten harten Treffer, Stärke ohne Messspitzen, „wann“ in Worten", () => {
+  const c = new CrashWaechter();
+  const p = (zeit: number, kmh: number, g: number): Probe => ({ zeit, tempo: kmh / 3.6, querBeschl: g * 9.81, laengsBeschl: 0, lage: 3, inBox: false, aufStrecke: true, vorfaelle: 0 }) as Probe;
+  let t = 0;
+  for (let i = 0; i < 60; i++) c.aufnehmen(p((t += 1 / 60), 200, 1));
+  // eine einzelne Messspitze von 140 g (wie in Monza)
+  c.aufnehmen(p((t += 1 / 60), 200, 140));
+  for (let i = 0; i < 20; i++) c.aufnehmen(p((t += 1 / 60), 200 - i * 6, 2));
+  const e = c.letzter!;
+  assert.ok(e && e.g < 60, `gemittelt statt Spitze: ${e?.g} g`);
+  const erster = e.zeit;
+  // 3 s später der eigentliche Einschlag in die Wand
+  for (let i = 0; i < 160; i++) c.aufnehmen(p((t += 1 / 60), 80, 1));
+  for (let i = 0; i < 4; i++) c.aufnehmen(p((t += 1 / 60), 80, 60));
+  assert.ok(c.letzter!.zeit > erster + 2.5, "Zeit des letzten harten Treffers");
+  assert.ok(["gerade eben", "eben gerade", "unmittelbar eben"].includes(wannText(4)));
+  assert.match(wannText(18), /vor (ein paar|wenigen) Sekunden/);
+  assert.equal(wannText(40), "vor etwa einer halben Minute");
+  assert.equal(wannText(200), "vor etwa 3 Minuten");
+  const bild = schadenBild({ zeit: t, reparatur: 0, flaggen: 0, lage: 3 } as Probe, c.letzter, t + 3) as Record<string, Record<string, unknown>>;
+  assert.ok(["gerade eben", "eben gerade", "unmittelbar eben"].includes(String(bild.letzter_einschlag.wann)));
+  // Topspeed (Fund 29.11.: „34 km/h weniger“ nach einem Ausflug ohne Schaden): das Reststück der Unfallrunde zählt nicht,
+  // verglichen wird die erste ganze Runde danach mit dem typischen Höchstwert davor
+  const fv = new Fahrverhalten();
+  const q = (zeit: number, runde: number, kmh: number) => ({ zeit, runde, tempo: kmh / 3.6, lenkung: 0, querBeschl: 3, gas: 1, bremse: 0, aufStrecke: true, inBox: false, lage: 3 }) as Probe;
+  let tt = 0;
+  for (let r = 1; r <= 3; r++) for (let i = 0; i < 600; i++) fv.aufnehmen(q((tt += 0.1), r, 120 + (i % 300) / 4.3));
+  for (let i = 0; i < 400; i++) fv.aufnehmen(q((tt += 0.1), 4, 120 + (i % 300) / 4.3));
+  fv.einschlag();
+  for (let i = 0; i < 200; i++) fv.aufnehmen(q((tt += 0.1), 4, 100 + i / 10)); // Rest der Runde langsam
+  for (let i = 0; i < 600; i++) fv.aufnehmen(q((tt += 0.1), 5, 120 + (i % 300) / 4.3)); // ganze Runde normal
+  fv.aufnehmen(q((tt += 0.1), 6, 120));
+  assert.equal(fv.auswirkung().topspeedJetztKmh, null, JSON.stringify(fv.auswirkung()));
+  // nach der Reparatur ist die Messung vorbei
+  const f = new Fahrverhalten();
+  f.einschlag();
+  assert.ok(f.nachEinschlag);
+  f.repariert();
+  assert.equal(f.auswirkung().messung, null);
+});
+
+test("Wetter (Wunsch 29.11.): Bericht, Regenreifen-Rat, keine Verwechslung mit Reifentemperatur oder Windschatten", () => {
+  const p = { luftTemp: 18.4, streckeTemp: 26.2, himmel: 1, regen: 0, naesse: 1, wind: 3, windRichtung: (315 * Math.PI) / 180, feuchte: 0.55, nassErklaert: false } as Probe;
+  const b = wetterBericht(p, false)!;
+  assert.match(b, /18 Grad Luft, Strecke 26 Grad, leicht bewölkt, kein Regen, Strecke trocken/);
+  assert.match(b, /Wind 11 km\/h aus Nordwesten, Luftfeuchte 55 Prozent/);
+  assert.match(wetterBericht(p, true)!, /18 degrees air/);
+  assert.equal(wetterBericht({} as Probe, false), null, "ohne Wetterdaten nichts behaupten");
+  for (const f of ["Wie ist das Wetter?", "Regnet es?", "Wie warm ist die Strecke?", "Wird es regnen?", "What's the weather like?"]) assert.equal(wetterFrage(f), "bericht", f);
+  for (const f of ["Soll ich auf Regenreifen?", "Brauche ich Slicks?", "Should I go to wets?"]) assert.equal(wetterFrage(f), "reifen", f);
+  for (const f of ["Wie ist die Reifentemperatur?", "Wie viel Windschatten habe ich?", "Wer ist vor mir?"]) assert.equal(wetterFrage(f), null, f);
+  assert.match(reifenRat({ ...p, naesse: 6, nassErklaert: true } as Probe, ["Hard", "Wet"], false), /^Ja/);
+  assert.match(reifenRat({ ...p, naesse: 1 } as Probe, ["Hard", "Wet"], false), /^Nein/);
+  assert.match(reifenRat({ ...p, naesse: 6 } as Probe, ["Hard"], false), /keine Regenreifen/);
+  assert.ok(startSatz("de") && startSatz("en") && startSatz("fr") == null);
+});
+
+test("Kurvennummern wie auf dem Streckenplan: jede Richtungsänderung eine Kurve, Schikane = zwei, langer Bogen zählt", () => {
+  // Strecke 4000 m: Gerade, Schikane rechts-links (je 90°), Gerade, langer Bogen rechts (60° auf 600 m), Gerade, Haarnadel rechts (180°)
+  const L = 4000;
+  const teile: Array<[number, number]> = [[500, 0], [60, 90], [20, 0], [60, -90], [600, 0], [600, 60], [500, 0], [100, 180], [1560, 0]];
+  const punkte: Punkt[] = [];
+  let m = 0, r = 0;
+  for (const [laenge, grad] of teile) {
+    for (let s = 0; s < laenge; s += 2) {
+      punkte.push({ a: m / L, t: m / 50, v: 50, g: 1, b: 0, gang: 4, l: 0, r: (r * Math.PI) / 180 });
+      m += 2;
+      r += (grad / laenge) * 2;
+    }
+  }
+  const o = offizielleKurvenFinden(punkte, L, null);
+  assert.deepEqual(o.map((k) => k.richtung), ["rechts", "links", "rechts", "rechts"], JSON.stringify(o));
+  assert.ok(Math.abs(o[2].grad - 60) < 8 && Math.abs(o[3].grad - 180) < 10);
+  assert.deepEqual(offizielleKurvenFinden(punkte, L, 4).map((k) => k.nr), [1, 2, 3, 4]);
+  // eine Bremszone über die ganze Schikane heißt „Kurve 1 und 2“
+  const zone = { nr: 1, start: Math.round((450 / L) * RASTER), scheitel: Math.round((560 / L) * RASTER), ende: Math.round((800 / L) * RASTER) };
+  assert.equal(kurvenBezeichnung(zone, o), "1 und 2");
+});
+
 test("Boxenstopp per Zuruf: Sätze verstehen, Feststellungen und Fragen nicht als Befehl", () => {
   const w = boxWunschLesen("Box: 20 Liter, vier neue Reifen, kein Fast Repair")!;
   assert.deepEqual(w.sprit, { art: "liter", liter: 20 });
@@ -962,7 +1115,8 @@ test("Boxenstopp: Sprit bis ins Ziel, ehrlicher Rat, Befehle für iRacing", () =
   assert.ok(l.fehlt > 40 && l.fehlt < 60, JSON.stringify(l));
   const { befehle, liter } = boxBefehle(boxWunschLesen("Box, Sprit so viel wie nötig, vier Reifen")!, lang);
   assert.equal(liter, l.fehlt);
-  assert.deepEqual(befehle.map((x) => x.art), ["tanken", "reifen_vl", "reifen_vr", "reifen_hl", "reifen_hr"]);
+  // Reifen: erst alle Haken aus, dann die gewünschten an (iRacing kann einzelne Reifen nicht abwählen)
+  assert.deepEqual(befehle.map((x) => x.art), ["tanken", "keine_reifen", "reifen_vl", "reifen_vr", "reifen_hl", "reifen_hr"]);
   // zu wenig angesagt: ehrlich sagen
   assert.match(boxAntwort(boxWunschLesen("Box 10 Liter")!, lang, 10, false), /10 Liter reichen dafür nicht/);
   // voll: nur so viel, wie in den Tank passt

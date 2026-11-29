@@ -56,7 +56,18 @@ export function delta(ref: Spur, x: Spur): Float64Array {
   return d;
 }
 
-export type Kurve = { nr: number; start: number; scheitel: number; ende: number };
+/** nr = laufende Nummer der Bremszone (intern); name = Kurvennummer(n) wie auf dem Streckenplan, z. B. „4 und 5“ */
+export type Kurve = { nr: number; start: number; scheitel: number; ende: number; name?: string };
+
+/** Benennt Kurven nach dem Streckenplan (kurven-offiziell.ts) – von der App gesetzt, sobald eine Bestzeit da ist */
+let benenner: ((k: Kurve) => string | null) | null = null;
+export function kurvenBenennen(f: ((k: Kurve) => string | null) | null) {
+  benenner = f;
+}
+/** „Kurve 8“ bzw. „Kurve 4 und 5“ – wie gesprochen und angezeigt */
+export const kurveText = (k: Kurve) => `Kurve ${k.name ?? k.nr}`;
+/** kurze Marke für Karte und Diagramme: „8“ bzw. „4/5“ */
+export const kurveKurz = (k: Kurve) => (k.name ?? String(k.nr)).replace(/ und /g, "/").replace(/ bis /g, "–");
 
 function glaetten(v: Float64Array, fenster: number): Float64Array {
   const out = new Float64Array(v.length);
@@ -113,12 +124,14 @@ export function kurvenFinden(ref: Spur, laengeM: number): Kurve[] {
     gruppen.push({ von: i, bis: i });
   }
   const scheitel = gruppen.map((g) => Math.round((g.von + g.bis) / 2));
-  return scheitel.map((s, k) => ({
+  const kurven: Kurve[] = scheitel.map((s, k) => ({
     nr: k + 1,
     scheitel: s,
     start: argMax(v, k === 0 ? 0 : scheitel[k - 1], s),
     ende: argMax(v, s, k === scheitel.length - 1 ? n : scheitel[k + 1]),
   }));
+  if (benenner) for (const k of kurven) { const name = benenner({ ...k, start: (k.start / n) * RASTER, scheitel: (k.scheitel / n) * RASTER, ende: (k.ende / n) * RASTER }); if (name) k.name = name; }
+  return kurven;
 }
 
 export type Befund = {
@@ -162,7 +175,7 @@ export const meterText = (m: number) => `${Math.round(m).toLocaleString("de-DE")
 export const sekunden = (s: number) => `${s > 0 ? "+" : s < 0 ? "−" : "±"}${Math.abs(s).toFixed(3).replace(".", ",")} s`;
 
 export function kurvenName(k: Kurve, laengeM: number, n = RASTER) {
-  return `Kurve ${k.nr} (bei ${meterText((k.scheitel / n) * laengeM)})`;
+  return `${kurveText(k)} (bei ${meterText((k.scheitel / n) * laengeM)})`;
 }
 
 /** Vergleicht x mit der Referenz und erklärt die größten Unterschiede */
@@ -212,7 +225,7 @@ export function vergleichen(ref: Spur, x: Spur, laengeM: number): Vergleich {
     zusammenfassung = `Diese Runde ist ${zahl(gesamt, 3)} s langsamer als die Referenz.`;
     if (befunde.length) {
       const summe = befunde.reduce((s, b) => s + b.verlust, 0);
-      const namen = befunde.map((b) => `Kurve ${b.kurve.nr}`);
+      const namen = befunde.map((b) => kurveText(b.kurve));
       const liste = namen.length > 1 ? `${namen.slice(0, -1).join(", ")} und ${namen[namen.length - 1]}` : namen[0];
       zusammenfassung += ` Am meisten verlierst du in ${liste} (zusammen ${zahl(summe, 2)} s).`;
     }

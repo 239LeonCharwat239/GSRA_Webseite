@@ -21,6 +21,13 @@ export type Plan = {
   sparenProzent: number | null;
   /** Sparen lohnt sich, solange es pro Runde weniger kostet als dieser Wert (Stopp-Verlust / Runden) */
   sparenGrenzeS: number | null;
+  /** deine letzte Runde (Rundennummer) – danach ist Schluss */
+  zielRunde?: number | null;
+  /** Für einen Stopp ist es zu spät (letzte Runde läuft): nur noch sparen. Fund 29.11. (Oschersleben): In der letzten
+   *  Runde kam „Diese Runde musst du rein“, obwohl danach das Rennen vorbei war. */
+  zuSpaet?: boolean;
+  /** bei zuSpaet: so viele Liter fehlen ohne Reserve bis ins Ziel (≤ 0 = es reicht knapp) */
+  fehltOhneReserve?: number | null;
 };
 
 const RESERVE = 0.5; // Runden
@@ -31,14 +38,27 @@ export function planen(l: StrategieLage): Plan | null {
   if (!b || !v || v <= 0 || l.sprit == null || l.runde == null) return null;
   const s = l.sprit;
   const d0 = 1 - Math.min(1, Math.max(0, l.anteil ?? 0)); // bis zum Ende der laufenden Runde
-  if (b.fehlt <= 0) return { runden: b.runden, fehlt: 0, stopps: 0, fensterVon: null, fensterBis: null, liter: null, sparenL: null, sparenProzent: null, sparenGrenzeS: null };
+  const zielRunde = l.runde + Math.max(0, Math.round(b.runden - d0));
+  if (b.fehlt <= 0) return { runden: b.runden, fehlt: 0, stopps: 0, fensterVon: null, fensterBis: null, liter: null, sparenL: null, sparenProzent: null, sparenGrenzeS: null, zielRunde };
+  // Letzte Runde: ein Stopp bringt nichts mehr – ehrlich sagen, wie viel fehlt, und sparen
+  if (zielRunde <= l.runde) {
+    const fehltOhneReserve = Math.round((b.runden * v - s) * 10) / 10;
+    const noetig = b.runden > 0 ? s / b.runden : 0;
+    const spar = v - noetig;
+    return {
+      runden: b.runden, fehlt: b.fehlt, stopps: 0, fensterVon: null, fensterBis: null, liter: null,
+      sparenL: spar > 0 ? Math.round(spar * 100) / 100 : null, sparenProzent: spar > 0 ? Math.round((spar / v) * 100) : null,
+      sparenGrenzeS: null, zielRunde, zuSpaet: true, fehltOhneReserve,
+    };
+  }
   const tank = l.tank;
   const nachfuellbar = tank ? Math.max(1, tank - RESERVE * v) : Infinity;
   const stopps = Math.max(1, Math.ceil(b.fehlt / nachfuellbar));
-  // spätestens: bis dahin reicht der Sprit (mit Reserve); frühestens: danach passt der Rest in den Tank (nur bei 1 Stopp)
+  // spätestens: bis dahin reicht der Sprit (mit Reserve) – und nie in der letzten Runde (danach ist Schluss);
+  // frühestens: danach passt der Rest in den Tank (nur bei 1 Stopp)
   const kMax = Math.floor((s - RESERVE * v) / v - d0);
   const kMin = stopps === 1 && tank ? Math.ceil(b.runden + RESERVE - tank / v - d0) : 0;
-  const fensterBis = l.runde + Math.max(0, kMax);
+  const fensterBis = Math.min(zielRunde - 1, l.runde + Math.max(0, kMax));
   const fensterVon = Math.min(fensterBis, l.runde + Math.max(0, kMin));
   const liter = Math.min(b.fehlt, Number.isFinite(nachfuellbar) ? Math.floor(nachfuellbar) : b.fehlt);
   // Ohne Stopp: nötiger Verbrauch pro Runde, damit es mit Reserve reicht
@@ -52,7 +72,7 @@ export function planen(l: StrategieLage): Plan | null {
     }
   }
   const sparenGrenzeS = sparenL != null && l.boxVerlust != null && b.runden > 0 ? Math.round((l.boxVerlust / b.runden) * 10) / 10 : null;
-  return { runden: b.runden, fehlt: b.fehlt, stopps, fensterVon, fensterBis, liter, sparenL, sparenProzent, sparenGrenzeS };
+  return { runden: b.runden, fehlt: b.fehlt, stopps, fensterVon, fensterBis, liter, sparenL, sparenProzent, sparenGrenzeS, zielRunde };
 }
 
 export type Hintermann = { name: string; abstand: number };
@@ -70,6 +90,16 @@ const z = (x: number, en: boolean) => (en ? String(x) : String(x).replace(".", "
 
 /** Der Plan in einem Satz */
 export function planSatz(p: Plan, en: boolean): string {
+  if (p.zuSpaet) {
+    const f = p.fehltOhneReserve ?? 0;
+    if (f <= 0) return en ? "Fuel is very tight but should just last – no risks now, and lift a little early before the last braking zones." : "Der Sprit wird ganz knapp, sollte aber reichen – keine Risiken mehr, und vor den letzten Bremspunkten etwas früher vom Gas.";
+    const p2 = p.sparenProzent;
+    const wie = en ? "lift early before every braking point and coast" : "früher vom Gas vor jedem Bremspunkt und rollen lassen";
+    const kaum = p2 != null && p2 > 30 ? (en ? " Honestly, it will be very hard to make it." : " Ehrlich: Das wird sehr schwer.") : "";
+    return en
+      ? `Too late for a stop now: you're about ${z(f, true)} litres short of the flag. Save all you can – ${wie}${p2 != null ? ` (about ${p2} % less per lap)` : ""}.${kaum}`
+      : `Für einen Stopp ist es jetzt zu spät: Bis ins Ziel fehlen dir etwa ${z(f, false)} Liter. Spar, so gut es geht – ${wie}${p2 != null ? ` (etwa ${p2} % weniger pro Runde)` : ""}.${kaum}`;
+  }
   if (p.stopps === 0) return en ? "Strategy: your fuel lasts to the flag – no stop needed." : "Strategie: Dein Sprit reicht bis ins Ziel – kein Stopp nötig.";
   const fenster = p.fensterVon != null && p.fensterBis != null
     ? p.fensterVon === p.fensterBis
@@ -107,6 +137,14 @@ export class StrategieWaechter {
   pruefen(p: Plan | null, runde: number | null, en: boolean): Array<{ text: string; wichtig: boolean }> {
     if (!p || runde == null) return [];
     const raus: Array<{ text: string; wichtig: boolean }> = [];
+    // letzte Runde und Sprit zu knapp: einmal ehrlich sagen, was noch geht (kein „rein“ mehr)
+    if (p.zuSpaet) {
+      if (!this.gemeldet.has("zuspaet")) {
+        this.gemeldet.add("zuspaet");
+        raus.push({ text: planSatz(p, en), wichtig: (p.fehltOhneReserve ?? 0) > 0 });
+      }
+      return raus;
+    }
     const kennung = `${p.stopps}|${p.fensterBis ?? ""}|${p.sparenL != null}`;
     // neuer Plan: erst ansagen, wenn er sich wirklich geändert hat (Fenster verschiebt sich um mehr als eine Runde)
     const alt = this.planKennung.split("|");
@@ -116,12 +154,15 @@ export class StrategieWaechter {
       raus.push({ text: planSatz(p, en), wichtig: false });
     }
     if (p.stopps > 0 && p.fensterVon != null && p.fensterBis != null) {
-      if (runde >= p.fensterBis && !this.gemeldet.has(`muss${p.fensterBis}`)) {
+      const letzte = p.zielRunde != null && runde >= p.zielRunde;
+      if (runde >= p.fensterBis && !letzte && !this.gemeldet.has(`muss${p.fensterBis}`)) {
         this.gemeldet.add(`muss${p.fensterBis}`);
         raus.push({ text: en ? `Box this lap – otherwise the fuel won't last.` : `Diese Runde musst du rein, sonst reicht der Sprit nicht.`, wichtig: true });
-      } else if (runde >= p.fensterVon && runde < p.fensterBis && !this.gemeldet.has(`offen${p.fensterVon}`)) {
-        this.gemeldet.add(`offen${p.fensterVon}`);
-        raus.push({ text: en ? `Pit window is open – you can box any time until the end of lap ${p.fensterBis}.` : `Das Box-Fenster ist offen – du kannst ab jetzt rein, spätestens am Ende von Runde ${p.fensterBis}.`, wichtig: false });
+      } else if (runde >= p.fensterVon && runde < p.fensterBis && !this.gemeldet.has(`offen${p.stopps}`)) {
+        // „Fenster offen“ einmal je Plan (Fund 29.11.: kam jede Runde, weil das Fenster mitwandert) – und nicht
+        // direkt nach dem Plan-Satz, der das Fenster schon nennt
+        this.gemeldet.add(`offen${p.stopps}`);
+        if (!geaendert) raus.push({ text: en ? `Pit window is open – you can box any time until the end of lap ${p.fensterBis}.` : `Das Box-Fenster ist offen – du kannst ab jetzt rein, spätestens am Ende von Runde ${p.fensterBis}.`, wichtig: false });
       }
     }
     return raus;

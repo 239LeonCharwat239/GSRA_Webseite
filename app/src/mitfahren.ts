@@ -110,13 +110,15 @@ export function bilanzSatz(b: Bilanz, en: boolean): string {
     : `Bremspunkte: ${b.passend} von ${b.gemessen} passen${b.frueh ? `, ${b.frueh} zu früh` : ""}${b.spaet ? `, ${b.spaet} zu spät` : ""}.${wo}`;
 }
 
-// Funk-Befehl (Deutsch und Englisch) – wird VOR der KI ausgewertet (chat.ts „befehl“)
-const MITFAHREN_AN = /fahr\w*\s+(eine\s+|ne\s+|einer\s+)?runde\s+mit|mitfahren|bremspunkt|\bpiep|\bbeep|ride\s+along|(drive|do)\s+a\s+lap\s+with\s+me|braking\s+points?|runde\s+zusammen|(zusammen|gemeinsam|mit\s+mir)\s*(eine\s+)?(runde\s+)?fahren|lap\s+together|(drive|ride)\s+with\s+me/i;
-const MITFAHREN_AUS = /(piep\w*|mitfahren|beep\w*)\s*(aus|stopp?|off|beenden)|kein\s+piep|no\s+more\s+beep/i;
+// Funk-Befehl (Deutsch und Englisch) – wird VOR der KI ausgewertet (chat.ts „befehl“).
+// Fund 29.11. (Oschersleben): „Schalte den Piepton bitte aus“ und „Ich möchte nicht mehr mit dir gemeinsam fahren“
+// schalteten den Piepton EIN – erkannt wurde nur „Piepton aus“ direkt hintereinander. Jetzt: erst das Thema (Piepton,
+// mitfahren, zusammen fahren, Bremspunkte), dann irgendwo im Satz ein „aus“-Wort → aus, sonst an.
+const MITFAHR_THEMA = /piep\w*|\bbeep\w*|mitfahr\w*|fahr\w*\s+(eine\s+|ne\s+|einer\s+)?runde\s+mit|runde\s+zusammen|(zusammen|gemeinsam)\s*-?\s*(eine\s+|ne\s+)?(runde\s+)?fahr\w*|mit\s+(mir|dir)\s+(eine\s+|ne\s+)?(runde\s+)?(zusammen\s*|gemeinsam\s*)?fahr\w*|bremspunkt\w*|ride\s*-?\s*along|lap\s+together|(drive|do|ride)\s+(a\s+lap\s+)?with\s+me|braking\s+points?/i;
+const AUS_WORT = /\b(aus|ausschalten|ausmachen|abschalten|abstellen|ausstellen|beenden|beende|beendet|stopp?|stoppen|aufhören|nicht\s+mehr|kein\w*|genug|lass\s+(das|es)|ohne|off|disable|no\s+more|don'?t|do\s+not|enough|quit|end)\b|\bhör\w*\s+(\w+\s+){0,3}auf\b|\bhoer\w*\s+(\w+\s+){0,3}auf\b|\bstop\b|\bschluss\b/i;
 
-/** „Fahr eine Runde mit mir“ → "an", „Piepton aus“ → "aus", sonst null */
+/** „Fahr eine Runde mit mir“ → "an", „Piepton aus“ / „nicht mehr zusammen fahren“ → "aus", sonst null */
 export function mitfahrBefehl(frage: string): "an" | "aus" | null {
-  if (MITFAHREN_AUS.test(frage)) return "aus";
-  if (MITFAHREN_AN.test(frage)) return "an";
-  return null;
+  if (!MITFAHR_THEMA.test(frage)) return null;
+  return AUS_WORT.test(frage) ? "aus" : "an";
 }

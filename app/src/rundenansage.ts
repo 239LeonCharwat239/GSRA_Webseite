@@ -17,14 +17,17 @@ export function ortText(anteil: number | null | undefined, kurven: Kurve[], laen
   const i = anteil * RASTER;
   const m = laengeM ? anteil * laengeM : null;
   const proM = laengeM ? laengeM / RASTER : null;
+  // Nummer wie auf dem Streckenplan (k.name, kurven-offiziell.ts), sonst die laufende Nummer
+  const nr = (k: Kurve) => (k.name ?? String(k.nr)).replace(/ und /g, en ? " and " : " und ").replace(/ bis /g, en ? " to " : " bis ");
+  const wort = (k: Kurve) => (en ? `turn${/ (and|to) /.test(nr(k)) ? "s" : ""} ${nr(k)}` : `Kurve ${nr(k)}`);
   const drin = kurven.find((k) => i >= k.start && i <= k.ende);
-  if (drin) return en ? `in turn ${drin.nr}` : `in Kurve ${drin.nr}`;
+  if (drin) return `in ${wort(drin)}`;
   if (proM) {
     // bis 250 m nach dem Kurvenende: „nach Kurve N“ (Ausgang), bis 150 m davor: „vor Kurve N“ (Anbremsen)
     const nach = kurven.filter((k) => i > k.ende && (i - k.ende) * proM <= 250).at(-1);
-    if (nach) return en ? `after turn ${nach.nr}` : `nach Kurve ${nach.nr}`;
+    if (nach) return en ? `after ${wort(nach)}` : `nach ${wort(nach)}`;
     const vor = kurven.find((k) => i < k.start && (k.start - i) * proM <= 150);
-    if (vor) return en ? `before turn ${vor.nr}` : `vor Kurve ${vor.nr}`;
+    if (vor) return en ? `before ${wort(vor)}` : `vor ${wort(vor)}`;
   }
   return m != null ? (en ? `at ${meter(m, true)}` : `bei ${meter(m, false)}`) : null;
 }
@@ -81,6 +84,13 @@ export function ungueltigSatz(r: Runde, ort: string | null, sprache: string): st
 export function outlapSatz(sprache: string): string | null {
   if (sprache === "en") return waehle("outlap-en", ["Out lap done – every lap counts from here.", "That's the out lap. Your first timed lap starts now.", "Out lap complete – let's go, timed lap now."]);
   if (sprache === "de") return waehle("outlap-de", ["Outlap geschafft – ab jetzt zählt jede Runde.", "Das war die Outlap. Jetzt läuft deine erste gezeitete Runde.", "Outlap vorbei – los geht's, ab hier wird gezeitet."]);
+  return null;
+}
+
+/** Grüne Flagge zum Start (Wunsch 29.11.) – kurz, mit Abwechslung */
+export function startSatz(sprache: string): string | null {
+  if (sprache === "de") return waehle("start-de", ["Grün, grün, grün – los geht's!", "Und los – grüne Flagge!", "Auf geht's, das Rennen läuft!", "Grüne Flagge – jetzt gilt's!"]);
+  if (sprache === "en") return waehle("start-en", ["Green, green, green – go, go, go!", "And we're racing – green flag!", "Green flag – let's go!", "Here we go, the race is on!"]);
   return null;
 }
 

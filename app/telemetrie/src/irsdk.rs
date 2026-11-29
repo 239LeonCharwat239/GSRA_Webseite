@@ -311,7 +311,7 @@ pub struct Feld {
 }
 
 /// Die Werte, die die App braucht (Namen wie im iRacing-SDK)
-const NAMEN: [&str; 39] = [
+const NAMEN: [&str; 51] = [
     "SessionTime",
     "Lap",
     "LapDistPct",
@@ -359,6 +359,22 @@ const NAMEN: [&str; 39] = [
     "RFrideHeight",
     "LRrideHeight",
     "RRrideHeight",
+    // Wetter (Wunsch 29.11.: „Wie ist das Wetter?“): Luft- und Streckentemperatur (°C), Wind (m/s, Richtung im
+    // Bogenmaß), Luftfeuchte und Regen (Anteil), Himmel (0 klar … 3 bedeckt), Nässe der Strecke (1 trocken … 7 sehr nass),
+    // „nass erklärt“ (Regenreifen erlaubt)
+    "AirTemp",
+    "TrackTempCrew",
+    "WindVel",
+    "WindDir",
+    "RelativeHumidity",
+    "Skies",
+    "Precipitation",
+    "TrackWetness",
+    "WeatherDeclaredWet",
+    // Reifenmischung jetzt und für den nächsten Stopp (Regenreifen per Zuruf), Kennung der Sitzung (Neustart erkennen)
+    "PlayerTireCompound",
+    "PitSvTireCompound",
+    "SessionUniqueID",
 ];
 
 /// Zuordnung Name → Variable (fehlende Werte bleiben leer)
@@ -446,6 +462,18 @@ impl Karte {
             vorfall_log: z(33).filter(|x| x.is_finite() && *x >= 0.0).map(|x| (x as i64 as u32) & 0xffff),
             sitzung_status: z(34).map(|x| x as i32).filter(|x| (0..=7).contains(x)),
             fahrhoehe: (35..39).map(|i| z(i).filter(|x| x.is_finite() && x.abs() < 2.0)).collect(),
+            luft_temp: z(39).filter(|x| x.is_finite() && (-60.0..70.0).contains(x)),
+            strecke_temp: z(40).filter(|x| x.is_finite() && (-60.0..90.0).contains(x)),
+            wind: z(41).filter(|x| x.is_finite() && (0.0..100.0).contains(x)),
+            wind_richtung: z(42).filter(|x| x.is_finite() && x.abs() < 10.0),
+            feuchte: z(43).filter(|x| x.is_finite() && (0.0..=100.0).contains(x)),
+            himmel: z(44).map(|x| x as i32).filter(|x| (0..=3).contains(x)),
+            regen: z(45).filter(|x| x.is_finite() && (0.0..=100.0).contains(x)),
+            naesse: z(46).map(|x| x as i32).filter(|x| (0..=7).contains(x)),
+            nass_erklaert: b(47),
+            reifen_mischung: z(48).map(|x| x as i32).filter(|x| (0..10).contains(x)),
+            box_mischung: z(49).map(|x| x as i32).filter(|x| (0..10).contains(x)),
+            sitzung_id: z(50).filter(|x| x.is_finite()).map(|x| x as i64),
         }
     }
 }
@@ -506,6 +534,26 @@ pub struct Probe {
     pub sitzung_status: Option<i32>,
     /// Fahrhöhe je Ecke in Metern (VL, VR, HL, HR) – fehlt, wenn das Auto sie nicht liefert
     pub fahrhoehe: Vec<Option<f64>>,
+    /// Wetter: Luft- und Streckentemperatur in °C (AirTemp, TrackTempCrew)
+    pub luft_temp: Option<f64>,
+    pub strecke_temp: Option<f64>,
+    /// Wind in m/s und Richtung im Bogenmaß (woher er kommt, WindVel/WindDir)
+    pub wind: Option<f64>,
+    pub wind_richtung: Option<f64>,
+    /// Luftfeuchte und Regen als Anteil 0…1 (manche Versionen: Prozent)
+    pub feuchte: Option<f64>,
+    pub regen: Option<f64>,
+    /// Himmel (Skies): 0 klar, 1 leicht bewölkt, 2 stark bewölkt, 3 bedeckt
+    pub himmel: Option<i32>,
+    /// Nässe der Strecke (TrackWetness): 1 trocken, 2 fast trocken, 3 sehr leicht nass, 4 leicht nass, 5 mäßig nass, 6 sehr nass, 7 extrem nass
+    pub naesse: Option<i32>,
+    /// Rennleitung hat „nass“ erklärt (WeatherDeclaredWet)
+    pub nass_erklaert: Option<bool>,
+    /// Reifenmischung jetzt bzw. für den nächsten Stopp (Index wie in DriverTires)
+    pub reifen_mischung: Option<i32>,
+    pub box_mischung: Option<i32>,
+    /// Kennung der Sitzung (SessionUniqueID) – ändert sich bei jeder neuen Sitzung
+    pub sitzung_id: Option<i64>,
 }
 
 /// Strecke und Fahrzeug aus der Sitzungsinfo (nur, was die App anzeigt)
@@ -520,6 +568,10 @@ pub struct Sitzung {
     pub fahrer: Vec<FahrerInfo>,
     /// nutzbare Tankgröße in Litern (für „volltanken“ und die Sprit-Empfehlung)
     pub tank_l: Option<f64>,
+    /// offizielle Zahl der Kurven der Strecke (WeekendInfo › TrackNumTurns)
+    pub kurven_anzahl: Option<i32>,
+    /// Reifenmischungen des Autos nach iRacing-Index (z. B. „Hard“, „Wet“); leer = unbekannt
+    pub reifen_mischungen: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
@@ -704,7 +756,40 @@ pub fn sitzung_lesen(yaml: &str) -> Sitzung {
     for f in &mut fahrer {
         f.vorfaelle_ergebnis = ergebnis.iter().find(|(i, _)| *i == f.idx).map(|(_, x)| *x);
     }
-    Sitzung { strecke, streckenlaenge_m, fahrzeug, sitzungsart, fahrer, tank_l }
+    // Wunsch 29.11.: offizielle Zahl der Kurven (für Kurvennummern wie auf dem Streckenplan) und die Reifenmischungen
+    // des Autos (für „Regenreifen drauf“)
+    let kurven_anzahl = yaml_wert(yaml.lines(), "TrackNumTurns").and_then(|w| w.parse::<i32>().ok()).filter(|n| (1..=60).contains(n));
+    let reifen_mischungen = mischungen_lesen(yaml);
+    Sitzung { strecke, streckenlaenge_m, fahrzeug, sitzungsart, fahrer, tank_l, kurven_anzahl, reifen_mischungen }
+}
+
+/// Reifenmischungen des eigenen Autos („DriverInfo › DriverTires: - TireIndex: 0 / TireCompoundType: "Hard"“), nach Index
+fn mischungen_lesen(yaml: &str) -> Vec<String> {
+    let mut liste: Vec<(i32, String)> = Vec::new();
+    let (mut drin, mut index) = (false, None::<i32>);
+    for z in yaml.lines() {
+        let t = z.trim_start();
+        if t.starts_with("DriverTires:") {
+            drin = true;
+            continue;
+        }
+        if !drin {
+            continue;
+        }
+        if let Some(w) = t.strip_prefix("- TireIndex:") {
+            index = w.trim().parse::<i32>().ok().filter(|i| (0..10).contains(i));
+        } else if let Some(w) = t.strip_prefix("TireCompoundType:") {
+            if let (Some(i), Some(name)) = (index, sauber(w)) {
+                if liste.len() < 10 {
+                    liste.push((i, name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == ' ' || *c == '-').take(24).collect()));
+                }
+            }
+        } else if !t.is_empty() && !t.starts_with('-') && !t.starts_with("TireIndex") {
+            break; // nächster Eintrag im DriverInfo-Block
+        }
+    }
+    liste.sort_by_key(|(i, _)| *i);
+    liste.into_iter().map(|(_, n)| n).collect()
 }
 
 #[cfg(test)]
@@ -1006,6 +1091,12 @@ mod tests {
         assert_eq!((se.fahrer[0].vorfaelle_ergebnis, se.fahrer[0].klasse), (Some(4), Some(77)));
         assert_eq!(sitzung_lesen("DriverCarFuelMaxLtr: 120.000 l\nDriverCarMaxFuelPct: 0.500 %\n").tank_l, Some(60.0));
         assert_eq!(sitzung_lesen("DriverCarFuelMaxLtr: 0.5 l\n").tank_l, None);
+        // Wunsch 29.11.: offizielle Kurvenzahl und Reifenmischungen des Autos
+        let reifen = "WeekendInfo:\n TrackNumTurns: 14\nDriverInfo:\n DriverCarIdx: 0\n DriverTires:\n - TireIndex: 1\n   TireCompoundType: \"Wet\"\n - TireIndex: 0\n   TireCompoundType: \"Hard\"\n DriverPitTrkPct: 0.5\n";
+        let sr = sitzung_lesen(reifen);
+        assert_eq!(sr.kurven_anzahl, Some(14));
+        assert_eq!(sr.reifen_mischungen, vec!["Hard".to_string(), "Wet".to_string()]);
+        assert_eq!(sitzung_lesen("TrackNumTurns: 999\n").kurven_anzahl, None);
         assert_eq!(s.strecke.as_deref(), Some("Circuit de Spa-Francorchamps"));
         assert_eq!(s.streckenlaenge_m, Some(6930.0));
         assert_eq!(s.fahrzeug.as_deref(), Some("Porsche 911 GT3 R"));

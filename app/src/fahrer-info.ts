@@ -82,6 +82,9 @@ export function strafeSatz(sprache: string, s: Strafe, wer: string): string | nu
 /** Eigene Strafen: meldet nur, wenn eine NEU dazukommt (einmal je Flagge) */
 export class StrafenWaechter {
   private vorher: Strafe = null;
+  zuruecksetzen() {
+    this.vorher = null;
+  }
   pruefen(flaggen: number | null | undefined): Strafe {
     const s = strafeAus(flaggen);
     const neu = s !== null && s !== this.vorher ? s : null;
@@ -96,11 +99,15 @@ export class NachbarWaechter {
   private kandidat: Record<"vor" | "hinter", { idx: number; seit: number } | null> = { vor: null, hinter: null };
   private bekannt: Record<"vor" | "hinter", number | null | undefined> = { vor: undefined, hinter: undefined };
   private letzteAnsage = -Infinity;
+  // Fund 29.11. (Oschersleben-Start): Derselbe Fahrer wurde zweimal angesagt, weil in der Startphase kurz ein anderer
+  // dazwischen war. Wer in den letzten 90 s angesagt wurde, wird nicht noch einmal angesagt.
+  private angesagt = new Map<number, number>();
 
   zuruecksetzen() {
     this.kandidat = { vor: null, hinter: null };
     this.bekannt = { vor: undefined, hinter: undefined };
     this.letzteAnsage = -Infinity;
+    this.angesagt.clear();
   }
 
   pruefen(zeit: number, lage: Record<"vor" | "hinter", { idx: number; abstand: number | null } | null>): Array<"vor" | "hinter"> {
@@ -120,7 +127,10 @@ export class NachbarWaechter {
       const erstes = this.bekannt[seite] === undefined;
       this.bekannt[seite] = n.idx;
       if (erstes || n.abstand == null || n.abstand > 2.5 || zeit - this.letzteAnsage < 15) continue;
+      const zuletzt = this.angesagt.get(n.idx);
+      if (zuletzt != null && zeit >= zuletzt && zeit - zuletzt < 90) continue;
       this.letzteAnsage = zeit;
+      this.angesagt.set(n.idx, zeit);
       melden.push(seite);
     }
     return melden;

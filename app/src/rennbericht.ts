@@ -8,7 +8,7 @@
 
 import type { Feld, FahrerInfo } from "./typen.ts";
 import type { Runde } from "./runden.ts";
-import { abtasten, kurvenFinden, vergleichen, zahl, RASTER, type Kurve, type Spur } from "./analyse.ts";
+import { abtasten, kurvenFinden, kurveText, vergleichen, zahl, RASTER, type Kurve, type Spur } from "./analyse.ts";
 import { verbrauchProRunde } from "./sprit.ts";
 
 const NAH = 1.0; // Sekunden: darunter gilt ein Auto als „im Zweikampf“
@@ -137,7 +137,7 @@ export const rundenzeitText = (s: number | null) => {
 /** In welcher Kurve liegt die Stelle (Index im Raster)? */
 export function stelleText(i: number, kurven: Kurve[]): string {
   const k = kurven.find((x) => i >= x.start && i < x.ende);
-  return k ? `in Kurve ${k.nr}` : "auf der Start-Ziel-Geraden";
+  return k ? `in ${kurveText(k)}` : "auf der Start-Ziel-Geraden";
 }
 
 export function berichtErstellen(alleRunden: Runde[], beob: Rennbeobachter | null, laengeM: number, fahrer: FahrerInfo[] = []): Bericht {
@@ -237,7 +237,7 @@ export function berichtErstellen(alleRunden: Runde[], beob: Rennbeobachter | nul
   }
   const top = kurvenSchnitt.find((k) => k.schnitt > 0.03);
   if (top) {
-    saetze.push(`Im Schnitt lässt du am meisten in Kurve ${top.kurve.nr} liegen (Ø ${zahl(top.schnitt, 2)} s pro Runde).${top.tipp ? ` ${top.tipp}` : ""}`);
+    saetze.push(`Im Schnitt lässt du am meisten in ${kurveText(top.kurve)} liegen (Ø ${zahl(top.schnitt, 2)} s pro Runde).${top.tipp ? ` ${top.tipp}` : ""}`);
   }
   for (const k of kaempfe.slice(0, 3)) {
     const runden = `etwa ${k.dauerRunden} ${k.dauerRunden === 1 ? "Runde" : "Runden"}`;

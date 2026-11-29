@@ -10,6 +10,24 @@ export function verbrauchProRunde(runden: Runde[], anzahl = 5): number | null {
   return werte.reduce((a, b) => a + b, 0) / werte.length;
 }
 
+/** Verbrauch für die Strategie (Fund 29.11. Oschersleben): der höhere Schnitt aus den letzten 3 und 5 Runden – steigt
+ *  der Verbrauch (mehr Tempo), rechnet die Strategie nicht mit dem alten, niedrigeren Wert */
+export function verbrauchStrategie(runden: Runde[]): number | null {
+  const a = verbrauchProRunde(runden, 3), b = verbrauchProRunde(runden, 5);
+  return a == null ? b : b == null ? a : Math.max(a, b);
+}
+
+/** Rundenzeit für die Strategie (Fund 29.11.): Im Rennen sind wegen X oft fast alle Runden „ungültig“, und die erste
+ *  Runde (stehender Start) ist langsam. Darum der Median der letzten 5 ganzen Runden ohne Box – auch ungültige zählen,
+ *  nur Zurücksetzen/Datenlücken nicht. */
+export function rundenzeitRennen(runden: Runde[], anzahl = 5): number | null {
+  const kaputt = /Zurückgesetzt|Datenlücke|Rückwärts|Nicht auf der Strecke|Zu kurz/;
+  const werte = runden.filter((r) => !r.inBox && r.zeit > 10 && !kaputt.test(r.grund ?? "")).slice(-anzahl).map((r) => r.zeit).sort((a, b) => a - b);
+  if (!werte.length) return rundenzeitSchnitt(runden, anzahl);
+  const m = Math.floor(werte.length / 2);
+  return werte.length % 2 ? werte[m] : (werte[m - 1] + werte[m]) / 2;
+}
+
 /** Durchschnittliche Rundenzeit der letzten `anzahl` gültigen Runden (Sekunden) */
 export function rundenzeitSchnitt(runden: Runde[], anzahl = 5): number | null {
   const werte = runden.filter((r) => r.gueltig).slice(-anzahl).map((r) => r.zeit);

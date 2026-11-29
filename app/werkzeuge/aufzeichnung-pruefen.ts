@@ -10,7 +10,7 @@ import { lesen } from "../src/aufzeichnung.ts";
 import { Rundenzaehler } from "../src/runden.ts";
 import { CrashWaechter, Fahrverhalten, VorfallZaehler, schadenBild } from "../src/crash.ts";
 import { StrafenWaechter } from "../src/fahrer-info.ts";
-import { verbrauchProRunde, rundenzeitSchnitt } from "../src/sprit.ts";
+import { verbrauchProRunde, rundenzeitRennen, rundenzeitSchnitt, verbrauchStrategie } from "../src/sprit.ts";
 import { planen, planSatz } from "../src/strategie.ts";
 import { iratingLage, aenderung } from "../src/irating.ts";
 import type { Probe, Sitzung } from "../src/typen.ts";
@@ -59,6 +59,7 @@ const ereignisse: string[] = [];
 let ziel: number | null = null;
 let letzteSitzung = a.sitzungen[0]?.sitzung ?? null;
 let si = 0;
+let fi = 0;
 const plaene: string[] = [];
 for (const p of a.proben) {
   while (si < a.sitzungen.length && (a.sitzungen[si].zeit ?? -Infinity) <= (p.zeit ?? -Infinity)) letzteSitzung = a.sitzungen[si++].sitzung;
@@ -73,12 +74,20 @@ for (const p of a.proben) {
   const st = strafen.pruefen(p.flaggen);
   if (st) ereignisse.push(`${uhr(p.zeit)} Eigene Flagge: ${st}`);
   if (ziel == null && ((((p.flaggen ?? 0) & 1) !== 0) || (p.sitzungStatus ?? 0) >= 5)) { ziel = p.zeit ?? 0; ereignisse.push(`${uhr(p.zeit)} Karierte Flagge gesehen (SessionFlags/SessionState)`); }
+  while (fi < a.felder.length - 1 && (a.felder[fi + 1].zeit ?? 0) <= (p.zeit ?? 0)) fi++;
   const r = zaehler.aufnehmen(p);
   if (r) {
     if (ziel != null && !ereignisse.some((x) => x.includes("Zielflagge"))) ereignisse.push(`${uhr(p.zeit)} Zielflagge – hier sagt der Renningenieur das Ergebnis an`);
+    // wie die App (main.ts boxLage): höherer Verbrauch, Median-Rundenzeit, Führender vor dir, nach der Zielflagge Schluss
+    const f = a.felder[fi];
+    const fuehrender = f ? f.platz.findIndex((x) => x === 1) : -1;
+    const pos = (k: number) => (f.runde[k] ?? 0) + Math.max(0, f.anteil[k] ?? 0);
+    const vorne = f && f.ich != null && fuehrender >= 0 ? (fuehrender === f.ich ? 0 : pos(fuehrender) - pos(f.ich)) : null;
+    const lf = f && fuehrender >= 0 ? f.letzte?.[fuehrender] ?? null : null;
     const plan = planen({
-      sprit: p.sprit ?? null, verbrauch: verbrauchProRunde(zaehler.runden), rundenzeit: rundenzeitSchnitt(zaehler.runden),
-      anteil: p.anteil ?? null, restZeit: p.restZeit ?? null, restRunden: p.restRunden ?? null, tank: letzteSitzung?.tankL ?? null, boxVerlust: null,
+      sprit: p.sprit ?? null, verbrauch: verbrauchStrategie(zaehler.runden), rundenzeit: rundenzeitRennen(zaehler.runden),
+      anteil: p.anteil ?? null, restZeit: p.restZeit ?? null, restRunden: ziel != null ? 0 : p.restRunden ?? null, tank: letzteSitzung?.tankL ?? null, boxVerlust: null,
+      fuehrungVorRunden: vorne != null && vorne >= 0 ? vorne : null, fuehrungRundenzeit: lf != null && lf > 10 ? lf : null,
       runde: (r.nr ?? 0) + 1,
     });
     if (plan && zaehler.runden.filter((x) => x.sprit != null).length >= 2) plaene.push(`nach Runde ${r.nr}: ${planSatz(plan, false)}`);

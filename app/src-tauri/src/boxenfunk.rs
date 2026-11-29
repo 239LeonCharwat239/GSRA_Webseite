@@ -23,6 +23,8 @@ pub fn befehl_nummer(art: &str) -> Option<u16> {
         "keine_scheibe" => 9,
         "kein_fast_repair" => 10,
         "nicht_tanken" => 11,
+        // irsdk_PitCommand_TC (Wunsch 29.11.: Regenreifen): Wert = Mischung (Index wie in DriverTires, 0 = trocken)
+        "reifenmischung" => 12,
         _ => return None,
     })
 }
@@ -44,6 +46,8 @@ pub fn pruefen(b: &BoxBefehl) -> Result<(u16, i32), String> {
         (3..=6, Some(k)) if k.is_finite() && (k == 0.0 || (100.0..=400.0).contains(&k)) => k.round() as i32,
         (3..=6, None) => 0,
         (3..=6, _) => return Err("Reifendruck außerhalb der Grenzen".into()),
+        (12, Some(m)) if m.is_finite() && (0.0..=9.0).contains(&m) && m.fract() == 0.0 => m as i32,
+        (12, _) => return Err("Reifenmischung unbekannt".into()),
         (_, _) => 0,
     };
     Ok((nr, wert))
@@ -99,6 +103,10 @@ mod tests {
         assert_eq!(pruefen(&b("reifen_hr", Some(170.0))), Ok((6, 170)));
         assert!(pruefen(&b("reifen_hr", Some(50.0))).is_err());
         assert_eq!(pruefen(&b("kein_fast_repair", Some(5.0))), Ok((10, 0)), "Wert wird ignoriert");
+        assert_eq!(pruefen(&b("reifenmischung", Some(1.0))), Ok((12, 1)), "Regenreifen");
+        assert!(pruefen(&b("reifenmischung", None)).is_err());
+        assert!(pruefen(&b("reifenmischung", Some(1.5))).is_err());
+        assert!(pruefen(&b("reifenmischung", Some(12.0))).is_err());
         assert!(pruefen(&b("format c:", None)).is_err());
         assert!(pruefen(&b("", None)).is_err());
     }
