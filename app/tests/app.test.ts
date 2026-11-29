@@ -792,7 +792,12 @@ test("Kürzen: nie mitten im Wort oder Satz (Nachbesprechung brach ab)", () => {
 });
 
 test("Funk-Befehl Piepton wird erkannt (vor der KI) – auch mit Signalwort und Spracherkennung", () => {
-  for (const f of ["Fahr eine Runde mit mir", "Hey Lars, fahre eine Runde mit mir.", "fahr ne runde mit mir", "Zeig mir die Bremspunkte", "Piepton an", "Ride along with me", "drive a lap with me"]) assert.equal(mitfahrBefehl(f), "an", f);
+  for (const f of ["Fahr eine Runde mit mir", "Hey Lars, fahre eine Runde mit mir.", "fahr ne runde mit mir", "Zeig mir die Bremspunkte", "Piepton an", "Ride along with me", "drive a lap with me",
+    "Können wir eine Runde zusammenfahren?", "Lass uns eine Runde zusammen fahren", "Can we do a lap together?"]) assert.equal(mitfahrBefehl(f), "an", f);
+  // Fund 29.11. (Monza, 60 Hz): Bremse steigt über mehrere Messpunkte – Bremspunkt muss trotzdem erkannt werden
+  const aa = Array.from({ length: 601 }, (_, i) => i / 600);
+  const bb = aa.map((x) => (x < 0.5 ? 0 : x < 0.5 + 1 / 600 ? 0.2 : x < 0.55 ? 0.9 : 0));
+  assert.equal(bremsStellen(aa, bb, 4000).length, 1, "Rampe 0 → 20 % → 90 %");
   for (const f of ["Piepton aus", "Kein Piepen mehr bitte", "Mitfahren beenden", "beep off"]) assert.equal(mitfahrBefehl(f), "aus", f);
   for (const f of ["Wie war meine Runde?", "Wer ist vor mir?", "Wie viel Sprit habe ich?"]) assert.equal(mitfahrBefehl(f), null, f);
 });

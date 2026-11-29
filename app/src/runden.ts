@@ -8,6 +8,7 @@
 // auf der Strecke. Den Verbrauch rechnen wir nur, wenn nicht nachgetankt wurde.
 
 import type { Probe } from "./typen.ts";
+import { AusflugErkennung } from "./ausflug.ts";
 
 /** Ein Punkt der Runde: a = Anteil 0…1, t = Sekunden seit Rundenbeginn, r = Fahrtrichtung (Bogenmaß, NaN = unbekannt) */
 export type Punkt = { a: number; t: number; v: number; g: number; b: number; gang: number; l: number; r: number };
@@ -35,7 +36,8 @@ type Laufend = {
   nachgetankt: boolean;
   inBox: boolean;
   abseits: string | null;
-  vorfaelleStart: number | null;
+  /** die fertige Runde (für Wertungen, die erst nach der Ziellinie ankommen) */
+  fertig?: Runde;
 };
 
 const MAX_LUECKE = 1.0; // Sekunden ohne Daten → Runde ungültig
@@ -66,6 +68,9 @@ export class Rundenzaehler {
   private vorher: Probe | null = null;
   private letzte: Probe | null = null;
   private readonly max: number;
+  private readonly ausflug = new AusflugErkennung<Laufend | null>();
+  /** Eine schon gemeldete Runde wurde nachträglich ungültig (X kam erst nach der Ziellinie) */
+  nachtraeglich: ((r: Runde) => void) | null = null;
 
   constructor(max = 300) {
     this.max = max;
@@ -76,6 +81,24 @@ export class Rundenzaehler {
     this.aktuell = null;
     this.vorher = null;
     this.letzte = null;
+    this.ausflug.zuruecksetzen();
+  }
+
+  /** Ausflug oder Vorfallpunkte der Runde zuordnen, in der sie passiert sind – auch nachträglich */
+  private markieren(lauf: Laufend, grund: string) {
+    const r = lauf.fertig;
+    if (!r) {
+      lauf.abseits ??= grund;
+      return;
+    }
+    if (!r.gueltig) {
+      r.sperre ??= grund;
+      return;
+    }
+    r.gueltig = false;
+    r.grund = grund;
+    r.sperre = grund;
+    this.nachtraeglich?.(r);
   }
 
   /** Letzter Messpunkt (für die Live-Ansicht) */
@@ -111,11 +134,15 @@ export class Rundenzaehler {
     if (dt < -0.001) {
       // Zeit läuft rückwärts (Wiederholung, neue Sitzung): laufende Runde verwerfen
       this.aktuell = null;
+      this.ausflug.zuruecksetzen();
       return null;
     }
     if (dt <= 0) return null;
     const l = this.aktuell;
     if (l && dt > MAX_LUECKE) l.grund ??= "Datenlücke";
+    // Neben der Strecke / Vorfallpunkte – nur, was auch iRacing wertet (ausflug.ts, Fund 29.11. Monza)
+    const w = this.ausflug.aufnehmen(p.zeit, p.lage, p.vorfaelle, l);
+    if (w?.marke) this.markieren(w.marke, w.art === "neben_strecke" ? "Neben der Strecke" : "Vorfallpunkte in der Runde");
 
     const ueberLinie = q.anteil > 0.9 && p.anteil < 0.1;
     if (!ueberLinie) {
@@ -127,10 +154,6 @@ export class Rundenzaehler {
         l.grund ??= "Boxengasse";
       }
       if (p.aufStrecke === false) l.grund ??= "Nicht auf der Strecke";
-      // Für Referenzrunden (Wunsch 28.11.): alle vier Räder neben der Strecke oder neue Vorfallpunkte → nicht teilbar
-      if (p.lage === 0) l.abseits ??= "Neben der Strecke";
-      if (l.vorfaelleStart == null && p.vorfaelle != null) l.vorfaelleStart = p.vorfaelle;
-      else if (p.vorfaelle != null && l.vorfaelleStart != null && p.vorfaelle > l.vorfaelleStart) l.abseits ??= "Vorfallpunkte in der Runde";
       if (p.sprit != null && q.sprit != null && p.sprit > q.sprit + 0.3) l.nachgetankt = true;
       const letzter = l.punkte[l.punkte.length - 1];
       if (!letzter || p.anteil > letzter.a) l.punkte.push(punkt(p, p.anteil, p.zeit - l.start));
@@ -151,13 +174,13 @@ export class Rundenzaehler {
         l.inBox = true;
         l.grund ??= "Boxengasse";
       }
-      // Fund 28.11.: Runden neben der Strecke oder mit neuen X galten als gültig – jetzt zählen sie nicht (wie in iRacing)
-      const vorfaelle = l.vorfaelleStart != null && p.vorfaelle != null && p.vorfaelle > l.vorfaelleStart ? "Vorfallpunkte in der Runde" : null;
-      const sperrGrund = l.abseits ?? vorfaelle;
+      // Fund 28.11.: Runden neben der Strecke oder mit neuen X zählen nicht (wie in iRacing) – und sind keine Referenz
+      const sperrGrund = l.abseits;
       const gueltig = l.grund == null && zeit >= MIN_RUNDE && !sperrGrund;
       const sprit = !l.nachgetankt && l.spritStart != null && spritLinie != null && l.spritStart - spritLinie >= 0 ? l.spritStart - spritLinie : null;
       fertig = { nr: l.nr, zeit, gueltig, grund: l.grund ?? (zeit < MIN_RUNDE ? "Zu kurz" : sperrGrund), sprit, spritEnde: spritLinie, inBox: l.inBox, punkte: l.punkte,
         sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig") };
+      l.fertig = fertig;
       this.runden.push(fertig);
       // Speicher begrenzen: alte Runden verlieren ihre Punkte (Zeit und Sprit bleiben), die beste behält sie
       if (this.runden.length > this.max) {
@@ -174,8 +197,7 @@ export class Rundenzaehler {
       spritStart: spritLinie,
       nachgetankt: false,
       inBox: !!p.inBox,
-      abseits: p.lage === 0 ? "Neben der Strecke" : null,
-      vorfaelleStart: p.vorfaelle ?? null,
+      abseits: null,
     };
     return fertig;
   }

@@ -20,7 +20,9 @@ export function bremsStellen(anteil: ArrayLike<number>, bremse: ArrayLike<number
       if (!stellen.length || (a - stellen[stellen.length - 1]) * laengeM >= 80) stellen.push(a);
       freiSeit = null;
     }
-    if (b1 >= AUS) freiSeit = null;
+    // Fund 29.11. (Monza, 60 Hz): erst zurücksetzen, wenn wirklich gebremst wird – vorher ging beim Durchlaufen von
+    // 15–30 % (ein Messpunkt dazwischen) jeder Bremspunkt verloren, die Liste war leer und der Piepton startete nie
+    if (b1 >= AN) freiSeit = null;
   }
   return stellen;
 }
@@ -109,7 +111,7 @@ export function bilanzSatz(b: Bilanz, en: boolean): string {
 }
 
 // Funk-Befehl (Deutsch und Englisch) – wird VOR der KI ausgewertet (chat.ts „befehl“)
-const MITFAHREN_AN = /fahr\w*\s+(eine\s+|ne\s+|einer\s+)?runde\s+mit|mitfahren|bremspunkt|\bpiep|\bbeep|ride\s+along|(drive|do)\s+a\s+lap\s+with\s+me|braking\s+points?/i;
+const MITFAHREN_AN = /fahr\w*\s+(eine\s+|ne\s+|einer\s+)?runde\s+mit|mitfahren|bremspunkt|\bpiep|\bbeep|ride\s+along|(drive|do)\s+a\s+lap\s+with\s+me|braking\s+points?|runde\s+zusammen|(zusammen|gemeinsam|mit\s+mir)\s*(eine\s+)?(runde\s+)?fahren|lap\s+together|(drive|ride)\s+with\s+me/i;
 const MITFAHREN_AUS = /(piep\w*|mitfahren|beep\w*)\s*(aus|stopp?|off|beenden)|kein\s+piep|no\s+more\s+beep/i;
 
 /** „Fahr eine Runde mit mir“ → "an", „Piepton aus“ → "aus", sonst null */
