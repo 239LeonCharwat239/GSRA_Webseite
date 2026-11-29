@@ -33,6 +33,9 @@ import { CRASH_VARIANTEN, variieren, waehle } from "../src/abwechslung.ts";
 import { crashSatz } from "../src/crash.ts";
 import { spracheVonText, SPRECH_SPRACHEN, LAENDERCODE } from "../src/sprachen.ts";
 import { aufraeumen, entpacken, packen, streckenKarten, BESTE_JE_AUTO, LETZTE_JE_AUTO, type ArchivRunde } from "../src/rundenarchiv.ts";
+import { korrekturSatz, ortText, outlapSatz, ungueltigSatz } from "../src/rundenansage.ts";
+import { funkCheckAntwort, istFunkCheck } from "../src/funkcheck.ts";
+import { istSchwierig } from "../src/chat.ts";
 import { ANSAGE_SPRACHEN, absicht, ansage, FERTIGE_SAETZE, nichtVerstanden, ordnungWort, pruefenIn, zahlenAusschreiben, zahlIn, zahlWort, zumSprechen } from "../src/ansagen.ts";
 
 function fahren(fahrt: DemoFahrt, runden: number, z = new Rundenzaehler()) {
@@ -819,12 +822,106 @@ test("Schaden aus dem Fahrverhalten: Lenkrad schief und Topspeed weg nach dem Ei
   assert.ok(a.topspeedJetztKmh != null && a.topspeedVorherKmh != null && a.topspeedVorherKmh - a.topspeedJetztKmh >= 10, JSON.stringify(a));
   const bild = schadenBild(p(t, 5, 150, 0, { reparatur: 0, flaggen: 0 }), null, t, a) as Record<string, unknown>;
   assert.ok(bild.am_auto_gemessen, JSON.stringify(bild));
-  // Ausflüge neben die Strecke: jeder Ausflug einmal (nicht jeder Messpunkt), kurzes Flackern zählt nicht doppelt
+  // Ausflüge neben die Strecke: jeder Ausflug einmal (nicht jeder Messpunkt), kurzes Flackern zählt nicht doppelt;
+  // ohne X-Zählung erst ab 2 s; ein einzelner Ausreißer der Lage-Meldung (Randstein, Fund 29.11.) ist kein Ausflug
   const g = new Fahrverhalten();
   const lagen = [3, 3, 0, 0, 0, 3, 0, 3, 3];
-  lagen.forEach((l, i) => g.aufnehmen(p(i * 0.5, 1, 100, 0, { lage: l })));
-  for (let i = 0; i < 20; i++) g.aufnehmen(p(10 + i * 0.5, 1, 100, 0, { lage: i === 5 ? 0 : 3 }));
-  assert.equal(g.ausfluege, 2);
+  lagen.forEach((l, i) => g.aufnehmen(p(i * 0.5, 1, 100, 0, { lage: l, vorfaelle: 0 })));
+  for (let i = 0; i < 20; i++) g.aufnehmen(p(10 + i * 0.5, 1, 100, 0, { lage: i === 5 ? 0 : 3, vorfaelle: 0 }));
+  assert.equal(g.ausfluege, 1, "2 s neben der Strecke zählt, der kurze Ausreißer nicht");
+  // mit X von iRacing: zählt sofort, und danach entscheidet nur noch das X
+  for (let i = 0; i < 6; i++) g.aufnehmen(p(30 + i * 0.1, 1, 100, 0, { lage: i < 3 ? 0 : 3, vorfaelle: i >= 4 ? 1 : 0 }));
+  assert.equal(g.ausfluege, 2, "Ausflug mit X");
+  for (let i = 0; i < 40; i++) g.aufnehmen(p(40 + i * 0.1, 1, 100, 0, { lage: i < 30 ? 0 : 3, vorfaelle: 1 }));
+  assert.equal(g.ausfluege, 2, "3 s Randstein ohne X zählt nicht mehr, sobald iRacing X vergibt");
+});
+
+test("Monza (Fund 29.11.): Randstein-Flackern ohne X macht keine Runde ungültig, X nach der Linie zählt für die Runde davor", () => {
+  const p = (zeit: number, anteil: number, extra: Partial<Probe> = {}): Probe =>
+    ({ zeit, anteil, tempo: 50, gas: 1, bremse: 0, sprit: 50, aufStrecke: true, inBox: false, lage: 3, vorfaelle: 0, ...extra }) as Probe;
+  // 100 s je Runde, 60 Punkte je Sekunde; extra(t in der Runde) liefert Abweichungen
+  let t = 0;
+  let x = 0;
+  const z = new Rundenzaehler();
+  const nachtraeglich: number[] = [];
+  const linien: boolean[] = [];
+  z.nachtraeglich = (r) => nachtraeglich.push(r.nr);
+  z.ersteLinie = (ausBox) => linien.push(ausBox);
+  const fertige: Array<ReturnType<Rundenzaehler["aufnehmen"]>> = [];
+  const runde = (extra: (s: number) => Partial<Probe> = () => ({}), von = 0) => {
+    for (let i = von; i < 6000; i++) {
+      const s = i / 60;
+      const e = extra(s);
+      if (e.vorfaelle != null) x = e.vorfaelle;
+      const r = z.aufnehmen(p((t += 1 / 60), (i / 6000 + 0.00005) % 1, { vorfaelle: x, ...e }));
+      if (r) fertige.push(r);
+    }
+  };
+  // Outlap aus der Box (Start bei 0,4 der Runde, erst in der Box – wie Monza: Box hinter der Linie), dann erste Linie
+  runde((s) => (s < 45 ? { inBox: true, lage: 1 } : {}), 2400);
+  runde((s) => (s > 40 && s < 40.17 ? { lage: 0 } : {})); // Runde 1: 0,17 s Flackern, kein X
+  assert.deepEqual(linien, [true], "erste Linie nach der Box = Outlap vorbei");
+  assert.equal(fertige.length, 0, "die Outlap selbst ist keine Runde");
+  runde((s) => (s > 60 && s < 61 ? { lage: 0 } : s >= 60.3 ? { vorfaelle: 1 } : {})); // Runde 2: Ausflug mit X 0,3 s später
+  runde((s) => (s > 40 && s < 40.9 ? { lage: 0 } : {})); // Runde 3: 0,87 s Flackern, kein X
+  runde((s) => (s > 99.6 ? { lage: 0 } : {})); // Runde 4: Ausflug kurz vor der Linie …
+  runde((s) => (s >= 0.4 ? { vorfaelle: 2, lage: s < 0.3 ? 0 : 3 } : s < 0.3 ? { lage: 0 } : {})); // … X kommt in Runde 5
+  runde((s) => (s > 50 && s < 53 ? { lage: 0 } : {})); // Runde 6: 3 s neben der Strecke ohne X (iRacing zählt X) → gültig
+  // Runde 7: Garage / zurückgesetzt in die Box – die laufende Runde verfällt ohne Ansage
+  runde((s) => (s > 30 && s < 30.1 ? { lage: -1 } : s >= 30.1 && s < 35 ? { inBox: true, lage: 1 } : {}));
+  const g = fertige.map((r) => r?.gueltig);
+  assert.deepEqual(g, [true, false, true, false, true, true], JSON.stringify(fertige.map((r) => [r?.nr, r?.grund])));
+  const r2 = fertige[1]!;
+  assert.equal(r2.grund, "Neben der Strecke");
+  assert.equal(r2.xNeu, 1);
+  assert.ok(r2.abseitsBei != null && Math.abs(r2.abseitsBei - 0.6) < 0.01, `Ort ${r2.abseitsBei}`);
+  assert.deepEqual(nachtraeglich, [4], "Runde 4 nachträglich ungültig (X kam nach der Linie)");
+  assert.equal(fertige[4]?.gueltig, true, "Runde 5 bleibt sauber");
+  // … die nächste Linie ist wieder die Outlap, ohne „Runde zählt nicht“ für die abgebrochene Runde
+  const vorher = fertige.length;
+  runde();
+  assert.equal(fertige.length, vorher, "keine Ansage für die abgebrochene Runde");
+  assert.deepEqual(linien, [true, true]);
+});
+
+test("Ansagen zu ungültigen Runden: ohne Nummer, mit Ort und X; Outlap; Korrektur", () => {
+  const kurven = [{ nr: 1, start: 100, scheitel: 150, ende: 200 }, { nr: 2, start: 600, scheitel: 650, ende: 700 }];
+  assert.equal(ortText(0.15, kurven, 5000, false), "in Kurve 1");
+  assert.equal(ortText(0.23, kurven, 5000, false), "nach Kurve 1");
+  assert.equal(ortText(0.58, kurven, 5000, false), "vor Kurve 2");
+  assert.equal(ortText(0.4, kurven, 5000, false), "bei 2.000 m");
+  assert.equal(ortText(0.15, kurven, 5000, true), "in turn 1");
+  const r = { nr: 2, zeit: 110, gueltig: false, grund: "Neben der Strecke", sprit: null, spritEnde: null, inBox: false, punkte: [], xNeu: 1, abseitsBei: 0.15 };
+  for (let i = 0; i < 6; i++) {
+    const s = ungueltigSatz(r, "in Kurve 1", "de")!;
+    assert.ok(s.includes("Kurve 1") && s.includes("1x") && !/Runde 2/.test(s), s);
+  }
+  assert.ok(ungueltigSatz({ ...r, ausBox: true, inBox: true }, null, "de")!.includes("Outlap"));
+  assert.ok(ungueltigSatz({ ...r, inBox: true }, null, "de")!.includes("Box"));
+  assert.ok(ungueltigSatz({ ...r, grund: "Vorfallpunkte in der Runde", xNeu: 4 }, "nach Kurve 2", "de")!.includes("4x"));
+  assert.ok(ungueltigSatz(r, "in turn 1", "en")!.includes("turn 1"));
+  assert.equal(ungueltigSatz(r, null, "fr"), null, "andere Sprachen: bisheriger Satz");
+  assert.ok(outlapSatz("de")!.length > 10 && outlapSatz("en")!.length > 10);
+  assert.ok(korrekturSatz(r, "in Kurve 1", "de")!.startsWith("Korrektur"));
+});
+
+test("Funk-Check ohne KI: „Hörst du mich?“ sofort, echte Fragen nicht", () => {
+  for (const f of ["Hörst du mich?", "Hallo Lars, hörst du mich?", "Kannst du mich verstehen?", "Bist du da?", "Bist du noch da?", "Funkcheck", "Radio check",
+    "Can you hear me?", "Are you there?", "Hey, hörst du mich gut?", "Test, Test, hörst du mich?"]) assert.ok(istFunkCheck(f, "Lars"), f);
+  for (const f of ["Hörst du mich? Wie viel Sprit habe ich noch?", "Wer ist vor mir?", "Wie war meine Runde?", "Bist du sicher, dass die Runde gültig war?"]) assert.ok(!istFunkCheck(f, "Lars"), f);
+  const a = new Set(Array.from({ length: 12 }, () => funkCheckAntwort("de")));
+  assert.ok(a.size >= 3, "verschiedene Antworten");
+  assert.equal(funkCheckAntwort("fr"), null);
+  // lange gesprochene Fragen gehen nicht mehr allein wegen der Länge ans teure Modell
+  assert.equal(istSchwierig("Hallo, kannst du mir sagen, wie viel Sprit ich noch im Tank habe und ob das bis zum Ende reicht, wenn ich so weiterfahre wie bisher?"), false);
+  assert.equal(istSchwierig("Warum bin ich in Kurve 3 so langsam?"), true);
+});
+
+test("Motor-Warnungen: bei stehendem Motor kein Benzin-/Öldruck (Fund 29.11. Monza)", () => {
+  const p = (extra: Partial<Probe>): Probe => ({ zeit: 10, reparatur: 0, flaggen: 0, lage: 3, drehzahl: 7000, ...extra }) as Probe;
+  assert.deepEqual((schadenBild(p({ motorWarnung: 0x06 }), null, 10) as Record<string, unknown>).motor_warnungen, ["Benzindruck", "Öldruck"], "Motor läuft: echte Warnung");
+  assert.equal(schadenBild(p({ motorWarnung: 0x0e, drehzahl: 300, lage: -1 }), null, 10), "kein Schaden gemeldet und kein Einschlag gemessen", "Garage, Motor aus");
+  assert.equal(schadenBild(p({ motorWarnung: 0x04, drehzahl: 300, lage: 1 }), null, 10), "kein Schaden gemeldet und kein Einschlag gemessen", "Box, Motor startet");
 });
 
 test("Boxenstopp per Zuruf: Sätze verstehen, Feststellungen und Fragen nicht als Befehl", () => {

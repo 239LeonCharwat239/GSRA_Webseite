@@ -2,7 +2,7 @@
 // Daten kommen aus der Simulation (Rust, Ereignisse „gsra://…“) oder aus der Demo. Alle Texte per textContent.
 
 import { Rundenzaehler, type Runde } from "./runden.ts";
-import { abtasten, kurvenFinden, kurvenName, meterText, sekunden, vergleichen, zahl, zeitBei, RASTER, type Befund, type Spur } from "./analyse.ts";
+import { abtasten, kurvenFinden, kurvenName, meterText, sekunden, vergleichen, zahl, zeitBei, RASTER, type Befund, type Kurve, type Spur } from "./analyse.ts";
 import { bisZiel, rundenzeitSchnitt, verbrauchProRunde } from "./sprit.ts";
 import { DemoQuelle } from "./demo.ts";
 import { Diagramme, verlaufZeichnen, type Plot } from "./diagramm.ts";
@@ -25,6 +25,8 @@ import { lageFuer } from "./lage-auswahl.ts";
 import { waehle } from "./abwechslung.ts";
 import { hochladen as kontoHochladen, holen as kontoHolen, liste as kontoListe, loeschen as kontoLoeschen } from "./aufzeichnung-konto.ts";
 import { bilanzSatz, bremsStellen, bremsStellenAusReferenz, Mitfahrer, mitfahrBefehl } from "./mitfahren.ts";
+import { korrekturSatz, ortText, outlapSatz, ungueltigSatz } from "./rundenansage.ts";
+import { funkCheckAntwort, istFunkCheck } from "./funkcheck.ts";
 import { istStrategieFrage, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
 import { referenzAnsicht } from "./referenz-ansicht.ts";
@@ -180,6 +182,7 @@ function neueNachbarnMelden(f: Feld) {
 let mitfahrer: Mitfahrer | null = null;
 let mitfahrQuelle: "referenz" | "eigene" | null = null;
 let mitfahrenGeplant = false; // „die nächste Runde auf Piepton“: startet an der Ziellinie
+let mitfahrenWartet = false; // gefragt, bevor es eine saubere Runde gab: startet von selbst nach der ersten
 /** Bremspunkte aus der besten Vorlage: GSRA-Referenz mit Pedalen (wenn schneller) oder deine Bestzeit */
 function mitfahrVorlage(en: boolean): { stellen: number[]; quelle: string; art: "referenz" | "eigene" } | null {
   const L = laenge();
@@ -199,7 +202,7 @@ function mitfahrenAnzeigen() {
   const an = Boolean(mitfahrer) || mitfahrenGeplant;
   knopf.setAttribute("aria-pressed", String(an));
   knopf.textContent = an ? "Piepton aus" : "Fahr eine Runde mit mir";
-  $("lMitfahrenText").textContent = mitfahrer ? `${mitfahrer.stellen.length} Bremspunkte` : mitfahrenGeplant ? "ab der nächsten Runde" : "";
+  $("lMitfahrenText").textContent = mitfahrer ? `${mitfahrer.stellen.length} Bremspunkte` : mitfahrenWartet ? "nach der ersten sauberen Runde" : mitfahrenGeplant ? "ab der nächsten Runde" : "";
 }
 function mitfahrenStarten(v: { stellen: number[]; art: "referenz" | "eigene" }) {
   const L = laenge();
@@ -216,11 +219,20 @@ function mitfahrenUmschalten(an = !(mitfahrer || mitfahrenGeplant), naechsteRund
     mitfahrer = null;
     mitfahrQuelle = null;
     mitfahrenGeplant = false;
+    mitfahrenWartet = false;
     mitfahrenAnzeigen();
     return en ? "Okay, no more beeps." : "Alles klar, kein Piepen mehr.";
   }
   const v = mitfahrVorlage(en);
-  if (!v || !v.stellen.length) return en ? "Do one clean lap first – then I can beep at the braking points." : "Fahr erst eine saubere Runde – dann piepe ich dir an den Bremspunkten.";
+  if (!v || !v.stellen.length) {
+    // Fund 29.11.: Wunsch merken und nach der ersten sauberen Runde von selbst starten (vorher musste man neu fragen)
+    mitfahrer = null;
+    mitfahrenGeplant = true;
+    mitfahrenWartet = true;
+    mitfahrenAnzeigen();
+    return en ? "Will do – as soon as you've done a clean lap, I'll beep at its braking points. No need to ask again."
+      : "Mach ich – sobald du eine saubere Runde hast, piepe ich dir an ihren Bremspunkten. Du musst nicht nochmal fragen.";
+  }
   const mitten = (zaehler.jetzt?.anteil ?? 0) > 0.05;
   if (naechsteRunde && mitten) {
     mitfahrer = null;
@@ -238,7 +250,14 @@ function mitfahrenRunde(r: Runde, beste: Runde | null) {
   const en = ansageSprache() !== "de";
   if (mitfahrenGeplant) {
     const v = mitfahrVorlage(en);
-    if (v?.stellen.length) mitfahrenStarten(v);
+    if (v?.stellen.length) {
+      mitfahrenStarten(v);
+      if (mitfahrenWartet) {
+        chat?.melden(en ? `Clean lap in the bag – from now on I'll beep at ${v.stellen.length} braking points from ${v.quelle}.`
+          : `Saubere Runde im Kasten – ab jetzt piepe ich an ${v.stellen.length} Bremspunkten aus ${v.quelle}.`);
+      }
+      mitfahrenWartet = false;
+    }
     return;
   }
   if (!mitfahrer) return;
@@ -772,7 +791,7 @@ function nachEinschlag(e: Einschlag) {
  *  angemeldet die KI in der richtigen Sprache */
 function rundenSatz(code: string, r: Runde, beste: Runde | null, gegner: { vor: Gegner | null; hinter: Gegner | null }): string {
   const teile = [
-    !r.gueltig ? ansage(code, "rundeUngueltig", { nr: r.nr })
+    !r.gueltig ? (ungueltigSatz(r, ortFuer(r.abseitsBei, code), code) ?? ansage(code, "rundeUngueltig", { nr: r.nr }))
       : beste === r ? ansage(code, "neueBestzeit", { zeit: zeitIn(code, r.zeit) })
       : beste ? ansage(code, "hinterBest", { zeit: zeitIn(code, r.zeit), d: zahlIn(code, r.zeit - beste.zeit, 3) })
       : ansage(code, "runde", { nr: r.nr, zeit: zeitIn(code, r.zeit) }),
@@ -785,12 +804,36 @@ function rundenSatz(code: string, r: Runde, beste: Runde | null, gegner: { vor: 
   return teile.join(" ");
 }
 
+/** Kurven der Bestzeit (für „in Kurve 5“) – neu berechnet, wenn sich die Bestzeit ändert */
+let ortKurven: { beste: Runde | null; kurven: Kurve[] } = { beste: null, kurven: [] };
+/** Wo auf der Strecke etwas war: „in Kurve 5“, „nach Kurve 3“ oder „bei 2.620 m“ (rundenansage.ts) */
+function ortFuer(anteil: number | null | undefined, code: string): string | null {
+  const beste = zaehler.beste;
+  if (ortKurven.beste !== beste) ortKurven = { beste, kurven: beste && beste.punkte.length > 10 ? kurvenFinden(spur(beste), laenge() ?? 4000) : [] };
+  return ortText(anteil, ortKurven.kurven, laenge(), code !== "de");
+}
+
+// Outlap (Fund 29.11.): Die erste Linie nach der Box beginnt die erste gezeitete Runde – das sagt der Renningenieur
+// so, damit die Rundenzählung für den Fahrer klar ist. Nachträglich ungültig (X kam erst nach der Linie): Korrektur.
+zaehler.ersteLinie = (ausBox) => {
+  if (!ausBox) return;
+  const s = outlapSatz(ansageSprache());
+  if (s) funkMelden(s, { anlass: "outlap" }, false);
+};
+zaehler.nachtraeglich = (r) => {
+  const code = ansageSprache();
+  const s = korrekturSatz(r, ortFuer(r.abseitsBei, code), code);
+  if (s) funkMelden(s, { anlass: "korrektur", runde: r.nr }, false);
+  if (aktiverReiter === "runden") rundenZeigen();
+};
+
 function rundeFertig(r: Runde) {
   $("rundenAnzahl").textContent = String(zaehler.runden.length);
   const beste = zaehler.beste;
   let text: string;
   let befund: Befund | undefined;
-  if (!r.gueltig) text = `Runde ${r.nr} zählt nicht (${r.grund ?? "ungültig"}).`;
+  // ungültig, Outlap, Boxenrunde: ohne Rundennummer, mit Ort und X (rundenansage.ts, Fund 29.11.)
+  if (!r.gueltig) text = ungueltigSatz(r, ortFuer(r.abseitsBei, "de"), "de") ?? `Runde ${r.nr} zählt nicht (${r.grund ?? "ungültig"}).`;
   else if (beste === r) {
     const zweite = zaehler.runden.filter((x) => x.gueltig && x !== r).reduce<Runde | null>((b, x) => (!b || x.zeit < b.zeit ? x : b), null);
     text = `${waehle("bestzeit-anfang", ["Neue Bestzeit:", "Bestzeit!", "Das ist deine schnellste Runde:"])} ${zeitText(r.zeit)}${zweite ? ` – ${zahl(zweite.zeit - r.zeit, 3)} s schneller als vorher` : ""}. ${waehle("bestzeit-ende", ["Stark!", "Sauber!", "So geht das!", "Richtig gut!", "Weiter so!"])}`;
@@ -882,7 +925,9 @@ function rundenLage(r: Runde, b: Befund | undefined): Record<string, unknown> {
     fahrzeug: sitzung?.fahrzeug ?? null,
     runde: r.nr,
     gueltig: r.gueltig,
-    ungueltig_weil: r.gueltig ? null : r.grund ?? "ungültig",
+    ungueltig_weil: r.gueltig ? null : r.ausBox ? "Outlap (aus der Box)" : r.inBox ? "Boxenrunde" : r.grund ?? "ungültig",
+    ungueltig_wo: r.gueltig ? null : ortFuer(r.abseitsBei, "de"),
+    x_in_dieser_runde: r.xNeu ?? 0,
     zeit_s: runden3(r.zeit),
     // fertig geschriebene Zeiten (Fund 27.11.: aus 103,4 s machte die KI „1,3“ statt „1:43,4“)
     zeit_text: zeitText(r.zeit),
@@ -1495,6 +1540,11 @@ function chatEinrichten() {
     name: () => persoenlichkeit?.name ?? "Renningenieur",
     lokal: lokaleAntwort,
     befehl: (frage) => {
+      // „Hörst du mich?“ – sofort, ohne KI (Wunsch 29.11.)
+      if (istFunkCheck(frage, persoenlichkeit?.name ?? "")) {
+        const antwort = funkCheckAntwort(ansageSprache(frage));
+        if (antwort) return antwort;
+      }
       const b = mitfahrBefehl(frage);
       if (b) return mitfahrenUmschalten(b === "an", /n(ä|ae)chste\w*\s+runde|next\s+lap/i.test(frage));
       const ruhe = ruheBefehl(frage);

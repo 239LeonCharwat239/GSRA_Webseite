@@ -33,9 +33,11 @@ export type ChatUmgebung = {
 const SCHWIERIG = /\b(warum|wieso|weshalb|wie kann ich|wie werde ich|was mache ich|was mach ich|analys|vergleich|verbesser|strategie|setup|abstimmung|wo verliere|wo lasse|wo lass|erklär|schneller werden|besser werden|trail|reifenverschleiß|untersteuer|übersteuer)/i;
 const SPAREN = /sprit\s*spar|spritspar|sparen|lift\s*(and|&|und)?\s*coast/i;
 
-/** Braucht die Frage eine gründliche Analyse (dann „Wir schauen uns das an“ vorweg)? */
+/** Braucht die Frage eine gründliche Analyse (dann „Wir schauen uns das an“ vorweg)? Fund 29.11.: Gesprochene Fragen
+ *  sind lang („Hallo, hörst du mich, kannst du mich verstehen …“) – die Länge allein schickte sie ans teure Modell.
+ *  Jetzt erst ab 240 Zeichen (etwa 40 Wörter); sonst entscheiden die Stichwörter. */
 export function istSchwierig(frage: string): boolean {
-  return SCHWIERIG.test(frage) || frage.trim().length > 110;
+  return SCHWIERIG.test(frage) || frage.trim().length > 240;
 }
 export const willSparen = (frage: string) => SPAREN.test(frage);
 

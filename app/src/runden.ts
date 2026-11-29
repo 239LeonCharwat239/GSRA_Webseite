@@ -25,6 +25,12 @@ export type Runde = {
   punkte: Punkt[];
   /** Warum die Runde nicht als Referenz geteilt werden darf (neben der Strecke, Vorfallpunkte); null = sauber */
   sperre?: string | null;
+  /** Wo der (erste gewertete) Ausflug bzw. Vorfall der Runde war – Streckenanteil 0…1 */
+  abseitsBei?: number | null;
+  /** neue Vorfallpunkte (X) in dieser Runde laut iRacing */
+  xNeu?: number;
+  /** Runde begann in der Boxengasse (Outlap) */
+  ausBox?: boolean;
 };
 
 type Laufend = {
@@ -35,10 +41,15 @@ type Laufend = {
   spritStart: number | null;
   nachgetankt: boolean;
   inBox: boolean;
+  ausBox: boolean;
   abseits: string | null;
+  abseitsBei: number | null;
+  xNeu: number;
   /** die fertige Runde (für Wertungen, die erst nach der Ziellinie ankommen) */
   fertig?: Runde;
 };
+
+export type Wertung = { grund: string; anteil: number | null; x: number };
 
 const MAX_LUECKE = 1.0; // Sekunden ohne Daten → Runde ungültig
 const MIN_RUNDE = 10; // kürzere „Runden“ sind Messfehler
@@ -69,8 +80,12 @@ export class Rundenzaehler {
   private letzte: Probe | null = null;
   private readonly max: number;
   private readonly ausflug = new AusflugErkennung<Laufend | null>();
+  /** seit dem letzten Rundenabbruch in der Box gewesen (Outlap: die erste Linie danach beginnt die erste Runde) */
+  private boxOhneRunde = false;
   /** Eine schon gemeldete Runde wurde nachträglich ungültig (X kam erst nach der Ziellinie) */
   nachtraeglich: ((r: Runde) => void) | null = null;
+  /** Über die Linie, ohne dass eine Runde lief (Sitzungsbeginn, nach der Garage): ausBox = es war die Outlap */
+  ersteLinie: ((ausBox: boolean) => void) | null = null;
 
   constructor(max = 300) {
     this.max = max;
@@ -81,23 +96,28 @@ export class Rundenzaehler {
     this.aktuell = null;
     this.vorher = null;
     this.letzte = null;
+    this.boxOhneRunde = false;
     this.ausflug.zuruecksetzen();
   }
 
   /** Ausflug oder Vorfallpunkte der Runde zuordnen, in der sie passiert sind – auch nachträglich */
-  private markieren(lauf: Laufend, grund: string) {
+  private markieren(lauf: Laufend, w: Wertung) {
     const r = lauf.fertig;
     if (!r) {
-      lauf.abseits ??= grund;
+      lauf.abseits ??= w.grund;
+      lauf.abseitsBei ??= w.anteil;
+      lauf.xNeu += w.x;
       return;
     }
+    r.xNeu = (r.xNeu ?? 0) + w.x;
     if (!r.gueltig) {
-      r.sperre ??= grund;
+      r.sperre ??= w.grund;
       return;
     }
     r.gueltig = false;
-    r.grund = grund;
-    r.sperre = grund;
+    r.grund = w.grund;
+    r.sperre = w.grund;
+    r.abseitsBei = w.anteil;
     this.nachtraeglich?.(r);
   }
 
@@ -138,11 +158,19 @@ export class Rundenzaehler {
       return null;
     }
     if (dt <= 0) return null;
+    // Auto nicht mehr auf der Strecke (Garage, Zurücksetzen in die Box, Abschleppen): die laufende Runde ist vorbei,
+    // ohne gemeldet zu werden – sonst wird die nächste Outlap als „Runde zählt nicht“ angesagt (Fund 29.11.)
+    if (p.lage === -1) {
+      this.aktuell = null;
+      this.ausflug.abbrechen();
+      return null;
+    }
     const l = this.aktuell;
+    if (!l && p.inBox) this.boxOhneRunde = true;
     if (l && dt > MAX_LUECKE) l.grund ??= "Datenlücke";
     // Neben der Strecke / Vorfallpunkte – nur, was auch iRacing wertet (ausflug.ts, Fund 29.11. Monza)
-    const w = this.ausflug.aufnehmen(p.zeit, p.lage, p.vorfaelle, l);
-    if (w?.marke) this.markieren(w.marke, w.art === "neben_strecke" ? "Neben der Strecke" : "Vorfallpunkte in der Runde");
+    const w = this.ausflug.aufnehmen(p.zeit, p.lage, p.vorfaelle, l, p.anteil);
+    if (w?.marke) this.markieren(w.marke, { grund: w.art === "neben_strecke" ? "Neben der Strecke" : "Vorfallpunkte in der Runde", anteil: w.anteil, x: w.x });
 
     const ueberLinie = q.anteil > 0.9 && p.anteil < 0.1;
     if (!ueberLinie) {
@@ -179,7 +207,7 @@ export class Rundenzaehler {
       const gueltig = l.grund == null && zeit >= MIN_RUNDE && !sperrGrund;
       const sprit = !l.nachgetankt && l.spritStart != null && spritLinie != null && l.spritStart - spritLinie >= 0 ? l.spritStart - spritLinie : null;
       fertig = { nr: l.nr, zeit, gueltig, grund: l.grund ?? (zeit < MIN_RUNDE ? "Zu kurz" : sperrGrund), sprit, spritEnde: spritLinie, inBox: l.inBox, punkte: l.punkte,
-        sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig") };
+        sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig"), abseitsBei: l.abseitsBei, xNeu: l.xNeu, ausBox: l.ausBox };
       l.fertig = fertig;
       this.runden.push(fertig);
       // Speicher begrenzen: alte Runden verlieren ihre Punkte (Zeit und Sprit bleiben), die beste behält sie
@@ -188,7 +216,10 @@ export class Rundenzaehler {
         for (const r of this.runden.slice(0, this.runden.length - this.max)) if (r !== beste) r.punkte = [];
       }
     }
-    const nr = p.runde ?? (l ? l.nr + 1 : 1);
+    // Rundennummer wie in iRacing; zählt iRacing einen Messpunkt später hoch, trotzdem fortlaufend
+    const nr = p.runde != null && (!l || p.runde > l.nr) ? p.runde : l ? l.nr + 1 : (p.runde ?? 1);
+    // Outlap: Linie in der Boxengasse, oder erste Linie, nachdem das Auto ohne laufende Runde in der Box stand
+    const ausBox = !!p.inBox || (!l && this.boxOhneRunde);
     this.aktuell = {
       nr,
       start: tLinie,
@@ -197,8 +228,13 @@ export class Rundenzaehler {
       spritStart: spritLinie,
       nachgetankt: false,
       inBox: !!p.inBox,
+      ausBox: !!p.inBox,
       abseits: null,
+      abseitsBei: null,
+      xNeu: 0,
     };
+    if (!l) this.ersteLinie?.(ausBox);
+    this.boxOhneRunde = false;
     return fertig;
   }
 }

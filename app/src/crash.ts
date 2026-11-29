@@ -7,6 +7,7 @@
 // zusammen mit Fleischball-Flagge und Motor-Warnungen mit, wenn man nach Schaden fragt.
 import type { Probe } from "./typen.ts";
 import { CRASH_VARIANTEN, waehle } from "./abwechslung.ts";
+import { AusflugErkennung } from "./ausflug.ts";
 
 const G = 9.81;
 const SPITZE_G = 4.5; // so stark muss die Spitze sein …
@@ -109,10 +110,14 @@ export function schadenBild(p: Probe | null, einschlag: Einschlag | null, jetzt:
   const optional = Math.round(p.reparaturOptional ?? 0);
   const fleischball = p.flaggen != null && (p.flaggen & FLEISCHBALL) !== 0;
   const w = p.motorWarnung ?? 0;
-  const warnungen = [
+  // Fund 29.11. (Monza): Bei stehendem Motor (Garage, Box, abgewürgt) meldet iRacing immer Benzin- und Öldruck –
+  // das ist kein Schaden. Druck-Warnungen zählen nur bei laufendem Motor, und nichts, solange das Auto nicht auf der Strecke ist.
+  const motorLaeuft = (w & 0x08) === 0 && (p.drehzahl == null || p.drehzahl >= 500);
+  const imAuto = p.lage !== -1;
+  const warnungen = !imAuto ? [] : [
     w & 0x01 ? "Wassertemperatur" : null,
-    w & 0x02 ? "Benzindruck" : null,
-    w & 0x04 ? "Öldruck" : null,
+    motorLaeuft && w & 0x02 ? "Benzindruck" : null,
+    motorLaeuft && w & 0x04 ? "Öldruck" : null,
     w & 0x40 ? "Öltemperatur" : null,
   ].filter((x): x is string => Boolean(x));
   const vor = einschlag && jetzt != null && jetzt >= einschlag.zeit ? Math.round(jetzt - einschlag.zeit) : null;
@@ -214,8 +219,8 @@ export class Fahrverhalten {
   private topLetzte: number | null = null; // höchstes Tempo der letzten ganzen Runde nach dem Einschlag
   private crash = false;
   private runde: number | null = null;
-  private vorherLage: number | null = null;
-  private ausflugZeit = -Infinity;
+  // Ausflüge wie iRacing zählen (ausflug.ts, Fund 29.11. Monza: kurzes Flackern am Randstein ist kein Ausflug)
+  private readonly ausflug = new AusflugErkennung<null>();
   ausfluege = 0;
 
   zuruecksetzen() {
@@ -228,8 +233,7 @@ export class Fahrverhalten {
     this.topLetzte = null;
     this.crash = false;
     this.runde = null;
-    this.vorherLage = null;
-    this.ausflugZeit = -Infinity;
+    this.ausflug.zuruecksetzen();
     this.ausfluege = 0;
   }
 
@@ -243,12 +247,14 @@ export class Fahrverhalten {
   }
 
   aufnehmen(p: Probe): void {
-    // eigene Zählung der Ausflüge neben die Strecke (iRacing zählt X nicht in jeder Sitzungsart)
-    if (p.lage === 0 && this.vorherLage !== 0 && p.zeit != null && p.zeit - this.ausflugZeit > 3) {
-      this.ausfluege++;
-      this.ausflugZeit = p.zeit;
+    // eigene Zählung der Ausflüge neben die Strecke: mit X von iRacing oder (ohne X-Zählung) ab 2 s neben der Strecke
+    if (p.zeit != null && Number.isFinite(p.zeit)) {
+      if (p.lage === -1) this.ausflug.abbrechen();
+      else {
+        const w = this.ausflug.aufnehmen(p.zeit, p.lage, p.vorfaelle, null);
+        if (w?.art === "neben_strecke" && w.erste) this.ausfluege++;
+      }
     }
-    if (p.lage != null) this.vorherLage = p.lage;
     if (p.inBox || p.aufStrecke === false) return;
     const v = p.tempo ?? 0;
     if (p.runde != null && p.runde !== this.runde) {
