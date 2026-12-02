@@ -75,8 +75,8 @@ async function openProfileCard(userId, { sellerName = "", itemTitle = "" } = {})
         chip.type = "button";
         chip.className = "gsra-id-chip";
         chip.title = "GSRA-ID kopieren";
-        chip.innerHTML = `<i class="fa-solid fa-id-badge"></i> GSRA-ID #${Number(profile.gsra_id)} <i class="fa-regular fa-copy"></i>`;
-        chip.addEventListener("click", () => navigator.clipboard.writeText(String(profile.gsra_id)).then(
+        chip.innerHTML = `<i class="fa-solid fa-id-badge"></i> GSRA-ID #${String(Number(profile.gsra_id)).padStart(6, "0")} <i class="fa-regular fa-copy"></i>`;
+        chip.addEventListener("click", () => navigator.clipboard.writeText(String(profile.gsra_id).padStart(6, "0")).then(
             () => showToast("GSRA-ID kopiert.", "success"), () => showToast("Kopieren nicht möglich.", "error")));
         meta.appendChild(chip);
     }

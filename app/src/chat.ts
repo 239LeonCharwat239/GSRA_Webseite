@@ -19,8 +19,9 @@ export type ChatUmgebung = {
   lokal: (frage: string) => string | null;
   /** Sprache der Antwort (eingestellte Sprache; bei „Automatisch“ die Sprache der Frage) */
   sprache: (frage?: string) => string;
-  /** wichtig = Crash, Strafe, Schaden: auch sprechen, wenn „Vorlesen“ aus ist, aber per Sprechtaste gefunkt wird */
-  vorlesen: (text: string, wichtig?: boolean) => void;
+  /** wichtig = Crash, Strafe, Schaden: auch sprechen, wenn „Vorlesen“ aus ist, aber per Sprechtaste gefunkt wird;
+   *  antwort = Antwort auf eine eigene Frage (bei „Sei leise“ das Einzige, was noch kommt) */
+  vorlesen: (text: string, wichtig?: boolean, antwort?: boolean) => void;
   /** Die Antwort dauert: kurzer Zwischenspruch („Moment, ich schau nach.“) – nur sprechen, nicht in den Verlauf */
   warten?: (text: string) => void;
   /** „Ich möchte Sprit sparen“: Spar-Modus einschalten; gibt eine kurze Rückmeldung (oder null) */
@@ -86,13 +87,13 @@ export class Chat {
     return el;
   }
 
-  private sagen(roh: string, klasse = "", wichtig = false) {
+  private sagen(roh: string, klasse = "", wichtig = false, antwort = false) {
     // feste Sätze abwechseln (abwechslung.ts) – KI-Antworten bleiben, wie sie sind
     const text = variieren(roh);
     const b: ChatBeitrag = { wer: "ingenieur", text };
     this.verlauf.push(b);
     this.blase(b, klasse);
-    this.u.vorlesen(text, wichtig);
+    this.u.vorlesen(text, wichtig, antwort);
   }
 
   leeren() {
@@ -116,7 +117,7 @@ export class Chat {
 
     const befehl = this.u.befehl?.(frage) ?? null;
     if (befehl) {
-      this.sagen(befehl);
+      this.sagen(befehl, "", false, true);
       return;
     }
 
@@ -126,13 +127,13 @@ export class Chat {
     const code = this.u.sprache(frage);
     const ohneKi = () => this.u.lokal(frage) ?? sparHinweis ?? ansage(code, this.u.angemeldet() ? "keineKi" : "anmelden");
     if (!this.u.angemeldet() || !kiVerfuegbar()) {
-      this.sagen(ohneKi());
+      this.sagen(ohneKi(), "", false, true);
       return;
     }
 
     const schwierig = istSchwierig(frage);
     let wartet: HTMLElement | null = null;
-    if (schwierig) this.sagen((code === "de" ? null : pruefenIn(code)) ?? pruefSatz(this.u.art()), "pruefen");
+    if (schwierig) this.sagen((code === "de" ? null : pruefenIn(code)) ?? pruefSatz(this.u.art()), "pruefen", false, true);
     else wartet = this.blase({ wer: "ingenieur", text: "…" }, "tippt");
 
     // Dauert es länger als 2,5 s, sagt er Bescheid (wie ein echter Renningenieur), nach 9 s noch einmal kurz
@@ -148,7 +149,7 @@ export class Chat {
     uhren.forEach((u) => window.clearTimeout(u));
     wartet?.remove();
     if (nr !== this.laeuft && !schwierig) return; // überholt von einer neueren Frage
-    if ("text" in e) this.sagen(e.text);
-    else this.sagen(this.u.lokal(frage) ?? sparHinweis ?? ansage(code, e.grund === "einrichtung" ? "einrichtung" : "stoerung"));
+    if ("text" in e) this.sagen(e.text, "", false, true);
+    else this.sagen(this.u.lokal(frage) ?? sparHinweis ?? ansage(code, e.grund === "einrichtung" ? "einrichtung" : "stoerung"), "", false, true);
   }
 }

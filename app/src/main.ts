@@ -27,7 +27,7 @@ import { lageFuer } from "./lage-auswahl.ts";
 import { waehle } from "./abwechslung.ts";
 import { hochladen as kontoHochladen, holen as kontoHolen, liste as kontoListe, loeschen as kontoLoeschen } from "./aufzeichnung-konto.ts";
 import { bilanzSatz, bremsStellen, bremsStellenAusReferenz, Mitfahrer, mitfahrBefehl } from "./mitfahren.ts";
-import { korrekturSatz, ortText, outlapSatz, startSatz, ungueltigSatz } from "./rundenansage.ts";
+import { korrekturSatz, letzteRundeSatz, ortText, outlapSatz, startSatz, ungueltigSatz } from "./rundenansage.ts";
 import { funkCheckAntwort, istFunkCheck } from "./funkcheck.ts";
 import { istStrategieFrage, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, setupAntwort, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
@@ -42,6 +42,7 @@ import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
 import { webAktiv, webEinrichten, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
 import { sprechtasteEinrichten } from "./sprechtaste.ts";
 import { messengerHinweis } from "./konto.ts";
+import { Praesenz } from "./praesenz.ts";
 import { reEinstellungenEinrichten } from "./re-einstellungen.ts";
 import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten } from "./kopf.ts";
 import { aktualisierungEinrichten } from "./aktualisierung.ts";
@@ -579,12 +580,21 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-web]")) b.ad
 // ---------------------------------------------------------------- Verbindung / Status
 /** Welche Simulation läuft (nur Programmname, simulation.rs) – alle 5 s, solange keine Verbindung besteht */
 let simulation: { name: string; live: boolean } | null = null;
+/** „spielt gerade …“ (praesenz.ts, Wunsch 02.12.): iRacing verbunden oder eine Simulation am Programm erkannt –
+ *  nicht das iRacing-Startprogramm, nicht Demo oder Wiedergabe */
+function aktuellesSpiel(): string | null {
+  if (demo.laeuft || ausWiedergabe) return null;
+  if (status?.verbunden) return "iRacing";
+  return simulation && !/Startprogramm/.test(simulation.name) ? simulation.name : null;
+}
+const praesenz = new Praesenz(() => istApp && angemeldet(), aktuellesSpiel);
 async function simulationPruefen() {
   if (!istApp || status?.verbunden || demo.laeuft) return;
   const { invoke } = await import("@tauri-apps/api/core");
   const neu = await invoke<{ name: string; live: boolean } | null>("simulation_erkennen").catch(() => null);
   if (neu?.name !== simulation?.name) {
     simulation = neu;
+    praesenz.spielGeaendert();
     statusZeigen();
   }
 }
@@ -772,6 +782,7 @@ function neueSitzung(autoOderStrecke: boolean) {
   zielFlaggeGesehen = false;
   startGesagt = false;
   vorDemStart = false;
+  weisseFlagge = false;
   reparaturVorher = null;
   fastRepairVorher = null;
   if (autoOderStrecke) {
@@ -798,6 +809,12 @@ function autoRepariert() {
 // Einführungsrunde gesehen haben (nicht beim Einstieg mitten ins Rennen), einmal je Sitzung (Neustart = neue Sitzung)
 let startGesagt = false;
 let vorDemStart = false;
+/** Weiße Flagge: noch nicht gesehen, wartet auf deine Linie, schon gesagt */
+let weisseFlagge: false | "wartet" | "gesagt" = false;
+function letzteRundeAnsagen() {
+  const s = letzteRundeSatz(ansageSprache());
+  if (s) chat?.melden(s, "", true);
+}
 function startPruefen(p: Probe) {
   if (startGesagt || !istRennen(sitzung?.sitzungsart ?? null)) return;
   const st = p.sitzungStatus ?? null;
@@ -831,6 +848,7 @@ function sitzungPruefen(p: Probe) {
 function statusSetzen(s: Status) {
   const vorher = status?.verbunden;
   status = s;
+  if (Boolean(vorher) !== Boolean(s.verbunden)) praesenz.spielGeaendert();
   if (s.verbunden && !vorher) {
     // Simulation erkannt (oder Wiedergabe gestartet): Demo beenden, alles neu – auch Schaden, X, Strafen, Piepton
     // (Wunsch 29.11.: „sobald man aus einer Sitzung rausgeht, alles neu starten“)
@@ -881,6 +899,12 @@ function proben(liste: Probe[]) {
     // Zielflagge: karierte Flagge (SessionFlags) oder Sitzung „checkered“ – angesagt wird beim Überfahren der Linie
     if (!demo.laeuft && (((p.flaggen ?? 0) & 0x0001) !== 0 || (p.sitzungStatus ?? 0) >= 5)) zielFlaggeGesehen = true;
     if (!demo.laeuft && (p.sitzungStatus ?? 0) === 6 && istRennen(sitzung?.sitzungsart ?? null)) zielflagge(); // Auslaufrunde
+    // Weiße Flagge (Wunsch 02.12.): Der Führende beginnt seine letzte Runde. Deine letzte Runde beginnt an deiner
+    // nächsten Linie – gerade erst darüber gefahren (oder du führst): sofort ansagen, sonst an der Linie (rundeFertig)
+    if (!demo.laeuft && !weisseFlagge && !zielFlaggeGesehen && ((p.flaggen ?? 0) & 0x0002) !== 0 && istRennen(sitzung?.sitzungsart ?? null)) {
+      weisseFlagge = (p.anteil ?? 1) < 0.15 ? "gesagt" : "wartet";
+      if (weisseFlagge === "gesagt") letzteRundeAnsagen();
+    }
     const strafe = demo.laeuft ? null : strafenWaechter.pruefen(p.flaggen);
     if (strafe) chat?.melden(fahrerSatz(ansageSprache(), strafe === "strafe" ? "duStrafe" : strafe === "verwarnung" ? "duVerwarnung" : "duReparatur"), "", true);
     const r = zaehler.aufnehmen(p);
@@ -1038,6 +1062,10 @@ function rundeFertig(r: Runde) {
   funkMelden(vorlage, { ...rundenLage(r, befund), vor_mir: gegner.vor, hinter_mir: gegner.hinter }, besonders);
   mitfahrenRunde(r, beste);
   if (zielFlaggeGesehen && istRennen(sitzung?.sitzungsart ?? null)) zielflagge(); // über die Linie unter Karierter
+  else if (weisseFlagge === "wartet") {
+    weisseFlagge = "gesagt";
+    letzteRundeAnsagen();
+  }
   // Strategie meldet sich von selbst: Plan, Box-Fenster offen, „diese Runde rein“ (nur im Rennen)
   if (!demo.laeuft && istRennen(sitzung?.sitzungsart ?? null)) {
     const en = ansageSprache() !== "de";
@@ -1300,7 +1328,7 @@ function zielSatz(en: boolean): string | null {
   const kern = waehle(`ziel-de-${fall}`, {
     vor: [`Zielflagge! Starkes Rennen – du hast dich von Platz ${start} auf Platz ${ende} vorgearbeitet.`, `Das ist die Flagge! Platz ${ende}, ${diff} ${diff === 1 ? "Platz" : "Plätze"} gutgemacht – richtig stark.`, `Zielflagge – Platz ${ende}! Von ${start} nach vorne gekämpft, klasse gemacht.`],
     zurueck: [`Zielflagge! Platz ${ende} – heute lief nicht alles rund, aber genau dafür gibt es die Nachbesprechung.`, `Das ist die Flagge, Platz ${ende}. War ein zähes Rennen – wir schauen es uns gleich zusammen an.`, `Zielflagge. Platz ${ende} – ein paar Plätze verloren, aber daraus lernen wir.`],
-    gehalten: [`Zielflagge! Platz ${ende} gehalten – sauber nach Hause gefahren.`, `Das ist die Flagge – Platz ${ende}, die ganze Zeit gehalten. Solide.`, `Zielflagge, Platz ${ende}. Sauber gefahren und den Platz verteidigt.`],
+    gehalten: [`Zielflagge! Platz ${ende} gehalten – sauber nach Hause gefahren.`, `Das ist die Flagge – Platz ${ende}, die ganze Zeit gehalten. Solide.`, `Zielflagge, Platz ${ende}. Sauber gefahren und den Platz verteidigt.`, `Rennen zu Ende – super gemacht, Platz ${ende}!`],
   }[fall]);
   return `${kern}${ir} ${waehle("ziel-de-schluss", ["Gleich kommt die Nachbesprechung.", "Gleich sprechen wir drüber.", "Nachbesprechung kommt gleich."])}`;
 }
@@ -1609,16 +1637,22 @@ function ruheBefehl(frage: string): "still" | "an" | null {
   if (/(funk\s+(wieder\s+)?an|du\s+(darfst|kannst)\s+wieder|melde?\s+dich\s+wieder|sprich\s+wieder|wieder\s+reden|radio\s+on|you\s+can\s+talk\s+again)/.test(t)) return "an";
   return null;
 }
+/** „Sei leise“ (Wunsch 02.12.): ganz still – kein Rundenfunk, keine Bestzeit, keine Strategie, keine Ansagen; nur
+ *  Antworten auf deine eigenen Fragen. Bisher kam „Wichtiges“ weiter, und weil „Sei leise“ selbst gesprochen war, wurde
+ *  2 Minuten lang alles vorgelesen. Der Spotter hat seinen eigenen Schalter. */
+let stillModus = false;
 function ruheUmschalten(still: boolean): string {
   const en = ansageSprache() !== "de";
   if (still) funkStoppen();
+  stillModus = still;
   funkE = { ...funkE, vorlesen: !still };
   funkSpeichern(funkE);
   const feld = document.getElementById("fVorlesen") as HTMLInputElement | null;
   if (feld) feld.checked = !still;
   return still
-    ? (en ? "Okay, I'll keep quiet. Only important calls. Say \"radio on\" when you want me back." : "Alles klar, ich bin still – nur noch Wichtiges. Sag „Funk an“, wenn ich mich wieder melden soll.")
-    : (en ? "I'm back on the radio." : "Alles klar, ich melde mich wieder jede Runde.");
+    ? (en ? waehle("still-en", ["Copy, radio silence. I'll only answer when you ask. Say \"radio on\" to bring me back.", "Understood – I'm quiet until you say \"radio on\"."])
+      : waehle("still-de", ["Verstanden, Funkstille. Ich antworte nur noch, wenn du mich fragst. Sag „Funk an“, wenn ich mich wieder melden soll.", "Alles klar, ich bin ganz still – bis du „Funk an“ sagst."]))
+    : (en ? "I'm back on the radio." : waehle("funk-an-de", ["Alles klar, ich melde mich wieder jede Runde.", "Bin wieder da – ab jetzt melde ich mich wieder."]));
 }
 
 /** Strategie für die KI (feste Rechnung der App – die KI erklärt sie nur) */
@@ -1743,8 +1777,13 @@ function chatEinrichten() {
     sprache: (frage) => ansageSprache(frage),
     // „Moment, ich schau nach“ nur, wenn die Antwort auch gesprochen wird (Frage per Sprechtaste oder Vorlesen an)
     warten: (text) => { if (funkE.vorlesen || Date.now() - sprachfrageZeit < 120_000) void vorlesen(text); },
-    vorlesen: (text, wichtig) => {
+    vorlesen: (text, wichtig, antwort) => {
       const perSprache = Date.now() - sprachfrageZeit < 120_000;
+      // „Sei leise“: nur noch Antworten auf eigene Fragen (gesprochen, wenn per Sprechtaste gefragt)
+      if (stillModus) {
+        if (antwort && perSprache) void vorlesen(text);
+        return;
+      }
       // Wichtiges (Crash, Strafe, Schaden) auch ohne „Vorlesen“, sobald in dieser Sitzung per Sprechtaste gefunkt wurde
       if (funkE.vorlesen || perSprache || (wichtig && sprachfrageZeit > 0)) void vorlesen(text);
       if (perSprache && aktiverReiter !== "chat") hinweis(`${persoenlichkeit?.name ?? "Renningenieur"}: ${text.slice(0, 220)}`, "ok");
@@ -2632,6 +2671,9 @@ setInterval(() => void messengerPunkt(), 45_000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) void messengerPunkt(); });
 beiKontoWechsel(() => void messengerPunkt());
 void messengerPunkt();
+// Online-Status und Spiel aus der App (praesenz.ts): nur bei Bedienung oder laufender Simulation
+if (istApp) praesenz.start();
+beiKontoWechsel(() => praesenz.spielGeaendert());
 
 const sprechtaste = sprechtasteEinrichten(istApp, (text) => {
   sprachfrageZeit = Date.now();

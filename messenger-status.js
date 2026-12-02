@@ -195,6 +195,8 @@ async function setGameStatus(game) {
         showToast(error.message, "error");
         return;
     }
+    // Für das Lebenszeichen (auth-nav.js): Wer ein Spiel gesetzt hat, bleibt beim Fahren im Hintergrund online
+    try { if (game) localStorage.setItem("gsra_eigenes_spiel", "1"); else localStorage.removeItem("gsra_eigenes_spiel"); } catch (e) { /* egal */ }
     await loadPresence();
     if (typeof renderWelcomeInfo === "function") renderWelcomeInfo();
     showToast(game ? `Dein Spielstatus: ${game}` : "Spielstatus entfernt.", "success");

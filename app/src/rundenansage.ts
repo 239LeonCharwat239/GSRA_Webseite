@@ -94,6 +94,13 @@ export function startSatz(sprache: string): string | null {
   return null;
 }
 
+/** Weiße Flagge = deine letzte Runde (Wunsch 02.12.) */
+export function letzteRundeSatz(sprache: string): string | null {
+  if (sprache === "de") return waehle("letzte-de", ["Weiße Flagge – letzte Runde! Gib nochmal alles.", "Letzte Runde! Jetzt nochmal voll konzentriert.", "Das ist die letzte Runde – bring es sauber nach Hause!", "Letzte Runde – jetzt zählt jeder Meter!"]);
+  if (sprache === "en") return waehle("letzte-en", ["White flag – last lap! Give it everything.", "Last lap! Stay focused now.", "This is the last lap – bring it home clean!", "Final lap – every metre counts now!"]);
+  return null;
+}
+
 /** Eine schon angesagte Runde wird nachträglich ungültig (iRacing gab das X erst nach der Ziellinie) */
 export function korrekturSatz(r: Runde, ort: string | null, sprache: string): string | null {
   const x = r.xNeu ?? 0;

@@ -65,7 +65,7 @@ function creatorAusSuche(): Profil | null {
   if (!s) return null;
   const nr = /^#?(\d{3,12})$/.exec(s)?.[1];
   const alle = [...zustand.profile.values()].filter((p) => zustand.videos.some((v) => v.uploader_id === p.id));
-  if (nr) return alle.find((p) => String(p.gsra_id) === nr) || null;
+  if (nr) return alle.find((p) => Number(p.gsra_id) === Number(nr)) || null;
   const genau = alle.filter((p) => (p.username || "").toLowerCase() === s.toLowerCase());
   return genau.length === 1 ? genau[0] : null;
 }
@@ -154,7 +154,7 @@ function karte(v: Video): HTMLElement | null {
   const t = el("span", "co-coach-text");
   t.appendChild(el("strong", "", nameVon(v.uploader_id)));
   const p = zustand.profile.get(v.uploader_id);
-  t.appendChild(el("small", "", `${zustand.pros.has(v.uploader_id) ? "Pro-Fahrer" : p?.role === "admin" ? "GSRA-Team" : "Creator"}${p?.gsra_id ? ` · #${p.gsra_id}` : ""}`));
+  t.appendChild(el("small", "", `${zustand.pros.has(v.uploader_id) ? "Pro-Fahrer" : p?.role === "admin" ? "GSRA-Team" : "Creator"}${p?.gsra_id ? ` · #${String(p.gsra_id).padStart(6, "0")}` : ""}`));
   wer.appendChild(t);
   wer.addEventListener("click", () => creatorWaehlen(v.uploader_id));
   kopf.appendChild(wer);
@@ -191,7 +191,7 @@ function karte(v: Video): HTMLElement | null {
 
 function creatorWaehlen(id: string) {
   const p = zustand.profile.get(id);
-  zustand.suche = p?.gsra_id ? String(p.gsra_id) : p?.username || "";
+  zustand.suche = p?.gsra_id ? String(p.gsra_id).padStart(6, "0") : p?.username || "";
   const i = $<HTMLInputElement>("vdSuche");
   if (i) i.value = zustand.suche;
   zustand.tag = "";
@@ -209,7 +209,7 @@ function filterZeile(creator: Profil | null) {
     c.appendChild(avatar(creator.id));
     const t = el("div", "vd-creator-text");
     t.appendChild(el("strong", "", `Videos von ${creator.username || "GSRA"}`));
-    t.appendChild(el("small", "", `${zustand.pros.has(creator.id) ? "Pro-Fahrer" : "GSRA-Team"}${creator.gsra_id ? ` · GSRA-ID #${creator.gsra_id}` : ""}`));
+    t.appendChild(el("small", "", `${zustand.pros.has(creator.id) ? "Pro-Fahrer" : "GSRA-Team"}${creator.gsra_id ? ` · GSRA-ID #${String(creator.gsra_id).padStart(6, "0")}` : ""}`));
     c.appendChild(t);
     const profil = iconText("button", "co-btn", "fa-id-card", "Profil");
     profil.type = "button";
@@ -240,7 +240,7 @@ function zeigen() {
     if (creator) return v.uploader_id === creator.id;
     if (!s) return true;
     const p = zustand.profile.get(v.uploader_id);
-    return `${v.title} ${v.description} ${v.tags.join(" ")} ${p?.username || ""} ${p?.gsra_id || ""}`.toLowerCase().includes(s);
+    return `${v.title} ${v.description} ${v.tags.join(" ")} ${p?.username || ""} ${p?.gsra_id ? String(p.gsra_id).padStart(6, "0") : ""}`.toLowerCase().includes(s);
   });
   filterZeile(creator);
   const anzahl = $("vdAnzahl");

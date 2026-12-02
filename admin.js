@@ -89,7 +89,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 <div class="admin-avatar">${avatar}</div>
                 <div>
                     <div class="admin-person-label">${escapeHtml(label)}</div>
-                    <div class="admin-person-name">${escapeHtml(nameOf(userId))}${p.gsra_id ? ` <span>#${p.gsra_id}</span>` : ""}</div>
+                    <div class="admin-person-name">${escapeHtml(nameOf(userId))}${p.gsra_id ? ` <span>#${String(p.gsra_id).padStart(6, "0")}</span>` : ""}</div>
                 </div>
             </div>`;
     }

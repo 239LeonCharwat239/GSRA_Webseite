@@ -50,7 +50,7 @@ const RUBRIKEN: Array<{ key: keyof Ergebnis; titel: string; icon: string; alle?:
   {
     key: "mitglieder", titel: "Mitglieder", icon: "fa-user",
     treffer: (m: Mitglied) => ({ href: `messenger.html?profil=${encodeURIComponent(m.id)}`, icon: "fa-user", avatar: sicherBild(m.avatar_url),
-      titel: m.username, unter: m.gsra_id ? `GSRA-ID ${m.gsra_id}` : "Mitglied", markieren: true }),
+      titel: m.username, unter: m.gsra_id ? `GSRA-ID ${String(m.gsra_id).padStart(6, "0")}` : "Mitglied", markieren: true }),
   },
   {
     key: "nachrichten", titel: "Nachrichten", icon: "fa-comment",
@@ -241,7 +241,8 @@ function starte() {
       const client = (window as any).supabaseClient;
       // Fällt die Datenbank-Suche aus, bleiben die Treffer aus dem Wissen trotzdem sichtbar (sie kommen ohne Server aus)
       const [{ data, error }, wissen] = await Promise.all([
-        Promise.resolve(client?.rpc("gsra_search", { _q: begriff })).then((r) => r ?? { data: null, error: true }, () => ({ data: null, error: true })),
+        // GSRA-ID mit Nullen („#000007“, SQL 064): die Datenbank vergleicht die Zahl ohne Nullen
+        Promise.resolve(client?.rpc("gsra_search", { _q: /^#?0*\d{1,12}$/.test(begriff) ? String(Number(begriff.replace("#", ""))) : begriff })).then((r) => r ?? { data: null, error: true }, () => ({ data: null, error: true })),
         sucheWissen(begriff),
       ]);
       if (nr !== anfrage) return; // eine neuere Eingabe ist schon unterwegs

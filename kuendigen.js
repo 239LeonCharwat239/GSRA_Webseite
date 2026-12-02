@@ -38,7 +38,7 @@
         if (!user) return;
         document.getElementById("kdEmail").value = user.email || "";
         const { data: profile } = await client.from("profiles").select("username, gsra_id").eq("id", user.id).maybeSingle();
-        if (profile) document.getElementById("kdAccount").value = profile.gsra_id ? `${profile.username || ""} (GSRA-ID #${profile.gsra_id})`.trim() : (profile.username || "");
+        if (profile) document.getElementById("kdAccount").value = profile.gsra_id ? `${profile.username || ""} (GSRA-ID #${String(profile.gsra_id).padStart(6, "0")})`.trim() : (profile.username || "");
         const [{ data: m, error }, support] = await Promise.all([client.rpc("my_membership"), client.rpc("my_support")]);
         if (error || !m) return;
         // Monatliche Unterstützung (SQL 043) – ohne das SQL einfach nicht vorhanden

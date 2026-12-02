@@ -259,7 +259,7 @@
                 ${member.is_owner ? '<span class="abo-team-role">Teamleitung</span>' : ""}
                 ${team.is_owner && !member.is_owner ? '<button type="button" class="abo-team-remove" title="Aus dem Team entfernen"><i class="fa-solid fa-user-minus"></i></button>' : ""}`;
             li.querySelector("strong").textContent = member.username || "Unbekannt";
-            li.querySelector("small").textContent = member.gsra_id ? `GSRA-ID #${member.gsra_id}` : "";
+            li.querySelector("small").textContent = member.gsra_id ? `GSRA-ID #${String(member.gsra_id).padStart(6, "0")}` : "";
             if (/^https:\/\//i.test(member.avatar_url || "")) {
                 const img = document.createElement("img");
                 img.src = member.avatar_url;
@@ -355,7 +355,7 @@
                 <span class="abo-team-name"><strong></strong><small></small></span>
                 <button type="button" class="abo-friend-add" title="Ins Team holen"${full ? " disabled" : ""}><i class="fa-solid fa-plus"></i></button>`;
             row.querySelector("strong").textContent = friend.username || "Fahrer";
-            row.querySelector("small").textContent = `GSRA-ID #${friend.gsra_id}`;
+            row.querySelector("small").textContent = `GSRA-ID #${String(friend.gsra_id).padStart(6, "0")}`;
             if (/^https:\/\//i.test(friend.avatar_url || "")) {
                 const img = document.createElement("img");
                 img.src = friend.avatar_url;

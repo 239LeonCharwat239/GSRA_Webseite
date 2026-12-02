@@ -342,8 +342,21 @@ const initAuthNav = async () => {
         ids.filter(id => !known.includes(id)).slice(0, 3).forEach(showFriendAccepted);
     };
 
-    // Online-Status: Lebenszeichen jede Minute, solange eine GSRA-Seite offen ist (auch im Hintergrund, z. B. beim Zocken)
+    // Online-Status (Fund 02.12.: wer einen GSRA-Tab offen ließ, stand rund um die Uhr auf „online“): Lebenszeichen
+    // nur, wenn die Seite in den letzten 5 Minuten benutzt wurde (Maus, Tastatur, Scrollen, Tippen, Zurückkommen).
+    // Wer selbst ein Spiel als Status gesetzt hat (Messenger), fährt oft mit der Seite im Hintergrund – dann bleibt das
+    // Lebenszeichen bis zu 2 Stunden nach der letzten Bedienung. Die App meldet das Fahren selbst (iRacing verbunden).
     let presenceTimer = null;
+    let lastActivity = Date.now();
+    const ACTIVE_MS = 5 * 60 * 1000;
+    const GAME_MS = 2 * 60 * 60 * 1000;
+    const noteActivity = () => { lastActivity = Date.now(); };
+    ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "scroll"].forEach(type => window.addEventListener(type, noteActivity, { passive: true, capture: true }));
+    const gameSet = () => { try { return Boolean(localStorage.getItem("gsra_eigenes_spiel")); } catch (e) { return false; } };
+    const isActive = () => {
+        const idle = Date.now() - lastActivity;
+        return (!document.hidden && idle < ACTIVE_MS) || (gameSet() && idle < GAME_MS);
+    };
     const touchPresence = () => client.rpc("touch_presence").then(({ error }) => {
         if (error && /could not find the function|schema cache/i.test(error.message || "")) clearInterval(presenceTimer);
     }, () => {});
@@ -393,13 +406,14 @@ const initAuthNav = async () => {
         touchPresence();
         markDelivered();
         presenceTimer = setInterval(() => {
-            // Lebenszeichen auch im Hintergrund (wer in der Simulation fährt, bleibt „online · spielt gerade …“);
-            // nur die Admin-Hinweise ruhen im versteckten Tab und kommen beim Zurückkommen
-            touchPresence();
+            // nur bei echter Nutzung (siehe isActive); die Admin-Hinweise ruhen im versteckten Tab
+            if (isActive()) touchPresence();
             if (!document.hidden) checkAdminNews();
         }, 60000);
         document.addEventListener("visibilitychange", () => {
-            if (!document.hidden) touchPresence();
+            if (document.hidden) return;
+            noteActivity();
+            touchPresence();
         });
 
         // Live-Verbindungen der Navigation; im Hintergrund-Tab nach 3 Minuten getrennt (supabase-client.js)

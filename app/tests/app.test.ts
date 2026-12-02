@@ -33,7 +33,7 @@ import { CRASH_VARIANTEN, variieren, waehle } from "../src/abwechslung.ts";
 import { crashSatz } from "../src/crash.ts";
 import { spracheVonText, SPRECH_SPRACHEN, LAENDERCODE } from "../src/sprachen.ts";
 import { aufraeumen, entpacken, packen, streckenKarten, BESTE_JE_AUTO, LETZTE_JE_AUTO, type ArchivRunde } from "../src/rundenarchiv.ts";
-import { korrekturSatz, ortText, outlapSatz, startSatz, ungueltigSatz } from "../src/rundenansage.ts";
+import { korrekturSatz, letzteRundeSatz, ortText, outlapSatz, startSatz, ungueltigSatz } from "../src/rundenansage.ts";
 import { mischungIndex, raederIn, reifenNachher, setupAntwort, zeitrennenRunden } from "../src/boxenfunk.ts";
 import { rundenzeitRennen, verbrauchStrategie } from "../src/sprit.ts";
 import { wannText } from "../src/crash.ts";
@@ -1341,4 +1341,20 @@ test("Abwechslung: feste Sätze in mehreren Fassungen, nie zweimal hintereinande
   assert.equal(variieren("Eine KI-Antwort bleibt wie sie ist."), "Eine KI-Antwort bleibt wie sie ist.");
   const muss = new Set(Array.from({ length: 30 }, () => variieren("Diese Runde musst du rein, sonst reicht der Sprit nicht.")));
   assert.ok(muss.size >= 2);
+});
+
+test("Online-Status (Fund 02.12.): nur bei Bedienung oder laufender Simulation, Spiel automatisch; weiße Flagge", async () => {
+  const { lebenszeichenNoetig, spielName } = await import("../src/praesenz.ts");
+  {
+    const jetzt = 10_000_000;
+    assert.equal(lebenszeichenNoetig(jetzt, jetzt - 60_000, false, null), true, "gerade benutzt");
+    assert.equal(lebenszeichenNoetig(jetzt, jetzt - 6 * 60_000, false, null), false, "6 Minuten nichts angefasst: nicht mehr online");
+    assert.equal(lebenszeichenNoetig(jetzt, jetzt - 60_000, true, null), false, "Fenster versteckt");
+    assert.equal(lebenszeichenNoetig(jetzt, jetzt - 3 * 3600_000, true, "iRacing"), true, "Simulation läuft: online, auch ohne Bedienung");
+    assert.equal(spielName("  iRacing "), "iRacing");
+    assert.equal(spielName(""), null);
+    assert.equal(spielName("x".repeat(60))?.length, 40);
+  }
+  for (const s of ["de", "en"]) assert.ok((letzteRundeSatz(s) ?? "").length > 10, s);
+  assert.equal(letzteRundeSatz("fr"), null);
 });

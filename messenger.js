@@ -1519,7 +1519,7 @@ async function renderChatsList() {
     if (people.length > 0) {
         fragment.appendChild(createSectionTitle("Personen"));
         people.forEach(person => {
-            const row = createPersonRow(person.username, { avatarUrl: person.avatar_url, note: person.gsra_id ? `#${person.gsra_id}` : "" });
+            const row = createPersonRow(person.username, { avatarUrl: person.avatar_url, note: person.gsra_id ? `#${String(person.gsra_id).padStart(6, "0")}` : "" });
             row.addEventListener("click", () => openUserProfile(person.id));
             fragment.appendChild(row);
         });
@@ -1559,7 +1559,7 @@ function getContacts() {
 async function searchProfiles(term) {
     const supabase = window.supabaseClient || window.supabase;
     if (!supabase || !currentUser?.id || !term) return [];
-    const idMatch = term.trim().match(/^(?:#|gsra[\s-]*(?:id)?[\s:#-]*)?(\d{4,12})$/i);
+    const idMatch = term.trim().match(/^(?:#|gsra[\s-]*(?:id)?[\s:#-]*)(\d{1,12})$/i) || term.trim().match(/^(\d{4,12})$/); // GSRA-ID ab 1, auch „#7“ oder „000007“ (064)
     let query = supabase.from("profiles").select("*");
     query = idMatch ? query.eq("gsra_id", Number(idMatch[1])) : query.ilike("username", `%${term.replace(/[\\%_]/g, "\\$&")}%`);
     const { data } = await query
@@ -1619,7 +1619,7 @@ async function renderPeopleList(container, term, onPick, excludeIds = new Set(),
         results.appendChild(createSectionTitle(title));
         list.forEach(person => {
             const profile = profileCache[person.id];
-            const row = createPersonRow(person.username, { avatarUrl: profile?.avatar_url, note: !contactIds.has(person.id) && profile?.gsra_id ? `#${profile.gsra_id}` : "" });
+            const row = createPersonRow(person.username, { avatarUrl: profile?.avatar_url, note: !contactIds.has(person.id) && profile?.gsra_id ? `#${String(profile.gsra_id).padStart(6, "0")}` : "" });
             if (typeof decoratePersonRow === "function") decoratePersonRow(row, person.id);
             row.addEventListener("click", () => handler(person, row));
             results.appendChild(row);
@@ -1860,7 +1860,10 @@ function openForumChat(forumChat = null) {
         if (sendBtn) sendBtn.disabled = false;
     }
 
-    if (chatMessages) chatMessages.innerHTML = "";
+    if (chatMessages) {
+        chatMessages.innerHTML = "";
+        delete chatMessages.dataset.lastDay;
+    }
     loadChatMessages(chatId);
     renderChatsList();
 }
@@ -2035,7 +2038,7 @@ function renderChatInfo() {
     hero.querySelector(".wa-info-name").textContent = isDirect ? (alias || otherName) : (isOfficial ? "GSRA Official / Community Forum" : chat.title);
     hero.querySelector(".wa-info-meta").textContent = isOfficial
         ? "Offizieller Kanal · alle GSRA-Mitglieder"
-        : (isDirect ? `${alias ? `~ ${otherName}` : "GSRA-Mitglied"}${otherGsraId ? ` · ID #${otherGsraId}` : ""}`
+        : (isDirect ? `${alias ? `~ ${otherName}` : "GSRA-Mitglied"}${otherGsraId ? ` · ID #${String(otherGsraId).padStart(6, "0")}` : ""}`
             : `${chat.is_public ? "Öffentliches Forum" : "Private Gruppe"} · ${memberCount}`);
     chatInfoBody.appendChild(hero);
 
@@ -2519,6 +2522,7 @@ function appendWelcomeMessage(msg) {
     `;
 
     wrapperDiv.appendChild(bubble);
+    appendDaySeparator(dateObj);
     chatMessages.appendChild(wrapperDiv);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
@@ -2546,6 +2550,7 @@ async function renderMessages(messages, chatId = activeChatId) {
         return;
     }
     chatMessages.innerHTML = "";
+    delete chatMessages.dataset.lastDay; // Datums-Trenner neu setzen
     // Lange Chats: Hinweis ganz oben; geladen wird automatisch beim Hochscrollen (watchForOlderMessages)
     if (messageWindow.chatId === chatId && messageWindow.hasOlder) {
         const older = document.createElement("div");
@@ -3123,6 +3128,7 @@ async function appendSingleMessage(msg, isSystem = false) {
     const timeSpan = document.createElement("span");
     timeSpan.className = "message-time";
     timeSpan.innerText = timeStr;
+    timeSpan.title = fullMessageDate(dateObj);
     footerDiv.appendChild(timeSpan);
 
     // Häkchen wie bei WhatsApp: gesendet, zugestellt, gelesen
@@ -3174,8 +3180,44 @@ async function appendSingleMessage(msg, isSystem = false) {
         wrapperDiv.appendChild(reactionsContainer);
     }
 
+    appendDaySeparator(dateObj);
     chatMessages.appendChild(wrapperDiv);
     chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+/* ---------- Datum im Verlauf (Wunsch 02.12.: „man sieht nur 15 Uhr, aber nicht welcher Tag“) ----------
+   Wie bei WhatsApp: vor der ersten Nachricht eines Tages ein Trenner („Heute“, „Gestern“, „Montag“,
+   „Samstag, 28. November“, in anderen Jahren mit Jahreszahl); an jeder Uhrzeit steht das volle Datum als Hinweis. */
+function dayKey(d) {
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function dayLabel(d) {
+    const heute = new Date();
+    const tage = Math.round((new Date(heute.getFullYear(), heute.getMonth(), heute.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86400000);
+    if (tage === 0) return "Heute";
+    if (tage === 1) return "Gestern";
+    if (tage > 1 && tage < 7) return d.toLocaleDateString("de-DE", { weekday: "long" });
+    return d.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() !== heute.getFullYear() ? { year: "numeric" } : {}) });
+}
+
+function fullMessageDate(d) {
+    return d.toLocaleString("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+// Trenner, wenn der Tag wechselt; der zuletzt eingetragene Tag steht am Verlauf (beim Neuaufbau leer)
+function appendDaySeparator(d) {
+    if (!chatMessages || Number.isNaN(d.getTime())) return;
+    const key = dayKey(d);
+    if (chatMessages.dataset.lastDay === key && chatMessages.querySelector(".chat-day-separator")) return;
+    chatMessages.dataset.lastDay = key;
+    const sep = document.createElement("div");
+    sep.className = "chat-day-separator";
+    sep.setAttribute("role", "separator");
+    const label = document.createElement("span");
+    label.textContent = dayLabel(d);
+    sep.appendChild(label);
+    chatMessages.appendChild(sep);
 }
 
 if (editChatTitleBtn) {

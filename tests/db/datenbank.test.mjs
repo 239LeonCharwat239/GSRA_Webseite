@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL] =
-    Array.from({ length: 63 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 63);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL] =
+    Array.from({ length: 64 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 64);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -4388,6 +4388,36 @@ if (RE_MERKEN_SQL && RE_CHAT_SQL) {
         await db.exec(`delete from storage.objects where bucket_id = 'aufzeichnungen'`);
     } else {
         check("063 fehlt im Ordner supabase/migrations", false);
+    }
+}
+
+// --- 064: GSRA-ID ab 1 (Wunsch 02.12.): 100001 → 1 in derselben Reihenfolge, neue Konten zählen weiter ---
+{
+    if (GSRA_ID_SQL) {
+        const vorher = (await q(`select id, gsra_id from public.profiles order by gsra_id`)).rows;
+        check("064 Vorher: neue Konten bekamen IDs ab 100001", vorher.some(r => Number(r.gsra_id) >= 100001), JSON.stringify(vorher.slice(-3)));
+        await db.exec(readFileSync(GSRA_ID_SQL, "utf8"));
+        const ctl64 = await db.exec(readFileSync(GSRA_ID_SQL, "utf8")); // zweiter Lauf: darf nichts mehr verschieben
+        const rows64 = ctl64[ctl64.length - 1].rows;
+        console.log("Kontrolle 064:\n  " + rows64.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 064: bereit, keine doppelten IDs", rows64.map(r => r.ergebnis).join(",") === "bereit,ja", rows64.map(r => r.ergebnis).join(", "));
+        const nachher = new Map((await q(`select id, gsra_id from public.profiles`)).rows.map(r => [r.id, Number(r.gsra_id)]));
+        // ab 100001 genau einmal um 100000 nach vorn (auch nach dem zweiten Lauf), kleinere bleiben, wie sie sind
+        const reihenfolge = vorher.every(r => nachher.get(r.id) === (Number(r.gsra_id) >= 100001 ? Number(r.gsra_id) - 100000 : Number(r.gsra_id)));
+        const erste = vorher.find(r => Number(r.gsra_id) === 100001);
+        check("064: Reihenfolge erhalten (100001 → 1, 100002 → 2 …), auch nach zweitem Lauf", reihenfolge && (!erste || nachher.get(erste.id) === 1),
+            JSON.stringify(vorher.filter(r => Number(r.gsra_id) >= 100001).slice(0, 3).map(r => [r.gsra_id, nachher.get(r.id)])));
+        const hoechste = Math.max(...nachher.values());
+        const N = "70000000-0000-0000-0000-000000000264";
+        await db.exec(`insert into auth.users (id) values ('${N}') on conflict do nothing; insert into public.profiles (id, username) values ('${N}', 'Neues Mitglied 064') on conflict do nothing;`);
+        const neu = Number((await one(`select gsra_id from public.profiles where id = '${N}'`)).gsra_id);
+        check("064: neues Konto bekommt die nächste Zahl", neu === hoechste + 1, `${neu} statt ${hoechste + 1}`);
+        // verboten: eigene GSRA-ID ändern (Schutz aus 003/021 bleibt)
+        const selbst = await as(U.lena ?? N, async () => q(`update public.profiles set gsra_id = 999 where id = auth.uid() returning gsra_id`));
+        const eigene = Number((await one(`select gsra_id from public.profiles where id = '${U.lena ?? N}'`)).gsra_id);
+        check("064 verboten: eigene GSRA-ID ändern", eigene !== 999, selbst.error || JSON.stringify(selbst.rows));
+    } else {
+        check("064 fehlt im Ordner supabase/migrations", false);
     }
 }
 

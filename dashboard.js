@@ -88,10 +88,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // GSRA-ID: kurze, eindeutige Nummer – per Klick kopieren
         if (dashGsraId && profile?.gsra_id) {
-            dashGsraId.innerHTML = `<i class="fa-solid fa-id-badge"></i> GSRA-ID #${profile.gsra_id} <i class="fa-regular fa-copy"></i>`;
+            dashGsraId.innerHTML = `<i class="fa-solid fa-id-badge"></i> GSRA-ID #${String(profile.gsra_id).padStart(6, "0")} <i class="fa-regular fa-copy"></i>`;
             dashGsraId.style.display = "";
             dashGsraId.addEventListener("click", () => {
-                navigator.clipboard.writeText(String(profile.gsra_id)).then(
+                navigator.clipboard.writeText(String(profile.gsra_id).padStart(6, "0")).then(
                     () => showToast("GSRA-ID kopiert.", "success"),
                     () => showToast("Kopieren nicht möglich.", "error")
                 );

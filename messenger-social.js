@@ -228,8 +228,8 @@ function renderProfileContent(overlay, userId, context) {
         idChip.type = "button";
         idChip.className = "gsra-id-chip";
         idChip.title = "GSRA-ID kopieren";
-        idChip.innerHTML = `<i class="fa-solid fa-id-badge"></i> GSRA-ID #${profile.gsra_id} <i class="fa-regular fa-copy"></i>`;
-        idChip.addEventListener("click", () => copyText(String(profile.gsra_id), "GSRA-ID kopiert."));
+        idChip.innerHTML = `<i class="fa-solid fa-id-badge"></i> GSRA-ID #${String(profile.gsra_id).padStart(6, "0")} <i class="fa-regular fa-copy"></i>`;
+        idChip.addEventListener("click", () => copyText(String(profile.gsra_id).padStart(6, "0"), "GSRA-ID kopiert."));
         meta.appendChild(idChip);
     }
     if (profile.created_at) {
@@ -515,7 +515,7 @@ function createRequestRow(userId, actions) {
     if (profile?.gsra_id) {
         const idLine = document.createElement("div");
         idLine.className = "wa-chat-msg";
-        idLine.textContent = `GSRA-ID #${profile.gsra_id}`;
+        idLine.textContent = `GSRA-ID #${String(profile.gsra_id).padStart(6, "0")}`;
         row.querySelector(".wa-chat-info").appendChild(idLine);
     }
     const box = document.createElement("div");
@@ -929,8 +929,8 @@ function renderWelcomeInfo() {
     if (idBox) {
         idBox.style.display = gsraId ? "" : "none";
         if (gsraId) {
-            idBox.innerHTML = `<i class="fa-solid fa-id-badge"></i> Deine GSRA-ID: <strong>#${gsraId}</strong> <button type="button" class="wa-copy-btn" title="Kopieren"><i class="fa-regular fa-copy"></i></button>`;
-            idBox.querySelector(".wa-copy-btn").addEventListener("click", () => copyText(String(gsraId), "GSRA-ID kopiert."));
+            idBox.innerHTML = `<i class="fa-solid fa-id-badge"></i> Deine GSRA-ID: <strong>#${String(gsraId).padStart(6, "0")}</strong> <button type="button" class="wa-copy-btn" title="Kopieren"><i class="fa-regular fa-copy"></i></button>`;
+            idBox.querySelector(".wa-copy-btn").addEventListener("click", () => copyText(String(gsraId).padStart(6, "0"), "GSRA-ID kopiert."));
         }
     }
 }

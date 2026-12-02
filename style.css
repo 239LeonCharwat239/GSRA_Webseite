@@ -4478,6 +4478,25 @@ textarea.gsra-dialog-input {
     opacity: 0.7;
 }
 
+/* Datum im Verlauf (Wunsch 02.12.): „Heute“, „Gestern“, „Samstag, 28. November“ wie bei WhatsApp */
+.chat-day-separator {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    margin: 12px 0 6px;
+    pointer-events: none;
+}
+
+.chat-day-separator span {
+    padding: 4px 12px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
 .chat-input-area {
     padding: 15px;
     background: #15161a;
