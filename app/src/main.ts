@@ -5,6 +5,7 @@ import { Rundenzaehler, type Flaeche, type Runde } from "./runden.ts";
 import { abtasten, kurveKurz, kurvenBenennen, kurvenFinden, kurvenName, kurveText, meterText, sekunden, vergleichen, zahl, zeitBei, RASTER, type Befund, type Kurve, type Spur } from "./analyse.ts";
 import { alsKurven, kurvenBezeichnung, offizielleKurvenFinden, type OffizielleKurve } from "./kurven-offiziell.ts";
 import { Abspieler, abstandBei, stelleBeiZeit, zeitBeiStelle } from "./abspielen.ts";
+import { bandBauen, zeichnen3d, type Band } from "./ansicht3d.ts";
 import { reifenRat, VORHERSAGE, wetterBericht, wetterFrage, wetterLage } from "./wetter.ts";
 import { bisZiel, rundenzeitRennen, rundenzeitSchnitt, verbrauchProRunde, verbrauchStrategie } from "./sprit.ts";
 import { DemoQuelle } from "./demo.ts";
@@ -2202,11 +2203,33 @@ let vKarteDaten: {
   verlust: Float64Array; marken: { i: number; text: string; wichtig: boolean }[]; karte: Karte | null;
   // Runden zusammen abspielen (abspielen.ts): Zeitverläufe, Kurven-Abschnitte, Randsteine der Vergleichsrunde
   sr?: Spur; sx?: Spur; kurven?: Kurve[]; flaechen?: Flaeche[]; laengeM?: number;
+  /** 3D: Randsteine aus allen Runden dieser Strecke (je mehr Runden, desto vollständiger) und „neben“ der beiden Runden */
+  flaechen3d?: Flaeche[];
 } | null = null;
 let vCursor: number | null = null;
 let vAusschnitt: { von: number; bis: number } | null = null;
 let vProjektion: KartenProjektion | null = null;
 const vAbspieler = new Abspieler(() => abspielenZeigen());
+// Ansicht der Karte: von oben oder Mitfahren hinter dem Auto (3D, Wunsch 02.12.) – gemerkt auf diesem PC
+let vAnsicht: "oben" | "3d" = (() => { try { return localStorage.getItem("gsra_vergleich_ansicht") === "3d" ? "3d" : "oben"; } catch { return "oben"; } })();
+let vFolgen: "x" | "ref" = "x";
+const baender = new WeakMap<Karte, Band>();
+function bandFuer(k: Karte): Band {
+  let b = baender.get(k);
+  if (!b) {
+    b = bandBauen(k);
+    baender.set(k, b);
+  }
+  return b;
+}
+
+/** Abstand im Moment des Abspielens: „Vergleich 0,42 s hinter der Referenz“ */
+function abstandJetzt(): string | null {
+  const d = vKarteDaten;
+  if (!d?.sr || !d.sx || (vAbspieler.zeit <= 0 && !vAbspieler.laeuft)) return null;
+  const a = abstandBei(d.sr, d.sx, stelleBeiZeit(d.sx, vAbspieler.zeit));
+  return Math.abs(a) < 0.005 ? "gleichauf" : `Vergleich ${zahl(Math.abs(a), 2)} s ${a > 0 ? "hinter" : "vor"} der Referenz`;
+}
 
 /** Stand beim Abspielen: Zeit, Abstand, Knopf, Schieberegler – und die Karte neu */
 function abspielenZeigen() {
@@ -2217,15 +2240,9 @@ function abspielenZeigen() {
   if (regler && vAbspieler.dauer > 0) regler.value = String(Math.round((vAbspieler.zeit / vAbspieler.dauer) * 1000));
   const stand = document.getElementById("vStand");
   if (stand && d?.sr && d.sx) {
-    if (vAbspieler.zeit <= 0 && !vAbspieler.laeuft) stand.textContent = "Kurvennummer anklicken: Zoom auf die Kurve";
-    else {
-      const i = stelleBeiZeit(d.sx, vAbspieler.zeit);
-      const a = abstandBei(d.sr, d.sx, i);
-      stand.replaceChildren(
-        neu("strong", "", zeitText(vAbspieler.zeit)),
-        document.createTextNode(` · ${Math.abs(a) < 0.005 ? "gleichauf" : `Vergleich ${zahl(Math.abs(a), 2)} s ${a > 0 ? "hinter" : "vor"} der Referenz`}`),
-      );
-    }
+    const abstand = abstandJetzt();
+    if (abstand === null) stand.textContent = vAnsicht === "3d" ? "Kurve wählen oder „Zusammen fahren“" : "Kurvennummer anklicken: Zoom auf die Kurve";
+    else stand.replaceChildren(neu("strong", "", zeitText(vAbspieler.zeit)), document.createTextNode(` · ${abstand}`));
   }
   vKarteZeichnen();
 }
@@ -2241,8 +2258,13 @@ function kurveAbspielen(k: Kurve) {
     bis: Math.min(RASTER, Math.min(k.ende, k.scheitel + 220 * proM) + 30 * proM),
   };
   $("vGanzeStrecke").hidden = false;
-  const von = Math.max(0, Math.min(zeitBeiStelle(d.sr, vAusschnitt.von), zeitBeiStelle(d.sx, vAusschnitt.von)) - 0.5);
-  const bis = Math.max(zeitBeiStelle(d.sr, vAusschnitt.bis), zeitBeiStelle(d.sx, vAusschnitt.bis));
+  const wahl = d.kurven?.indexOf(k) ?? -1;
+  $<HTMLSelectElement>("vKurveWahl").value = wahl >= 0 ? String(wahl) : "";
+  // 3D: die Kamera fährt mit, also die ganze Kurvengruppe vom Bremsen bis zum Ausgang (z. B. „Kurve 1 bis 3“)
+  const spielVon = vAnsicht === "3d" ? Math.max(0, k.start - 60 * proM) : vAusschnitt.von;
+  const spielBis = vAnsicht === "3d" ? Math.min(RASTER, k.ende + 40 * proM) : vAusschnitt.bis;
+  const von = Math.max(0, Math.min(zeitBeiStelle(d.sr, spielVon), zeitBeiStelle(d.sx, spielVon)) - 0.5);
+  const bis = Math.max(zeitBeiStelle(d.sr, spielBis), zeitBeiStelle(d.sx, spielBis));
   vAbspieler.setzen(von);
   vAbspieler.start(bis);
 }
@@ -2267,14 +2289,33 @@ function liveKarte(punkt: number | null) {
 function vKarteZeichnen() {
   const c = document.getElementById("vStrecke") as HTMLCanvasElement | null;
   const h = $("vStreckeHinweis");
+  const c3 = document.getElementById("vStrecke3d") as HTMLCanvasElement | null;
   const d = vKarteDaten;
   if (!c || !d) return;
   if (!d.karte) {
     c.hidden = true;
+    if (c3) c3.hidden = true;
     h.textContent = "Für die Karte fehlt die Fahrtrichtung aus der Simulation.";
     return;
   }
-  c.hidden = false;
+  const drei = vAnsicht === "3d" && !!c3 && !!d.sr && !!d.sx;
+  c.hidden = drei;
+  if (c3) c3.hidden = !drei;
+  if (drei && c3 && d.sr && d.sx) {
+    // Mitfahren: Kamera 5 m über und 14 m hinter dem gewählten Auto, dreht mit in die Kurve.
+    // Steht das Abspielen und zeigt die Maus im Diagramm auf eine Stelle: dorthin – mit der Referenz dort, wo sie im
+    // selben Moment war
+    const steht = !vAbspieler.laeuft && vAbspieler.zeit <= 0;
+    const t = steht && ebene === "genau" && vCursor !== null ? zeitBeiStelle(d.sx, vCursor) : vAbspieler.zeit;
+    const ir = stelleBeiZeit(d.sr, t), ix = stelleBeiZeit(d.sx, t);
+    zeichnen3d(c3, bandFuer(d.karte), {
+      folgen: vFolgen === "ref" ? ir : ix,
+      autos: [{ i: ir, farbe: "#4d8dff", name: "Referenz" }, { i: ix, farbe: "#ffcc00", name: "Vergleich" }],
+      flaechen: d.flaechen3d ?? d.flaechen ?? [], marken: d.marken, spiegeln, text: abstandJetzt() ?? undefined,
+    });
+    h.textContent = "Strecke ohne Höhenmeter (liefert iRacing live nicht); die Seite der Randsteine ist aus der Kurve geschätzt.";
+    return;
+  }
   h.textContent = ebene === "genau" ? "Gelber Punkt = Stelle unter der Maus im Diagramm." : "Rote Kreise = Kurven mit dem größten Zeitverlust.";
   const spielt = vAbspieler.laeuft || vAbspieler.zeit > 0;
   const autos = spielt && d.sr && d.sx
@@ -2295,8 +2336,59 @@ $<HTMLInputElement>("vZeit").addEventListener("input", (e) => vAbspieler.setzen(
 $("vGanzeStrecke").addEventListener("click", () => {
   vAusschnitt = null;
   $("vGanzeStrecke").hidden = true;
+  $<HTMLSelectElement>("vKurveWahl").value = "";
   vKarteZeichnen();
 });
+// Kurve aus der Liste: abspielen (auch in 3D, wo man nicht auf Nummern klicken kann)
+$<HTMLSelectElement>("vKurveWahl").addEventListener("change", (e) => {
+  const wert = (e.target as HTMLSelectElement).value;
+  const k = wert === "" ? null : vKarteDaten?.kurven?.[Number(wert)];
+  if (k) kurveAbspielen(k);
+  else $("vGanzeStrecke").click();
+});
+$<HTMLSelectElement>("vFolgen").addEventListener("change", (e) => {
+  vFolgen = (e.target as HTMLSelectElement).value === "ref" ? "ref" : "x";
+  vKarteZeichnen();
+});
+// Von oben / Mitfahren (3D)
+function ansichtSetzen(a: "oben" | "3d") {
+  vAnsicht = a;
+  try {
+    localStorage.setItem("gsra_vergleich_ansicht", a);
+  } catch {
+    /* privater Modus: nur für diese Sitzung */
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-ansicht]")) b.setAttribute("aria-pressed", String(b.dataset.ansicht === a));
+  $("vFolgenFeld").hidden = a !== "3d";
+  abspielenZeigen();
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>("[data-ansicht]")) {
+  b.addEventListener("click", () => ansichtSetzen(b.dataset.ansicht === "3d" ? "3d" : "oben"));
+}
+// Groß: der Kasten füllt das Fenster; Esc oder der Knopf wieder zurück
+function grossSetzen(an: boolean) {
+  $("vKartenKasten").classList.toggle("gross", an);
+  $("vGross").setAttribute("aria-pressed", String(an));
+  $("vGross").textContent = an ? "✕ Klein" : "⛶ Groß";
+  requestAnimationFrame(() => vKarteZeichnen());
+}
+$("vGross").addEventListener("click", () => grossSetzen(!$("vKartenKasten").classList.contains("gross")));
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("vKartenKasten").classList.contains("gross")) grossSetzen(false);
+});
+// Größe geändert (Fenster, Groß, Spalten): neu zeichnen – höchstens einmal je Bild
+{
+  let geplant = false;
+  new ResizeObserver(() => {
+    if (geplant) return;
+    geplant = true;
+    requestAnimationFrame(() => {
+      geplant = false;
+      vKarteZeichnen();
+    });
+  }).observe($("vKartenKasten"));
+}
+ansichtSetzen(vAnsicht);
 // Kurvennummer auf der Karte anklicken → Zoom auf die Kurve und abspielen
 $("vStrecke").addEventListener("click", (e) => {
   const d = vKarteDaten;
@@ -2415,6 +2507,17 @@ spiegelnFeld.addEventListener("change", () => {
   feldRefZeigen();
 });
 
+/** 3D: Randsteine sind Teil der Strecke – aus allen Runden derselben Strecke gesammelt (gespeicherte bzw. dieser
+ *  Sitzung, je nachdem woher die beiden Runden stammen); „neben der Strecke“ nur von den beiden gezeigten Runden */
+function flaechenFuer3d(ref: Runde, x: Runde): Flaeche[] {
+  const ausArchiv = archiv.info.has(ref) || archiv.info.has(x);
+  const ausSitzung = !archiv.info.has(ref) || !archiv.info.has(x);
+  const quellen = new Set<Runde>([ref, x, ...(ausArchiv ? archiv.runden : []), ...(ausSitzung ? zaehler.runden : [])]);
+  const randsteine = [...quellen].flatMap((r) => (r.flaechen ?? []).filter((f) => f.art === "randstein"));
+  const neben = [ref, x].flatMap((r) => (r.flaechen ?? []).filter((f) => f.art === "neben"));
+  return [...randsteine, ...neben];
+}
+
 function vergleichZeigen() {
   auswahlFuellen();
   feldRefZeigen();
@@ -2448,14 +2551,22 @@ function vergleichZeigen() {
     verlust: verlustJeAbschnitt(v.delta),
     marken: v.kurven.map((k) => ({ i: k.scheitel, text: kurveKurz(k), wichtig: v.befunde.some((b) => b.kurve.nr === k.nr) })),
     karte: archiv.info.has(ref) ? archivKarte(ref) : karte ?? karteBauen(ref.punkte),
-    sr, sx, kurven: v.kurven, flaechen: x.flaechen ?? [], laengeM: l,
+    sr, sx, kurven: v.kurven, flaechen: x.flaechen ?? [], laengeM: l, flaechen3d: flaechenFuer3d(ref, x),
   };
   vCursor = null;
-  // andere Runden gewählt: Abspielen von vorn, ganze Strecke
+  // andere Runden gewählt: Abspielen von vorn, ganze Strecke; Kurvenliste neu
   if (neuesPaar) {
     vAbspieler.neu(Math.max(ref.zeit, x.zeit));
     vAusschnitt = null;
     $("vGanzeStrecke").hidden = true;
+    const wahl = $<HTMLSelectElement>("vKurveWahl");
+    const ganz = neu("option", "", "ganze Runde");
+    ganz.value = "";
+    wahl.replaceChildren(ganz, ...v.kurven.map((k, i) => {
+      const o = neu("option", "", kurveText(k));
+      o.value = String(i);
+      return o;
+    }));
   }
   abspielenZeigen();
 

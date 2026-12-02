@@ -333,9 +333,16 @@
             <div class="diagramme" id="vDiagramme"></div>
           </div>
         </div>
-        <aside class="karte strecke-karte klebt">
+        <aside class="karte strecke-karte klebt" id="vKartenKasten">
           <h2>Strecke <small><span class="punkt rot"></span>Zeit verloren <span class="punkt gruen"></span>gewonnen</small></h2>
+          <!-- Ansicht: von oben (Karte) oder Mitfahren hinter dem Auto (3D, Wunsch 02.12.) -->
+          <div class="ansicht-wahl" role="group" aria-label="Ansicht">
+            <button type="button" class="knopf leise" data-ansicht="oben" aria-pressed="true">Von oben</button>
+            <button type="button" class="knopf leise" data-ansicht="3d" aria-pressed="false">Mitfahren (3D)</button>
+            <button type="button" class="knopf leise" id="vGross" aria-pressed="false" title="Ansicht groß (Esc = zurück)">⛶ Groß</button>
+          </div>
           <canvas id="vStrecke" class="strecke" title="Kurvennummer anklicken: Zoom auf die Kurve und abspielen"></canvas>
+          <canvas id="vStrecke3d" class="strecke-3d" hidden aria-label="Mitfahren hinter dem Auto"></canvas>
           <!-- Runden zusammen abspielen (Wunsch 02.12.) -->
           <div class="abspielen" id="vAbspielen">
             <div class="abspielen-knoepfe">
@@ -343,6 +350,10 @@
               <button type="button" class="knopf" id="vAbspielKnopf">▶ Zusammen fahren</button>
               <button type="button" class="knopf leise" id="vVor" title="5 Sekunden vor">+5 s</button>
               <label class="feld-klein" title="Abspieltempo">Tempo <select id="vTempo"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+            </div>
+            <div class="abspielen-wahl">
+              <label>Kurve <select id="vKurveWahl"><option value="">ganze Runde</option></select></label>
+              <label id="vFolgenFeld" hidden>Kamera hinter <select id="vFolgen"><option value="x">Vergleich (gelb)</option><option value="ref">Referenz (blau)</option></select></label>
             </div>
             <input type="range" id="vZeit" min="0" max="1000" step="1" value="0" aria-label="Stelle in der Runde">
             <div class="abspielen-stand">

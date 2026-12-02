@@ -1394,3 +1394,41 @@ test("Runden zusammen abspielen und Randsteine (Wunsch 02.12.)", async () => {
   assert.ok(Math.abs(fl[0].von - 0.30) < 0.002 && Math.abs(fl[0].bis - 0.31) < 0.002, JSON.stringify(fl[0]));
   assert.equal(fl[1].art, "neben");
 });
+
+test("3D-Mitfahren: Streckenband, Kamera hinter dem Auto, Perspektive und Randstein-Seite (Wunsch 02.12.)", async () => {
+  const { bandBauen, kameraBei, lageBei, laengeM, projizieren, randsteinSeite, KAMERA_HINTEN_M } = await import("../src/ansicht3d.ts");
+  // Kreis im Uhrzeigersinn (lauter Rechtskurve): Start im Norden, Fahrt nach Osten
+  const kreis = (r: number, n = 1000) => {
+    const x = new Float64Array(n + 1), y = new Float64Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      x[i] = r * Math.sin((2 * Math.PI * i) / n);
+      y[i] = r * Math.cos((2 * Math.PI * i) / n);
+    }
+    return { x, y, laenge: 2 * Math.PI * r };
+  };
+  const b = bandBauen(kreis(500));
+  assert.ok(Math.abs(laengeM(b) - 2 * Math.PI * 500) < 2, `Länge ${laengeM(b)}`);
+  const l = lageBei(b, 0);
+  assert.ok(Math.abs(l.x) < 1e-6 && Math.abs(l.y - 500) < 1e-6, "Start im Norden");
+  assert.ok(Math.abs(l.h - Math.PI / 2) < 0.01, `Richtung Osten (${l.h})`);
+  assert.ok(b.kr[100] > 0, "Uhrzeigersinn = Rechtskurve");
+  assert.equal(randsteinSeite(b, 300), 1, "gleichmäßige Rechtskurve: Randstein innen = rechts");
+
+  // fast gerade Strecke: das Auto steht mittig vor der Kamera, unterhalb der Bildmitte (Kamera schwebt darüber)
+  const g = bandBauen(kreis(200_000));
+  const kam = kameraBei(g, 10, 800, 400);
+  const auto = lageBei(g, 10);
+  const p = projizieren(kam, auto.x, auto.y, 0);
+  assert.ok(p, "Auto sichtbar");
+  assert.ok(Math.abs(p.sx - 400) < 2, `mittig (${p.sx})`);
+  assert.ok(p.sy > kam.my, "unterhalb der Bildmitte");
+  assert.ok(Math.abs(p.tiefe - KAMERA_HINTEN_M * Math.cos(kam.neigung) - 5 * Math.sin(kam.neigung)) < 0.5, `Tiefe ${p.tiefe}`);
+  // hinter der Kamera: nicht zeichnen
+  assert.equal(projizieren(kam, auto.x - Math.sin(auto.h) * 40, auto.y - Math.cos(auto.h) * 40, 0), null);
+  // rechts von der Fahrtrichtung erscheint rechts; gespiegelt links
+  const rechts = { x: auto.x + Math.cos(auto.h) * 5, y: auto.y - Math.sin(auto.h) * 5 };
+  assert.ok(projizieren(kam, rechts.x, rechts.y, 0)!.sx > 400);
+  const kamS = kameraBei(g, 10, 800, 400, true);
+  assert.ok(projizieren(kamS, -rechts.x, rechts.y, 0)!.sx < 400, "gespiegelt");
+  assert.ok(Math.abs(projizieren(kamS, -auto.x, auto.y, 0)!.sx - 400) < 2, "gespiegelt mittig");
+});
