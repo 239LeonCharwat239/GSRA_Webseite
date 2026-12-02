@@ -1,9 +1,10 @@
 // GSRA-App – Oberfläche: Live, Runden, Vergleich, Sprit & Stint.
 // Daten kommen aus der Simulation (Rust, Ereignisse „gsra://…“) oder aus der Demo. Alle Texte per textContent.
 
-import { Rundenzaehler, type Runde } from "./runden.ts";
-import { abtasten, kurveKurz, kurvenBenennen, kurvenFinden, kurvenName, kurveText, meterText, sekunden, vergleichen, zahl, zeitBei, RASTER, type Befund, type Spur } from "./analyse.ts";
+import { Rundenzaehler, type Flaeche, type Runde } from "./runden.ts";
+import { abtasten, kurveKurz, kurvenBenennen, kurvenFinden, kurvenName, kurveText, meterText, sekunden, vergleichen, zahl, zeitBei, RASTER, type Befund, type Kurve, type Spur } from "./analyse.ts";
 import { alsKurven, kurvenBezeichnung, offizielleKurvenFinden, type OffizielleKurve } from "./kurven-offiziell.ts";
+import { Abspieler, abstandBei, stelleBeiZeit, zeitBeiStelle } from "./abspielen.ts";
 import { reifenRat, VORHERSAGE, wetterBericht, wetterFrage, wetterLage } from "./wetter.ts";
 import { bisZiel, rundenzeitRennen, rundenzeitSchnitt, verbrauchProRunde, verbrauchStrategie } from "./sprit.ts";
 import { DemoQuelle } from "./demo.ts";
@@ -35,13 +36,13 @@ import { referenzAnsicht } from "./referenz-ansicht.ts";
 import { detailAntwort, detailFrage, fahrerSatz, NachbarWaechter, StrafenWaechter, strafeAus, strafeSatz, werMitInfo, type Strafe } from "./fahrer-info.ts";
 import { eigeneRundeTeilen, feldRundeTeilen, referenzenLaden, referenzLoeschen, type Referenz, type SitzungsInfo } from "./referenz.ts";
 import { namenErsetzen } from "./datenschutz.ts";
-import { karteBauen, karteZeichnen, verlustJeAbschnitt, type Karte } from "./strecke.ts";
+import { karteBauen, karteZeichnen, verlustJeAbschnitt, type Karte, type KartenProjektion } from "./strecke.ts";
 import { Rennbeobachter, berichtErstellen, rundenzeitText, stelleText } from "./rennbericht.ts";
 import { startbildZeigen } from "./startbild.ts";
 import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
-import { webAktiv, webEinrichten, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
+import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
 import { sprechtasteEinrichten } from "./sprechtaste.ts";
-import { messengerHinweis } from "./konto.ts";
+import { angemeldeteId, messengerHinweis, webseitenSchluessel } from "./konto.ts";
 import { Praesenz } from "./praesenz.ts";
 import { reEinstellungenEinrichten } from "./re-einstellungen.ts";
 import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten } from "./kopf.ts";
@@ -2197,8 +2198,54 @@ function befundKarte(b: Befund, staerke: boolean) {
 }
 
 // ---------------------------------------------------------------- Streckenkarte
-let vKarteDaten: { verlust: Float64Array; marken: { i: number; text: string; wichtig: boolean }[]; karte: Karte | null } | null = null;
+let vKarteDaten: {
+  verlust: Float64Array; marken: { i: number; text: string; wichtig: boolean }[]; karte: Karte | null;
+  // Runden zusammen abspielen (abspielen.ts): Zeitverläufe, Kurven-Abschnitte, Randsteine der Vergleichsrunde
+  sr?: Spur; sx?: Spur; kurven?: Kurve[]; flaechen?: Flaeche[]; laengeM?: number;
+} | null = null;
 let vCursor: number | null = null;
+let vAusschnitt: { von: number; bis: number } | null = null;
+let vProjektion: KartenProjektion | null = null;
+const vAbspieler = new Abspieler(() => abspielenZeigen());
+
+/** Stand beim Abspielen: Zeit, Abstand, Knopf, Schieberegler – und die Karte neu */
+function abspielenZeigen() {
+  const d = vKarteDaten;
+  const knopf = document.getElementById("vAbspielKnopf");
+  if (knopf) knopf.textContent = vAbspieler.laeuft ? "⏸ Pause" : vAbspieler.zeit > 0 ? "▶ Weiter" : "▶ Zusammen fahren";
+  const regler = document.getElementById("vZeit") as HTMLInputElement | null;
+  if (regler && vAbspieler.dauer > 0) regler.value = String(Math.round((vAbspieler.zeit / vAbspieler.dauer) * 1000));
+  const stand = document.getElementById("vStand");
+  if (stand && d?.sr && d.sx) {
+    if (vAbspieler.zeit <= 0 && !vAbspieler.laeuft) stand.textContent = "Kurvennummer anklicken: Zoom auf die Kurve";
+    else {
+      const i = stelleBeiZeit(d.sx, vAbspieler.zeit);
+      const a = abstandBei(d.sr, d.sx, i);
+      stand.replaceChildren(
+        neu("strong", "", zeitText(vAbspieler.zeit)),
+        document.createTextNode(` · ${Math.abs(a) < 0.005 ? "gleichauf" : `Vergleich ${zahl(Math.abs(a), 2)} s ${a > 0 ? "hinter" : "vor"} der Referenz`}`),
+      );
+    }
+  }
+  vKarteZeichnen();
+}
+
+/** Zoom auf eine Kurve (Bremszone) und sie abspielen – etwas vor dem Bremsen bis zum Ausgang */
+function kurveAbspielen(k: Kurve) {
+  const d = vKarteDaten;
+  if (!d?.sr || !d.sx) return;
+  // eng um die Kurve: höchstens 250 m vor und 220 m nach dem Scheitel (die Bremszone reicht sonst über die Gerade)
+  const proM = RASTER / Math.max(500, d.laengeM ?? vLaenge());
+  vAusschnitt = {
+    von: Math.max(0, Math.max(k.start, k.scheitel - 250 * proM) - 30 * proM),
+    bis: Math.min(RASTER, Math.min(k.ende, k.scheitel + 220 * proM) + 30 * proM),
+  };
+  $("vGanzeStrecke").hidden = false;
+  const von = Math.max(0, Math.min(zeitBeiStelle(d.sr, vAusschnitt.von), zeitBeiStelle(d.sx, vAusschnitt.von)) - 0.5);
+  const bis = Math.max(zeitBeiStelle(d.sr, vAusschnitt.bis), zeitBeiStelle(d.sx, vAusschnitt.bis));
+  vAbspieler.setzen(von);
+  vAbspieler.start(bis);
+}
 
 function liveKarte(punkt: number | null) {
   const c = document.getElementById("lStrecke") as HTMLCanvasElement | null;
@@ -2229,8 +2276,40 @@ function vKarteZeichnen() {
   }
   c.hidden = false;
   h.textContent = ebene === "genau" ? "Gelber Punkt = Stelle unter der Maus im Diagramm." : "Rote Kreise = Kurven mit dem größten Zeitverlust.";
-  karteZeichnen(c, d.karte, { verlust: d.verlust, marken: d.marken, punkt: ebene === "genau" ? vCursor : null, spiegeln });
+  const spielt = vAbspieler.laeuft || vAbspieler.zeit > 0;
+  const autos = spielt && d.sr && d.sx
+    ? [{ i: stelleBeiZeit(d.sr, vAbspieler.zeit), farbe: "#4d8dff" }, { i: stelleBeiZeit(d.sx, vAbspieler.zeit), farbe: "#ffcc00" }]
+    : [];
+  vProjektion = karteZeichnen(c, d.karte, {
+    verlust: d.verlust, marken: d.marken, punkt: ebene === "genau" && !spielt ? vCursor : null, spiegeln,
+    ausschnitt: vAusschnitt, autos, flaechen: d.flaechen ?? [],
+  });
 }
+
+// Bedienung des Abspielens
+$("vAbspielKnopf").addEventListener("click", () => vAbspieler.umschalten());
+$("vZurueck").addEventListener("click", () => vAbspieler.springen(-5));
+$("vVor").addEventListener("click", () => vAbspieler.springen(5));
+$<HTMLSelectElement>("vTempo").addEventListener("change", (e) => { vAbspieler.tempo = Number((e.target as HTMLSelectElement).value) || 1; });
+$<HTMLInputElement>("vZeit").addEventListener("input", (e) => vAbspieler.setzen((Number((e.target as HTMLInputElement).value) / 1000) * vAbspieler.dauer));
+$("vGanzeStrecke").addEventListener("click", () => {
+  vAusschnitt = null;
+  $("vGanzeStrecke").hidden = true;
+  vKarteZeichnen();
+});
+// Kurvennummer auf der Karte anklicken → Zoom auf die Kurve und abspielen
+$("vStrecke").addEventListener("click", (e) => {
+  const d = vKarteDaten;
+  if (!vProjektion || !d?.kurven) return;
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  let beste: Kurve | null = null, abstand = 18;
+  for (const k of d.kurven) {
+    const a = Math.hypot(vProjektion.x(k.scheitel) - mx, vProjektion.y(k.scheitel) - my);
+    if (a < abstand) { abstand = a; beste = k; }
+  }
+  if (beste) kurveAbspielen(beste);
+});
 
 // ---------------------------------------------------------------- Referenz aus der Lobby (Schnellster im Feld)
 type GegenSchnellsten = { name: string; nummer: string; zeit: number; meine: number; rueckstand: number; delta: Float64Array;
@@ -2364,13 +2443,21 @@ function vergleichZeigen() {
   const sx = spur(x);
   const v = vergleichen(sr, sx, l);
   // Karte: rot, wo die Vergleichsrunde Zeit verliert; die teuersten Kurven hervorgehoben
+  const neuesPaar = vKarteDaten?.sr !== sr || vKarteDaten?.sx !== sx;
   vKarteDaten = {
     verlust: verlustJeAbschnitt(v.delta),
     marken: v.kurven.map((k) => ({ i: k.scheitel, text: kurveKurz(k), wichtig: v.befunde.some((b) => b.kurve.nr === k.nr) })),
     karte: archiv.info.has(ref) ? archivKarte(ref) : karte ?? karteBauen(ref.punkte),
+    sr, sx, kurven: v.kurven, flaechen: x.flaechen ?? [], laengeM: l,
   };
   vCursor = null;
-  vKarteZeichnen();
+  // andere Runden gewählt: Abspielen von vorn, ganze Strecke
+  if (neuesPaar) {
+    vAbspieler.neu(Math.max(ref.zeit, x.zeit));
+    vAusschnitt = null;
+    $("vGanzeStrecke").hidden = true;
+  }
+  abspielenZeigen();
 
   if (ebene === "kurz") {
     $("vZusammen").textContent = v.zusammenfassung;
@@ -2674,6 +2761,38 @@ void messengerPunkt();
 // Online-Status und Spiel aus der App (praesenz.ts): nur bei Bedienung oder laufender Simulation
 if (istApp) praesenz.start();
 beiKontoWechsel(() => praesenz.spielGeaendert());
+
+// Eine Anmeldung für alles (Wunsch 02.12.): Ist die App angemeldet, bekommen die Webseiten-Bereiche (Messenger,
+// Kalender …) einen einmaligen Anmelde-Schlüssel für dasselbe Konto – sobald einer eine GSRA-Seite geladen hat, einmal je
+// Konto und App-Start (sind sie schon angemeldet, passiert nichts). Abmelden in der App meldet auch sie ab.
+let webAngemeldetFuer: string | null = null;
+let webAnmeldungLaeuft = false;
+let warAngemeldet = false;
+async function webAnmeldungPruefen() {
+  if (!istApp || webAnmeldungLaeuft || !angemeldet()) return;
+  const id = await angemeldeteId();
+  if (!id || id === webAngemeldetFuer) return;
+  webAnmeldungLaeuft = true;
+  try {
+    const schluessel = await webseitenSchluessel();
+    if (schluessel) {
+      await bereicheAnmelden(schluessel);
+      webAngemeldetFuer = id;
+    }
+  } catch {
+    /* noch kein Bereich offen – beim nächsten Laden wieder */
+  } finally {
+    webAnmeldungLaeuft = false;
+  }
+}
+beiGsraSeite(() => void webAnmeldungPruefen());
+beiKontoWechsel(() => {
+  const jetzt = angemeldet();
+  if (warAngemeldet && !jetzt && istApp) void bereicheAbmelden().catch(() => {});
+  if (!jetzt) webAngemeldetFuer = null;
+  warAngemeldet = jetzt;
+  void webAnmeldungPruefen();
+});
 
 const sprechtaste = sprechtasteEinrichten(istApp, (text) => {
   sprachfrageZeit = Date.now();

@@ -1862,7 +1862,6 @@ function openForumChat(forumChat = null) {
 
     if (chatMessages) {
         chatMessages.innerHTML = "";
-        delete chatMessages.dataset.lastDay;
     }
     loadChatMessages(chatId);
     renderChatsList();
@@ -2456,7 +2455,8 @@ function watchForOlderMessages() {
     if (olderObserver) olderObserver.disconnect();
     olderObserver = null;
     if (!messageWindow.hasOlder || !chatMessages || typeof IntersectionObserver === "undefined") return;
-    const bubbles = [...chatMessages.children].filter(el => !el.classList.contains("chat-load-older"));
+    // Nachrichten liegen in Tagesgruppen (Datums-Leiste klebt oben) – gezählt werden die Nachrichten selbst
+    const bubbles = [...chatMessages.querySelectorAll(":scope > .chat-day-group > div:not(.chat-day-separator), :scope > div:not(.chat-load-older):not(.chat-day-group)")];
     const trigger = bubbles[Math.min(PRELOAD_DISTANCE, bubbles.length - 1)];
     if (!trigger) return;
     olderObserver = new IntersectionObserver((entries) => {
@@ -2522,8 +2522,7 @@ function appendWelcomeMessage(msg) {
     `;
 
     wrapperDiv.appendChild(bubble);
-    appendDaySeparator(dateObj);
-    chatMessages.appendChild(wrapperDiv);
+    dayGroupFor(dateObj).appendChild(wrapperDiv);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
@@ -2550,7 +2549,6 @@ async function renderMessages(messages, chatId = activeChatId) {
         return;
     }
     chatMessages.innerHTML = "";
-    delete chatMessages.dataset.lastDay; // Datums-Trenner neu setzen
     // Lange Chats: Hinweis ganz oben; geladen wird automatisch beim Hochscrollen (watchForOlderMessages)
     if (messageWindow.chatId === chatId && messageWindow.hasOlder) {
         const older = document.createElement("div");
@@ -3180,8 +3178,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         wrapperDiv.appendChild(reactionsContainer);
     }
 
-    appendDaySeparator(dateObj);
-    chatMessages.appendChild(wrapperDiv);
+    dayGroupFor(dateObj).appendChild(wrapperDiv);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
@@ -3205,19 +3202,25 @@ function fullMessageDate(d) {
     return d.toLocaleString("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-// Trenner, wenn der Tag wechselt; der zuletzt eingetragene Tag steht am Verlauf (beim Neuaufbau leer)
-function appendDaySeparator(d) {
-    if (!chatMessages || Number.isNaN(d.getTime())) return;
+// Jeder Tag ist eine eigene Gruppe: Ihre Datums-Leiste klebt beim Scrollen oben (Wunsch 02.12., wie bei WhatsApp)
+// und wird vom nächsten Tag abgelöst. Nachrichten kommen immer der Zeit nach dazu – also an die letzte Gruppe.
+function dayGroupFor(d) {
+    if (Number.isNaN(d.getTime())) return chatMessages;
     const key = dayKey(d);
-    if (chatMessages.dataset.lastDay === key && chatMessages.querySelector(".chat-day-separator")) return;
-    chatMessages.dataset.lastDay = key;
+    const last = chatMessages.lastElementChild;
+    if (last && last.classList.contains("chat-day-group") && last.dataset.day === key) return last;
+    const group = document.createElement("div");
+    group.className = "chat-day-group";
+    group.dataset.day = key;
     const sep = document.createElement("div");
     sep.className = "chat-day-separator";
     sep.setAttribute("role", "separator");
     const label = document.createElement("span");
     label.textContent = dayLabel(d);
     sep.appendChild(label);
-    chatMessages.appendChild(sep);
+    group.appendChild(sep);
+    chatMessages.appendChild(group);
+    return group;
 }
 
 if (editChatTitleBtn) {

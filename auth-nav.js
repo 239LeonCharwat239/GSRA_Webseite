@@ -374,6 +374,39 @@ const initAuthNav = async () => {
     // Login-Knopf in der Kopfzeile führt nach der Anmeldung zurück zur aktuellen Unterseite
     if (loginNavBtn && !PUBLIC_PAGES.includes(currentPageName())) loginNavBtn.href = loginLinkHere();
 
+    // Eine Anmeldung für alles (Wunsch 02.12.): Die GSRA-App gibt ihren eingebetteten Bereichen einen einmaligen
+    // Anmelde-Schlüssel für das Konto, mit dem sie selbst angemeldet ist (Server-Funktion „app-anmelden“). Nur in der
+    // App-Ansicht; ein Link kann das nicht auslösen. Mit Zwei-Faktor fragt die Seite danach den Code ab.
+    if (document.documentElement.classList.contains("gsra-app")) {
+        const ladeMfa = () => window.gsraMfa ? Promise.resolve() : new Promise((resolve) => {
+            const s = document.createElement("script");
+            s.src = "mfa.js";
+            s.onload = s.onerror = () => resolve();
+            document.head.appendChild(s);
+        });
+        window.gsraAppAnmeldung = async (schluessel) => {
+            if (typeof schluessel !== "string" || !/^[0-9a-f]{20,128}$/i.test(schluessel)) return;
+            const { data: { session: jetzt } } = await client.auth.getSession();
+            if (jetzt?.user?.id) return; // schon angemeldet
+            const { error } = await client.auth.verifyOtp({ token_hash: schluessel, type: "email" });
+            if (error) return;
+            if (client.auth.mfa) {
+                const { data: stufe } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+                if (stufe && stufe.nextLevel === "aal2" && stufe.currentLevel !== "aal2") {
+                    await ladeMfa();
+                    if (!window.gsraMfa || !(await window.gsraMfa.promptAfterLogin(client))) return;
+                }
+            }
+            window.location.reload();
+        };
+        window.gsraAppAbmeldung = async () => {
+            const { data: { session: jetzt } } = await client.auth.getSession();
+            if (!jetzt?.user?.id) return;
+            await client.auth.signOut({ scope: "local" });
+            window.location.reload();
+        };
+    }
+
     let { data: { session } } = await client.auth.getSession();
 
     // Zwei-Faktor-Anmeldung eingerichtet, aber der Code wurde nie bestätigt (z. B. Code-Fenster abgebrochen):

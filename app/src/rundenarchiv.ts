@@ -3,7 +3,7 @@
 //  * je Strecke und Auto die 5 schnellsten gültigen Runden und die 20 letzten Runden – ältere werden gelöscht;
 //  * gespeichert werden die Messpunkte (höchstens 2.000 je Runde, als 32-Bit-Zahlen, etwa 64 KB), daraus entstehen
 //    Vergleich, Diagramme und Streckenkarte genau wie bei Runden der laufenden Sitzung.
-import type { Punkt, Runde } from "./runden.ts";
+import type { Flaeche, Punkt, Runde } from "./runden.ts";
 
 export type ArchivRunde = {
   id?: number;
@@ -18,6 +18,8 @@ export type ArchivRunde = {
   grund: string | null;
   /** je Punkt 8 Werte: a, t, v, g, b, gang, l, r */
   daten: Float32Array;
+  /** Stellen über Randsteinen bzw. neben der Strecke (Streckenanteil von–bis, Wunsch 02.12.); fehlt bei älteren Runden */
+  flaechen?: Flaeche[];
 };
 export type StreckenKarte = { strecke: string; runden: number; beste: number | null; besteAuto: string | null; zuletzt: string; autos: string[] };
 
@@ -41,7 +43,8 @@ export function entpacken(d: Float32Array): Punkt[] {
   return p;
 }
 export function alsRunde(a: ArchivRunde): Runde {
-  return { nr: a.nr, zeit: a.zeit, gueltig: a.gueltig, grund: a.grund, sprit: null, spritEnde: null, inBox: false, punkte: entpacken(a.daten) };
+  return { nr: a.nr, zeit: a.zeit, gueltig: a.gueltig, grund: a.grund, sprit: null, spritEnde: null, inBox: false, punkte: entpacken(a.daten),
+    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [] };
 }
 
 /** Welche Runden einer Strecke bleiben? Je Auto die schnellsten gültigen und die letzten – Rückgabe: zu löschende ids */
@@ -102,6 +105,7 @@ export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug
   const eintrag: ArchivRunde = {
     strecke, fahrzeug: info.fahrzeug?.trim().slice(0, 120) || null, laengeM: info.laengeM, sitzung: info.sitzung?.slice(0, 40) ?? null,
     datum: new Date().toISOString(), nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund?.slice(0, 80) ?? null, daten: packen(r.punkte),
+    flaechen: (r.flaechen ?? []).slice(0, 200),
   };
   const db = await oeffnen();
   await anfrage(db.transaction(SPEICHER, "readwrite").objectStore(SPEICHER).add(eintrag));

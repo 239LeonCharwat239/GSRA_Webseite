@@ -31,7 +31,20 @@ export type Runde = {
   xNeu?: number;
   /** Runde begann in der Boxengasse (Outlap) */
   ausBox?: boolean;
+  /** Wo das Auto über Randsteine bzw. neben der Strecke fuhr (Untergrund unter dem Auto laut iRacing, Wunsch 02.12.) */
+  flaechen?: Flaeche[];
 };
+
+/** Abschnitt einer Runde auf besonderem Untergrund: Streckenanteil von–bis */
+export type Flaeche = { art: "randstein" | "neben"; von: number; bis: number };
+
+/** Untergrund laut iRacing (PlayerTrackSurfaceMaterial): 11–14 Randstein, 15–27 Gras, Erde, Sand, Kies, Kunstrasen */
+export function flaechenArt(untergrund: number | null | undefined): Flaeche["art"] | null {
+  if (untergrund == null) return null;
+  if (untergrund >= 11 && untergrund <= 14) return "randstein";
+  if (untergrund >= 15 && untergrund <= 27) return "neben";
+  return null;
+}
 
 type Laufend = {
   nr: number;
@@ -45,6 +58,7 @@ type Laufend = {
   abseits: string | null;
   abseitsBei: number | null;
   xNeu: number;
+  flaechen: Flaeche[];
   /** die fertige Runde (für Wertungen, die erst nach der Ziellinie ankommen) */
   fertig?: Runde;
 };
@@ -182,6 +196,13 @@ export class Rundenzaehler {
         l.grund ??= "Boxengasse";
       }
       if (p.aufStrecke === false) l.grund ??= "Nicht auf der Strecke";
+      // Randsteine / neben der Strecke: zusammenhängende Abschnitte merken (kurze Lücken bis 15 m gehören dazu)
+      const art = flaechenArt(p.untergrund);
+      if (art && p.anteil >= q.anteil) {
+        const f = l.flaechen.at(-1);
+        if (f && f.art === art && p.anteil - f.bis < 0.004) f.bis = p.anteil;
+        else if (l.flaechen.length < 200) l.flaechen.push({ art, von: q.anteil, bis: p.anteil });
+      }
       if (p.sprit != null && q.sprit != null && p.sprit > q.sprit + 0.3) l.nachgetankt = true;
       const letzter = l.punkte[l.punkte.length - 1];
       if (!letzter || p.anteil > letzter.a) l.punkte.push(punkt(p, p.anteil, p.zeit - l.start));
@@ -207,7 +228,7 @@ export class Rundenzaehler {
       const gueltig = l.grund == null && zeit >= MIN_RUNDE && !sperrGrund;
       const sprit = !l.nachgetankt && l.spritStart != null && spritLinie != null && l.spritStart - spritLinie >= 0 ? l.spritStart - spritLinie : null;
       fertig = { nr: l.nr, zeit, gueltig, grund: l.grund ?? (zeit < MIN_RUNDE ? "Zu kurz" : sperrGrund), sprit, spritEnde: spritLinie, inBox: l.inBox, punkte: l.punkte,
-        sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig"), abseitsBei: l.abseitsBei, xNeu: l.xNeu, ausBox: l.ausBox };
+        sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig"), abseitsBei: l.abseitsBei, xNeu: l.xNeu, ausBox: l.ausBox, flaechen: l.flaechen };
       l.fertig = fertig;
       this.runden.push(fertig);
       // Speicher begrenzen: alte Runden verlieren ihre Punkte (Zeit und Sprit bleiben), die beste behält sie
@@ -232,6 +253,7 @@ export class Rundenzaehler {
       abseits: null,
       abseitsBei: null,
       xNeu: 0,
+      flaechen: [],
     };
     if (!l) this.ersteLinie?.(ausBox);
     this.boxOhneRunde = false;

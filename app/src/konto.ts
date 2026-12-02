@@ -129,6 +129,31 @@ export async function gedaechtnisLoeschen(id: string): Promise<void> {
   if (error) throw new Error("Der Eintrag ließ sich nicht löschen.");
 }
 
+/** Kennung des angemeldeten Kontos (null = abgemeldet) */
+export async function angemeldeteId(): Promise<string | null> {
+  const { data } = await sb().auth.getSession();
+  return data.session?.user.id ?? null;
+}
+
+/** Eine Anmeldung für alles (Wunsch 02.12.): einmaliger Anmelde-Schlüssel für die Webseiten-Bereiche der App – nur für
+ *  das eigene Konto, bei Zwei-Faktor nur nach bestätigtem Code (prüft die Server-Funktion). null = gerade nicht möglich */
+export async function webseitenSchluessel(): Promise<string | null> {
+  const { data } = await sb().auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) return null;
+  try {
+    const antwort = await fetch(`${SUPABASE_URL}/functions/v1/app-anmelden`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ art: "webseite" }),
+    });
+    const d = (await antwort.json().catch(() => ({}))) as { token_hash?: unknown };
+    return antwort.ok && typeof d.token_hash === "string" && /^[0-9a-f]{20,128}$/i.test(d.token_hash) ? d.token_hash : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Nur diese App abmelden (andere Geräte bleiben angemeldet) */
 export async function abmelden(): Promise<void> {
   await sb().auth.signOut({ scope: "local" });

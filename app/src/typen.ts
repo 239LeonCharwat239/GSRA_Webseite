@@ -68,6 +68,8 @@ export type Probe = {
   boxMischung?: number | null;
   /** Kennung der Sitzung (SessionUniqueID) – neue Sitzung = neue Kennung */
   sitzungId?: number | null;
+  /** Untergrund unter dem Auto (PlayerTrackSurfaceMaterial): 1–10 Asphalt/Beton, 11–14 Randstein, 15–27 Gras, Kies … */
+  untergrund?: number | null;
 };
 
 export type FahrerInfo = {

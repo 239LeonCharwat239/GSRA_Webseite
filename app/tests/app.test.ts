@@ -1358,3 +1358,39 @@ test("Online-Status (Fund 02.12.): nur bei Bedienung oder laufender Simulation, 
   for (const s of ["de", "en"]) assert.ok((letzteRundeSatz(s) ?? "").length > 10, s);
   assert.equal(letzteRundeSatz("fr"), null);
 });
+
+test("Runden zusammen abspielen und Randsteine (Wunsch 02.12.)", async () => {
+  const { stelleBeiZeit, zeitBeiStelle, abstandBei } = await import("../src/abspielen.ts");
+  const { flaechenArt } = await import("../src/runden.ts");
+  // zwei Runden auf dem Raster: Referenz gleichmäßig 100 s, Vergleich in der zweiten Hälfte langsamer (110 s)
+  const n = 1000;
+  const spur = (t: (i: number) => number) => ({ t: Float64Array.from({ length: n + 1 }, (_, i) => t(i)), v: new Float64Array(n + 1), g: new Float64Array(n + 1), b: new Float64Array(n + 1), gang: new Float64Array(n + 1), l: new Float64Array(n + 1) });
+  const ref = spur((i) => (i / n) * 100);
+  const x = spur((i) => (i <= 500 ? (i / n) * 100 : 50 + ((i - 500) / 500) * 60));
+  assert.equal(stelleBeiZeit(ref, 50), 500);
+  assert.equal(stelleBeiZeit(ref, -3), 0);
+  assert.equal(stelleBeiZeit(ref, 999), n);
+  assert.ok(Math.abs(stelleBeiZeit(x, 80) - 750) < 1e-9, "Vergleich ist nach 80 s erst bei drei Vierteln");
+  assert.ok(Math.abs(zeitBeiStelle(ref, 250.5) - 25.05) < 1e-9);
+  assert.ok(Math.abs(abstandBei(ref, x, 1000) - 10) < 1e-9, "am Ende 10 s zurück");
+  assert.ok(Math.abs(abstandBei(ref, x, 250)) < 1e-9, "in der ersten Hälfte gleichauf");
+  // Untergrund: 11–14 Randstein, 15–27 neben der Strecke, Asphalt nichts
+  assert.equal(flaechenArt(12), "randstein");
+  assert.equal(flaechenArt(16), "neben");
+  assert.equal(flaechenArt(2), null);
+  assert.equal(flaechenArt(null), null);
+  // Rundenzähler sammelt zusammenhängende Abschnitte
+  const z = new Rundenzaehler();
+  let fertig: ReturnType<Rundenzaehler["aufnehmen"]> = null;
+  for (let i = 0; i <= 2 * 6000; i++) {
+    const a = (i % 6000) / 6000 + 0.00005;
+    const u = a > 0.30 && a < 0.31 ? 12 : a > 0.6 && a < 0.605 ? 18 : 1;
+    const r = z.aufnehmen({ zeit: i / 60, anteil: a, tempo: 50, gas: 1, bremse: 0, sprit: 50, aufStrecke: true, inBox: false, lage: 3, vorfaelle: 0, untergrund: u } as Probe);
+    if (r) fertig = r;
+  }
+  const fl = fertig?.flaechen ?? [];
+  assert.equal(fl.length, 2, JSON.stringify(fl));
+  assert.equal(fl[0].art, "randstein");
+  assert.ok(Math.abs(fl[0].von - 0.30) < 0.002 && Math.abs(fl[0].bis - 0.31) < 0.002, JSON.stringify(fl[0]));
+  assert.equal(fl[1].art, "neben");
+});

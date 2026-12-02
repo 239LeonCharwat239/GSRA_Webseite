@@ -45,6 +45,8 @@ fn main() {
             webbereich::bereich_flaeche,
             webbereich::bereich_verbergen,
             webbereich::bereich_aktion,
+            webbereich::bereiche_anmelden,
+            webbereich::bereiche_abmelden,
             sprache::sprache_status,
             sprache::sprache_installieren,
             sprache::sprache_vorbereiten,

@@ -276,6 +276,61 @@ pub async fn bereich_verbergen(app: AppHandle, bereiche: State<'_, Bereiche>) ->
     Ok(())
 }
 
+/// Prüft den einmaligen Anmelde-Schlüssel (nur Hex-Zeichen, feste Länge wie bei Supabase) – nichts anderes gelangt
+/// als Text in die Seite
+pub fn schluessel_ok(s: &str) -> bool {
+    (20..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Zeigt der Bereich gerade eine GSRA-Seite? (nie an den Zahlungsdienstleister oder fremde Seiten weitergeben)
+fn zeigt_gsra(w: &tauri::Webview) -> bool {
+    w.url().map(|u| u.scheme() == "https" && u.host_str() == Some(gsra_host())).unwrap_or(false)
+}
+
+/// Eine Anmeldung für alles (Wunsch 02.12.): Die App gibt den Webseiten-Bereichen einen einmaligen Anmelde-Schlüssel
+/// für das eigene Konto (geholt bei der Server-Funktion „app-anmelden“). Nur ein Bereich löst ihn ein (der Schlüssel
+/// gilt einmal); die übrigen Bereiche laden kurz danach neu und sind über den gemeinsamen Speicher mit angemeldet.
+#[tauri::command]
+pub async fn bereiche_anmelden(app: AppHandle, bereiche: State<'_, Bereiche>, schluessel: String) -> Result<(), String> {
+    if !schluessel_ok(&schluessel) {
+        return Err("Ungültiger Schlüssel.".into());
+    }
+    let aktiv = bereiche.aktiv.lock().map(|a| a.clone()).unwrap_or(None);
+    let mut gsra: Vec<tauri::Webview> = web_ansichten(&app).into_iter().filter(zeigt_gsra).collect();
+    if gsra.is_empty() {
+        return Err("Kein Webseiten-Bereich offen.".into());
+    }
+    // zuerst der sichtbare Bereich
+    gsra.sort_by_key(|w| if Some(w.label().to_string()) == aktiv { 0 } else { 1 });
+    let ziel = gsra.remove(0);
+    let aufruf = format!("window.gsraAppAnmeldung && window.gsraAppAnmeldung(\"{schluessel}\")");
+    ziel.eval(&aufruf).map_err(|_| "Die Anmeldung konnte nicht übergeben werden.".to_string())?;
+    let andere: Vec<String> = gsra.iter().map(|w| w.label().to_string()).collect();
+    if !andere.is_empty() {
+        let a = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            for l in andere {
+                if let Some(w) = a.get_webview(&l) {
+                    if zeigt_gsra(&w) {
+                        let _ = w.reload();
+                    }
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Abmelden in der App meldet auch die Webseiten-Bereiche ab (nur auf diesem PC)
+#[tauri::command]
+pub async fn bereiche_abmelden(app: AppHandle) -> Result<(), String> {
+    for w in web_ansichten(&app).into_iter().filter(zeigt_gsra) {
+        let _ = w.eval("window.gsraAppAbmeldung && window.gsraAppAbmeldung()");
+    }
+    Ok(())
+}
+
 /// Zurück, vor, neu laden, zur Startseite des Bereichs
 #[tauri::command]
 pub async fn bereich_aktion(app: AppHandle, seite: String, aktion: String) -> Result<(), String> {
@@ -351,6 +406,15 @@ mod tests {
         assert_eq!(ziel(&u("data:text/html,<script>alert(1)</script>")), Ziel::Gesperrt);
         assert_eq!(ziel(&u("blob:https://boese.example/1234")), Ziel::Gesperrt);
         assert_eq!(ziel(&u("ms-settings:privacy")), Ziel::Gesperrt);
+    }
+
+    #[test]
+    fn anmelde_schluessel_nur_hex() {
+        assert!(schluessel_ok(&"a1".repeat(28)));
+        assert!(!schluessel_ok("abc"), "zu kurz");
+        assert!(!schluessel_ok(&"a".repeat(200)), "zu lang");
+        assert!(!schluessel_ok(&format!("{}\");alert(1);//", "a".repeat(30))), "kein Code in die Seite");
+        assert!(!schluessel_ok(&"g".repeat(40)), "nur Hex");
     }
 
     #[test]

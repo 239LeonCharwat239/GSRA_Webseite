@@ -4478,20 +4478,32 @@ textarea.gsra-dialog-input {
     opacity: 0.7;
 }
 
-/* Datum im Verlauf (Wunsch 02.12.): „Heute“, „Gestern“, „Samstag, 28. November“ wie bei WhatsApp */
+/* Datum im Verlauf (Wunsch 02.12.): „Heute“, „Gestern“, „Samstag, 28. November“ wie bei WhatsApp.
+   Jeder Tag ist eine Gruppe; ihre Datums-Leiste klebt beim Scrollen oben und wird vom nächsten Tag abgelöst. */
+.chat-day-group {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
 .chat-day-separator {
+    position: sticky;
+    top: -8px;
+    z-index: 3;
     display: flex;
     justify-content: center;
     width: 100%;
-    margin: 12px 0 6px;
+    margin: 4px 0 0;
     pointer-events: none;
 }
 
 .chat-day-separator span {
     padding: 4px 12px;
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(24, 27, 34, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    backdrop-filter: blur(6px);
     color: var(--text-muted);
     font-size: 12px;
     font-weight: 600;

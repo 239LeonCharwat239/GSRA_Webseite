@@ -323,6 +323,21 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 .punkt.rot { background: var(--rot); }
 .punkt.blau { background: var(--blau-hell); }
 .punkt.gelb { background: var(--gelb); }
+.punkt.orange { background: #ff8c00; }
+.randstein-muster { display: inline-block; width: 16px; height: 6px; margin: 0 4px 0 10px; vertical-align: middle; border-radius: 1px;
+  background: repeating-linear-gradient(90deg, #e11d2e 0 4px, #ffffff 4px 8px); }
+
+/* Runden zusammen abspielen (Wunsch 02.12.) */
+.abspielen { display: grid; gap: 8px; margin-top: 10px; }
+.abspielen-knoepfe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.abspielen-knoepfe .knopf { padding: 6px 12px; }
+.abspielen input[type="range"] { width: 100%; accent-color: var(--gelb); }
+.abspielen-stand { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; font-size: 12.5px;
+  color: var(--leise); font-variant-numeric: tabular-nums; }
+.abspielen-stand strong { color: var(--text); }
+.abspielen .legende { margin: 0; font-size: 11.5px; color: var(--leise); }
+.abspielen .legende .punkt:first-child { margin-left: 0; }
+#vStrecke { cursor: pointer; }
 
 .funk { border-left: 3px solid var(--gelb); }
 .funk p { margin: 0; font-size: 15px; }

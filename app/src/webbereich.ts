@@ -83,6 +83,20 @@ export function webVerbergen(): void {
 
 export const webAktiv = () => aktiv;
 
+/** Ein Bereich hat eine GSRA-Seite fertig geladen (für die gemeinsame Anmeldung, main.ts) */
+const gsraGeladen = new Set<() => void>();
+export const beiGsraSeite = (f: () => void) => { gsraGeladen.add(f); };
+
+/** Eine Anmeldung für alles: Schlüssel an die Bereiche geben bzw. sie abmelden (webbereich.rs) */
+export async function bereicheAnmelden(schluessel: string): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("bereiche_anmelden", { schluessel });
+}
+export async function bereicheAbmelden(): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("bereiche_abmelden");
+}
+
 /** Suche der Webseite öffnen (Lupe in der Kopfzeile der App, Strg+K). Ist keine GSRA-Seite offen, öffnet sie die
  *  Neuigkeiten und darin die Suche – die Treffer führen auf die Seiten in der App. */
 export async function webSuche(oeffneStartseite: () => void): Promise<void> {
@@ -140,6 +154,7 @@ export async function webEinrichten(app: boolean): Promise<void> {
   const { listen } = await import("@tauri-apps/api/event");
   await listen<Ort>("gsra://web", (e) => {
     const o = e.payload;
+    if (o && o.gsra && !o.laedt) for (const f of gsraGeladen) f();
     if (!o || o.seite !== aktiv) return;
     if (o.laedt) ortZeigen("Lädt …", "laedt");
     else if (o.gsra) ortZeigen("GSRA · sicher verbunden", "gsra");

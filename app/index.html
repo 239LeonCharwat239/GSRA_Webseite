@@ -321,7 +321,7 @@
             <p class="zusammenfassung" id="vZusammen"></p>
             <div class="befunde" id="vBefunde"></div>
             <div class="staerken" id="vStaerken"></div>
-            <p class="hinweis">Die Kurven nummeriert die App selbst anhand der Bremszonen – die Nummern können von der offiziellen Zählung der Strecke abweichen.</p>
+            <p class="hinweis">Kurvennummern wie auf dem Streckenplan: aus der Fahrtrichtung bestimmt (jede Richtungsänderung eine Kurve), die Anzahl kommt von iRacing.</p>
           </div>
           <div id="vGenau" hidden>
             <div class="leiste klein">
@@ -335,7 +335,22 @@
         </div>
         <aside class="karte strecke-karte klebt">
           <h2>Strecke <small><span class="punkt rot"></span>Zeit verloren <span class="punkt gruen"></span>gewonnen</small></h2>
-          <canvas id="vStrecke" class="strecke"></canvas>
+          <canvas id="vStrecke" class="strecke" title="Kurvennummer anklicken: Zoom auf die Kurve und abspielen"></canvas>
+          <!-- Runden zusammen abspielen (Wunsch 02.12.) -->
+          <div class="abspielen" id="vAbspielen">
+            <div class="abspielen-knoepfe">
+              <button type="button" class="knopf leise" id="vZurueck" title="5 Sekunden zurück">−5 s</button>
+              <button type="button" class="knopf" id="vAbspielKnopf">▶ Zusammen fahren</button>
+              <button type="button" class="knopf leise" id="vVor" title="5 Sekunden vor">+5 s</button>
+              <label class="feld-klein" title="Abspieltempo">Tempo <select id="vTempo"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+            </div>
+            <input type="range" id="vZeit" min="0" max="1000" step="1" value="0" aria-label="Stelle in der Runde">
+            <div class="abspielen-stand">
+              <span id="vStand">Kurvennummer anklicken: Zoom auf die Kurve</span>
+              <button type="button" class="knopf leise" id="vGanzeStrecke" hidden>Ganze Strecke</button>
+            </div>
+            <p class="legende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Vergleich <span class="randstein-muster"></span>Randstein <span class="punkt orange"></span>neben der Strecke</p>
+          </div>
           <p class="hinweis" id="vStreckeHinweis"></p>
         </aside>
       </div>

@@ -311,7 +311,7 @@ pub struct Feld {
 }
 
 /// Die Werte, die die App braucht (Namen wie im iRacing-SDK)
-const NAMEN: [&str; 51] = [
+const NAMEN: [&str; 52] = [
     "SessionTime",
     "Lap",
     "LapDistPct",
@@ -375,6 +375,8 @@ const NAMEN: [&str; 51] = [
     "PlayerTireCompound",
     "PitSvTireCompound",
     "SessionUniqueID",
+    // Untergrund unter dem Auto (Wunsch 02.12.: Randsteine auf der Karte) – Asphalt, Randstein, Gras, Kies …
+    "PlayerTrackSurfaceMaterial",
 ];
 
 /// Zuordnung Name → Variable (fehlende Werte bleiben leer)
@@ -474,6 +476,7 @@ impl Karte {
             reifen_mischung: z(48).map(|x| x as i32).filter(|x| (0..10).contains(x)),
             box_mischung: z(49).map(|x| x as i32).filter(|x| (0..10).contains(x)),
             sitzung_id: z(50).filter(|x| x.is_finite()).map(|x| x as i64),
+            untergrund: z(51).map(|x| x as i32).filter(|x| (-1..=40).contains(x)),
         }
     }
 }
@@ -554,6 +557,8 @@ pub struct Probe {
     pub box_mischung: Option<i32>,
     /// Kennung der Sitzung (SessionUniqueID) – ändert sich bei jeder neuen Sitzung
     pub sitzung_id: Option<i64>,
+    /// Untergrund unter dem Auto (PlayerTrackSurfaceMaterial): 11–14 Randstein, 15–27 Gras, Erde, Sand, Kies, Kunstrasen
+    pub untergrund: Option<i32>,
 }
 
 /// Strecke und Fahrzeug aus der Sitzungsinfo (nur, was die App anzeigt)

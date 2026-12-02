@@ -72,6 +72,7 @@ const SPALTEN: Spalte[] = [
   { name: "reifenMischung", typ: "f32", lesen: (p) => p.reifenMischung, schreiben: (p, x) => { p.reifenMischung = ganz(x); } },
   { name: "boxMischung", typ: "f32", lesen: (p) => p.boxMischung, schreiben: (p, x) => { p.boxMischung = ganz(x); } },
   { name: "sitzungId", typ: "f64", lesen: (p) => p.sitzungId, schreiben: (p, x) => { p.sitzungId = ganz(x); } },
+  { name: "untergrund", typ: "f32", lesen: (p) => p.untergrund, schreiben: (p, x) => { p.untergrund = ganz(x); } },
 ];
 const FELD_WERTE = ["anteil", "runde", "platz", "inBox", "letzte", "beste", "flaggen"] as const;
 
