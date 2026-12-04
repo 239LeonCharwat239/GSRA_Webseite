@@ -1,0 +1,269 @@
+// .ibt-Dateien von iRacing lesen (Wunsch 04.12.: „echte Höhenmeter und Randsteine“).
+//
+// Mit eingeschalteter Telemetrie-Aufzeichnung (im Auto standardmäßig Alt+L) schreibt iRacing je Sitzung eine .ibt-Datei
+// (Dokumente\iRacing\telemetry). Aufbau wie der Live-Speicher (Kopf 112 Byte, Variablen je 144 Byte, Sitzungsinfo als
+// YAML), dazu ein Unterkopf (Startdatum, Anzahl Zeilen) und ALLE Datenzeilen hintereinander. Anders als live stehen
+// darin GPS-Breite/-Länge und Höhe (Lat, Lon, Alt) – daraus entstehen Höhenprofil und echte Fahrlinie.
+//
+// Die Datei kommt von außen: jede Position und Länge wird geprüft, nichts wird ausgeführt, Texte werden bereinigt.
+import { RASTER } from "./analyse.ts";
+import { AusflugErkennung } from "./ausflug.ts";
+import { flaechenArt, type Flaeche, type Punkt } from "./runden.ts";
+
+/** Eine laufende Runde; der Ausflug gehört der Runde, in der er begann – auch wenn das X erst nach der Linie kommt */
+type Lauf = { start: number; roh: Roh[]; kaputt: boolean; grund: string | null; runde: IbtRunde | null };
+
+const KOPF = 112;
+const UNTERKOPF = 32;
+const VAR = 144;
+export const MAX_IBT_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_RUNDEN = 300;
+const MAX_PUNKTE = 2000;
+
+export type GeoLinie = { lat: Float64Array; lon: Float64Array; alt: Float32Array };
+export type IbtRunde = {
+  nr: number;
+  zeit: number;
+  gueltig: boolean;
+  grund: string | null;
+  /** Beginn der Runde (Uhrzeit, ISO) – aus dem Startdatum der Datei */
+  datum: string | null;
+  /** Messpunkte wie im Rundenarchiv (höchstens 2.000) */
+  punkte: Punkt[];
+  flaechen: Flaeche[];
+  /** Fahrlinie auf dem Raster (RASTER+1 Punkte); null, wenn GPS fehlt */
+  geo: GeoLinie | null;
+};
+export type IbtDatei = {
+  strecke: string | null;
+  fahrzeug: string | null;
+  /** Länge der Streckenmitte in Metern (aus LapDist, sonst TrackLength) */
+  laengeM: number | null;
+  kurvenAnzahl: number | null;
+  datum: string | null;
+  mitGps: boolean;
+  proben: number;
+  runden: IbtRunde[];
+};
+
+type Var = { typ: number; offset: number };
+const GROESSE = [1, 1, 4, 4, 4, 8];
+
+/** Text wie in der Sitzungsinfo: Latin-1, ohne Steuerzeichen, ohne Anführungszeichen außen, höchstens 80 Zeichen */
+function sauber(s: string): string | null {
+  // eslint-disable-next-line no-control-regex
+  const t = s.trim().replace(/^"+|"+$/g, "").replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 80).trim();
+  return t || null;
+}
+function yamlWert(zeilen: string[], schluessel: string): string | null {
+  for (const z of zeilen) {
+    const t = z.trimStart().replace(/^- /, "");
+    if (t.startsWith(`${schluessel}:`)) return sauber(t.slice(schluessel.length + 1));
+  }
+  return null;
+}
+function latin1(b: Uint8Array): string {
+  const ende = b.indexOf(0);
+  const teil = ende >= 0 ? b.subarray(0, ende) : b;
+  let s = "";
+  for (let i = 0; i < teil.length; i += 8192) s += String.fromCharCode(...teil.subarray(i, i + 8192));
+  return s;
+}
+
+/** Strecke, Auto, Länge und Kurvenzahl aus der Sitzungsinfo – wie der Live-Leser (sitzung_lesen in Rust) */
+export function sitzungAusYaml(yaml: string): { strecke: string | null; fahrzeug: string | null; laengeM: number | null; kurvenAnzahl: number | null } {
+  const zeilen = yaml.split(/\r?\n/);
+  const strecke = yamlWert(zeilen, "TrackDisplayName");
+  let laengeM: number | null = null;
+  const l = yamlWert(zeilen, "TrackLength");
+  if (l) {
+    const [zahl, einheit] = l.split(/\s+/);
+    const faktor = einheit === "mi" ? 1609.344 : einheit === "m" ? 1 : !einheit || einheit === "km" ? 1000 : NaN;
+    const m = Number(zahl) * faktor;
+    if (Number.isFinite(m) && m > 100 && m < 100_000) laengeM = m;
+  }
+  let fahrzeug: string | null = null;
+  const idx = yamlWert(zeilen, "DriverCarIdx");
+  if (idx != null) {
+    let drin = false;
+    for (const z of zeilen) {
+      const t = z.trimStart();
+      if (t.startsWith("- CarIdx:")) {
+        drin = t.slice(9).trim() === idx;
+        continue;
+      }
+      if (drin && t.startsWith("CarScreenName:")) {
+        fahrzeug = sauber(t.slice(14));
+        break;
+      }
+    }
+  }
+  const n = Number(yamlWert(zeilen, "TrackNumTurns"));
+  return { strecke, fahrzeug, laengeM, kurvenAnzahl: Number.isInteger(n) && n >= 1 && n <= 60 ? n : null };
+}
+
+type Roh = {
+  t: number; a: number; dist: number | null; v: number; g: number; b: number; gang: number; l: number; r: number;
+  lat: number | null; lon: number | null; alt: number | null; mat: number | null; lage: number | null; box: boolean; x: number | null; lap: number | null;
+};
+
+/** Liest eine .ibt-Datei; wirft bei kaputten oder fremden Dateien einen verständlichen Fehler */
+export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
+  const b = daten instanceof Uint8Array ? daten : new Uint8Array(daten);
+  if (b.length < KOPF + UNTERKOPF) throw new Error("Die Datei ist zu kurz – keine iRacing-Telemetrie (.ibt).");
+  if (b.length > MAX_IBT_BYTES) throw new Error("Die Datei ist zu groß.");
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const i32 = (p: number) => dv.getInt32(p, true);
+  if (i32(0) !== 2) throw new Error("Unbekanntes Format – keine iRacing-Telemetrie (.ibt).");
+  const infoLaenge = i32(16), infoPos = i32(20), anzahl = i32(24), varPos = i32(28), puffer = i32(32), zeile = i32(36), zeilenPos = i32(52);
+  const passt = (pos: number, laenge: number) => Number.isInteger(pos) && Number.isInteger(laenge) && pos >= 0 && laenge >= 0 && pos + laenge <= b.length;
+  if (anzahl < 1 || anzahl > 4096 || !passt(varPos, anzahl * VAR)) throw new Error("Ungültige Variablenliste.");
+  if (puffer < 1 || puffer > 4 || zeile < 1 || zeile > 1 << 20 || !passt(zeilenPos, zeile)) throw new Error("Ungültige Datenzeilen.");
+  if (infoLaenge < 0 || infoLaenge > 4 << 20 || (infoLaenge > 0 && !passt(infoPos, infoLaenge))) throw new Error("Ungültige Sitzungsinfo.");
+
+  // Variablen: Name → Typ und Position in der Zeile (nur die, die ganz in die Zeile passen)
+  const vars = new Map<string, Var>();
+  for (let i = 0; i < anzahl; i++) {
+    const p = varPos + i * VAR;
+    const typ = i32(p), offset = i32(p + 4), n = i32(p + 8);
+    if (typ < 0 || typ > 5 || offset < 0 || n < 1 || offset + GROESSE[typ] > zeile) continue;
+    const name = latin1(b.subarray(p + 16, p + 48)).replace(/[^\x20-\x7e]/g, "");
+    if (name && !vars.has(name)) vars.set(name, { typ, offset });
+  }
+  const pflicht = ["SessionTime", "LapDistPct", "Speed"];
+  for (const n of pflicht) if (!vars.has(n)) throw new Error(`In der Datei fehlt „${n}“ – keine Fahrt-Telemetrie.`);
+
+  const info = sitzungAusYaml(infoLaenge > 0 ? latin1(b.subarray(infoPos, infoPos + infoLaenge)) : "");
+  // Unterkopf: Startdatum (Sekunden seit 1970), Startzeit der Sitzung, Anzahl Zeilen
+  const startSek = Number(dv.getBigInt64(KOPF, true));
+  const startSitzung = dv.getFloat64(KOPF + 8, true);
+  const gemeldet = i32(KOPF + 28);
+  const moeglich = Math.floor((b.length - zeilenPos) / zeile);
+  const zeilen = gemeldet > 0 && gemeldet <= moeglich ? gemeldet : moeglich;
+  const datumOk = Number.isFinite(startSek) && startSek > 946_684_800 && startSek < Date.now() / 1000 + 366 * 86400;
+  const datumBei = (t: number) => (datumOk ? new Date((startSek + Math.max(0, t - (Number.isFinite(startSitzung) ? startSitzung : 0))) * 1000).toISOString() : null);
+
+  const lesen = (v: Var | undefined, basis: number): number | null => {
+    if (!v) return null;
+    const p = basis + v.offset;
+    const x = v.typ <= 1 ? b[p] : v.typ <= 3 ? dv.getInt32(p, true) : v.typ === 4 ? dv.getFloat32(p, true) : dv.getFloat64(p, true);
+    return Number.isFinite(x) ? x : null;
+  };
+  const V = (n: string) => vars.get(n);
+  const vt = V("SessionTime"), va = V("LapDistPct"), vd = V("LapDist"), vv = V("Speed"), vg = V("Throttle"), vb = V("Brake"), vgang = V("Gear"),
+    vl = V("SteeringWheelAngle"), vr = V("YawNorth"), vlat = V("Lat"), vlon = V("Lon"), valt = V("Alt"), vmat = V("PlayerTrackSurfaceMaterial"),
+    vlage = V("PlayerTrackSurface"), vbox = V("OnPitRoad"), vx = V("PlayerCarMyIncidentCount"), vlap = V("Lap");
+
+  const runden: IbtRunde[] = [];
+  const mitten: number[] = []; // LapDist / LapDistPct → Länge der Streckenmitte
+  let laufend: Lauf | null = null;
+  let vorher: Roh | null = null;
+  // Gültigkeit wie live (ausflug.ts, Fund 29.11.): nur was iRacing wertet – X, oder ohne X-Zählung ≥ 2 s neben der Strecke
+  const ausflug = new AusflugErkennung<Lauf | null>();
+  const werten = (lauf: Lauf | null, grund: string) => {
+    if (!lauf) return;
+    lauf.grund ??= grund;
+    if (lauf.runde) {
+      lauf.runde.gueltig = false;
+      lauf.runde.grund ??= grund;
+    }
+  };
+  const mischen = (p: Roh, q: Roh, f: number, a: number): Roh => {
+    const m = (x: number | null, y: number | null) => (x == null || y == null ? x ?? y : x + (y - x) * f);
+    return { ...q, t: p.t + (q.t - p.t) * f, a, dist: null, v: m(p.v, q.v)!, g: m(p.g, q.g)!, b: m(p.b, q.b)!, lat: m(p.lat, q.lat), lon: m(p.lon, q.lon), alt: m(p.alt, q.alt) };
+  };
+
+  for (let i = 0; i < zeilen && runden.length < MAX_RUNDEN; i++) {
+    const basis = zeilenPos + i * zeile;
+    const t = lesen(vt, basis), a = lesen(va, basis), v = lesen(vv, basis);
+    const lage = lesen(vlage, basis);
+    if (t == null || a == null || v == null || a < 0 || a > 1.0001 || lage === -1) {
+      laufend = null; // nicht im Auto / ungültig: angefangene Runde verwerfen
+      vorher = null;
+      ausflug.abbrechen();
+      continue;
+    }
+    if (vorher && t === vorher.t) continue; // doppelte Zeile (gleiche Zeit) – kein Neubeginn
+    const s: Roh = {
+      t, a: Math.min(1, a), dist: lesen(vd, basis), v, g: lesen(vg, basis) ?? 0, b: lesen(vb, basis) ?? 0, gang: lesen(vgang, basis) ?? 0,
+      l: lesen(vl, basis) ?? 0, r: lesen(vr, basis) ?? 0, lat: lesen(vlat, basis), lon: lesen(vlon, basis), alt: lesen(valt, basis),
+      mat: lesen(vmat, basis), lage, box: (lesen(vbox, basis) ?? 0) !== 0, x: lesen(vx, basis), lap: lesen(vlap, basis),
+    };
+    if (s.dist != null && s.a > 0.2 && s.a < 0.8) mitten.push(s.dist / s.a);
+    if (vorher && t < vorher.t) {
+      // Zeit springt zurück (Wiederholung / neue Sitzung in derselben Datei)
+      laufend = null;
+      ausflug.zuruecksetzen();
+    } else if (vorher && vorher.a > 0.9 && s.a < 0.1) {
+      // Start/Ziel überquert: Zeitpunkt zwischen den beiden Messpunkten
+      const f = (1 - vorher.a) / (1 - vorher.a + s.a);
+      const ende = mischen(vorher, s, f, 1);
+      if (laufend && !laufend.kaputt) {
+        laufend.roh.push(ende);
+        const r = rundeAbschliessen(laufend.roh, laufend.start, ende.t, datumBei(laufend.start), laufend.grund);
+        if (r) runden.push(r);
+        laufend.runde = r;
+      }
+      laufend = { start: ende.t, roh: [{ ...ende, a: 0 }], kaputt: false, grund: null, runde: null };
+    } else if (vorher && laufend && (s.a - vorher.a < -0.02 || s.a - vorher.a > 0.05)) {
+      laufend.kaputt = true; // Sprung (zurückgesetzt, abgeschleppt): keine vollständige Runde
+    }
+    if (laufend) laufend.roh.push(s);
+    const w = ausflug.aufnehmen(t, lage, s.x, laufend, s.a);
+    if (w) werten(w.marke, w.art === "neben_strecke" ? "Neben der Strecke" : "Vorfallpunkte in der Runde");
+    vorher = s;
+  }
+  mitten.sort((p, q) => p - q);
+  const mitte = mitten.length > 20 ? mitten[Math.floor(mitten.length / 2)] : null;
+  return {
+    ...info,
+    laengeM: mitte && mitte > 100 && mitte < 100_000 ? mitte : info.laengeM,
+    datum: datumBei(Number.isFinite(startSitzung) ? startSitzung : 0),
+    mitGps: !!vlat && !!vlon,
+    proben: zeilen,
+    runden,
+  };
+}
+
+function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: string | null, ausflug: string | null): IbtRunde | null {
+  const zeit = ende - start;
+  if (roh.length < 50 || !(zeit > 15 && zeit < 3600)) return null;
+  // Gültigkeit wie in der App: Boxengasse, sonst Ausflug/X (bis hierher bekannt; ein spätes X kommt über werten() dazu)
+  const grund = roh.some((p) => p.box) ? "Boxengasse" : ausflug;
+  // Rundennummer: häufigster Wert von „Lap“ in der Runde
+  const zaehl = new Map<number, number>();
+  for (const p of roh) if (p.lap != null) zaehl.set(p.lap, (zaehl.get(p.lap) ?? 0) + 1);
+  const nr = [...zaehl.entries()].sort((p, q) => q[1] - p[1])[0]?.[0] ?? 0;
+
+  const alle: Punkt[] = roh.map((p) => ({ a: p.a, t: p.t - start, v: p.v, g: p.g, b: p.b, gang: p.gang, l: p.l, r: p.r }));
+  const schritt = Math.max(1, Math.ceil(alle.length / MAX_PUNKTE));
+  const punkte = alle.filter((_, i) => i % schritt === 0 || i === alle.length - 1);
+
+  // Randsteine / neben der Strecke: zusammenhängende Abschnitte (Lücken unter 0,4 % der Runde werden überbrückt)
+  const flaechen: Flaeche[] = [];
+  for (const p of roh) {
+    const art = flaechenArt(p.mat);
+    if (!art) continue;
+    const letzte = flaechen[flaechen.length - 1];
+    if (letzte && letzte.art === art && p.a - letzte.bis < 0.004 && p.a >= letzte.von) letzte.bis = p.a;
+    else if (flaechen.length < 200) flaechen.push({ art, von: p.a, bis: p.a });
+  }
+
+  // Fahrlinie auf dem Raster (über den Streckenanteil), nur wenn fast überall GPS da ist
+  let geo: GeoLinie | null = null;
+  const mitGps = roh.filter((p) => p.lat != null && p.lon != null);
+  if (mitGps.length >= roh.length * 0.9 && mitGps.length >= 50) {
+    geo = { lat: new Float64Array(RASTER + 1), lon: new Float64Array(RASTER + 1), alt: new Float32Array(RASTER + 1) };
+    let j = 0;
+    for (let i = 0; i <= RASTER; i++) {
+      const a = i / RASTER;
+      while (j < mitGps.length - 2 && mitGps[j + 1].a < a) j++;
+      const p = mitGps[j], q = mitGps[j + 1];
+      const f = q.a > p.a ? Math.min(1, Math.max(0, (a - p.a) / (q.a - p.a))) : 0;
+      geo.lat[i] = p.lat! + (q.lat! - p.lat!) * f;
+      geo.lon[i] = p.lon! + (q.lon! - p.lon!) * f;
+      geo.alt[i] = (p.alt ?? 0) + ((q.alt ?? 0) - (p.alt ?? 0)) * f;
+    }
+  }
+  return { nr, zeit, gueltig: !grund, grund, datum, punkte, flaechen, geo };
+}

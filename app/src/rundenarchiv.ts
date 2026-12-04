@@ -4,6 +4,8 @@
 //  * gespeichert werden die Messpunkte (höchstens 2.000 je Runde, als 32-Bit-Zahlen, etwa 64 KB), daraus entstehen
 //    Vergleich, Diagramme und Streckenkarte genau wie bei Runden der laufenden Sitzung.
 import type { Flaeche, Punkt, Runde } from "./runden.ts";
+import type { Streckenprofil } from "./profil.ts";
+import { RASTER } from "./analyse.ts";
 
 export type ArchivRunde = {
   id?: number;
@@ -20,6 +22,8 @@ export type ArchivRunde = {
   daten: Float32Array;
   /** Stellen über Randsteinen bzw. neben der Strecke (Streckenanteil von–bis, Wunsch 02.12.); fehlt bei älteren Runden */
   flaechen?: Flaeche[];
+  /** echte Fahrlinie aus einer .ibt-Datei (Wunsch 04.12.): x, y, z abwechselnd auf dem Raster, im Maß des Streckenprofils */
+  linie?: Float32Array;
 };
 export type StreckenKarte = { strecke: string; runden: number; beste: number | null; besteAuto: string | null; zuletzt: string; autos: string[] };
 
@@ -44,7 +48,11 @@ export function entpacken(d: Float32Array): Punkt[] {
 }
 export function alsRunde(a: ArchivRunde): Runde {
   return { nr: a.nr, zeit: a.zeit, gueltig: a.gueltig, grund: a.grund, sprit: null, spritEnde: null, inBox: false, punkte: entpacken(a.daten),
-    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [] };
+    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined };
+}
+/** Linie nur, wenn sie genau auf das Raster passt und nur endliche Zahlen enthält */
+export function linieOk(l: unknown): l is Float32Array {
+  return l instanceof Float32Array && l.length === (RASTER + 1) * 3 && l.every(Number.isFinite);
 }
 
 /** Welche Runden einer Strecke bleiben? Je Auto die schnellsten gültigen und die letzten – Rückgabe: zu löschende ids */
@@ -74,12 +82,17 @@ export function streckenKarten(liste: ArchivRunde[]): StreckenKarte[] {
 }
 
 // ---------------------------------------------------------------- IndexedDB
+const PROFILE = "profile"; // Streckenprofile aus .ibt-Dateien (Wunsch 04.12.), Schlüssel = Strecke
 function oeffnen(): Promise<IDBDatabase> {
   return new Promise((ok, fehler) => {
-    const r = indexedDB.open(DB, 1);
+    const r = indexedDB.open(DB, 2);
     r.onupgradeneeded = () => {
-      const s = r.result.createObjectStore(SPEICHER, { keyPath: "id", autoIncrement: true });
-      s.createIndex("strecke", "strecke");
+      const db = r.result;
+      if (!db.objectStoreNames.contains(SPEICHER)) {
+        const s = db.createObjectStore(SPEICHER, { keyPath: "id", autoIncrement: true });
+        s.createIndex("strecke", "strecke");
+      }
+      if (!db.objectStoreNames.contains(PROFILE)) db.createObjectStore(PROFILE, { keyPath: "strecke" });
     };
     r.onsuccess = () => ok(r.result);
     r.onerror = () => fehler(r.error);
@@ -99,13 +112,14 @@ export async function rundenDerStrecke(strecke: string): Promise<ArchivRunde[]> 
 }
 
 /** Runde ablegen und die Strecke aufräumen. Nur echte Runden mit genug Messpunkten. */
-export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug: string | null; laengeM: number | null; sitzung: string | null }): Promise<boolean> {
+export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug: string | null; laengeM: number | null; sitzung: string | null; datum?: string | null }): Promise<boolean> {
   const strecke = info.strecke?.trim().slice(0, 120);
   if (!strecke || r.punkte.length < 50 || !(r.zeit > 0)) return false;
   const eintrag: ArchivRunde = {
     strecke, fahrzeug: info.fahrzeug?.trim().slice(0, 120) || null, laengeM: info.laengeM, sitzung: info.sitzung?.slice(0, 40) ?? null,
-    datum: new Date().toISOString(), nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund?.slice(0, 80) ?? null, daten: packen(r.punkte),
-    flaechen: (r.flaechen ?? []).slice(0, 200),
+    datum: info.datum && !Number.isNaN(Date.parse(info.datum)) ? new Date(info.datum).toISOString() : new Date().toISOString(),
+    nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund?.slice(0, 80) ?? null, daten: packen(r.punkte),
+    flaechen: (r.flaechen ?? []).slice(0, 200), ...(linieOk(r.linie) ? { linie: r.linie } : {}),
   };
   const db = await oeffnen();
   await anfrage(db.transaction(SPEICHER, "readwrite").objectStore(SPEICHER).add(eintrag));
@@ -118,10 +132,35 @@ export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug
   return true;
 }
 
+/** Fahrlinie an eine gespeicherte Runde hängen (dieselbe Runde kam live und aus der .ibt-Datei) */
+export async function linieAnhaengen(id: number, linie: Float32Array): Promise<void> {
+  if (!linieOk(linie)) return;
+  const db = await oeffnen();
+  const s = db.transaction(SPEICHER, "readwrite").objectStore(SPEICHER);
+  const r = await anfrage(s.get(id) as IDBRequest<ArchivRunde | undefined>);
+  if (r) await anfrage(s.put({ ...r, linie }));
+}
+
+/** Streckenprofil (Höhen, Mitte, Breite, Randsteine) einer Strecke; null, wenn noch keine .ibt-Datei eingelesen wurde */
+export async function profilLaden(strecke: string): Promise<Streckenprofil | null> {
+  const db = await oeffnen();
+  const p = await anfrage(db.transaction(PROFILE).objectStore(PROFILE).get(strecke) as IDBRequest<Streckenprofil | undefined>);
+  const n = RASTER + 1;
+  const ok = !!p && p.x instanceof Float32Array && p.x.length === n && p.y instanceof Float32Array && p.y.length === n && p.z instanceof Float32Array && p.z.length === n
+    && Number.isFinite(p.breite) && Array.isArray(p.flaechen);
+  return ok ? p : null;
+}
+export async function profilSpeichern(p: Streckenprofil): Promise<void> {
+  const db = await oeffnen();
+  await anfrage(db.transaction(PROFILE, "readwrite").objectStore(PROFILE).put({ ...p, strecke: p.strecke.trim().slice(0, 120), flaechen: p.flaechen.slice(0, 400) }));
+}
+
 export async function streckeLoeschen(strecke: string): Promise<void> {
   const db = await oeffnen();
   const ids = (await rundenDerStrecke(strecke)).map((r) => r.id!).filter((id) => id != null);
-  const t = db.transaction(SPEICHER, "readwrite");
+  // mit den Runden auch das Streckenprofil (Höhen, Randsteine, Fahrlinie) – „löschen“ heißt alles zu dieser Strecke
+  const t = db.transaction([SPEICHER, PROFILE], "readwrite");
   for (const id of ids) t.objectStore(SPEICHER).delete(id);
+  t.objectStore(PROFILE).delete(strecke);
   await new Promise<void>((ok) => { t.oncomplete = () => ok(); t.onerror = () => ok(); });
 }

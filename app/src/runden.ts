@@ -33,6 +33,8 @@ export type Runde = {
   ausBox?: boolean;
   /** Wo das Auto über Randsteine bzw. neben der Strecke fuhr (Untergrund unter dem Auto laut iRacing, Wunsch 02.12.) */
   flaechen?: Flaeche[];
+  /** echte Fahrlinie aus einer .ibt-Datei: x, y, z abwechselnd auf dem Raster (Wunsch 04.12.) */
+  linie?: Float32Array;
 };
 
 /** Abschnitt einer Runde auf besonderem Untergrund: Streckenanteil von–bis */

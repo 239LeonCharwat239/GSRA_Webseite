@@ -42,6 +42,10 @@ import { kurvenBezeichnung, offizielleKurvenFinden } from "../src/kurven-offizie
 import { funkCheckAntwort, istFunkCheck } from "../src/funkcheck.ts";
 import { istSchwierig } from "../src/chat.ts";
 import { ANSAGE_SPRACHEN, absicht, ansage, FERTIGE_SAETZE, nichtVerstanden, ordnungWort, pruefenIn, zahlenAusschreiben, zahlIn, zahlWort, zumSprechen } from "../src/ansagen.ts";
+import { ibtLesen } from "../src/ibt.ts";
+import { linieFuer, profilBauen } from "../src/profil.ts";
+import { gleicheRunde } from "../src/ibt-import.ts";
+import { IBT_VARS, ibtSchreiben } from "../werkzeuge/ibt-schreiben.ts";
 
 function fahren(fahrt: DemoFahrt, runden: number, z = new Rundenzaehler()) {
   const fertige = [];
@@ -1393,6 +1397,191 @@ test("Runden zusammen abspielen und Randsteine (Wunsch 02.12.)", async () => {
   assert.equal(fl[0].art, "randstein");
   assert.ok(Math.abs(fl[0].von - 0.30) < 0.002 && Math.abs(fl[0].bis - 0.31) < 0.002, JSON.stringify(fl[0]));
   assert.equal(fl[1].art, "neben");
+});
+
+/** Stadion-Oval im Uhrzeigersinn (2 × 400 m gerade, 2 Halbkreise r = 100 m): Mitte, Richtung, Krümmung bei Meter s */
+function ovalMitte(s: number) {
+  const L = 800 + 200 * Math.PI;
+  s = ((s % L) + L) % L;
+  const bogen = 100 * Math.PI;
+  if (s < 400) return { x: -100, y: s, h: 0, k: 0, L };
+  if (s < 400 + bogen) { const f = (s - 400) / 100; return { x: -100 * Math.cos(f), y: 400 + 100 * Math.sin(f), h: f, k: 0.01, L }; }
+  if (s < 800 + bogen) return { x: 100, y: 400 - (s - 400 - bogen), h: Math.PI, k: 0, L };
+  const f = (s - 800 - bogen) / 100;
+  return { x: 100 * Math.cos(f), y: -100 * Math.sin(f), h: Math.PI + f, k: 0.01, L };
+}
+/** Ideallinie: auf Geraden 4 m links (außen), in der Kurve bis 4,5 m rechts (innen, über den Randstein) */
+function ovalAbstand(s: number) {
+  const L = 800 + 200 * Math.PI, bogen = 100 * Math.PI;
+  s = ((s % L) + L) % L;
+  const inKurve = s >= 400 && s < 400 + bogen ? (s - 400) / bogen : s >= 800 + bogen ? (s - 800 - bogen) / bogen : -1;
+  return inKurve < 0 ? -4 : -4 + 8.5 * Math.sin(Math.PI * inKurve);
+}
+function ovalIbt(runden = 3, aendern?: (zeilen: Array<Record<string, number>>, L: number) => void) {
+  const L = 800 + 200 * Math.PI, k = (Math.PI / 180) * 6378137, c = Math.cos((50 * Math.PI) / 180);
+  const zeilen: Array<Record<string, number>> = [];
+  let t = 100, vorher: { x: number; y: number } | null = null;
+  for (let s = 0.5 * L; s < (runden + 1.3) * L; s += 0.6) {
+    const m = ovalMitte(s), o = ovalAbstand(s);
+    const x = m.x + Math.cos(m.h) * o, y = m.y - Math.sin(m.h) * o;
+    if (vorher) t += Math.hypot(x - vorher.x, y - vorher.y) / 40;
+    vorher = { x, y };
+    const runde = Math.floor(s / L), a = (s % L) / L;
+    zeilen.push({
+      SessionTime: t, Lap: runde, LapDistPct: a, LapDist: a * L, Speed: 40, Throttle: o > 0 ? 0.4 : 1, Brake: 0, Gear: 4, SteeringWheelAngle: 0, YawNorth: m.h,
+      Lat: 50 + y / k, Lon: 6 + x / (k * c), Alt: 200 + 10 * Math.sin((2 * Math.PI * s) / L), PlayerTrackSurfaceMaterial: o > 4.3 ? 12 : 1,
+      PlayerTrackSurface: 3, OnPitRoad: runde === 3 && a > 0.9 ? 1 : 0, PlayerCarMyIncidentCount: 0,
+    });
+  }
+  aendern?.(zeilen, L);
+  const yaml = "---\nWeekendInfo:\n TrackDisplayName: GSRA Testoval\n TrackLength: 1.43 km\n TrackNumTurns: 2\nDriverInfo:\n DriverCarIdx: 3\n Drivers:\n - CarIdx: 3\n   UserName: Test\n   CarScreenName: Testwagen GT3\n...\n";
+  return { L, datei: ibtSchreiben({ yaml, vars: IBT_VARS, zeilen, startSek: 1_764_700_000, startZeit: 100 }) };
+}
+
+test(".ibt: Gültigkeit wie live – Ausflug gehört der Runde, in der er begann, X darf nach der Linie kommen; doppelte Zeilen stören nicht (Fund 04.12.)", () => {
+  const { datei } = ovalIbt(3, (zeilen) => {
+    // Runde 1: kurz neben der Strecke kurz vor der Linie, das X kommt 0,4 s später – schon in Runde 2
+    const neben = zeilen.filter((z) => z.Lap === 1 && z.LapDistPct > 0.985 && z.LapDistPct < 0.995);
+    for (const z of neben) z.PlayerTrackSurface = 0;
+    const xAb = neben.at(-1)!.SessionTime + 0.4;
+    for (const z of zeilen) if (z.SessionTime >= xAb) z.PlayerCarMyIncidentCount = 1;
+    // Runde 2: 0,18 s über einen breiten Randstein (Lage springt auf „neben“, iRacing wertet nichts) und eine doppelte Zeile
+    for (const z of zeilen) if (z.Lap === 2 && z.LapDistPct > 0.3 && z.LapDistPct < 0.305) z.PlayerTrackSurface = 0;
+    const i = zeilen.findIndex((z) => z.Lap === 2 && z.LapDistPct > 0.5);
+    zeilen.splice(i, 0, { ...zeilen[i - 1] });
+  });
+  const d = ibtLesen(datei);
+  assert.deepEqual(d.runden.map((r) => [r.nr, r.gueltig, r.grund]), [[1, false, "Neben der Strecke"], [2, true, null], [3, false, "Boxengasse"]]);
+});
+
+test(".ibt lesen: Sitzungsinfo, vollständige Runden, Zeiten, Gültigkeit, Randsteine und GPS-Linie (Wunsch 04.12.)", () => {
+  const { L, datei } = ovalIbt(3);
+  const d = ibtLesen(datei);
+  assert.equal(d.strecke, "GSRA Testoval");
+  assert.equal(d.fahrzeug, "Testwagen GT3");
+  assert.equal(d.kurvenAnzahl, 2);
+  assert.ok(d.mitGps);
+  assert.ok(Math.abs((d.laengeM ?? 0) - L) < 1, `Länge der Mitte aus LapDist (${d.laengeM})`);
+  assert.equal(d.runden.length, 3, "die angefangene erste und die letzte halbe Runde zählen nicht");
+  for (const r of d.runden) assert.ok(Math.abs(r.zeit - d.runden[0].zeit) < 0.05, `gleich lange Runden (${r.zeit})`);
+  assert.ok(d.runden[0].zeit > 30 && d.runden[0].zeit < 40, `Rundenzeit ${d.runden[0].zeit}`);
+  assert.deepEqual(d.runden.map((r) => r.gueltig), [true, true, false]);
+  assert.equal(d.runden[2].grund, "Boxengasse");
+  assert.ok(d.runden[0].punkte.length > 50 && d.runden[0].punkte.length <= 2000);
+  assert.equal(d.runden[0].punkte[0].a, 0);
+  assert.equal(d.runden[0].punkte.at(-1)!.a, 1);
+  assert.equal(d.runden[0].flaechen.filter((f) => f.art === "randstein").length, 2, JSON.stringify(d.runden[0].flaechen));
+  assert.ok(d.runden[0].geo && d.runden[0].geo.lat.length === RASTER + 1);
+  assert.ok(d.runden[0].datum?.startsWith("2025-12-02"), d.runden[0].datum ?? "");
+  // kaputte oder fremde Dateien: verständlicher Fehler statt Absturz
+  assert.throws(() => ibtLesen(datei.slice(0, 100)), /zu kurz/);
+  const fremd = datei.slice();
+  fremd[0] = 7;
+  assert.throws(() => ibtLesen(fremd), /Unbekanntes Format/);
+  const kaputt = datei.slice();
+  new DataView(kaputt.buffer).setInt32(28, 1e9, true);
+  assert.throws(() => ibtLesen(kaputt), /Variablenliste/);
+});
+
+test("Streckenprofil: echte Mitte aus LapDist, Höhen, Breite und Randstein-Seite (Wunsch 04.12.)", () => {
+  const { L, datei } = ovalIbt(3);
+  const d = ibtLesen(datei);
+  const p = profilBauen("GSRA Testoval", d.runden.filter((r) => r.geo).map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig })), d.laengeM, null)!;
+  assert.ok(p);
+  // Ursprung = erster Punkt der Linie → gegenüber der echten Mitte verschoben: Vergleich über den Abstand zu Punkt 0
+  const u = ovalMitte(0), u0 = { x: u.x + Math.cos(u.h) * ovalAbstand(0), y: u.y - Math.sin(u.h) * ovalAbstand(0) };
+  let maxFehler = 0, summe = 0;
+  for (let i = 0; i < RASTER; i += 5) {
+    const m = ovalMitte((i / RASTER) * L);
+    const f = Math.hypot(p.x[i] - (m.x - u0.x), p.y[i] - (m.y - u0.y));
+    maxFehler = Math.max(maxFehler, f);
+    summe += f;
+  }
+  // Ausgleichsrechnung (Fund 04.12.): vorher am Kurveneingang und auf den Geraden bis 2,1 m daneben
+  assert.ok(maxFehler < 0.6, `Mitte höchstens 0,6 m daneben (${maxFehler.toFixed(2)} m)`);
+  assert.ok(summe / (RASTER / 5) < 0.3, `im Mittel unter 0,3 m (${(summe / (RASTER / 5)).toFixed(2)} m)`);
+  // ohne LapDist wäre die Mitte die Ideallinie: bis 4,5 m daneben
+  const zMin = Math.min(...p.z), zMax = Math.max(...p.z);
+  assert.ok(Math.abs(zMax - zMin - 20) < 1.5, `20 m Höhenunterschied (${(zMax - zMin).toFixed(1)})`);
+  const rand = p.flaechen.filter((f) => f.art === "randstein");
+  assert.equal(rand.length, 2, JSON.stringify(p.flaechen));
+  assert.ok(rand.every((f) => f.seite === 1), "Randstein am Scheitel innen = rechts (Kurven im Uhrzeigersinn)");
+  assert.ok(p.breite > 9 && p.breite < 11.5, `Breite aus dem Abstand am Randstein (${p.breite.toFixed(1)} m)`);
+  assert.ok(Math.abs(p.laengeM - L) < 8, `Länge ${p.laengeM.toFixed(0)}`);
+  // Linie fürs Archiv im selben Maß; dieselbe Runde aus Live und .ibt wird erkannt
+  const linie = linieFuer(d.runden[0].geo!, p.ursprung);
+  assert.equal(linie.length, (RASTER + 1) * 3);
+  assert.ok(Math.abs(linie[0]) < 0.01 && Math.abs(linie[1]) < 0.01);
+  assert.ok(gleicheRunde({ fahrzeug: "A", zeit: 91.234, datum: "2026-12-02T19:00:00Z" }, { fahrzeug: "A", zeit: 91.26, datum: "2026-12-02T19:40:00Z" }));
+  assert.ok(!gleicheRunde({ fahrzeug: "A", zeit: 91.234, datum: null }, { fahrzeug: "B", zeit: 91.234, datum: null }));
+  assert.ok(!gleicheRunde({ fahrzeug: "A", zeit: 91.234, datum: "2026-12-01T19:00:00Z" }, { fahrzeug: "A", zeit: 91.234, datum: "2026-12-02T19:40:00Z" }));
+  // zweite Datei: Profil wird ergänzt, Ursprung bleibt
+  const p2 = profilBauen("GSRA Testoval", d.runden.filter((r) => r.geo).map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig })), d.laengeM, p)!;
+  assert.deepEqual(p2.ursprung, p.ursprung);
+  assert.equal(p2.runden, 4);
+  assert.equal(p2.flaechen.filter((f) => f.art === "randstein").length, 2, "gleiche Randsteine werden zusammengelegt");
+});
+
+test("3D mit WebGL: Strecke aus dem Profil, echte Fahrlinie, Pedal-Farben, Automodelle, Tipps zur Kurve (Wunsch 04.12.)", async () => {
+  const { streckeAusProfil, streckeAusKarte, pfadAusLinie, pedalFarbe } = await import("../src/szene3d.ts");
+  const { autoTyp, modellFuer } = await import("../src/automodelle.ts");
+  const { kurveBei, zeitText } = await import("../src/tipps-spalte.ts");
+  const { L, datei } = ovalIbt(3);
+  const d = ibtLesen(datei);
+  const p = profilBauen("GSRA Testoval", d.runden.filter((r) => r.geo).map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig })), d.laengeM, null)!;
+  const s = streckeAusProfil(p);
+  assert.equal(s.n, RASTER * 4);
+  assert.ok(s.mitHoehe);
+  assert.ok(Math.abs(s.laenge - L) < 10, `Länge ${s.laenge.toFixed(0)}`);
+  assert.ok(Math.max(...s.z) - Math.min(...s.z) > 18, "Höhen kommen an");
+  assert.equal(s.randsteine.length, 2);
+  assert.ok(s.randsteine.every((r) => r.seite === 1 && r.bis > r.von));
+  // Krümmung: Rechtskurven (> 0) mit Radius um 100 m, Geraden fast 0
+  const imBogen = s.kr[Math.round(((400 + 50 * Math.PI) / L) * s.n)];
+  assert.ok(imBogen > 1 / 140 && imBogen < 1 / 70, `Krümmung im Bogen ${imBogen}`);
+  assert.ok(Math.abs(s.kr[Math.round((200 / L) * s.n)]) < 1 / 1000);
+  // echte Fahrlinie: im Bogen innen (rechts der Mitte), auf der Geraden links (−4 m)
+  const pf = pfadAusLinie(linieFuer(d.runden[0].geo!, p.ursprung), s)!;
+  assert.ok(pf && pf.x.length === s.n + 1);
+  const rechtsVonMitte = (i: number) => (pf.x[i] - s.x[i]) * Math.cos(s.h[i]) - (pf.y[i] - s.y[i]) * Math.sin(s.h[i]);
+  assert.ok(Math.abs(rechtsVonMitte(Math.round((200 / L) * s.n)) + 4) < 0.8, `Gerade: ${rechtsVonMitte(Math.round((200 / L) * s.n)).toFixed(2)}`);
+  assert.ok(Math.abs(rechtsVonMitte(Math.round(((400 + 50 * Math.PI) / L) * s.n)) - 4.5) < 0.8, "Scheitel: 4,5 m innen");
+  assert.equal(pfadAusLinie(new Float32Array(10), s), null, "falsche Länge: keine Linie");
+  // ohne Profil: flach aus der Karte, Breite 12 m, gespiegelt
+  const karte = { x: Float64Array.from(p.x), y: Float64Array.from(p.y), laenge: p.laengeM };
+  const flach = streckeAusKarte(karte, [{ art: "randstein", von: 0.3, bis: 0.31 }], true);
+  assert.ok(!flach.mitHoehe && flach.breite === 12 && flach.z.every((z) => z === 0));
+  assert.ok(Math.abs(flach.x[100] + s.x[100]) < 1e-6, "gespiegelt: Osten ↔ Westen");
+  assert.equal(flach.randsteine.length, 1);
+  // Gas & Bremse: rot beim Bremsen, grün bei Vollgas, hell beim Rollen
+  const [r1, g1] = pedalFarbe(0, 1), [r2, g2] = pedalFarbe(1, 0), roll = pedalFarbe(0, 0);
+  assert.ok(r1 > 0.9 && g1 < 0.2 && g2 > 0.8 && r2 < 0.2 && roll.every((v) => v > 0.8));
+  // Fahrzeugart aus dem Namen; Modelle ohne kaputte Werte
+  assert.equal(autoTyp("Ferrari 296 GT3"), "gt");
+  assert.equal(autoTyp("Dallara IR18"), "formel");
+  assert.equal(autoTyp("Super Formula SF23"), "formel");
+  assert.equal(autoTyp("FIA F4"), "formel");
+  assert.equal(autoTyp("Porsche 963 GTP"), "prototyp");
+  assert.equal(autoTyp("Dallara P217"), "prototyp");
+  assert.equal(autoTyp("Ligier JS P320"), "prototyp");
+  assert.equal(autoTyp(null), "gt");
+  for (const t of ["gt", "formel", "prototyp"] as const) {
+    const m = modellFuer(t);
+    assert.ok(m.ecken > 300 && m.ecken % 3 === 0 && m.daten.length === m.ecken * 10, t);
+    assert.ok(m.daten.every(Number.isFinite), `${t}: nur endliche Zahlen`);
+    let xMax = 0, yMax = 0, zMax = 0;
+    for (let i = 0; i < m.daten.length; i += 10) { xMax = Math.max(xMax, Math.abs(m.daten[i])); yMax = Math.max(yMax, Math.abs(m.daten[i + 1])); zMax = Math.max(zMax, m.daten[i + 2]); }
+    assert.ok(xMax < 1.25 && yMax < 3 && zMax < 1.35 && zMax > 0.9, `${t}: Maße ${xMax} ${yMax} ${zMax}`);
+  }
+  // Tipps: Kurve an der Stelle bzw. die nächste (auch über Start/Ziel hinweg)
+  const kurven = [{ nr: 1, start: 100, scheitel: 120, ende: 140 }, { nr: 2, start: 500, scheitel: 530, ende: 560 }];
+  assert.deepEqual(kurveBei(kurven, 120), { kurve: kurven[0], drin: true });
+  assert.deepEqual(kurveBei(kurven, 300), { kurve: kurven[1], drin: false });
+  assert.deepEqual(kurveBei(kurven, 900), { kurve: kurven[0], drin: false });
+  assert.equal(kurveBei([], 10), null);
+  assert.deepEqual(zeitText(0.125), { text: "+0,13 s", art: "verlust" });
+  assert.deepEqual(zeitText(-0.05), { text: "−0,05 s", art: "gewinn" });
+  assert.equal(zeitText(0.01).art, "");
 });
 
 test("3D-Mitfahren: Streckenband, Kamera hinter dem Auto, Perspektive und Randstein-Seite (Wunsch 02.12.)", async () => {

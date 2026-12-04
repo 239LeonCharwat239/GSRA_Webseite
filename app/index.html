@@ -296,9 +296,23 @@
     <!-- VERGLEICH -->
     <section class="seite" data-seite="vergleich" aria-label="Vergleich">
       <div class="strecken-bereich">
-        <h3 class="strecken-titel">Deine Strecken <small>auf diesem PC gespeichert: je Auto die 5 schnellsten und die 20 letzten Runden</small></h3>
+        <div class="strecken-kopf">
+          <h3 class="strecken-titel">Deine Strecken <small>auf diesem PC gespeichert: je Auto die 5 schnellsten und die 20 letzten Runden</small></h3>
+          <button type="button" class="knopf leise" id="vIbtKnopf" title="Höhenmeter, Randsteine und echte Fahrlinie aus einer Telemetrie-Datei von iRacing">Telemetrie-Datei übernehmen …</button>
+        </div>
         <div class="strecken-karten" id="vStrecken" role="list"></div>
       </div>
+      <!-- Telemetrie-Datei (.ibt) übernehmen (Wunsch 04.12.): echte Höhen, Randsteine und Fahrlinie für die 3D-Ansicht -->
+      <dialog id="ibtDialog" class="dialog ibt-dialog" aria-labelledby="ibtTitel">
+        <h2 id="ibtTitel">Telemetrie-Datei übernehmen</h2>
+        <p>Mit eingeschalteter Aufzeichnung (im Auto <kbd>Alt</kbd>+<kbd>L</kbd>) schreibt iRacing je Sitzung eine .ibt-Datei nach „Dokumente\iRacing\telemetry“. Daraus holt die App Höhenmeter, Randsteine und deine echte Fahrlinie für die 3D-Ansicht und legt die Runden ins Archiv. Die Datei bleibt auf deinem PC.</p>
+        <ul class="ibt-liste" id="ibtListe"></ul>
+        <p class="ibt-stand" id="ibtStand" aria-live="polite"></p>
+        <div class="dialog-knoepfe">
+          <label class="knopf leise datei" id="ibtDateiKnopf">Andere Datei wählen … <input type="file" id="ibtDatei" accept=".ibt"></label>
+          <button type="button" class="knopf" id="ibtZu">Schließen</button>
+        </div>
+      </dialog>
       <div class="leiste">
         <label>Referenz <select id="vRef"></select></label>
         <label>Vergleich <select id="vX"></select></label>
@@ -334,6 +348,8 @@
           </div>
         </div>
         <aside class="karte strecke-karte klebt" id="vKartenKasten">
+          <!-- groß + 3D: links, was in der Kurve, in der man gerade ist, besser ginge (Wunsch 04.12.) -->
+          <div class="tipps-spalte" id="vTipps" aria-live="polite"></div>
           <h2>Strecke <small><span class="punkt rot"></span>Zeit verloren <span class="punkt gruen"></span>gewonnen</small></h2>
           <!-- Ansicht: von oben (Karte) oder Mitfahren hinter dem Auto (3D, Wunsch 02.12.) -->
           <div class="ansicht-wahl" role="group" aria-label="Ansicht">
@@ -353,7 +369,14 @@
             </div>
             <div class="abspielen-wahl">
               <label>Kurve <select id="vKurveWahl"><option value="">ganze Runde</option></select></label>
-              <label id="vFolgenFeld" hidden>Kamera hinter <select id="vFolgen"><option value="x">Vergleich (gelb)</option><option value="ref">Referenz (blau)</option></select></label>
+              <label id="vFolgenFeld" hidden>Kamera bei <select id="vFolgen"><option value="x">Vergleich (gelb)</option><option value="ref">Referenz (blau)</option></select></label>
+            </div>
+            <!-- 3D-Einstellungen (Wunsch 04.12.): Kamera, Bild, Abgleich, Linie – gemerkt auf diesem PC -->
+            <div class="abspielen-wahl drei-wahl" id="v3dWahl" hidden>
+              <label title="Verfolger: hinter dem Auto · Cockpit: aus Fahrersicht · Von oben: dreht mit dem Auto">Kamera <select id="v3dKamera"><option value="verfolger">Verfolger</option><option value="cockpit">Cockpit</option><option value="oben">Von oben</option></select></label>
+              <label title="Einzeln: beide Autos in einem Bild, die Referenz durchscheinend · Geteilt: je Auto ein eigenes Bild">Bild <select id="v3dBild"><option value="einzeln">Einzeln</option><option value="geteilt">Geteilt</option></select></label>
+              <label title="Zeit: beide Autos im selben Moment (man sieht den Abstand) · Strecke: beide an derselben Stelle (man vergleicht Linie und Pedale)">Abgleich <select id="v3dAbgleich"><option value="zeit">Zeit</option><option value="strecke">Strecke</option></select></label>
+              <label title="Linie auf der Strecke: Rennlinie oder Gas (grün) und Bremse (rot)">Linie <select id="v3dLinie"><option value="pedale">Gas &amp; Bremse</option><option value="renn">Rennlinie</option><option value="keine">keine</option></select></label>
             </div>
             <input type="range" id="vZeit" min="0" max="1000" step="1" value="0" aria-label="Stelle in der Runde">
             <div class="abspielen-stand">

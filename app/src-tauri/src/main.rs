@@ -11,6 +11,7 @@ mod simulation;
 mod sprache;
 mod stimme;
 mod systemstimme;
+mod telemetriedateien;
 mod webbereich;
 
 fn main() {
@@ -67,7 +68,9 @@ fn main() {
             stimme::stimme_vorbereiten,
             stimme::stimme_abbrechen,
             systemstimme::systemstimme,
-            boxenfunk::box_befehle
+            boxenfunk::box_befehle,
+            telemetriedateien::ibt_liste,
+            telemetriedateien::ibt_datei
         ])
         .setup(|app| {
             live::starten(app.handle().clone());
