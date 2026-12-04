@@ -298,10 +298,25 @@
       <div class="strecken-bereich">
         <div class="strecken-kopf">
           <h3 class="strecken-titel">Deine Strecken <small>auf diesem PC gespeichert: je Auto die 5 schnellsten und die 20 letzten Runden</small></h3>
-          <button type="button" class="knopf leise" id="vIbtKnopf" title="Höhenmeter, Randsteine und echte Fahrlinie aus einer Telemetrie-Datei von iRacing">Telemetrie-Datei übernehmen …</button>
+          <div class="strecken-werkzeuge">
+            <input type="search" id="vStreckeSuche" class="strecken-suche" placeholder="Strecke oder Auto suchen …" aria-label="Strecken und Runden durchsuchen" maxlength="60" autocomplete="off" spellcheck="false">
+            <button type="button" class="knopf leise alle-runden" id="vAlleRunden" aria-haspopup="dialog" title="Alle gespeicherten Runden als Liste – Referenz und deine Runde direkt wählen"><span aria-hidden="true">≡</span> Alle Runden</button>
+            <button type="button" class="knopf leise" id="vIbtKnopf" title="Höhenmeter, Randsteine und echte Fahrlinie aus einer Telemetrie-Datei von iRacing">Telemetrie-Datei übernehmen …</button>
+          </div>
         </div>
+        <div class="zuletzt" id="vZuletzt" hidden></div>
         <div class="strecken-karten" id="vStrecken" role="list"></div>
       </div>
+      <!-- Alle Runden (≡, Wunsch 04.12.): jede gespeicherte Runde, nach Strecke, mit Suche; je Runde „Referenz“ oder „Du“ -->
+      <dialog id="rundenDialog" class="dialog runden-dialog" aria-labelledby="rundenTitel">
+        <h2 id="rundenTitel">Alle gespeicherten Runden</h2>
+        <p>Neueste zuerst, nach Strecke. Wähle je Runde, ob sie die Referenz ist oder deine Runde.</p>
+        <input type="search" id="rundenSuche" placeholder="Strecke oder Auto suchen …" aria-label="Runden durchsuchen" maxlength="60" autocomplete="off" spellcheck="false">
+        <div class="runden-liste" id="rundenListe"></div>
+        <div class="dialog-knoepfe">
+          <button type="button" class="knopf" id="rundenZu">Schließen</button>
+        </div>
+      </dialog>
       <!-- Telemetrie-Datei (.ibt) übernehmen (Wunsch 04.12.): echte Höhen, Randsteine und Fahrlinie für die 3D-Ansicht -->
       <dialog id="ibtDialog" class="dialog ibt-dialog" aria-labelledby="ibtTitel">
         <h2 id="ibtTitel">Telemetrie-Dateien</h2>
@@ -362,11 +377,13 @@
               <button type="button" data-ansicht="oben" aria-pressed="true" title="Streckenkarte von oben">Karte</button>
               <button type="button" data-ansicht="3d" aria-pressed="false" title="Mitfahren in 3D">3D</button>
             </div>
+            <button type="button" class="symbol-knopf" id="vFokus" aria-pressed="false" title="Diagramme groß – genauer hinschauen (D)" aria-label="Diagramme groß"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M7 15l3-4 3 2 4-6 3 3"/></svg></button>
             <button type="button" class="symbol-knopf" id="vGross" aria-pressed="false" title="Groß – ganzer Bildschirm (Esc = zurück)" aria-label="Groß"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="gross-an" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="gross-aus" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
           </div>
           <div class="buehne" id="vBuehne">
             <canvas id="vStrecke" class="strecke" title="Kurvennummer anklicken: Zoom auf die Kurve und abspielen"></canvas>
-            <canvas id="vStrecke3d" class="strecke-3d" hidden aria-label="Mitfahren in 3D"></canvas>
+            <canvas id="vStrecke3d" class="strecke-3d" hidden aria-label="Mitfahren in 3D – Kurvennummer oder Mini-Karte anklicken springt dorthin"></canvas>
+            <p class="buehne-hinweis" id="v3dZoomHinweis" hidden></p>
             <!-- 3D-Bedienung im Bild: Kamera als drei Symbole, der Rest in einem kleinen Menü -->
             <div class="drei-leiste" id="v3dLeiste" hidden>
               <div class="segment dunkel" role="group" aria-label="Kamera">
@@ -381,6 +398,7 @@
                 <div class="menue-zeile" data-wahl="abgleich"><span>Autos</span><div class="segment"><button type="button" data-wert="zeit">Echter Abstand</button><button type="button" data-wert="strecke">Nebeneinander</button></div></div>
                 <p class="menue-hilfe" id="v3dHilfe"></p>
                 <div class="menue-zeile" data-wahl="linie"><span>Linien</span><div class="segment"><button type="button" data-wert="renn">Fahrlinie</button><button type="button" data-wert="pedale">Gas &amp; Bremse</button><button type="button" data-wert="keine">Aus</button></div></div>
+                <p class="menue-hilfe">Zoom (Verfolger und von oben): Mausrad, Touchpad oder zwei Finger – Doppelklick setzt zurück. Kurvennummer oder Mini-Karte anklicken springt dorthin.</p>
               </div>
             </div>
           </div>
@@ -391,13 +409,25 @@
             <button type="button" class="symbol-knopf" id="vVor" title="5 Sekunden vor" aria-label="5 Sekunden vor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 7l5 5-5 5M6 7l5 5-5 5"/></svg></button>
             <div class="zeitleiste">
               <div class="kurven-marken" id="vKurvenMarken"></div>
-              <input type="range" id="vZeit" min="0" max="1000" step="1" value="0" aria-label="Stelle in der Runde">
+              <input type="range" id="vZeit" min="0" max="100000" step="1" value="0" aria-label="Stelle in der Runde">
             </div>
             <button type="button" class="tempo-knopf" id="vTempo" title="Abspieltempo (klicken zum Wechseln)">1×</button>
           </div>
           <div class="spiel-stand">
             <span id="vStand">Kurvennummer anklicken: Zoom auf die Kurve</span>
-            <button type="button" class="knopf leise" id="vGanzeStrecke" hidden>Ganze Strecke</button>
+            <!-- feine Schritte (Wunsch 04.12.): 0,1 / 0,01 / 0,001 s; Pfeiltasten in der großen Ansicht -->
+            <div class="fein-schritte" role="group" aria-label="Feine Schritte">
+              <button type="button" class="mini-knopf" id="vFeinZurueck" title="Einen Schritt zurück (←)" aria-label="Einen Schritt zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l-5 5 5 5"/></svg></button>
+              <button type="button" class="mini-knopf breit" id="vSchritt" title="Schrittweite wechseln">0,01 s</button>
+              <button type="button" class="mini-knopf" id="vFeinVor" title="Einen Schritt vor (→)" aria-label="Einen Schritt vor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg></button>
+            </div>
+            <!-- Kurven direkt wählen (Wunsch 04.12.: „Ganze Strecke“ verschwand nach dem Klick und verwirrte) -->
+            <div class="kurven-wahl" role="group" aria-label="Kurve wählen">
+              <button type="button" class="mini-knopf breit" id="vGanzeRunde" aria-pressed="true" title="Ganze Runde zeigen">Ganze Runde</button>
+              <button type="button" class="mini-knopf" id="vKurveZurueck" title="Vorige Kurve" aria-label="Vorige Kurve"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l-5 5 5 5"/></svg></button>
+              <span class="kurve-name" id="vKurveName" aria-live="polite">Kurve</span>
+              <button type="button" class="mini-knopf" id="vKurveVor" title="Nächste Kurve" aria-label="Nächste Kurve"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg></button>
+            </div>
           </div>
           <!-- groß: Tempo, Gas, Bremse, Lenkung – ziehen, und das Auto fährt mit -->
           <div class="spur-leiste" id="vSpurLeiste" hidden><canvas id="vSpurBild" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-label="Tempo, Gas, Bremse und Lenkung – ziehen, um die Stelle zu wählen"></canvas></div>

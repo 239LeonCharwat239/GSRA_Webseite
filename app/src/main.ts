@@ -50,12 +50,13 @@ import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten } from "./kopf
 import { aktualisierungEinrichten } from "./aktualisierung.ts";
 import { eigeneStimmeEinrichten } from "./eigene-stimme.ts";
 import { ablegen, alleRunden, alsRunde, profilLaden, rundenDerStrecke, streckeLoeschen, streckenKarten, type ArchivRunde, type StreckenKarte } from "./rundenarchiv.ts";
-import type { Streckenprofil, Ursprung } from "./profil.ts";
+import { mitBreiten, type Streckenprofil, type Ursprung } from "./profil.ts";
+import { eintraege, nachStrecke, passt, type Eintrag } from "./rundenwahl.ts";
 import { gemeinsamLaden, gemeinsamTeilen, gemeinsamZurueckziehen, linieUmrechnen, teilenAn, teilenSetzen, zusammenfuehren, type GemeinsamesProfil } from "./strecken-gemeinsam.ts";
 import { ibtDialogEinrichten, ergebnisText } from "./ibt-ansicht.ts";
 import { IbtAuto, type TelemetrieDatei } from "./ibt-auto.ts";
 import { ersatzlinie, pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, type Auto3d, type Kamera3d, type Pfad, type Strecke3d } from "./szene3d.ts";
-import { gangBei, SpurLeiste, wertBei } from "./spur-leiste.ts";
+import { ausschnittFolgen, gangBei, SpurLeiste, wertBei } from "./spur-leiste.ts";
 import { autoTyp, type AutoTyp } from "./automodelle.ts";
 import { TippSpalte } from "./tipps-spalte.ts";
 
@@ -2058,6 +2059,19 @@ function linieFuerAnzeige(l: Float32Array | undefined, lokal: Streckenprofil | n
   umgerechnet.set(l, { nach: anzeige.ursprung, l: neu });
   return neu;
 }
+// Breite je Stelle (Fund 04.12.: „fahre plötzlich auf die Wiese … war ja auf Asphalt“): aus allen gespeicherten Runden
+// mit echter Fahrlinie und dem Belag darunter – so passen auch Profile, die vor dieser Änderung entstanden sind
+const breitenCache = new WeakMap<Streckenprofil, { schluessel: string; p: Streckenprofil }>();
+function profilMitBreiten(profil: Streckenprofil | null, lokal: Streckenprofil | null, runden: Iterable<Runde>): Streckenprofil | null {
+  if (!profil) return null;
+  const mitLinie = [...new Set(runden)].filter((r) => r.linie);
+  const schluessel = `${lokal ? "l" : "-"}|${mitLinie.map((r) => archiv.info.get(r)?.id ?? `s${r.nr}`).join(",")}`;
+  const e = breitenCache.get(profil);
+  if (e && e.schluessel === schluessel) return e.p;
+  const p = mitBreiten(profil, mitLinie.map((r) => ({ linie: linieFuerAnzeige(r.linie, lokal, profil), flaechen: r.flaechen })));
+  breitenCache.set(profil, { schluessel, p });
+  return p;
+}
 const archivKarten = new Map<Runde, Karte | null>();
 /** Streckenlänge für den Vergleich: aus der gespeicherten Referenzrunde, sonst aus der laufenden Sitzung */
 function vLaenge(): number {
@@ -2112,16 +2126,88 @@ function auswahlFuellen() {
   }
 }
 
+// Strecken und Runden finden (Wunsch 04.12.: Suchfeld, zuletzt gefahren mit Datum, Strecke und Bestzeit, „≡“ mit allen
+// Runden). Aus dem Archiv bleiben nur leichte Einträge im Speicher, die Messdaten lädt erst die gewählte Strecke.
+let streckenListe: StreckenKarte[] = [];
+let rundenEintraege: Eintrag[] = [];
+let alleStreckenOffen = false;
+const STRECKEN_OHNE_SUCHE = 6;
+const ZULETZT = 5;
+const streckeSuche = $<HTMLInputElement>("vStreckeSuche");
+const rundenDialog = $<HTMLDialogElement>("rundenDialog");
+const rundenSuche = $<HTMLInputElement>("rundenSuche");
+const archivId =(r: Runde | null) => (r ? archiv.info.get(r)?.id ?? null : null);
+
 /** Kärtchen je gespeicherter Strecke; Klick lädt ihre Runden in die Auswahl */
 async function streckenZeigen() {
+  try {
+    const liste = await alleRunden();
+    streckenListe = streckenKarten(liste);
+    rundenEintraege = eintraege(liste);
+  } catch { /* ohne IndexedDB: nur diese Sitzung */ }
+  streckenRendern();
+  if (rundenDialog.open) rundenDialogFuellen();
+}
+
+/** Gespeicherte Runde in den Vergleich: ihre Strecke laden (falls nötig) und als Referenz bzw. deine Runde setzen */
+async function rundeAusArchiv(strecke: string, id: number, rolle: "ref" | "x") {
+  if (archiv.strecke !== strecke) await streckeWaehlen(strecke);
+  const r = archiv.runden.find((x) => archiv.info.get(x)?.id === id);
+  if (!r) return;
+  if (rolle === "ref") {
+    auswahl.ref = r;
+    if (auswahl.x === r) auswahl.x = null;
+  } else {
+    auswahl.x = r;
+    if (auswahl.ref === r) auswahl.ref = null;
+  }
+  zoom = null;
+  vergleichZeigen();
+  zuletztZeigen();
+}
+
+/** Zuletzt gefahren: die neuesten Runden aller Strecken – Klick vergleicht sie mit der Bestzeit ihrer Strecke */
+function zuletztZeigen() {
+  const box = $("vZuletzt");
+  const such = streckeSuche.value.trim();
+  const liste = rundenEintraege.filter((e) => passt(such, e.strecke, e.fahrzeug)).slice(0, ZULETZT);
+  box.hidden = !liste.length;
+  if (!liste.length) {
+    box.replaceChildren();
+    return;
+  }
+  const xId = archivId(auswahl.x);
+  const ul = neu("ul", "zuletzt-liste");
+  for (const e of liste) {
+    const b = neu("button", "zuletzt-runde");
+    b.type = "button";
+    b.title = "Als deine Runde vergleichen – Referenz ist die Bestzeit der Strecke";
+    b.setAttribute("aria-current", String(e.id === xId));
+    b.append(neu("span", "zuletzt-datum", datumKurz(e.datum)), neu("strong", "", e.strecke), neu("span", "zuletzt-zeit", zeitText(e.zeit)),
+      neu("small", e.bestzeit ? "bestzeit" : e.gueltig ? "" : "ungueltig", e.bestzeit ? "Bestzeit" : e.gueltig ? e.fahrzeug ?? "" : "ungültig"));
+    b.addEventListener("click", () => void rundeAusArchiv(e.strecke, e.id, "x"));
+    const li = neu("li");
+    li.append(b);
+    ul.append(li);
+  }
+  box.replaceChildren(neu("h4", "", such ? "Passende Runden" : "Zuletzt gefahren"), ul);
+}
+
+function streckenRendern() {
   const box = $("vStrecken");
-  let karten: StreckenKarte[] = [];
-  try { karten = streckenKarten(await alleRunden()); } catch { /* ohne IndexedDB: nur diese Sitzung */ }
+  zuletztZeigen();
+  const karten = streckenListe;
   if (!karten.length) {
     box.replaceChildren(neu("p", "hinweis", "Noch keine gespeicherten Runden – nach jeder Runde (auch in der Demo) landet sie hier, sortiert nach Strecke."));
     return;
   }
-  const elemente: HTMLElement[] = karten.map((k) => {
+  // ohne Suche nur die zuletzt gefahrenen Strecken (die gewählte immer), der Rest über die Suche, „weitere“ oder „≡“
+  const such = streckeSuche.value.trim();
+  const treffer = karten.filter((k) => passt(such, k.strecke, ...k.autos));
+  let zeigen = such || alleStreckenOffen ? treffer : treffer.slice(0, STRECKEN_OHNE_SUCHE);
+  const gewaehlt = treffer.find((k) => k.strecke === archiv.strecke);
+  if (gewaehlt && !zeigen.includes(gewaehlt)) zeigen = [...zeigen, gewaehlt];
+  const elemente: HTMLElement[] = zeigen.map((k) => {
     const an = k.strecke === archiv.strecke;
     const b = neu("button", `strecke-karte${an ? " aktiv" : ""}`);
     b.type = "button";
@@ -2133,7 +2219,14 @@ async function streckenZeigen() {
     b.addEventListener("click", () => void streckeWaehlen(an ? null : k.strecke));
     return b;
   });
-  if (archiv.strecke) {
+  if (!treffer.length) elemente.push(neu("p", "hinweis", `Keine Strecke passt zu „${such}“.`));
+  else if (treffer.length > zeigen.length) {
+    const mehr = neu("button", "knopf leise strecken-mehr", `+ ${treffer.length - zeigen.length} weitere ${treffer.length - zeigen.length === 1 ? "Strecke" : "Strecken"}`);
+    mehr.type = "button";
+    mehr.addEventListener("click", () => { alleStreckenOffen = true; streckenRendern(); });
+    elemente.push(mehr);
+  }
+  if (archiv.strecke && gewaehlt) {
     const weg = neu("button", "knopf leise strecke-loeschen", "Gespeicherte Runden dieser Strecke löschen");
     weg.type = "button";
     let sicher = false;
@@ -2174,6 +2267,57 @@ async function streckenZeigen() {
   }
   box.replaceChildren(...elemente);
 }
+streckeSuche.addEventListener("input", () => {
+  alleStreckenOffen = false;
+  streckenRendern();
+});
+
+// „≡ Alle Runden“: jede gespeicherte Runde nach Strecke, je Runde „Referenz“ oder „Du“ – der Dialog bleibt offen, damit
+// man beide wählen kann; höchstens 400 Zeilen auf einmal (sonst die Suche eingrenzen)
+function rundenDialogFuellen() {
+  const such = rundenSuche.value.trim();
+  const gruppen = nachStrecke(rundenEintraege.filter((e) => passt(such, e.strecke, e.fahrzeug)));
+  const refId = archivId(auswahl.ref), xId = archivId(auswahl.x);
+  const teile: HTMLElement[] = [];
+  let zeilen = 0;
+  const wahl = (text: string, art: "ref" | "du", an: boolean, e: Eintrag) => {
+    const k = neu("button", `wahl-knopf ${art}`, text);
+    k.type = "button";
+    k.setAttribute("aria-pressed", String(an));
+    k.title = art === "ref" ? "Als Referenz nehmen" : "Als deine Runde nehmen";
+    k.addEventListener("click", () => void rundeAusArchiv(e.strecke, e.id, art === "ref" ? "ref" : "x").then(rundenDialogFuellen));
+    return k;
+  };
+  for (const g of gruppen) {
+    if (zeilen >= 400) break;
+    const kopf = neu("h3", "runden-strecke");
+    kopf.append(neu("span", "", g.strecke), neu("small", "", `${g.runden.length} ${g.runden.length === 1 ? "Runde" : "Runden"}`));
+    const ul = neu("ul", "runden-zeilen");
+    for (const e of g.runden.slice(0, 400 - zeilen)) {
+      zeilen++;
+      const li = neu("li", e.id === refId ? "ist-ref" : e.id === xId ? "ist-du" : "");
+      const info = neu("span", "runden-info");
+      info.append(neu("strong", "", zeitText(e.zeit)), neu("small", "", `${datumKurz(e.datum)}${e.fahrzeug ? ` · ${e.fahrzeug}` : ""}`));
+      li.append(info);
+      if (e.bestzeit) li.append(neu("span", "marke bestzeit", "Bestzeit"));
+      else if (!e.gueltig) li.append(neu("span", "marke ungueltig", "ungültig"));
+      li.append(wahl("Referenz", "ref", e.id === refId, e), wahl("Du", "du", e.id === xId, e));
+      ul.append(li);
+    }
+    teile.push(kopf, ul);
+  }
+  if (!gruppen.length) teile.push(neu("p", "hinweis", rundenEintraege.length ? "Keine Runde passt zur Suche." : "Noch keine gespeicherten Runden."));
+  else if (zeilen >= 400) teile.push(neu("p", "hinweis", "Mehr als 400 Runden – grenz die Suche ein, um den Rest zu sehen."));
+  $("rundenListe").replaceChildren(...teile);
+}
+$("vAlleRunden").addEventListener("click", () => {
+  rundenSuche.value = streckeSuche.value;
+  rundenDialogFuellen();
+  rundenDialog.showModal();
+  if (!matchMedia("(pointer: coarse)").matches) rundenSuche.focus();
+});
+rundenSuche.addEventListener("input", rundenDialogFuellen);
+$("rundenZu").addEventListener("click", () => rundenDialog.close());
 
 async function streckeWaehlen(strecke: string | null) {
   archiv.strecke = strecke;
@@ -2310,6 +2454,7 @@ for (const id of ["vRef", "vX"] as const) {
     else auswahl.x = r;
     zoom = null;
     vergleichZeigen();
+    zuletztZeigen();
   });
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-ebene]")) {
@@ -2449,9 +2594,11 @@ function abstandJetzt(): string | null {
   const d = vKarteDaten;
   if (!d?.sr || !d.sx || (vAbspieler.zeit <= 0 && !vAbspieler.laeuft)) return null;
   const a = abstandBei(d.sr, d.sx, stelleBeiZeit(d.sx, vAbspieler.zeit));
-  return Math.abs(a) < 0.005 ? "gleichauf" : `Du ${zahl(Math.abs(a), 2)} s ${a > 0 ? "hinter" : "vor"} der Referenz`;
+  return Math.abs(a) < 0.0005 ? "gleichauf" : `Du ${zahl(Math.abs(a), 3)} s ${a > 0 ? "hinter" : "vor"} der Referenz`;
 }
 
+/** Schieberegler der Zeitleiste: 100.000 Stufen – bei 100 s Rundenzeit eine Tausendstelsekunde je Stufe */
+const ZEIT_STUFEN = 100_000;
 /** Stand beim Abspielen: Zeit, Abstand, Knopf, Schieberegler – und die Karte neu */
 function abspielenZeigen() {
   const d = vKarteDaten;
@@ -2463,7 +2610,7 @@ function abspielenZeigen() {
     knopf.title = wort;
   }
   const regler = document.getElementById("vZeit") as HTMLInputElement | null;
-  if (regler && vAbspieler.dauer > 0) regler.value = String(Math.round((vAbspieler.zeit / vAbspieler.dauer) * 1000));
+  if (regler && vAbspieler.dauer > 0) regler.value = String(Math.round((vAbspieler.zeit / vAbspieler.dauer) * ZEIT_STUFEN));
   const stand = document.getElementById("vStand");
   if (stand && d?.sr && d.sx) {
     const abstand = abstandJetzt();
@@ -2478,6 +2625,7 @@ function abspielenZeigen() {
       b.setAttribute("aria-current", String(!!jetzt && b.dataset.nr === String(jetzt.nr)));
     }
   }
+  kurvenWahlZeigen();
   vKarteZeichnen();
 }
 
@@ -2516,11 +2664,12 @@ function kurveAbspielen(k: Kurve) {
     von: Math.max(0, Math.max(k.start, k.scheitel - 250 * proM) - 30 * proM),
     bis: Math.min(RASTER, Math.min(k.ende, k.scheitel + 220 * proM) + 30 * proM),
   };
-  $("vGanzeStrecke").hidden = false;
   vKurveAktiv = k;
   // 3D: die Kamera fährt mit, also die ganze Kurvengruppe vom Bremsen bis zum Ausgang (z. B. „Kurve 1 bis 3“)
   const spielVon = vAnsicht === "3d" ? Math.max(0, k.start - 60 * proM) : vAusschnitt.von;
   const spielBis = vAnsicht === "3d" ? Math.min(RASTER, k.ende + 40 * proM) : vAusschnitt.bis;
+  // Diagramme zoomen mit auf die Kurve (Wunsch 04.12.: genauer hinschauen)
+  spurLeiste.ausschnitt = { von: spielVon, bis: Math.max(spielVon + RASTER * 0.02, spielBis) };
   const von = Math.max(0, Math.min(zeitBeiStelle(d.sr, spielVon), zeitBeiStelle(d.sx, spielVon)) - 0.5);
   const bis = Math.max(zeitBeiStelle(d.sr, spielBis), zeitBeiStelle(d.sx, spielBis));
   vAbspieler.setzen(von);
@@ -2561,13 +2710,16 @@ function vKarteZeichnen() {
   if (c3) c3.hidden = !drei;
   $("v3dLeiste").hidden = !drei;
   const kasten = $("vKartenKasten");
-  kasten.classList.toggle("mit-tipps", drei && kasten.classList.contains("gross") && !!d.alle?.length);
-  // groß: Diagramme zum Schieben unter dem Bild – der Strich steht dort, wo das gezeigte Auto gerade ist
+  kasten.classList.toggle("mit-tipps", drei && kasten.classList.contains("gross") && !kasten.classList.contains("fokus") && !!d.alle?.length);
+  // groß: Diagramme zum Schieben unter dem Bild – der Strich steht dort, wo das gezeigte Auto gerade ist; beim Abspielen
+  // wandert ein gezoomter Ausschnitt mit
   const mitSpur = kasten.classList.contains("gross") && !!d.sr && !!d.sx;
   $("vSpurLeiste").hidden = !mitSpur;
   if (mitSpur && d.sr && d.sx) {
     const gezeigt = v3d.folgen === "ref" && v3d.bild !== "geteilt" ? d.sr : d.sx;
-    spurLeiste.zeichnen(vAbspieler.zeit > 0 ? stelleBeiZeit(gezeigt, vAbspieler.zeit) : vCursor ?? 0);
+    const stelle = vAbspieler.zeit > 0 ? stelleBeiZeit(gezeigt, vAbspieler.zeit) : vCursor ?? 0;
+    if (spurLeiste.ausschnitt && vAbspieler.zeit > 0) spurLeiste.ausschnitt = ausschnittFolgen(spurLeiste.ausschnitt, gezeigt.t.length - 1, stelle);
+    spurLeiste.zeichnen(stelle);
   }
   if (drei && c3 && d.sr && d.sx) {
     // Mitfahren: Steht das Abspielen und zeigt die Maus im Diagramm auf eine Stelle: dorthin – mit der Referenz dort, wo
@@ -2599,7 +2751,8 @@ function vKarteZeichnen() {
         { stelle: ir, farbe: "#4d8dff", name: "Referenz", typ: d.typen?.[0] ?? "gt", pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir) },
         { stelle: ix, farbe: "#ffcc00", name: "Du", typ: d.typen?.[1] ?? "gt", pfad: px, pedale: d.sx, ...cockpit(d.sx, ix) },
       ];
-      if (sz.zeichnen(c3, autos, { kamera: v3d.kamera, geteilt, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie, marken: d.marken, text })) {
+      const zoom = v3d.kamera === "cockpit" ? 1 : zoom3d[v3d.kamera];
+      if (sz.zeichnen(c3, autos, { kamera: v3d.kamera, geteilt, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie, marken: d.marken, text, zoom })) {
         const linien = [echtR, echtX].filter(Boolean).length;
         const g = d.gemeinsam;
         const quelle = g
@@ -2608,7 +2761,14 @@ function vKarteZeichnen() {
         h.textContent = s3.mitHoehe
           ? `${quelle}${linien === 2 ? " Beide Fahrlinien echt." : linien === 1 ? " Echte Fahrlinie nur für eine der beiden Runden, die andere geschätzt." : " Fahrlinien geschätzt (echt nur für Runden aus der Datei)."}`
           : "Ohne Telemetrie-Datei: Strecke flach, Randstein-Seite und Fahrlinien geschätzt. „Telemetrie-Datei übernehmen …“ (oben) holt Höhenmeter, Randsteine und die echte Fahrlinie.";
-        if (kasten.classList.contains("mit-tipps") && d.alle) tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "");
+        if (kasten.classList.contains("mit-tipps") && d.alle) {
+          tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "");
+          // kleine 3D-Ansicht der Kurve in der Tipp-Karte (nur wenn sichtbar – auf dem Handy ausgeblendet)
+          const k = tipps.kurve;
+          if (k && tipps.bild3d.isConnected && tipps.bild3d.clientWidth > 0) {
+            sz.kurveZeichnen(tipps.bild3d, autos, { von: k.start, scheitel: k.scheitel, bis: k.ende, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie });
+          }
+        }
         return;
       }
     }
@@ -2645,12 +2805,224 @@ $("vTempo").addEventListener("click", () => {
   vAbspieler.tempo = TEMPI[(jetzt + 1) % TEMPI.length] ?? 1;
   $("vTempo").textContent = `${zahl(vAbspieler.tempo, vAbspieler.tempo < 1 ? 2 : 0)}×`;
 });
-$<HTMLInputElement>("vZeit").addEventListener("input", (e) => vAbspieler.setzen((Number((e.target as HTMLInputElement).value) / 1000) * vAbspieler.dauer));
-$("vGanzeStrecke").addEventListener("click", () => {
+$<HTMLInputElement>("vZeit").addEventListener("input", (e) => vAbspieler.setzen((Number((e.target as HTMLInputElement).value) / ZEIT_STUFEN) * vAbspieler.dauer));
+// Ganze Runde / Kurve davor / danach (Wunsch 04.12.: statt „Ganze Strecke“, das nach dem Klick verschwand) – die Knöpfe
+// bleiben immer an ihrem Platz; der Name zeigt die gewählte Kurve
+$("vGanzeRunde").addEventListener("click", () => {
   vAusschnitt = null;
   vKurveAktiv = null;
-  $("vGanzeStrecke").hidden = true;
+  spurLeiste.ausschnitt = null;
+  if (vAbspieler.laeuft) vAbspieler.start(); // weiter bis zum Rundenende statt am Ende der Kurve anzuhalten
   abspielenZeigen();
+});
+function kurveSchritt(richtung: 1 | -1) {
+  const d = vKarteDaten;
+  const ks = d?.kurven ?? [];
+  if (!d?.sr || !d.sx || !ks.length) return;
+  let ziel: Kurve | undefined;
+  const aktiv = vKurveAktiv ? ks.findIndex((k) => k.nr === vKurveAktiv!.nr) : -1;
+  if (aktiv >= 0) ziel = ks[(aktiv + richtung + ks.length) % ks.length];
+  else {
+    const st = stelleBeiZeit(v3d.folgen === "ref" && v3d.bild !== "geteilt" ? d.sr : d.sx, vAbspieler.zeit);
+    ziel = richtung > 0 ? ks.find((k) => k.scheitel > st + 1) ?? ks[0] : [...ks].reverse().find((k) => k.scheitel < st - 1) ?? ks[ks.length - 1];
+  }
+  if (ziel) kurveAbspielen(ziel);
+}
+$("vKurveZurueck").addEventListener("click", () => kurveSchritt(-1));
+$("vKurveVor").addEventListener("click", () => kurveSchritt(1));
+function kurvenWahlZeigen() {
+  const ks = vKarteDaten?.kurven ?? [];
+  $("vGanzeRunde").setAttribute("aria-pressed", String(!vKurveAktiv));
+  const name = $("vKurveName");
+  name.textContent = vKurveAktiv ? kurveText(vKurveAktiv) : ks.length ? `${ks.length} Kurven` : "–";
+  name.title = name.textContent;
+  name.classList.toggle("leer", !vKurveAktiv);
+  $<HTMLButtonElement>("vKurveZurueck").disabled = !ks.length;
+  $<HTMLButtonElement>("vKurveVor").disabled = !ks.length;
+}
+// Feine Schritte (Wunsch 04.12., „sehr wichtig“): 0,1 / 0,01 / 0,001 s je Klick oder Pfeiltaste – zwischen zwei
+// Messpunkten (iRacing misst 60-mal je Sekunde) wird gleichmäßig weitergerechnet
+const SCHRITTE = [0.1, 0.01, 0.001];
+let feinSchritt = (() => {
+  try {
+    const w = Number(localStorage.getItem("gsra_schritt"));
+    return SCHRITTE.includes(w) ? w : 0.01;
+  } catch {
+    return 0.01;
+  }
+})();
+function schrittZeigen() {
+  $("vSchritt").textContent = `${zahl(feinSchritt, feinSchritt < 0.01 ? 3 : feinSchritt < 0.1 ? 2 : 1)} s`;
+}
+schrittZeigen();
+$("vSchritt").addEventListener("click", () => {
+  feinSchritt = SCHRITTE[(SCHRITTE.indexOf(feinSchritt) + 1) % SCHRITTE.length] ?? 0.01;
+  try {
+    localStorage.setItem("gsra_schritt", String(feinSchritt));
+  } catch {
+    /* privater Modus */
+  }
+  schrittZeigen();
+});
+function feinGehen(richtung: 1 | -1, mal = 1) {
+  if (vAbspieler.dauer <= 0) return;
+  if (vAbspieler.laeuft) vAbspieler.pause();
+  vAbspieler.setzen(Math.max(0.001, vAbspieler.zeit + richtung * feinSchritt * mal));
+}
+$("vFeinZurueck").addEventListener("click", () => feinGehen(-1));
+$("vFeinVor").addEventListener("click", () => feinGehen(1));
+
+// 3D-Zoom (Wunsch 04.12., „ganz wichtig“): Mausrad, Touchpad (Zusammenziehen = Strg + Rad) und zwei Finger – im
+// Verfolger und von oben, nicht im Cockpit. Klein: nur mit Strg (sonst scrollt die Seite nicht mehr); groß: immer.
+// Doppelklick setzt zurück. Je Kamera gemerkt.
+const ZOOM_GRENZEN = { verfolger: [0.35, 1.6], oben: [0.3, 3] } as const;
+const zoom3d = (() => {
+  const z = { verfolger: 1, oben: 1 };
+  try {
+    const roh = JSON.parse(localStorage.getItem("gsra_3d_zoom") ?? "{}") as Record<string, unknown>;
+    for (const k of ["verfolger", "oben"] as const) {
+      const w = Number(roh[k]);
+      if (Number.isFinite(w)) z[k] = Math.max(ZOOM_GRENZEN[k][0], Math.min(ZOOM_GRENZEN[k][1], w));
+    }
+  } catch {
+    /* Standard */
+  }
+  return z;
+})();
+let zeichnenGeplant = false;
+function baldZeichnen() {
+  if (zeichnenGeplant) return;
+  zeichnenGeplant = true;
+  requestAnimationFrame(() => {
+    zeichnenGeplant = false;
+    vKarteZeichnen();
+  });
+}
+spurLeiste.onAusschnitt = baldZeichnen;
+function zoomen(faktor: number, setzen?: number): boolean {
+  const k = v3d.kamera;
+  if (k === "cockpit") return false;
+  const [lo, hi] = ZOOM_GRENZEN[k];
+  const neu = Math.max(lo, Math.min(hi, setzen ?? zoom3d[k] * faktor));
+  if (neu !== zoom3d[k]) {
+    zoom3d[k] = neu;
+    try {
+      localStorage.setItem("gsra_3d_zoom", JSON.stringify(zoom3d));
+    } catch {
+      /* privater Modus */
+    }
+    baldZeichnen();
+  }
+  return true;
+}
+let zoomHinweisUhr = 0;
+function zoomHinweis(text: string) {
+  const h = $("v3dZoomHinweis");
+  h.textContent = text;
+  h.hidden = false;
+  clearTimeout(zoomHinweisUhr);
+  zoomHinweisUhr = window.setTimeout(() => { h.hidden = true; }, 1600);
+}
+{
+  const c3 = $<HTMLCanvasElement>("vStrecke3d");
+  const gross = () => $("vKartenKasten").classList.contains("gross");
+  c3.addEventListener("wheel", (e) => {
+    if (v3d.kamera === "cockpit") return;
+    if (!gross() && !e.ctrlKey) {
+      zoomHinweis("Zoomen: Strg + Mausrad – oder groß öffnen");
+      return;
+    }
+    e.preventDefault();
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    zoomen(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
+  }, { passive: false });
+  c3.addEventListener("dblclick", () => {
+    if (zoomen(1, 1)) zoomHinweis("Zoom zurückgesetzt");
+  });
+  // zwei Finger: zoomen; ein kurzer Tipp/Klick: Kurvennummer oder Mini-Karte getroffen?
+  const finger = new Map<number, { x: number; y: number }>();
+  let pinch = 0;
+  let tipp: { x: number; y: number; t: number } | null = null;
+  const abstand = () => {
+    const [a, b] = [...finger.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
+  c3.addEventListener("pointerdown", (e) => {
+    finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    tipp = finger.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+    if (finger.size === 2) pinch = abstand();
+  });
+  c3.addEventListener("pointermove", (e) => {
+    if (!finger.has(e.pointerId)) {
+      // Maus darüber: Zeiger als Hand über Kurvennummern und der Mini-Karte
+      const sz = szene;
+      if (sz && e.pointerType === "mouse") {
+        const r = c3.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+        c3.classList.toggle("zeigt", sz.markeBei(x, y) != null || sz.stelleAufKarte(x, y) != null);
+      }
+      return;
+    }
+    finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (finger.size === 2 && pinch > 0) {
+      const d = abstand();
+      if (d > 10) zoomen(d / pinch);
+      pinch = d;
+    }
+  });
+  const los = (e: PointerEvent) => {
+    finger.delete(e.pointerId);
+    if (finger.size < 2) pinch = 0;
+  };
+  c3.addEventListener("pointerup", (e) => {
+    const t = tipp;
+    los(e);
+    tipp = null;
+    if (!t || finger.size || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8 || performance.now() - t.t > 600) return;
+    const sz = szene, d = vKarteDaten;
+    if (!sz || !d?.sr || !d.sx) return;
+    const r = c3.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const marke = sz.markeBei(x, y);
+    const kurve = marke != null ? d.kurven?.find((k) => k.scheitel === marke) : undefined;
+    if (kurve) {
+      kurveAbspielen(kurve);
+      return;
+    }
+    const stelle = sz.stelleAufKarte(x, y);
+    if (stelle != null) {
+      // Mini-Karte: dorthin springen (ganze Runde, Abspielen läuft weiter, falls es lief)
+      vAusschnitt = null;
+      vKurveAktiv = null;
+      const spur = v3d.folgen === "ref" && v3d.bild !== "geteilt" ? d.sr : d.sx;
+      const lief = vAbspieler.laeuft;
+      vAbspieler.setzen(Math.max(0.001, zeitBeiStelle(spur, stelle)));
+      if (lief) vAbspieler.start();
+    }
+  });
+  c3.addEventListener("pointercancel", los);
+}
+
+// Diagramme groß (Wunsch 04.12.): Diagramme füllen den Platz, 3D wird kleiner, Tipps verschwinden, Zeile „Abstand“ dazu
+function fokusSetzen(an: boolean) {
+  const kasten = $("vKartenKasten");
+  kasten.classList.toggle("fokus", an);
+  $("vFokus").setAttribute("aria-pressed", String(an));
+  $("vFokus").setAttribute("aria-label", an ? "Diagramme normal" : "Diagramme groß");
+  spurLeiste.mitAbstand = an;
+  baldZeichnen();
+}
+$("vFokus").addEventListener("click", () => fokusSetzen(!$("vKartenKasten").classList.contains("fokus")));
+// Tasten in der großen Ansicht: ← → feine Schritte (Umschalt = 10×), Leertaste Abspielen, + − Zoom, D Diagramme groß
+window.addEventListener("keydown", (e) => {
+  if (!$("vKartenKasten").classList.contains("gross") || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+  const ziel = e.target as HTMLElement | null;
+  if (ziel && (ziel.closest("input, textarea, select, [contenteditable]") || (ziel.closest("button") && (e.key === " " || e.key === "Enter")))) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") feinGehen(e.key === "ArrowLeft" ? -1 : 1, e.shiftKey ? 10 : 1);
+  else if (e.key === " ") vAbspieler.umschalten();
+  else if (e.key === "+" || e.key === "=") zoomen(1.2);
+  else if (e.key === "-") zoomen(1 / 1.2);
+  else if (e.key === "d" || e.key === "D") fokusSetzen(!$("vKartenKasten").classList.contains("fokus"));
+  else return;
+  e.preventDefault();
 });
 // Von oben / Mitfahren (3D)
 function ansichtSetzen(a: "oben" | "3d") {
@@ -2750,6 +3122,7 @@ function grossSetzen(an: boolean) {
   if (!an) {
     kasten.classList.remove("mit-tipps");
     tipps.leeren();
+    fokusSetzen(false);
   }
   $("vGross").setAttribute("aria-pressed", String(an));
   $("vGross").setAttribute("aria-label", an ? "Klein" : "Groß");
@@ -2944,14 +3317,15 @@ function vergleichZeigen() {
   // gemeinsames Profil aller Fahrer (065): Mitte, Höhen, Breite; eigene Randsteine kommen dazu
   if (streckeRef && !demo.laeuft) void gemeinsamHolen(streckeRef, lokal?.laengeM ?? l);
   const gem = demo.laeuft ? null : gemeinsamFuer(streckeRef, lokal?.laengeM ?? l);
-  const profil = anzeigeProfil(gem, lokal);
+  const basisProfil = anzeigeProfil(gem, lokal);
+  const profil = profilMitBreiten(basisProfil, lokal, [ref, x, ...(archiv.strecke === streckeRef ? archiv.runden : [])]);
   const fahrzeug = (r: Runde) => archiv.info.get(r)?.fahrzeug ?? sitzung?.fahrzeug ?? null;
   vKarteDaten = {
     verlust: verlustJeAbschnitt(v.delta),
     marken: v.kurven.map((k) => ({ i: k.scheitel, text: kurveKurz(k), wichtig: v.befunde.some((b) => b.kurve.nr === k.nr) })),
     karte: profil ? profilKarte(profil) : archiv.info.has(ref) ? archivKarte(ref) : karte ?? karteBauen(ref.punkte),
     sr, sx, kurven: v.kurven, flaechen: x.flaechen ?? [], laengeM: l, flaechen3d: flaechenFuer3d(ref, x),
-    profil, linien: [linieFuerAnzeige(ref.linie, lokal, profil), linieFuerAnzeige(x.linie, lokal, profil)],
+    profil, linien: [linieFuerAnzeige(ref.linie, lokal, basisProfil), linieFuerAnzeige(x.linie, lokal, basisProfil)],
     gemeinsam: gem ? { beitraege: gem.beitraege, runden: gem.runden, eigenesProfil: !!lokal } : null, typen: [autoTyp(fahrzeug(ref)), autoTyp(fahrzeug(x))],
     alle: v.alle, zusammenfassung: v.zusammenfassung, paar: `${ref.zeit}|${x.zeit}|${archiv.info.get(ref)?.id ?? "s"}|${archiv.info.get(x)?.id ?? "s"}`,
   };
@@ -2960,7 +3334,6 @@ function vergleichZeigen() {
   if (neuesPaar) {
     vAbspieler.neu(Math.max(ref.zeit, x.zeit));
     vAusschnitt = null;
-    $("vGanzeStrecke").hidden = true;
     vKurveAktiv = null;
     spurLeiste.setzen(sr, sx, v.kurven, ["#4d8dff", "#ffcc00"]);
   }

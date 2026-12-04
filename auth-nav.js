@@ -357,8 +357,15 @@ const initAuthNav = async () => {
         const idle = Date.now() - lastActivity;
         return (!document.hidden && idle < ACTIVE_MS) || (gameSet() && idle < GAME_MS);
     };
-    const touchPresence = () => client.rpc("touch_presence").then(({ error }) => {
-        if (error && /could not find the function|schema cache/i.test(error.message || "")) clearInterval(presenceTimer);
+    // Fund 04.12.: Alte, noch offene Tabs melden über touch_presence auch ohne Nutzung – das zählt seit SQL 066 nicht
+    // mehr. Diese Seite meldet nur bei Nutzung (isActive) und darum über presence_ping. Ohne 066: wie bisher.
+    let presenceFn = "presence_ping";
+    const touchPresence = () => client.rpc(presenceFn).then(({ error }) => {
+        if (!error || !/could not find the function|schema cache/i.test(error.message || "")) return;
+        if (presenceFn === "presence_ping") {
+            presenceFn = "touch_presence";
+            touchPresence();
+        } else clearInterval(presenceTimer);
     }, () => {});
     // Häkchen: neue Nachrichten gelten als zugestellt, sobald eine GSRA-Seite offen ist
     let deliveredTimer = null;

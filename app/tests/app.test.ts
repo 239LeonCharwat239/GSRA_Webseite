@@ -1594,11 +1594,12 @@ test("3D: jedes Auto auf eigener Linie, Cockpit-Werte, Innenraum und Lenkrad (Wu
   const s = streckeAusProfil(p);
   // geschätzte Ideallinie: im Bogen innen (rechts, Kurven im Uhrzeigersinn), nie über den Rand, nur endliche Werte
   const o = ideallinie(s);
-  const rand = Math.max(0.4, s.breite / 2 - 1.4);
+  const randBei = (i: number) => Math.max(0.4, s.halb[i] - 1.4);
   assert.equal(o.length, s.n + 1);
-  assert.ok(o.every((v) => Number.isFinite(v) && Math.abs(v) <= rand + 1e-9), "innerhalb der Strecke");
-  const scheitel = o[Math.round(((400 + 50 * Math.PI) / L) * s.n)];
-  assert.ok(scheitel > rand * 0.5, `Scheitel innen (${scheitel.toFixed(2)} m, Rand ${rand.toFixed(2)})`);
+  assert.ok(o.every((v, i) => Number.isFinite(v) && Math.abs(v) <= randBei(Math.min(i, s.n)) + 1e-9), "innerhalb der Strecke (Breite je Stelle)");
+  const iScheitel = Math.round(((400 + 50 * Math.PI) / L) * s.n);
+  const scheitel = o[iScheitel];
+  assert.ok(scheitel > randBei(iScheitel) * 0.5, `Scheitel innen (${scheitel.toFixed(2)} m, Rand ${randBei(iScheitel).toFixed(2)})`);
   // zwei Autos ohne GPS-Linie: Referenz links, du rechts – 1,5 m auseinander, nie dieselbe Linie; gemerkt je Strecke
   const pr = ersatzlinie(s, -0.75), px = ersatzlinie(s, 0.75);
   assert.equal(ersatzlinie(s, 0.75), px, "gemerkt");
@@ -1626,6 +1627,60 @@ test("3D: jedes Auto auf eigener Linie, Cockpit-Werte, Innenraum und Lenkrad (Wu
     }
     assert.ok(LENKRAD[t].z < COCKPIT[t].z && LENKRAD[t].y > COCKPIT[t].y && LENKRAD[t].r > 0.1 && LENKRAD[t].r < 0.2, t);
     assert.equal(innenraumFuer(t), innenraumFuer(t), "gemerkt");
+  }
+});
+
+test("Streckenbreite je Stelle aus Fahrlinie und Belag – wer auf Asphalt war, fährt in 3D nicht auf der Wiese (Fund 04.12.)", async () => {
+  const { halbeBreiten, mitBreiten, HALB_MIN, HALB_MAX } = await import("../src/profil.ts");
+  const { streckeAusProfil, ideallinie } = await import("../src/szene3d.ts");
+  const { breitenPruefen } = await import("../src/strecken-gemeinsam.ts");
+  // Kreis mit 600 m Radius; Mitte und zwei Runden mit seitlichem Abstand (nach außen) je Stelle
+  const R = 600, n = RASTER;
+  const kreis = (d: (i: number) => number) => {
+    const x = new Float64Array(n + 1), y = new Float64Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      const w = (2 * Math.PI * (i % n)) / n, r = R + d(i % n);
+      x[i] = r * Math.sin(w);
+      y[i] = r * Math.cos(w);
+    }
+    return { x, y };
+  };
+  const mitte = { ...kreis(() => 0), breite: 12 };
+  // Runde A: auf Asphalt, bei 100–200 weit außen (6 m) – sonst 2 m; Runde B: bei 600–620 neben der Strecke (5 m)
+  const a = { ...kreis((i) => (i >= 100 && i < 200 ? 6 : 2)), flaechen: [] };
+  const b = { ...kreis((i) => (i >= 600 && i <= 620 ? 5 : 2)), flaechen: [{ art: "neben" as const, von: 0.6, bis: 0.62 }] };
+  const h = halbeBreiten(mitte, [a, b]);
+  assert.equal(h.length, n + 1);
+  assert.ok(h.every((v) => v >= HALB_MIN && v <= HALB_MAX), "immer im erlaubten Bereich");
+  assert.ok(h[150] >= 7 - 1e-6, `wo auf Asphalt 6 m außen gefahren wurde, ist Strecke (mind. 7 m, ist ${h[150].toFixed(2)})`);
+  assert.ok(h[610] < 4.5 && h[610] >= 3.5, `neben der Strecke bei 5 m: Asphalt endet davor (${h[610].toFixed(2)})`);
+  assert.ok(Math.abs(h[900] - 6) < 0.01, `ohne Hinweise die geschätzte Breite (${h[900].toFixed(2)})`);
+  assert.equal(h[n], h[0], "Runde geschlossen");
+  // GPS-Ausreißer (ein Sprung über 4 m) zählt nicht
+  const sprung = { ...kreis((i) => (i === 300 ? 14 : 2)), flaechen: [] };
+  assert.ok(halbeBreiten(mitte, [sprung])[300] < 7, "einzelner Sprung macht die Strecke nicht breit");
+  // Profil ohne Breiten (älter): aus gespeicherten Runden mit Fahrlinie nachträglich
+  const f32 = (w: Float64Array) => Float32Array.from(w);
+  const profil = { strecke: "Kreis", datum: "", ursprung: { lat: 45, lon: 9 }, x: f32(mitte.x), y: f32(mitte.y), z: new Float32Array(n + 1).fill(100),
+    breite: 12, flaechen: [], runden: 2, laengeM: 2 * Math.PI * R };
+  const linie = new Float32Array((n + 1) * 3);
+  for (let i = 0; i <= n; i++) linie.set([a.x[i], a.y[i], 100], i * 3);
+  const mit = mitBreiten(profil, [{ linie, flaechen: [] }, { flaechen: [] }]);
+  assert.ok(mit.halbe && mit.halbe[150] >= 7 - 1e-6 && mit !== profil && !("halbe" in profil));
+  assert.equal(mitBreiten(mit, []), mit, "nichts Neues: dasselbe Profil (kein Neuaufbau der 3D-Strecke)");
+  // 3D: Breite folgt der Stelle; die geschätzte Ideallinie bleibt auf dem Asphalt der jeweiligen Stelle
+  const s = streckeAusProfil(mit);
+  assert.ok(s.halb[150 * 4] >= 6.9 && s.halb[900 * 4] < 6.1, `${s.halb[150 * 4]} / ${s.halb[900 * 4]}`);
+  const o = ideallinie(s);
+  assert.ok(o.every((v, i) => Math.abs(v) <= Math.max(0.4, s.halb[Math.min(i, s.n)] - 1.4) + 1e-9));
+  // ohne Breiten: überall gleich wie bisher
+  const gleich = streckeAusProfil(profil);
+  assert.ok(gleich.halb.every((v) => v === gleich.halb[0]) && gleich.breite === 12);
+  // vom Server: nur genau 1001 endliche Werte zwischen 2 und 25 m
+  const ok = Array.from({ length: n + 1 }, () => 6);
+  assert.ok(breitenPruefen(ok) instanceof Float32Array);
+  for (const kaputt of [ok.slice(1), [...ok.slice(1), NaN], [...ok.slice(1), 30], [...ok.slice(1), 1], [...ok.slice(1), "<b>"], null, "6", {}]) {
+    assert.equal(breitenPruefen(kaputt), null, JSON.stringify(kaputt).slice(-30));
   }
 });
 
@@ -1762,4 +1817,75 @@ test("3D-Mitfahren: Streckenband, Kamera hinter dem Auto, Perspektive und Randst
   const kamS = kameraBei(g, 10, 800, 400, true);
   assert.ok(projizieren(kamS, -rechts.x, rechts.y, 0)!.sx < 400, "gespiegelt");
   assert.ok(Math.abs(projizieren(kamS, -auto.x, auto.y, 0)!.sx - 400) < 2, "gespiegelt mittig");
+});
+
+test("Vergleich: Strecken suchen, zuletzt gefahren, alle Runden nach Strecke (Wunsch 04.12.)", async () => {
+  const { passt, eintraege, nachStrecke } = await import("../src/rundenwahl.ts");
+  // Suche: Groß/klein und Akzente egal, mehrere Wörter in beliebiger Reihenfolge, leer passt immer
+  assert.ok(passt("monza", "Autodromo Nazionale Monza"));
+  assert.ok(passt("  NÜRBURG  ", "Nürburgring Nordschleife"));
+  assert.ok(passt("nurburg", "Nürburgring Nordschleife"), "ohne Umlaut");
+  assert.ok(passt("ferrari monza", "Autodromo Nazionale Monza", "Ferrari 296 GT3"), "Strecke und Auto zusammen");
+  assert.ok(!passt("spa", "Autodromo Nazionale Monza", null));
+  assert.ok(passt("", "egal") && passt("   ", null));
+  assert.ok(passt("<img src=x>", "<img src=x> Strecke"), "Sonderzeichen sind nur Text");
+  // Einträge: neueste zuerst; Bestzeit = schnellste gültige Runde je Strecke; ohne Kennung oder Zeit nicht dabei
+  const r = (id: number | undefined, strecke: string, datum: string, zeit: number, gueltig = true) =>
+    ({ id, strecke, fahrzeug: "Ferrari 296 GT3", laengeM: 5793, sitzung: null, datum, nr: 1, zeit, gueltig, grund: null, daten: new Float32Array(0) });
+  const liste = [
+    r(1, "Monza", "2026-12-01T10:00:00.000Z", 108.6), r(2, "Monza", "2026-12-02T10:00:00.000Z", 108.2, false),
+    r(3, "Spa", "2026-12-03T10:00:00.000Z", 137.4), r(4, "Monza", "2026-12-04T10:00:00.000Z", 108.9),
+    r(undefined, "Monza", "2026-12-05T10:00:00.000Z", 100), r(5, "Spa", "2026-12-05T09:00:00.000Z", 0),
+  ];
+  const e = eintraege(liste);
+  assert.deepEqual(e.map((x) => x.id), [4, 3, 2, 1]);
+  assert.deepEqual(e.filter((x) => x.bestzeit).map((x) => x.id).sort(), [1, 3], "ungültige 1:48,2 ist keine Bestzeit");
+  // Gruppen: die Strecke mit der neuesten Runde zuerst, darin neueste zuerst
+  const g = nachStrecke(e);
+  assert.deepEqual(g.map((x) => x.strecke), ["Monza", "Spa"]);
+  assert.deepEqual(g[0].runden.map((x) => x.id), [4, 2, 1]);
+});
+
+test("Diagramme: Zoom in die Zeitachse und Mitlaufen beim Abspielen (Wunsch 04.12., „sehr wichtig“)", async () => {
+  const { ausschnittZoomen, ausschnittFolgen, MIN_AUSSCHNITT } = await import("../src/spur-leiste.ts");
+  const n = 1000;
+  // doppelt so nah um die Mitte 500: die Stelle bleibt an ihrem Platz im Bild
+  const a = ausschnittZoomen({ von: 0, bis: n }, n, 500, 2);
+  assert.deepEqual(a, { von: 250, bis: 750 });
+  // um eine Stelle am Rand: der Ausschnitt bleibt in der Runde
+  const b = ausschnittZoomen({ von: 0, bis: n }, n, 990, 4);
+  assert.ok(b.von >= 0 && b.bis <= n + 1e-9 && Math.abs(b.bis - b.von - 250) < 1e-9, JSON.stringify(b));
+  // nie enger als MIN_AUSSCHNITT (2 % der Runde), nie weiter als die ganze Runde
+  const eng = ausschnittZoomen({ von: 400, bis: 420 }, n, 410, 50);
+  assert.ok(Math.abs(eng.bis - eng.von - n * MIN_AUSSCHNITT) < 1e-9);
+  const weit = ausschnittZoomen({ von: 400, bis: 600 }, n, 500, 0.01);
+  assert.deepEqual(weit, { von: 0, bis: n });
+  // Mitlaufen: solange die Stelle sichtbar ist, bleibt der Ausschnitt; sonst springt er mit (gleiche Breite)
+  const s = { von: 200, bis: 300 };
+  assert.equal(ausschnittFolgen(s, n, 250), s);
+  const f = ausschnittFolgen(s, n, 320);
+  assert.ok(f.von < 320 && f.bis > 320 && Math.abs(f.bis - f.von - 100) < 1e-9, JSON.stringify(f));
+  const ende = ausschnittFolgen(s, n, 999);
+  assert.ok(ende.bis <= n && ende.bis - ende.von === 100);
+});
+
+test("3D-Grafik: runde Modelle mit weichen Normalen, Räder mit Felge, Rohre im Cockpit (Wunsch 04.12., „nicht so kantig“)", async () => {
+  const { modellFuer, innenraumFuer, lenkradFuer } = await import("../src/automodelle.ts");
+  for (const t of ["gt", "formel", "prototyp"] as const) {
+    for (const [m, mindestens] of [[modellFuer(t), 400], [innenraumFuer(t), 60], [lenkradFuer(t), t === "gt" ? 150 : 10]] as const) {
+      const normalen = new Set<string>();
+      let materialOk = true;
+      for (let i = 0; i < m.daten.length; i += 10) {
+        const l = Math.hypot(m.daten[i + 3], m.daten[i + 4], m.daten[i + 5]);
+        assert.ok(Math.abs(l - 1) < 1e-3, `${t}: Normale hat Länge 1 (${l})`);
+        normalen.add(`${m.daten[i + 3].toFixed(2)},${m.daten[i + 4].toFixed(2)},${m.daten[i + 5].toFixed(2)}`);
+        if (![0, 1, 4, 5, 9].includes(m.daten[i + 9])) materialOk = false;
+      }
+      assert.ok(materialOk, `${t}: nur bekannte Materialien`);
+      // weich schattiert: viele verschiedene Normalen statt weniger Flächenrichtungen
+      assert.ok(normalen.size > mindestens, `${t}: ${normalen.size} Normalen (mindestens ${mindestens})`);
+    }
+    // Größe bleibt im Rahmen (Ladezeit, Handy): je Auto unter 40 000 Ecken
+    assert.ok(modellFuer(t).ecken < 40_000, `${t}: ${modellFuer(t).ecken} Ecken`);
+  }
 });

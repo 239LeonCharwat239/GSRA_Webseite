@@ -47,13 +47,21 @@ export class TippSpalte {
   private schluessel = "";
   private el: HTMLElement;
   private waehlen: (k: Kurve) => void;
+  /** kleine 3D-Ansicht der Kurve (Wunsch 04.12.) – ein festes Bild, das in die jeweils aktuelle Karte wandert */
+  readonly bild3d: HTMLCanvasElement;
+  /** Kurve, die gerade oben steht (für die kleine 3D-Ansicht) */
+  kurve: Kurve | null = null;
   constructor(el: HTMLElement, waehlen: (k: Kurve) => void) {
     this.el = el;
     this.waehlen = waehlen;
+    this.bild3d = document.createElement("canvas");
+    this.bild3d.className = "tipp-3d";
+    this.bild3d.setAttribute("aria-label", "Die Kurve von schräg oben mit Referenz und dir");
   }
 
   leeren() {
     this.schluessel = "";
+    this.kurve = null;
     this.el.replaceChildren();
   }
 
@@ -61,6 +69,7 @@ export class TippSpalte {
   zeigen(paar: string, alle: Befund[], stelle: number, zusammenfassung: string) {
     const lage = kurveBei(alle.map((b) => b.kurve), stelle);
     const schluessel = `${paar}|${lage?.kurve.nr ?? "-"}|${lage?.drin ? 1 : 0}`;
+    this.kurve = lage?.kurve ?? null;
     if (schluessel === this.schluessel) return;
     this.schluessel = schluessel;
     const sortiert = [...alle].sort((p, q) => p.kurve.start - q.kurve.start);
@@ -72,7 +81,7 @@ export class TippSpalte {
       const kopf = neu("div", "tipp-kopf");
       kopf.append(neu("span", "tipp-wann", lage.drin ? "Jetzt" : "Gleich"), neu("strong", "", kurveText(lage.kurve)),
         neu("span", `tipp-zeit ${z.art}`, z.art === "verlust" ? `${z.text}` : z.art === "gewinn" ? z.text : "±0"));
-      karte.append(kopf);
+      karte.append(kopf, this.bild3d);
       if (b) {
         const zahlen = kennzahlen(b);
         if (zahlen.length) {

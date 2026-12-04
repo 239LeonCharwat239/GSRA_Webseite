@@ -148,7 +148,10 @@ export async function profilLaden(strecke: string): Promise<Streckenprofil | nul
   const n = RASTER + 1;
   const ok = !!p && p.x instanceof Float32Array && p.x.length === n && p.y instanceof Float32Array && p.y.length === n && p.z instanceof Float32Array && p.z.length === n
     && Number.isFinite(p.breite) && Array.isArray(p.flaechen);
-  return ok ? p : null;
+  if (!ok) return null;
+  // Breiten je Stelle (seit 04.12.): nur übernehmen, wenn vollständig und plausibel
+  const halbeOk = p.halbe instanceof Float32Array && p.halbe.length === n && p.halbe.every((v) => Number.isFinite(v) && v >= 2 && v <= 25);
+  return halbeOk ? p : { ...p, halbe: undefined };
 }
 export async function profilSpeichern(p: Streckenprofil): Promise<void> {
   const db = await oeffnen();

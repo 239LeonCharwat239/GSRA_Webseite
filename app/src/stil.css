@@ -377,6 +377,27 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
   color: var(--leise); font-variant-numeric: tabular-nums; }
 .spiel-stand strong { color: var(--text); }
 .spiel-stand .knopf { padding: 3px 10px; font-size: 12px; }
+.spiel-stand > span:first-child { flex: 1 1 180px; min-width: 0; }
+/* feine Schritte und Kurvenwahl (Wunsch 04.12.) – kleine Knöpfe, bleiben immer an ihrem Platz */
+.fein-schritte, .kurven-wahl { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.mini-knopf { min-width: 26px; height: 26px; display: inline-grid; place-items: center; padding: 0 4px; border-radius: 7px; border: 1px solid var(--rand-stark);
+  background: rgba(255, 255, 255, 0.04); color: var(--text); font: 600 11.5px system-ui, sans-serif; cursor: pointer; font-variant-numeric: tabular-nums; }
+.mini-knopf.breit { padding: 0 8px; }
+.mini-knopf svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.mini-knopf:hover { border-color: var(--gelb); color: var(--gelb); }
+.mini-knopf[aria-pressed="true"] { background: var(--gelb); border-color: var(--gelb); color: #000; }
+.mini-knopf:disabled { opacity: 0.35; cursor: default; }
+.kurve-name { min-width: 64px; text-align: center; font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+.kurve-name.leer { color: var(--leise); }
+/* 3D: Zoom-Hinweis im Bild, Zeiger über anklickbaren Kurven/Mini-Karte */
+.buehne-hinweis { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 3; margin: 0; padding: 6px 12px; border-radius: 999px;
+  background: rgba(10, 14, 20, 0.86); color: #fff; font-size: 12.5px; white-space: nowrap; pointer-events: none; animation: tipp-ein 0.2s ease-out; }
+.buehne-hinweis[hidden] { display: none; }
+.strecke-3d { touch-action: pan-y; }
+.strecke-3d.zeigt { cursor: pointer; }
+.strecke-karte.gross .strecke-3d { touch-action: none; }
+#vFokus { display: none; }
+.strecke-karte.gross #vFokus { display: inline-grid; }
 .strecke-karte .legende { margin: 6px 0 0; font-size: 11.5px; color: var(--leise); }
 .strecke-karte .legende .punkt:first-child { margin-left: 0; }
 .spur-leiste canvas { width: 100%; height: 100%; display: block; border-radius: 10px; background: var(--flaeche); cursor: ew-resize; touch-action: none; }
@@ -401,6 +422,8 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 .tipp-jetzt { border: 1px solid var(--rand-stark); border-left: 4px solid var(--gelb); border-radius: 12px; padding: 12px 14px; background: var(--flaeche); display: grid; gap: 8px;
   animation: tipp-ein 0.35s ease-out; }
 @keyframes tipp-ein { from { opacity: 0; transform: translateY(6px); } }
+/* kleine 3D-Ansicht der Kurve in der Tipp-Karte (Wunsch 04.12.); auf dem Handy aus (Platz) */
+.tipp-3d { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; background: #0a0f1e; }
 .tipp-jetzt.verlust { border-left-color: var(--rot); }
 .tipp-jetzt.gewinn { border-left-color: var(--gruen); }
 .tipp-kopf { display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 8px; }
@@ -426,14 +449,24 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 .tipp-danach .verlust, .tipp-kurven .verlust { color: var(--rot); font-family: var(--anzeige); }
 .tipp-danach .gewinn, .tipp-kurven .gewinn { color: var(--gruen); font-family: var(--anzeige); }
 .tipps-spalte .zusammenfassung-klein { font-size: 12.5px; color: var(--leise); margin: 0; line-height: 1.45; }
+/* Diagramme groß (Wunsch 04.12.: „Diagramme genauer anschauen, 3D und der Rest kleiner, Tipps weg“) */
+.strecke-karte.gross.fokus { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(90px, 27vh) auto auto minmax(0, 1fr); }
+.strecke-karte.gross.fokus > .tipps-spalte, .strecke-karte.gross.fokus .legende { display: none; }
+.strecke-karte.gross.fokus .spur-leiste { height: auto; min-height: 0; }
 @media (max-width: 760px) {
   .strecke-karte.gross { padding: 10px; row-gap: 5px; }
   .strecke-karte.gross.mit-tipps { grid-template-columns: minmax(0, 1fr); }
   .strecke-karte.gross.mit-tipps > .tipps-spalte { grid-column: 1; grid-row: auto; order: 9; max-height: 26vh; }
   .strecke-karte.gross .tipps-spalte > :not(.tipp-jetzt) { display: none; }
+  .tipp-3d { display: none; }
   .strecke-karte.gross .spur-leiste { height: 15vh; min-height: 90px; }
   .strecke-karte.gross .legende { display: none; }
   .karten-kopf h2 small { display: none; }
+  .strecke-karte.gross.fokus { grid-template-rows: auto minmax(80px, 22vh) auto auto minmax(0, 1fr); }
+  .strecke-karte.gross.fokus .spur-leiste { height: auto; min-height: 0; }
+  /* Handy: Stand eine eigene Zeile, darunter Schritte und Kurvenwahl */
+  .spiel-stand > span:first-child { flex-basis: 100%; }
+  .kurve-name { min-width: 46px; max-width: 90px; }
 }
 body.gross-offen { overflow: hidden; }
 
@@ -750,6 +783,63 @@ button.strecke-karte:hover { border-color: var(--gelb); box-shadow: 0 0 14px rgb
 .strecke-karte small { color: var(--leise); font-size: 12px; }
 .strecke-loeschen { align-self: center; justify-self: start; }
 #vKi { margin-left: auto; }
+/* Strecken suchen, zuletzt gefahren, alle Runden (Wunsch 04.12.) */
+.strecken-werkzeuge { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.strecken-suche { width: 230px; min-width: 0; padding: 7px 12px; border-radius: 9px; border: 1px solid var(--rand-stark); background: var(--flaeche); color: var(--text); font: inherit; font-size: 13px; }
+.strecken-suche::placeholder { color: var(--leise); }
+.strecken-suche:focus-visible { outline: 2px solid var(--gelb); outline-offset: 1px; }
+.alle-runden span { font-size: 15px; line-height: 1; margin-right: 2px; }
+.strecken-mehr { align-self: center; justify-self: start; }
+.zuletzt { margin: 0 0 12px; }
+.zuletzt[hidden] { display: none; }
+.zuletzt h4 { margin: 0 0 6px; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--leise); }
+.zuletzt-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.zuletzt-runde { width: 100%; display: grid; grid-template-columns: 96px minmax(0, 1fr) auto minmax(0, 170px); gap: 12px; align-items: center; padding: 7px 12px;
+  border-radius: 9px; border: 1px solid var(--rand); background: var(--flaeche); color: inherit; text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
+.zuletzt-runde:hover { border-color: var(--gelb); }
+.zuletzt-runde:focus-visible { outline: 2px solid var(--gelb); outline-offset: 1px; }
+.zuletzt-runde[aria-current="true"] { border-color: var(--gelb); box-shadow: inset 3px 0 0 var(--gelb); }
+.zuletzt-runde strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.zuletzt-datum { color: var(--leise); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.zuletzt-zeit { font-weight: 800; font-variant-numeric: tabular-nums; color: var(--gelb); }
+.zuletzt-runde small { color: var(--leise); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.zuletzt-runde small.bestzeit { color: var(--gruen); font-weight: 700; }
+.zuletzt-runde small.ungueltig { color: var(--rot); }
+.runden-dialog { max-width: 680px; width: calc(100vw - 32px); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); }
+.runden-dialog[open] { display: flex; flex-direction: column; }
+.dialog.runden-dialog input[type="search"] { font-family: inherit; font-size: 14px; letter-spacing: 0; text-align: left; padding: 8px 12px; margin: 0 0 10px;
+  border-radius: 9px; border: 1px solid var(--rand-stark); background: var(--flaeche); color: var(--text); }
+.runden-liste { flex: 1 1 auto; min-height: 120px; overflow-y: auto; padding-right: 4px; scrollbar-width: thin; }
+.runden-strecke { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0;
+  padding: 8px 4px 6px; background: var(--flaeche-2); font-size: 13.5px; }
+.runden-strecke span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runden-strecke small { flex: none; color: var(--leise); font-weight: 400; font-size: 12px; }
+.runden-zeilen { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.runden-zeilen li { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border: 1px solid var(--rand); border-radius: 9px; background: var(--flaeche); }
+.runden-zeilen li.ist-ref { box-shadow: inset 3px 0 0 var(--blau); }
+.runden-zeilen li.ist-du { box-shadow: inset 3px 0 0 var(--gelb); }
+.runden-info { flex: 1; min-width: 0; display: grid; }
+.runden-info strong { font-variant-numeric: tabular-nums; font-size: 14px; }
+.runden-info small { color: var(--leise); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marke { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; border: 1px solid currentColor; }
+.marke.bestzeit { color: var(--gruen); }
+.marke.ungueltig { color: var(--rot); }
+.wahl-knopf { flex: none; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--rand-stark); background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.wahl-knopf:hover { border-color: var(--gelb); }
+.wahl-knopf:focus-visible { outline: 2px solid var(--gelb); outline-offset: 1px; }
+.wahl-knopf.ref[aria-pressed="true"] { background: var(--blau); border-color: var(--blau); color: #fff; }
+.wahl-knopf.du[aria-pressed="true"] { background: var(--gelb); border-color: var(--gelb); color: #0a0e14; }
+@media (max-width: 760px) {
+  .strecken-werkzeuge { width: 100%; }
+  .strecken-suche { flex: 1 1 100%; width: auto; }
+  /* Handy: Strecke und Zeit oben, Datum und Auto darunter */
+  .zuletzt-runde { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; column-gap: 10px; }
+  .zuletzt-runde .zuletzt-datum { grid-column: 1; grid-row: 2; }
+  .zuletzt-runde small { grid-column: 2; grid-row: 2; }
+  .runden-dialog { padding: 16px; }
+  .runden-zeilen li { flex-wrap: wrap; }
+  .runden-info { flex-basis: 100%; }
+}
 /* Update bereit (unten in der Seitenleiste) */
 .update-hinweis { display: flex; flex-direction: column; gap: 6px; padding: 10px; margin-bottom: 8px; border: 1px solid var(--gelb); border-radius: 10px; background: rgba(255, 204, 0, 0.08); font-size: 12.5px; }
 .update-hinweis[hidden] { display: none; }

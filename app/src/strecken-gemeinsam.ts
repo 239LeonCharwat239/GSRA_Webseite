@@ -61,7 +61,17 @@ export function profilAusAntwort(r: Record<string, unknown> | null | undefined):
 export async function gemeinsamLaden(strecke: string, laengeM: number | null): Promise<GemeinsamesProfil | null> {
   const { data, error } = await sb().rpc("track_profile_get", { _strecke: strecke, _laenge_m: laengeM && laengeM > 300 ? laengeM : null });
   if (error || !Array.isArray(data)) return null;
-  return profilAusAntwort(data[0] as Record<string, unknown> | undefined);
+  const p = profilAusAntwort(data[0] as Record<string, unknown> | undefined);
+  if (!p) return null;
+  // Breite je Stelle (067, Fund 04.12.); fehlt sie (oder 067 noch nicht eingespielt), gilt die eine Breite
+  const b = await sb().rpc("track_profile_breiten", { _strecke: p.strecke, _variante: p.variante });
+  const halbe = b.error ? null : breitenPruefen(b.data);
+  return halbe ? { ...p, halbe } : p;
+}
+
+/** Breiten je Stelle vom Server: genau RASTER+1 endliche Werte zwischen 2 und 25 m, sonst keine */
+export function breitenPruefen(w: unknown): Float32Array | null {
+  return reihe(w, 2, 25);
 }
 
 /** Eigenes Profil teilen (ersetzt den eigenen bisherigen Beitrag dieser Strecke); Antwort: Anzahl Beiträge */
@@ -73,6 +83,9 @@ export async function gemeinsamTeilen(p: Streckenprofil): Promise<number> {
     _flaechen: p.flaechen.slice(0, 400).map(({ art, von, bis, seite }) => ({ art, von, bis, seite })),
   });
   if (error) throw new Error(error.message);
+  // Breite je Stelle gleich dazu (067); ohne 067 oder ohne Breiten bleibt es beim Profil – kein Fehler für die Person
+  const halbe = p.halbe && breitenPruefen(Array.from(p.halbe));
+  if (halbe) await sb().rpc("track_profile_breiten_setzen", { _strecke: p.strecke, _laenge_m: p.laengeM, _halbe: Array.from(halbe) });
   return Number((data as { beitraege?: unknown } | null)?.beitraege) || 0;
 }
 

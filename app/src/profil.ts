@@ -21,6 +21,9 @@ export type Streckenprofil = {
   y: Float32Array;
   z: Float32Array;
   breite: number;
+  /** halbe Streckenbreite je Rasterpunkt (RASTER+1, Meter) – aus echten Fahrlinien und dem Belag darunter; fehlt bei
+   *  älteren Profilen (dann gilt überall breite/2) */
+  halbe?: Float32Array;
   flaechen: Randstein3d[];
   /** wie viele Runden eingeflossen sind */
   runden: number;
@@ -282,6 +285,102 @@ function verbinden(roh: Float64Array, n: number, w: number): Float64Array {
   return out;
 }
 
+// ---------------------------------------------------------------- Breite je Stelle (Fund 04.12.: „ich war auf Asphalt,
+// im 3D fahre ich auf der Wiese“ – die Breite war eine feste Zahl je Strecke; Monza ist eng, Baku auf der Geraden breit)
+export const HALB_MIN = 3.5, HALB_MAX = 15;
+/** Belag unter dem Auto je Rasterpunkt aus den Flächen einer Runde: 0 Asphalt, 1 Randstein, 2 neben der Strecke */
+function belagJePunkt(flaechen: readonly Flaeche[], n: number): Uint8Array {
+  const b = new Uint8Array(n + 1);
+  for (const f of flaechen) {
+    if (!(f.bis >= f.von) || f.bis - f.von > 0.25) continue;
+    const art = f.art === "neben" ? 2 : 1;
+    for (let i = Math.max(0, Math.floor(f.von * n)); i <= Math.min(n, Math.ceil(f.bis * n)); i++) b[i] = Math.max(b[i], art);
+  }
+  return b;
+}
+
+/**
+ * Halbe Streckenbreite je Rasterpunkt aus echten Fahrlinien und dem Belag, den iRacing unter dem Auto meldet:
+ *  * auf Asphalt → dort ist sicher Strecke: Rand mindestens 1 m (halbe Autobreite) weiter außen
+ *  * auf dem Randstein → dort ist der Rand
+ *  * neben der Strecke → der Asphalt endet davor (nur, wo keine Fahrt auf Asphalt dagegen spricht)
+ * Ohne Fahrt in der Nähe gilt die geschätzte Breite der Strecke. Wo ein Auto breit fuhr, wird die Strecke breiter –
+ * geglättet über rund 30 m, damit der Rand ruhig verläuft. Beide Seiten gleich (die Mitte ist die Mitte von iRacing).
+ */
+export function halbeBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number>; breite: number },
+  laeufe: ReadonlyArray<{ x: ArrayLike<number>; y: ArrayLike<number>; flaechen: readonly Flaeche[] }>, alt?: ArrayLike<number> | null): Float32Array {
+  const n = mitte.x.length - 1;
+  const h = richtungen(mitte.x, mitte.y, n);
+  const basis = Math.min(9, Math.max(4, mitte.breite / 2));
+  const unten = new Float64Array(n + 1), oben = new Float64Array(n + 1).fill(Infinity);
+  for (const l of laeufe) {
+    if (l.x.length !== n + 1 || l.y.length !== n + 1) continue;
+    const belag = belagJePunkt(l.flaechen, n);
+    let vorher = NaN;
+    for (let i = 0; i <= n; i++) {
+      const o = Math.abs((l.x[i] - mitte.x[i]) * Math.cos(h[i]) - (l.y[i] - mitte.y[i]) * Math.sin(h[i]));
+      const sprung = Number.isFinite(vorher) && Math.abs(o - vorher) > 4; // GPS-Ausreißer: nicht verwenden
+      vorher = o;
+      if (!Number.isFinite(o) || o > 25 || sprung) continue;
+      if (belag[i] === 0) unten[i] = Math.max(unten[i], o + 1);
+      else if (belag[i] === 1) unten[i] = Math.max(unten[i], o - 0.3);
+      else oben[i] = Math.min(oben[i], o - 0.8);
+    }
+  }
+  const roh = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    roh[i] = Math.max(unten[i], Math.min(basis, oben[i]), alt && Number.isFinite(alt[i]) ? alt[i] : 0);
+  }
+  // glätten: erst das Breiteste in der Nähe (±12 m), dann mitteln (±16 m) – ringsum
+  const schritt = Math.max(0.5, laengeVon(mitte.x, mitte.y) / n);
+  const w1 = Math.max(1, Math.round(12 / schritt)), w2 = Math.max(1, Math.round(16 / schritt));
+  const maxi = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let m = 0;
+    for (let k = -w1; k <= w1; k++) m = Math.max(m, roh[wrap(i + k, n)]);
+    maxi[i] = m;
+  }
+  const out = new Float32Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let k = -w2; k <= w2; k++) s += maxi[wrap(i + k, n)];
+    // nie schmaler als das, wo wirklich Asphalt war
+    out[i] = Math.min(HALB_MAX, Math.max(HALB_MIN, s / (2 * w2 + 1), Math.min(HALB_MAX, unten[i])));
+  }
+  out[n] = out[0];
+  return out;
+}
+
+function laengeVon(x: ArrayLike<number>, y: ArrayLike<number>): number {
+  let s = 0;
+  for (let i = 1; i < x.length; i++) s += Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
+  return s;
+}
+
+/** Fahrlinie aus dem Archiv (x, y, z abwechselnd) als getrennte Reihen */
+export function linieAlsReihen(l: Float32Array): { x: Float64Array; y: Float64Array } | null {
+  const n = l.length / 3;
+  if (!Number.isInteger(n) || n !== RASTER + 1) return null;
+  const x = new Float64Array(n), y = new Float64Array(n);
+  for (let i = 0; i < n; i++) { x[i] = l[i * 3]; y[i] = l[i * 3 + 1]; }
+  return { x, y };
+}
+
+/** Profil mit Breiten je Stelle aus Runden mit echter Fahrlinie (im Maß des Profils) – die alten Breiten bleiben Untergrenze */
+export function mitBreiten(p: Streckenprofil, runden: ReadonlyArray<{ linie?: Float32Array; flaechen?: readonly Flaeche[] }>): Streckenprofil {
+  const laeufe = runden.flatMap((r) => {
+    const l = r.linie ? linieAlsReihen(r.linie) : null;
+    return l ? [{ ...l, flaechen: r.flaechen ?? [] }] : [];
+  });
+  if (!laeufe.length && p.halbe) return p;
+  return { ...p, halbe: halbeBreiten(p, laeufe, p.halbe) };
+}
+
+/** Halbe Breite an einer Rasterstelle (älteres Profil ohne Breiten: überall gleich) */
+export function halbBei(p: Pick<Streckenprofil, "breite" | "halbe">, i: number): number {
+  return p.halbe ? p.halbe[Math.max(0, Math.min(p.halbe.length - 1, Math.round(i)))] : p.breite / 2;
+}
+
 type Lauf = { geo: GeoLinie; flaechen: Flaeche[]; gueltig: boolean };
 
 /** Baut (oder ergänzt) das Profil einer Strecke aus den Runden einer .ibt-Datei */
@@ -367,8 +466,11 @@ export function profilBauen(strecke: string, laeufe: Lauf[], laengeM: number | n
   const flaechen = zusammenfassen([...(alt?.flaechen ?? []), ...funde.map(({ art, von, bis, seite }) => ({ art, von, bis, seite }))]);
   let laenge = 0;
   for (let i = 1; i <= n; i++) laenge += Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
+  // Breite je Stelle aus den gefahrenen Linien und dem Belag darunter (alte Breiten bleiben Untergrenze)
+  const halbe = halbeBreiten({ x, y, breite }, linien.map((p, k) => ({ x: p.x, y: p.y, flaechen: auswahl[k].flaechen })),
+    alt?.halbe?.length === n + 1 ? alt.halbe : null);
   return {
-    strecke, datum: new Date().toISOString(), ursprung, breite, flaechen, runden: (alt?.runden ?? 0) + neu, laengeM: laenge,
+    strecke, datum: new Date().toISOString(), ursprung, breite, halbe, flaechen, runden: (alt?.runden ?? 0) + neu, laengeM: laenge,
     x: Float32Array.from(x), y: Float32Array.from(y), z: Float32Array.from(z),
   };
 }

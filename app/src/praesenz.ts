@@ -3,7 +3,8 @@
 //    Fund 02.12.: Wer die App bzw. einen GSRA-Tab offen ließ, stand rund um die Uhr auf „online“ – jetzt nicht mehr.
 //  * Das Spiel muss man in der App nicht mehr auswählen: Läuft eine Simulation (iRacing verbunden oder am Programm
 //    erkannt), meldet die App „spielt gerade …“; ist sie beendet, verschwindet der Status wieder.
-// Gemeldet wird über dieselbe geprüfte Datenbank-Funktion wie auf der Webseite (touch_presence, SQL 049).
+// Gemeldet wird über dieselben geprüften Datenbank-Funktionen wie auf der Webseite: presence_ping (SQL 066) als
+// Lebenszeichen, touch_presence (SQL 049) für „spielt gerade …“.
 // Datenbank erst beim Melden laden (die Regeln oben bleiben ohne Netz prüfbar)
 const sb = async () => (await import("./konto.ts")).sb();
 
@@ -24,6 +25,7 @@ export function spielName(name: string | null | undefined): string | null {
 export class Praesenz {
   private letzteBedienung = Date.now();
   private gemeldetesSpiel: string | null = null;
+  private lebenszeichen: "presence_ping" | "touch_presence" = "presence_ping";
   private readonly angemeldet: () => boolean;
   private readonly spiel: () => string | null;
 
@@ -59,7 +61,15 @@ export class Praesenz {
         this.gemeldetesSpiel = spiel;
         return;
       }
-      if (lebenszeichenNoetig(Date.now(), this.letzteBedienung, document.hidden, spiel)) await (await sb()).rpc("touch_presence");
+      if (lebenszeichenNoetig(Date.now(), this.letzteBedienung, document.hidden, spiel)) {
+        // presence_ping (SQL 066): nur wer wirklich da ist, zählt; ohne 066 wie bisher über touch_presence
+        const db = await sb();
+        const { error } = await db.rpc(this.lebenszeichen);
+        if (error && this.lebenszeichen === "presence_ping" && /could not find the function|schema cache/i.test(error.message)) {
+          this.lebenszeichen = "touch_presence";
+          await db.rpc("touch_presence");
+        }
+      }
     } catch {
       /* ohne Netz: beim nächsten Takt wieder */
     }

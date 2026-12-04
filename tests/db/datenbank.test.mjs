@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL] =
-    Array.from({ length: 65 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 65);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL] =
+    Array.from({ length: 67 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 67);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -4589,6 +4589,140 @@ if (RE_MERKEN_SQL && RE_CHAT_SQL) {
         await db.exec(`delete from public.track_profile_contributions; delete from public.track_profiles; delete from auth.users where id = '${P1}'`);
     } else {
         check("065 fehlt im Ordner supabase/migrations", false);
+    }
+
+    // --- 067: Breite je Stelle (Fund 04.12.: „fahre in 3D auf der Wiese, war aber auf Asphalt“) ---
+    const halbe = (f) => `array[${Array.from({ length: N + 1 }, (_, i) => f(i % N).toFixed(2)).join(",")}]::real[]`;
+    const breitenSetzen = (wer, h, { strecke = "Kreisring", laenge = LAENGE } = {}) =>
+        as(wer, () => q(`select public.track_profile_breiten_setzen('${strecke}', ${laenge}, ${h}) as ok`));
+    const breitenLesen = (wer, variante) => as(wer, () => q(`select public.track_profile_breiten('Kreisring', '${variante}') as h`));
+    const vorher67 = await breitenSetzen(U.max, halbe(() => 6));
+    check("067 Vorher: Breiten je Stelle gibt es noch nicht (eine Breite je Strecke)", vorher67.error !== null, vorher67.error || "durchgelassen");
+    if (STRECKENBREITE_SQL && STRECKENPROFIL_SQL) {
+        await db.exec(readFileSync(STRECKENBREITE_SQL, "utf8"));
+        const ctl67 = await db.exec(readFileSync(STRECKENBREITE_SQL, "utf8")); // zweiter Lauf
+        const rows67 = ctl67[ctl67.length - 1].rows;
+        console.log("Kontrolle 067:\n  " + rows67.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 067: bereit, Gäste ausgeschlossen", rows67.map(r => r.ergebnis).join(",") === "bereit,ja", rows67.map(r => r.ergebnis).join(", "));
+        const P3 = "70000000-0000-0000-0000-000000000671";
+        await db.exec(`insert into auth.users (id) values ('${P3}') on conflict do nothing;
+          insert into public.profiles (id, username) values ('${P3}', 'Breiten Berta') on conflict do nothing;`);
+
+        // ältere App (nur track_profile_add, ohne Breiten) läuft weiter; gemeinsame Breite bleibt leer
+        const alt = await add(U.max);
+        const variante = (await lesen(U.max)).rows[0]?.variante;
+        const leer = await breitenLesen(U.lena, variante);
+        check("067: Profil ohne Breiten (ältere App) – gemeinsame Breite leer, nichts kaputt", alt.error === null && leer.error === null && leer.rows[0]?.h === null,
+            alt.error || leer.error || JSON.stringify(leer.rows[0]));
+        // erlaubt: direkt nach dem Teilen die eigene Breite dazu (Monza-artig: Stelle 100–200 eng, sonst 7 m)
+        const maxB = await breitenSetzen(U.max, halbe((i) => (i >= 100 && i < 200 ? 4 : 7)));
+        await add(U.anna);
+        const annaB = await breitenSetzen(U.anna, halbe((i) => (i >= 100 && i < 200 ? 4.5 : 8)));
+        await add(P3);
+        const bertaB = await breitenSetzen(P3, halbe(() => 25)); // Ausreißer: überall 25 m
+        const g = (await breitenLesen(U.lena, variante)).rows[0]?.h;
+        check("067: Breiten je Stelle geteilt, gemeinsam = Median (Ausreißer verschiebt nichts)",
+            maxB.error === null && annaB.error === null && bertaB.error === null && g?.length === 1001 && Math.abs(g[150] - 4.5) < 0.01 && Math.abs(g[500] - 8) < 0.01,
+            maxB.error || annaB.error || bertaB.error || JSON.stringify({ n: g?.length, eng: g?.[150], sonst: g?.[500] }));
+        check("067: Antwort verrät nicht, wer beigetragen hat", Array.isArray(g) && g.every((v) => typeof v === "number"), typeof g);
+        // verboten
+        const verboten67 = [
+            ["Gäste setzen keine Breiten", null, halbe(() => 6), {}],
+            ["Gesperrte setzen keine Breiten", U.seller, halbe(() => 6), {}],
+            ["zweimal je Teilen", U.max, halbe(() => 9), {}],
+            ["ohne eigenen Beitrag", U.lena, halbe(() => 6), {}],
+            ["1000 statt 1001 Werte", U.max, `array[${Array(1000).fill(6).join(",")}]::real[]`, {}],
+            ["Breite 1 m", U.max, halbe((i) => (i === 7 ? 1 : 6)), {}],
+            ["Breite 30 m", U.max, halbe((i) => (i === 7 ? 30 : 6)), {}],
+            ["Wert NaN", U.max, halbe(() => 6).replace(/^array\[[^,]+,/, "array['NaN',"), {}],
+            ["leer", U.max, "null::real[]", {}],
+            ["andere Strecke", U.max, halbe(() => 6), { strecke: "Nirgendwo" }],
+            ["Länge passt zu keinem eigenen Beitrag", U.max, halbe(() => 6), { laenge: 9000 }],
+        ];
+        for (const [text, wer, h, opt] of verboten67) {
+            const r = await breitenSetzen(wer, h, opt);
+            check(`067 verboten: ${text}`, r.error !== null, r.error || "durchgelassen!");
+        }
+        // nach 10 Minuten nicht mehr (die Grenzen von track_profile_add gelten so auch für Breiten)
+        await add(U.tim);
+        await db.exec(`update public.track_profile_contributions set updated_at = now() - interval '11 minutes' where user_id = '${U.tim}'`);
+        const spaet = await breitenSetzen(U.tim, halbe(() => 6));
+        check("067 verboten: Breiten später als 10 Minuten nach dem Teilen", spaet.error !== null, spaet.error || "durchgelassen!");
+        // neu teilen ersetzt den Beitrag – die alte Breite fällt weg, die neue darf wieder dazu
+        const neuGeteilt = await add(U.max, { runden: 7 });
+        const maxRoh = await one(`select halbe is null as leer from public.track_profile_contributions where user_id = '${U.max}'`);
+        const wieder = await breitenSetzen(U.max, halbe(() => 6.5));
+        check("067: neu teilen leert die eigene Breite, danach wieder setzbar", neuGeteilt.error === null && maxRoh.leer === true && wieder.error === null,
+            neuGeteilt.error || wieder.error || JSON.stringify(maxRoh));
+        const direkt67 = [
+            ["Breiten direkt ändern", U.max, `update public.track_profiles set halbe = null returning strecke`],
+            ["Beitrag direkt ändern", U.max, `update public.track_profile_contributions set halbe = null returning id`],
+            ["Gäste lesen keine Breiten", null, `select public.track_profile_breiten('Kreisring', '${variante}')`],
+            ["Gesperrte lesen keine Breiten", U.seller, `select public.track_profile_breiten('Kreisring', '${variante}')`],
+        ];
+        for (const [text, wer, sql] of direkt67) {
+            const r = await as(wer, () => q(sql));
+            check(`067 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || `${r.rows.length} Zeile(n) durchgelassen!`);
+        }
+        // eigener Beitrag zurückgezogen → gemeinsame Breite neu berechnet (ohne ihn)
+        await as(U.anna, () => q(`select public.track_profile_delete_mine('Kreisring')`));
+        const g2 = (await breitenLesen(U.lena, variante)).rows[0]?.h;
+        check("067: Zurückziehen rechnet die gemeinsame Breite neu", Array.isArray(g2) && Math.abs(g2[500] - (6.5 + 25) / 2) < 0.01, JSON.stringify(g2?.[500]));
+        await db.exec(`delete from public.track_profile_contributions; delete from public.track_profiles; delete from auth.users where id = '${P3}'`);
+    } else {
+        check("067 fehlt im Ordner supabase/migrations", false);
+    }
+}
+
+// --- 066: „online“ nur, wer wirklich da ist (Fund 04.12.: Partner 3–4 Tage durchgehend „online“) ---
+{
+    const id = (n) => `79000000-0000-0000-0000-0000000066${String(n).padStart(2, "0")}`;
+    const P = id(1), F = id(2);
+    await db.exec(`
+      insert into auth.users (id) values ('${P}'), ('${F}') on conflict do nothing;
+      insert into public.profiles (id, username) values ('${P}', 'Partner Paul'), ('${F}', 'Freundin Frieda') on conflict do nothing;
+      insert into public.friendships (user_id, friend_id, status) values ('${P}', '${F}', 'accepted');`);
+    const sicht = async () => (await as(F, async () => q(`select public.last_seen_of('${P}') as r`))).rows[0]?.r;
+    const altern = () => db.exec(`update public.user_presence set last_seen_at = now() - interval '10 minutes' where user_id = '${P}'`);
+    // Vorher-Test: ein alter Tab meldet jede Minute „touch_presence()“ – auch ohne dass jemand da ist → online
+    await as(P, () => q(`select public.touch_presence()`));
+    await altern();
+    await as(P, () => q(`select public.touch_presence()`));
+    check("066 Vorher: Lebenszeichen alter Seiten hält dauerhaft „online“ (Lücke nachgewiesen)", (await sicht())?.online === true, JSON.stringify(await sicht()));
+    if (ONLINE_AKTIV_SQL) {
+        await db.exec(readFileSync(ONLINE_AKTIV_SQL, "utf8"));
+        const ctl66 = await db.exec(readFileSync(ONLINE_AKTIV_SQL, "utf8")); // zweiter Lauf
+        const rows66 = ctl66[ctl66.length - 1].rows;
+        console.log("Kontrolle 066:\n  " + rows66.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 066: bereit, Gäste ausgeschlossen", rows66.map(r => r.ergebnis).join(",") === "bereit,ja", rows66.map(r => r.ergebnis).join(", "));
+        await altern();
+        const altesZeichen = await as(P, () => q(`select public.touch_presence()`));
+        const nachAlt = await sicht();
+        check("066: altes Lebenszeichen (ohne Nutzung) zählt nicht mehr – offline", altesZeichen.error === null && nachAlt?.online === false, altesZeichen.error || JSON.stringify(nachAlt));
+        const ping = await as(P, () => q(`select public.presence_ping()`));
+        check("066: neues Lebenszeichen (bei Nutzung) – online", ping.error === null && (await sicht())?.online === true, ping.error || JSON.stringify(await sicht()));
+        await altern();
+        const spiel = await as(P, () => q(`select public.touch_presence('iRacing', true)`));
+        const zeile = await one(`select current_game from public.user_presence where user_id = '${P}'`);
+        check("066: Spiel setzen (alte und neue Fassung) zählt weiter – online mit Spiel", spiel.error === null && (await sicht())?.online === true && zeile.current_game === "iRacing",
+            spiel.error || JSON.stringify(zeile));
+        const ab = await as(P, () => q(`select public.touch_presence(null, false, true)`));
+        check("066: Abmelden wirkt weiter sofort", ab.error === null && (await sicht())?.online === false, ab.error || JSON.stringify(await sicht()));
+        await as(P, () => q(`select public.touch_presence()`));
+        check("066: nach dem Abmelden holt ein alter Tab niemanden zurück", (await sicht())?.online === false, JSON.stringify(await sicht()));
+        const ping2 = await as(P, () => q(`select public.presence_ping('ACC', true)`));
+        const zeile2 = await one(`select current_game, offline_at from public.user_presence where user_id = '${P}'`);
+        check("066: neues Lebenszeichen mit Spiel – online, Abmelde-Zeitpunkt gelöscht", ping2.error === null && zeile2.current_game === "ACC" && zeile2.offline_at === null,
+            ping2.error || JSON.stringify(zeile2));
+        for (const [text, sql] of [["Gäste melden kein Lebenszeichen", `select public.presence_ping()`], ["Gäste setzen kein Spiel", `select public.touch_presence('x', true)`]]) {
+            const r = await as(null, () => q(sql));
+            check(`066 verboten: ${text}`, r.error !== null, r.error || "durchgelassen!");
+        }
+        const fremd = await as(F, () => q(`select public.presence_ping()`));
+        const pNach = await one(`select current_game from public.user_presence where user_id = '${P}'`);
+        check("066: eigenes Lebenszeichen ändert nur den eigenen Status", fremd.error === null && pNach.current_game === "ACC", fremd.error || JSON.stringify(pNach));
+    } else {
+        check("066 fehlt im Ordner supabase/migrations", false);
     }
 }
 
