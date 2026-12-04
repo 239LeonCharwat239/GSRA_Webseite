@@ -1584,6 +1584,148 @@ test("3D mit WebGL: Strecke aus dem Profil, echte Fahrlinie, Pedal-Farben, Autom
   assert.equal(zeitText(0.01).art, "");
 });
 
+test("3D: jedes Auto auf eigener Linie, Cockpit-Werte, Innenraum und Lenkrad (Wunsch 04.12.)", async () => {
+  const { streckeAusProfil, ideallinie, ersatzlinie } = await import("../src/szene3d.ts");
+  const { innenraumFuer, lenkradFuer, LENKRAD, COCKPIT } = await import("../src/automodelle.ts");
+  const { wertBei, gangBei, bereichFuer } = await import("../src/spur-leiste.ts");
+  const { L, datei } = ovalIbt(3);
+  const d = ibtLesen(datei);
+  const p = profilBauen("GSRA Testoval", d.runden.filter((r) => r.geo).map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig })), d.laengeM, null)!;
+  const s = streckeAusProfil(p);
+  // geschätzte Ideallinie: im Bogen innen (rechts, Kurven im Uhrzeigersinn), nie über den Rand, nur endliche Werte
+  const o = ideallinie(s);
+  const rand = Math.max(0.4, s.breite / 2 - 1.4);
+  assert.equal(o.length, s.n + 1);
+  assert.ok(o.every((v) => Number.isFinite(v) && Math.abs(v) <= rand + 1e-9), "innerhalb der Strecke");
+  const scheitel = o[Math.round(((400 + 50 * Math.PI) / L) * s.n)];
+  assert.ok(scheitel > rand * 0.5, `Scheitel innen (${scheitel.toFixed(2)} m, Rand ${rand.toFixed(2)})`);
+  // zwei Autos ohne GPS-Linie: Referenz links, du rechts – 1,5 m auseinander, nie dieselbe Linie; gemerkt je Strecke
+  const pr = ersatzlinie(s, -0.75), px = ersatzlinie(s, 0.75);
+  assert.equal(ersatzlinie(s, 0.75), px, "gemerkt");
+  for (const i of [0, 777, 2500, s.n]) assert.ok(Math.abs(Math.hypot(px.x[i] - pr.x[i], px.y[i] - pr.y[i]) - 1.5) < 1e-6, `Abstand bei ${i}`);
+  // Cockpit: Werte zwischen zwei Rasterpunkten; der Gang wird nicht gemittelt (0 = Schalten → Gang davor)
+  assert.equal(wertBei([0, 10, 20], 1.5), 15);
+  assert.equal(wertBei([0, 10, 20], -1), 0);
+  assert.equal(wertBei([0, 10, 20], 9), 20);
+  const gaenge = [3, 3, 0, 0, 4, 4];
+  assert.equal(gangBei(gaenge, 2.4), 3, "beim Schalten: der Gang davor statt „1“");
+  assert.equal(gangBei(gaenge, 3.6), 4);
+  assert.equal(gangBei(gaenge, 0.6), 3);
+  assert.equal(gangBei([0, 0, 2], 0), 0, "Leerlauf am Anfang bleibt 0");
+  // Diagramme: feste Grenzen bei Gas/Bremse, Nulllinie mittig bei der Lenkung, sonst etwas Luft; NaN zählt nicht
+  const zeile = { titel: "", einheit: "", werte: () => [], gewicht: 1 };
+  assert.deepEqual(bereichFuer({ ...zeile, faktor: 100, min: 0, max: 100 }, [0.2], [0.9]), { min: 0, max: 100 });
+  const lenk = bereichFuer({ ...zeile, faktor: 1, nulllinie: true }, [-0.5, NaN], [2]);
+  assert.ok(Math.abs(lenk.min + 2.1) < 1e-9 && Math.abs(lenk.max - 2.1) < 1e-9);
+  assert.deepEqual(bereichFuer({ ...zeile, faktor: 1 }, [10], [20]), { min: 9, max: 21 });
+  // Innenraum und Lenkrad: endliche Werte, Lenkrad unter Augenhöhe und vor dem Fahrer
+  for (const t of ["gt", "formel", "prototyp"] as const) {
+    for (const m of [innenraumFuer(t), lenkradFuer(t)]) {
+      assert.ok(m.ecken > 30 && m.ecken % 3 === 0 && m.daten.length === m.ecken * 10, t);
+      assert.ok(m.daten.every(Number.isFinite), `${t}: nur endliche Zahlen`);
+    }
+    assert.ok(LENKRAD[t].z < COCKPIT[t].z && LENKRAD[t].y > COCKPIT[t].y && LENKRAD[t].r > 0.1 && LENKRAD[t].r < 0.2, t);
+    assert.equal(innenraumFuer(t), innenraumFuer(t), "gemerkt");
+  }
+});
+
+test("Kurven-Tipps und Konto-Menü: Kennzahlen in Worten, Seite rückt unter offene Menüs (Wunsch 04.12.)", async () => {
+  const { kennzahlen } = await import("../src/tipps-spalte.ts");
+  const { freieFlaeche } = await import("../src/webbereich.ts");
+  type B = Parameters<typeof kennzahlen>[0];
+  assert.deepEqual(kennzahlen({ bremsDiffM: 5.4, scheitelDiffKmh: -3.2, gasDiffM: -4 } as unknown as B), [
+    { text: "Bremsen 5 m früher", schlecht: true }, { text: "Scheitel 3 km/h langsamer", schlecht: true }, { text: "Vollgas 4 m früher", schlecht: false }]);
+  assert.deepEqual(kennzahlen({ bremsDiffM: 2, scheitelDiffKmh: 0.5, gasDiffM: null } as unknown as B), [], "nur Spürbares");
+  const flaeche = { left: 0, top: 50, right: 1000, bottom: 800 };
+  assert.deepEqual(freieFlaeche(flaeche, []), { x: 0, y: 50, breite: 1000, hoehe: 750 });
+  assert.deepEqual(freieFlaeche(flaeche, [{ left: 800, right: 1000, bottom: 400 }]), { x: 0, y: 410, breite: 1000, hoehe: 390 }, "Konto-Menü offen: Seite darunter");
+  assert.equal(freieFlaeche(flaeche, [{ left: 1100, right: 1300, bottom: 400 }]).y, 50, "Menü neben der Fläche: nichts rücken");
+  assert.equal(freieFlaeche(flaeche, [{ left: 0, right: 300, bottom: 790 }]).y, 680, "ein Rest der Seite bleibt sichtbar");
+});
+
+test(".ibt automatisch übernehmen: nur fertige Dateien, beim ersten Mal die neuesten, danach jede neue einmal (Wunsch 04.12.)", async () => {
+  const { auswaehlen, dateiSchluessel, ERSTE_MENGE, RUHE_MS } = await import("../src/ibt-auto.ts");
+  const { nameZerlegen } = await import("../src/ibt-ansicht.ts");
+  const TAG = 86_400_000, jetzt = 400 * TAG;
+  const datei = (name: string, vorMs: number, groesse = 5e6) => ({ name, groesse, geaendert: jetzt - vorMs });
+  const liste = [
+    datei("schreibt-noch.ibt", 10_000), datei("leer.ibt", TAG, 0), datei("alt.ibt", 40 * TAG),
+    ...Array.from({ length: 12 }, (_, k) => datei(`d${k + 1}.ibt`, (k + 1) * TAG)),
+  ];
+  const erst = auswaehlen(liste, null, jetzt);
+  assert.equal(erst.neu.length, ERSTE_MENGE);
+  assert.deepEqual(erst.neu.map((d) => d.name), ["d10.ibt", "d9.ibt", "d8.ibt", "d7.ibt", "d6.ibt", "d5.ibt", "d4.ibt", "d3.ibt", "d2.ibt", "d1.ibt"], "älteste zuerst, die neueste zuletzt");
+  assert.deepEqual(erst.merken.sort(), ["alt.ibt|5000000", "d11.ibt|5000000", "d12.ibt|5000000"], "ältere nur merken");
+  assert.ok(!erst.neu.some((d) => d.name === "schreibt-noch.ibt" || d.name === "leer.ibt"), "nichts Halbfertiges");
+  // danach: nur Ungesehenes, und erst nach einer Minute Ruhe
+  const gesehen = new Set([...erst.neu.map(dateiSchluessel), ...erst.merken]);
+  const spaeter = jetzt + 2 * RUHE_MS;
+  const neu = auswaehlen([...liste, { name: "neu.ibt", groesse: 7e6, geaendert: spaeter - RUHE_MS - 1 }], gesehen, spaeter);
+  assert.deepEqual(neu.neu.map((d) => d.name), ["schreibt-noch.ibt", "neu.ibt"]);
+  assert.equal(auswaehlen([{ name: "x.ibt", groesse: 1, geaendert: spaeter - 1000 }], gesehen, spaeter).neu.length, 0);
+  // gleiche Datei, weiter geschrieben (andere Größe) = neu
+  assert.notEqual(dateiSchluessel({ name: "a.ibt", groesse: 1 }), dateiSchluessel({ name: "a.ibt", groesse: 2 }));
+  assert.deepEqual(nameZerlegen("ferrari296gt3_monza full 2026-12-02 19-41-12.ibt"), { auto: "ferrari296gt3", strecke: "monza full", wann: "2026-12-02 19:41" });
+  assert.equal(nameZerlegen("kaputt.ibt"), null);
+  assert.equal(nameZerlegen("<img src=x onerror=alert(1)>.ibt"), null);
+});
+
+test("Gemeinsame Streckenprofile: Antwort prüfen, Umrechnung wie der Server, eigene Randsteine dazu (Wunsch 04.12.)", async () => {
+  const { profilAusAntwort, flaechenPruefen, umrechnerFuer, linieUmrechnen, zusammenfuehren } = await import("../src/strecken-gemeinsam.ts");
+  const { projizieren } = await import("../src/profil.ts");
+  const reihe = (f: (i: number) => number) => Array.from({ length: RASTER + 1 }, (_, i) => f(i));
+  const antwort = {
+    strecke: "Monza", variante: "5793", ursprung_lat: 45.62, ursprung_lon: 9.28, laenge_m: 5793, breite: 12, runden: 30, beitraege: 3,
+    eigener_beitrag: true, stand: "2026-12-04",
+    x: reihe((i) => 900 * Math.sin((2 * Math.PI * i) / RASTER)), y: reihe((i) => 900 * Math.cos((2 * Math.PI * i) / RASTER)), z: reihe(() => 180),
+    flaechen: [{ art: "randstein", von: 0.1, bis: 0.12, seite: 1 }, { art: "baum", von: 0.2, bis: 0.21, seite: 1 }, { art: "randstein", von: 0.3, bis: 0.31, seite: 2 },
+      { art: "neben", von: 0.5, bis: 1.2, seite: -1 }, { art: "neben", von: 0.6, bis: 0.55, seite: -1 }, "x", null, { art: "<script>", von: 0, bis: 0, seite: 1 }],
+  };
+  const p = profilAusAntwort(antwort)!;
+  assert.ok(p && p.x instanceof Float32Array && p.x.length === RASTER + 1);
+  assert.deepEqual([p.strecke, p.variante, p.beitraege, p.runden, p.eigenerBeitrag, p.breite, p.laengeM], ["Monza", "5793", 3, 30, true, 12, 5793]);
+  assert.deepEqual(p.ursprung, { lat: 45.62, lon: 9.28 });
+  assert.deepEqual(p.flaechen, [{ art: "randstein", von: 0.1, bis: 0.12, seite: 1 }], "nur bekannte, gültige Randsteine");
+  // alles, was nicht passt: lieber kein Profil als ein kaputtes
+  const kaputt: Array<Record<string, unknown>> = [
+    { x: antwort.x.slice(1) }, { y: [...antwort.y.slice(1), "abc"] }, { z: reihe(() => 1e6) }, { x: reihe(() => NaN) }, { ursprung_lat: 91 },
+    { ursprung_lon: "x" }, { laenge_m: 100 }, { breite: 40 }, { strecke: "" }, { strecke: 7 },
+  ];
+  for (const k of kaputt) assert.equal(profilAusAntwort({ ...antwort, ...k }), null, JSON.stringify(k).slice(0, 60));
+  assert.equal(profilAusAntwort(null), null);
+  assert.equal(profilAusAntwort({ ...antwort, strecke: "x".repeat(500) })!.strecke.length, 120);
+  assert.equal(profilAusAntwort({ ...antwort, runden: -5, beitraege: "viel", eigener_beitrag: "true" })!.runden, 0);
+  assert.equal(profilAusAntwort({ ...antwort, eigener_beitrag: "true" })!.eigenerBeitrag, false, "nur echtes true");
+  assert.deepEqual(flaechenPruefen("x"), []);
+  assert.equal(flaechenPruefen(Array.from({ length: 900 }, () => ({ art: "randstein", von: 0.1, bis: 0.2, seite: 1 }))).length, 400);
+  // Umrechnung zwischen zwei Ursprüngen = dieselbe Projektion mit dem anderen Ursprung (so rechnet auch der Server)
+  const geo = { lat: Float64Array.from([45.61, 45.62, 45.635, 45.6]), lon: Float64Array.from([9.27, 9.29, 9.3, 9.26]), alt: Float64Array.from([170, 175, 180, 185]) };
+  const A = { lat: 45.618, lon: 9.281 }, B = { lat: 45.63, lon: 9.3 };
+  const pa = projizieren(geo as never, A), pb = projizieren(geo as never, B);
+  const ab = umrechnerFuer(A, B), ba = umrechnerFuer(B, A);
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = ab(pa.x[i], pa.y[i]);
+    assert.ok(Math.abs(x - pb.x[i]) < 1e-6 && Math.abs(y - pb.y[i]) < 1e-6, `Punkt ${i}: ${x - pb.x[i]} ${y - pb.y[i]}`);
+    const [x2, y2] = ba(x, y);
+    assert.ok(Math.abs(x2 - pa.x[i]) < 1e-6 && Math.abs(y2 - pa.y[i]) < 1e-6, "hin und zurück");
+  }
+  // Server-Formel aus 065: x' = x·cos(lat0)/cos(lat1) + (lon1 − lon0)·k·cos(lat0), y' = y + (lat1 − lat0)·k
+  const k = (Math.PI / 180) * 6378137, c0 = Math.cos((B.lat * Math.PI) / 180), c1 = Math.cos((A.lat * Math.PI) / 180);
+  assert.ok(Math.abs(ab(100, 50)[0] - (100 * c0 / c1 + (A.lon - B.lon) * k * c0)) < 1e-9 && Math.abs(ab(100, 50)[1] - (50 + (A.lat - B.lat) * k)) < 1e-9);
+  // eigene Fahrlinie ins gemeinsame Maß: x/y umgerechnet, Höhe bleibt; gleicher Ursprung = unverändert
+  const l = Float32Array.from([pa.x[1], pa.y[1], 175, pa.x[2], pa.y[2], 180]);
+  const lu = linieUmrechnen(l, A, B);
+  assert.ok(Math.abs(lu[0] - pb.x[1]) < 0.01 && Math.abs(lu[4] - pb.y[2]) < 0.01 && lu[5] === 180);
+  assert.equal(linieUmrechnen(l, A, { ...A }), l);
+  // Anzeige: gemeinsame Geometrie, Randsteine aus beidem (überlappende zusammengelegt)
+  const lokal = { ...p, ursprung: A, flaechen: [{ art: "randstein" as const, von: 0.11, bis: 0.13, seite: 1 as const }, { art: "randstein" as const, von: 0.5, bis: 0.52, seite: -1 as const }] };
+  const z = zusammenfuehren(p, lokal);
+  assert.equal(z.x, p.x);
+  assert.deepEqual(z.ursprung, p.ursprung);
+  assert.deepEqual(z.flaechen, [{ art: "randstein", von: 0.1, bis: 0.13, seite: 1 }, { art: "randstein", von: 0.5, bis: 0.52, seite: -1 }]);
+  assert.equal(zusammenfuehren(p, null), p);
+});
+
 test("3D-Mitfahren: Streckenband, Kamera hinter dem Auto, Perspektive und Randstein-Seite (Wunsch 02.12.)", async () => {
   const { bandBauen, kameraBei, lageBei, laengeM, projizieren, randsteinSeite, KAMERA_HINTEN_M } = await import("../src/ansicht3d.ts");
   // Kreis im Uhrzeigersinn (lauter Rechtskurve): Start im Norden, Fahrt nach Osten

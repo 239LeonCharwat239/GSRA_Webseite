@@ -1,7 +1,7 @@
 // .ibt-Datei in die App übernehmen (Wunsch 04.12.): Streckenprofil bauen bzw. ergänzen, Fahrlinien an vorhandene Runden
 // hängen (dieselbe Runde kam schon live) und neue Runden ins Rundenarchiv legen – dort gilt dieselbe Regel wie immer
 // (je Auto die 5 schnellsten gültigen und die 20 letzten).
-import { ibtLesen, type IbtRunde } from "./ibt.ts";
+import { ibtLesen, type IbtDatei, type IbtRunde } from "./ibt.ts";
 import { linieFuer, profilBauen } from "./profil.ts";
 import { ablegen, linieAnhaengen, profilLaden, profilSpeichern, rundenDerStrecke } from "./rundenarchiv.ts";
 import type { Runde } from "./runden.ts";
@@ -24,6 +24,41 @@ export function auswaehlen(runden: IbtRunde[]): IbtRunde[] {
   return runden.filter((r) => beste.includes(r) || letzte.includes(r));
 }
 
+/** Datei lesen – im Hintergrund (Web Worker), damit die Oberfläche flüssig bleibt; ohne Worker (Tests, alte Umgebung)
+ *  direkt. Bei einem Fehler im Worker selbst (nicht in der Datei) ebenfalls direkt. */
+export function ibtLesenImHintergrund(daten: ArrayBuffer | Uint8Array): Promise<IbtDatei> {
+  if (typeof Worker === "undefined") return Promise.resolve(ibtLesen(daten));
+  const puffer = daten instanceof Uint8Array ? daten.slice().buffer : daten;
+  // große Dateien (lange Sitzungen, Hunderte MB) nicht doppelt im Speicher halten: übergeben statt kopieren
+  const uebergeben = puffer.byteLength > 64 * 1024 * 1024;
+  return new Promise((ok, fehler) => {
+    let w: Worker;
+    try {
+      w = new Worker(new URL("./ibt-worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      ok(ibtLesen(puffer));
+      return;
+    }
+    w.onmessage = (e: MessageEvent<{ ok: boolean; datei?: IbtDatei; fehler?: string }>) => {
+      w.terminate();
+      if (e.data.ok && e.data.datei) ok(e.data.datei);
+      else fehler(new Error(e.data.fehler ?? "Die Datei ließ sich nicht lesen."));
+    };
+    w.onerror = (e) => {
+      e.preventDefault();
+      w.terminate();
+      if (uebergeben) return fehler(new Error("Die Datei ließ sich im Hintergrund nicht lesen – bitte noch einmal versuchen."));
+      try {
+        ok(ibtLesen(puffer));
+      } catch (err) {
+        fehler(err);
+      }
+    };
+    // kleine Dateien kopieren (Notfall: direkt lesen, falls der Worker nicht startet), große übergeben
+    w.postMessage({ daten: puffer }, uebergeben ? [puffer] : []);
+  });
+}
+
 export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (text: string) => void = () => {}): Promise<ImportErgebnis> {
   // nach jeder Meldung kurz abgeben, damit die Oberfläche den Stand zeigt, bevor das Rechnen weitergeht
   const melden = async (text: string) => {
@@ -31,7 +66,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
     await new Promise((r) => setTimeout(r, 0));
   };
   await melden("Datei wird gelesen …");
-  const d = ibtLesen(daten);
+  const d = await ibtLesenImHintergrund(daten);
   if (!d.strecke) throw new Error("In der Datei steht keine Strecke – ist es eine Telemetrie-Datei von iRacing?");
   if (!d.runden.length) throw new Error("In der Datei ist keine vollständige Runde (Aufzeichnung zu kurz oder nur Box).");
   const strecke = d.strecke.slice(0, 120);

@@ -304,18 +304,23 @@
       </div>
       <!-- Telemetrie-Datei (.ibt) übernehmen (Wunsch 04.12.): echte Höhen, Randsteine und Fahrlinie für die 3D-Ansicht -->
       <dialog id="ibtDialog" class="dialog ibt-dialog" aria-labelledby="ibtTitel">
-        <h2 id="ibtTitel">Telemetrie-Datei übernehmen</h2>
+        <h2 id="ibtTitel">Telemetrie-Dateien</h2>
         <p>Mit eingeschalteter Aufzeichnung (im Auto <kbd>Alt</kbd>+<kbd>L</kbd>) schreibt iRacing je Sitzung eine .ibt-Datei nach „Dokumente\iRacing\telemetry“. Daraus holt die App Höhenmeter, Randsteine und deine echte Fahrlinie für die 3D-Ansicht und legt die Runden ins Archiv. Die Datei bleibt auf deinem PC.</p>
+        <label class="ibt-auto"><input type="checkbox" id="ibtAuto" checked> <span><strong>Neue Dateien automatisch übernehmen</strong><small>sobald iRacing sie fertig geschrieben hat – nie während du fährst</small></span></label>
+        <label class="ibt-auto"><input type="checkbox" id="ibtTeilen" checked> <span><strong>Streckenprofil mit allen teilen</strong><small>nur Strecke, Höhenmeter und Randsteine (angemeldet) – nie Fahrlinie, Zeiten oder Name. So entsteht für jede Strecke ein gemeinsames Profil.</small></span></label>
         <ul class="ibt-liste" id="ibtListe"></ul>
+        <div class="ibt-ablage" id="ibtAblage">
+          <span>Datei hierher ziehen – oder</span>
+          <label class="knopf leise datei" id="ibtDateiKnopf">Datei wählen … <input type="file" id="ibtDatei" accept=".ibt"></label>
+        </div>
         <p class="ibt-stand" id="ibtStand" aria-live="polite"></p>
         <div class="dialog-knoepfe">
-          <label class="knopf leise datei" id="ibtDateiKnopf">Andere Datei wählen … <input type="file" id="ibtDatei" accept=".ibt"></label>
           <button type="button" class="knopf" id="ibtZu">Schließen</button>
         </div>
       </dialog>
       <div class="leiste">
         <label>Referenz <select id="vRef"></select></label>
-        <label>Vergleich <select id="vX"></select></label>
+        <label>Deine Runde <select id="vX"></select></label>
         <button type="button" class="knopf" id="vKi" title="Dein Renningenieur erklärt den Vergleich im Chat – danach kannst du nachfragen">Renningenieur erklärt</button>
         <div class="umschalter" role="tablist" aria-label="Ansicht">
           <button type="button" role="tab" data-ebene="kurz" aria-selected="true">Kurz gesagt</button>
@@ -323,10 +328,10 @@
         </div>
       </div>
       <p class="leer" id="vLeer">Für einen Vergleich brauchst du zwei Runden: aus dieser Sitzung oder gespeicherte von einer Strecke oben. Fahr los – oder starte die Demo.</p>
-      <!-- Auf einen Blick: Referenz, Vergleich, Unterschied -->
+      <!-- Auf einen Blick: Referenz, deine Runde, Unterschied (Wunsch 04.12.: „Referenz“ und „Du“ statt zweier Synonyme) -->
       <div class="werte-reihe vergleich-werte" id="vWerte" hidden>
         <div class="wert"><span class="titel">Referenz</span><strong id="vRefZeit">–</strong><small id="vRefInfo">&nbsp;</small></div>
-        <div class="wert"><span class="titel">Vergleich</span><strong id="vXZeit">–</strong><small id="vXInfo">&nbsp;</small></div>
+        <div class="wert"><span class="titel">Deine Runde</span><strong id="vXZeit">–</strong><small id="vXInfo">&nbsp;</small></div>
         <div class="wert wert-gross"><span class="titel">Unterschied</span><strong id="vUnterschied">–</strong><small id="vUnterschiedInfo">&nbsp;</small></div>
       </div>
       <div class="vergleich-raster" id="vRaster" hidden>
@@ -339,7 +344,7 @@
           </div>
           <div id="vGenau" hidden>
             <div class="leiste klein">
-              <span class="legende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Vergleich</span>
+              <span class="legende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Du</span>
               <span id="vBereich" class="bereich">Ganze Runde</span>
               <button type="button" id="vGanz" class="knopf leise" hidden>Ganze Runde zeigen</button>
               <span class="tipp">Ziehen = hineinzoomen · Doppelklick = ganze Runde</span>
@@ -348,43 +353,55 @@
           </div>
         </div>
         <aside class="karte strecke-karte klebt" id="vKartenKasten">
-          <!-- groß + 3D: links, was in der Kurve, in der man gerade ist, besser ginge (Wunsch 04.12.) -->
+          <!-- groß + 3D: links die Kurve, in der man gerade ist, und was dort besser ginge (Wunsch 04.12.) -->
           <div class="tipps-spalte" id="vTipps" aria-live="polite"></div>
-          <h2>Strecke <small><span class="punkt rot"></span>Zeit verloren <span class="punkt gruen"></span>gewonnen</small></h2>
-          <!-- Ansicht: von oben (Karte) oder Mitfahren hinter dem Auto (3D, Wunsch 02.12.) -->
-          <div class="ansicht-wahl" role="group" aria-label="Ansicht">
-            <button type="button" class="knopf leise" data-ansicht="oben" aria-pressed="true">Von oben</button>
-            <button type="button" class="knopf leise" data-ansicht="3d" aria-pressed="false">Mitfahren (3D)</button>
-            <button type="button" class="knopf leise" id="vGross" aria-pressed="false" title="Ansicht groß (Esc = zurück)">⛶ Groß</button>
+          <!-- Kopf: Karte oder 3D, Groß (Wunsch 04.12.: modern, übersichtlich – alles ohne Scrollen) -->
+          <div class="karten-kopf">
+            <h2>Strecke <small id="vKarteLegende"><span class="punkt rot"></span>verloren <span class="punkt gruen"></span>gewonnen</small></h2>
+            <div class="segment" role="group" aria-label="Ansicht">
+              <button type="button" data-ansicht="oben" aria-pressed="true" title="Streckenkarte von oben">Karte</button>
+              <button type="button" data-ansicht="3d" aria-pressed="false" title="Mitfahren in 3D">3D</button>
+            </div>
+            <button type="button" class="symbol-knopf" id="vGross" aria-pressed="false" title="Groß – ganzer Bildschirm (Esc = zurück)" aria-label="Groß"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="gross-an" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="gross-aus" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
           </div>
-          <canvas id="vStrecke" class="strecke" title="Kurvennummer anklicken: Zoom auf die Kurve und abspielen"></canvas>
-          <canvas id="vStrecke3d" class="strecke-3d" hidden aria-label="Mitfahren hinter dem Auto"></canvas>
-          <!-- Runden zusammen abspielen (Wunsch 02.12.) -->
-          <div class="abspielen" id="vAbspielen">
-            <div class="abspielen-knoepfe">
-              <button type="button" class="knopf leise" id="vZurueck" title="5 Sekunden zurück">−5 s</button>
-              <button type="button" class="knopf" id="vAbspielKnopf">▶ Zusammen fahren</button>
-              <button type="button" class="knopf leise" id="vVor" title="5 Sekunden vor">+5 s</button>
-              <label class="feld-klein" title="Abspieltempo">Tempo <select id="vTempo"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+          <div class="buehne" id="vBuehne">
+            <canvas id="vStrecke" class="strecke" title="Kurvennummer anklicken: Zoom auf die Kurve und abspielen"></canvas>
+            <canvas id="vStrecke3d" class="strecke-3d" hidden aria-label="Mitfahren in 3D"></canvas>
+            <!-- 3D-Bedienung im Bild: Kamera als drei Symbole, der Rest in einem kleinen Menü -->
+            <div class="drei-leiste" id="v3dLeiste" hidden>
+              <div class="segment dunkel" role="group" aria-label="Kamera">
+                <button type="button" data-kamera="verfolger" title="Verfolger – hinter dem Auto" aria-label="Verfolger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 15l1.4-4.2A2 2 0 0 1 9.8 9.5h4.4a2 2 0 0 1 1.9 1.3L17.5 15M4.5 15h15v3.5h-15zM7 18.5V20M17 18.5V20M8 3.5l4 3 4-3"/></svg></button>
+                <button type="button" data-kamera="cockpit" title="Cockpit – mit Lenkrad" aria-label="Cockpit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M3.5 12h6.3M14.2 12h6.3M12 14.2v6.3"/></svg></button>
+                <button type="button" data-kamera="oben" title="Von oben – dreht mit dem Auto" aria-label="Von oben"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3.5" width="8" height="17" rx="3"/><path d="M9.5 8.5h5M9.5 15.5h5"/></svg></button>
+              </div>
+              <button type="button" class="symbol-knopf dunkel" id="v3dMehr" aria-expanded="false" aria-controls="v3dMenue" title="Ansicht einstellen" aria-label="Ansicht einstellen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
+              <div class="drei-menue" id="v3dMenue" hidden>
+                <div class="menue-zeile" data-wahl="folgen"><span>Kamera bei</span><div class="segment"><button type="button" data-wert="x">Du</button><button type="button" data-wert="ref">Referenz</button></div></div>
+                <div class="menue-zeile" data-wahl="bild"><span>Bild</span><div class="segment"><button type="button" data-wert="einzeln">Ein Bild</button><button type="button" data-wert="geteilt">Geteilt</button></div></div>
+                <div class="menue-zeile" data-wahl="abgleich"><span>Autos</span><div class="segment"><button type="button" data-wert="zeit">Echter Abstand</button><button type="button" data-wert="strecke">Nebeneinander</button></div></div>
+                <p class="menue-hilfe" id="v3dHilfe"></p>
+                <div class="menue-zeile" data-wahl="linie"><span>Linien</span><div class="segment"><button type="button" data-wert="renn">Fahrlinie</button><button type="button" data-wert="pedale">Gas &amp; Bremse</button><button type="button" data-wert="keine">Aus</button></div></div>
+              </div>
             </div>
-            <div class="abspielen-wahl">
-              <label>Kurve <select id="vKurveWahl"><option value="">ganze Runde</option></select></label>
-              <label id="vFolgenFeld" hidden>Kamera bei <select id="vFolgen"><option value="x">Vergleich (gelb)</option><option value="ref">Referenz (blau)</option></select></label>
-            </div>
-            <!-- 3D-Einstellungen (Wunsch 04.12.): Kamera, Bild, Abgleich, Linie – gemerkt auf diesem PC -->
-            <div class="abspielen-wahl drei-wahl" id="v3dWahl" hidden>
-              <label title="Verfolger: hinter dem Auto · Cockpit: aus Fahrersicht · Von oben: dreht mit dem Auto">Kamera <select id="v3dKamera"><option value="verfolger">Verfolger</option><option value="cockpit">Cockpit</option><option value="oben">Von oben</option></select></label>
-              <label title="Einzeln: beide Autos in einem Bild, die Referenz durchscheinend · Geteilt: je Auto ein eigenes Bild">Bild <select id="v3dBild"><option value="einzeln">Einzeln</option><option value="geteilt">Geteilt</option></select></label>
-              <label title="Zeit: beide Autos im selben Moment (man sieht den Abstand) · Strecke: beide an derselben Stelle (man vergleicht Linie und Pedale)">Abgleich <select id="v3dAbgleich"><option value="zeit">Zeit</option><option value="strecke">Strecke</option></select></label>
-              <label title="Linie auf der Strecke: Rennlinie oder Gas (grün) und Bremse (rot)">Linie <select id="v3dLinie"><option value="pedale">Gas &amp; Bremse</option><option value="renn">Rennlinie</option><option value="keine">keine</option></select></label>
-            </div>
-            <input type="range" id="vZeit" min="0" max="1000" step="1" value="0" aria-label="Stelle in der Runde">
-            <div class="abspielen-stand">
-              <span id="vStand">Kurvennummer anklicken: Zoom auf die Kurve</span>
-              <button type="button" class="knopf leise" id="vGanzeStrecke" hidden>Ganze Strecke</button>
-            </div>
-            <p class="legende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Vergleich <span class="randstein-muster"></span>Randstein <span class="punkt orange"></span>neben der Strecke</p>
           </div>
+          <!-- Runden zusammen abspielen (Wunsch 02.12.): eine Leiste mit Kurven auf der Zeitleiste -->
+          <div class="spiel-leiste" id="vAbspielen">
+            <button type="button" class="symbol-knopf" id="vZurueck" title="5 Sekunden zurück" aria-label="5 Sekunden zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 7l-5 5 5 5M18 7l-5 5 5 5"/></svg></button>
+            <button type="button" class="spiel-knopf" id="vAbspielKnopf" aria-label="Zusammen fahren" title="Zusammen fahren"><svg class="spielen" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><svg class="pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+            <button type="button" class="symbol-knopf" id="vVor" title="5 Sekunden vor" aria-label="5 Sekunden vor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 7l5 5-5 5M6 7l5 5-5 5"/></svg></button>
+            <div class="zeitleiste">
+              <div class="kurven-marken" id="vKurvenMarken"></div>
+              <input type="range" id="vZeit" min="0" max="1000" step="1" value="0" aria-label="Stelle in der Runde">
+            </div>
+            <button type="button" class="tempo-knopf" id="vTempo" title="Abspieltempo (klicken zum Wechseln)">1×</button>
+          </div>
+          <div class="spiel-stand">
+            <span id="vStand">Kurvennummer anklicken: Zoom auf die Kurve</span>
+            <button type="button" class="knopf leise" id="vGanzeStrecke" hidden>Ganze Strecke</button>
+          </div>
+          <!-- groß: Tempo, Gas, Bremse, Lenkung – ziehen, und das Auto fährt mit -->
+          <div class="spur-leiste" id="vSpurLeiste" hidden><canvas id="vSpurBild" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-label="Tempo, Gas, Bremse und Lenkung – ziehen, um die Stelle zu wählen"></canvas></div>
+          <p class="legende" id="vLegende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Du <span class="randstein-muster"></span>Randstein <span class="punkt orange"></span>neben der Strecke</p>
           <p class="hinweis" id="vStreckeHinweis"></p>
         </aside>
       </div>

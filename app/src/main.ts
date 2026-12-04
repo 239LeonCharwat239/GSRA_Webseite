@@ -41,7 +41,7 @@ import { karteBauen, karteZeichnen, verlustJeAbschnitt, type Karte, type KartenP
 import { Rennbeobachter, berichtErstellen, rundenzeitText, stelleText } from "./rennbericht.ts";
 import { startbildZeigen } from "./startbild.ts";
 import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
-import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
+import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webMenueAnmelden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
 import { sprechtasteEinrichten } from "./sprechtaste.ts";
 import { angemeldeteId, messengerHinweis, webseitenSchluessel } from "./konto.ts";
 import { Praesenz } from "./praesenz.ts";
@@ -50,9 +50,12 @@ import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten } from "./kopf
 import { aktualisierungEinrichten } from "./aktualisierung.ts";
 import { eigeneStimmeEinrichten } from "./eigene-stimme.ts";
 import { ablegen, alleRunden, alsRunde, profilLaden, rundenDerStrecke, streckeLoeschen, streckenKarten, type ArchivRunde, type StreckenKarte } from "./rundenarchiv.ts";
-import type { Streckenprofil } from "./profil.ts";
+import type { Streckenprofil, Ursprung } from "./profil.ts";
+import { gemeinsamLaden, gemeinsamTeilen, gemeinsamZurueckziehen, linieUmrechnen, teilenAn, teilenSetzen, zusammenfuehren, type GemeinsamesProfil } from "./strecken-gemeinsam.ts";
 import { ibtDialogEinrichten, ergebnisText } from "./ibt-ansicht.ts";
-import { pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, type Auto3d, type Kamera3d, type Pfad, type Strecke3d } from "./szene3d.ts";
+import { IbtAuto, type TelemetrieDatei } from "./ibt-auto.ts";
+import { ersatzlinie, pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, type Auto3d, type Kamera3d, type Pfad, type Strecke3d } from "./szene3d.ts";
+import { gangBei, SpurLeiste, wertBei } from "./spur-leiste.ts";
 import { autoTyp, type AutoTyp } from "./automodelle.ts";
 import { TippSpalte } from "./tipps-spalte.ts";
 
@@ -1999,6 +2002,62 @@ const datumKurz = (iso: string) => new Date(iso).toLocaleString("de-DE", { day: 
 
 // Gespeicherte Runden der gewählten Strecke (Rundenarchiv) – zusätzlich zu den Runden dieser Sitzung
 const archiv = { strecke: null as string | null, runden: [] as Runde[], info: new Map<Runde, ArchivRunde>(), profil: null as Streckenprofil | null };
+
+// Gemeinsames Streckenprofil (065, Wunsch 04.12.): einmal je Strecke laden (angemeldet), danach neu zeichnen. Angezeigt
+// wird das gemeinsame (Mitte, Höhen, Breite aus allen Beiträgen) mit den eigenen Randsteinen; eigene Fahrlinien werden
+// ins Maß des gemeinsamen Profils umgerechnet.
+const gemeinsam = { schluessel: null as string | null, laenge: 0, p: null as GemeinsamesProfil | null };
+/** gemeinsames Profil passend zu Strecke und Länge (gleicher Name, andere Variante: Länge weicht um mehr als 3 % ab) */
+function gemeinsamFuer(strecke: string | null, laengeM: number | null): GemeinsamesProfil | null {
+  const p = gemeinsam.p;
+  if (!p || !strecke || p.strecke !== strecke) return null;
+  return !laengeM || Math.abs(p.laengeM - laengeM) <= p.laengeM * 0.05 ? p : null;
+}
+async function gemeinsamHolen(strecke: string, laengeM: number | null, neu = false) {
+  if (!angemeldet() || !strecke) return;
+  const laenge = laengeM && laengeM > 300 ? laengeM : 0;
+  const gleich = gemeinsam.schluessel === strecke && (!laenge || !gemeinsam.laenge || Math.abs(gemeinsam.laenge - laenge) <= laenge * 0.03);
+  if (gleich && !neu) return;
+  const schluessel = strecke;
+  gemeinsam.schluessel = schluessel;
+  gemeinsam.laenge = laenge;
+  const p = await gemeinsamLaden(strecke, laenge || null).catch(() => null);
+  if (gemeinsam.schluessel !== schluessel || gemeinsam.laenge !== laenge) return; // inzwischen andere Strecke
+  const vorher = gemeinsam.p;
+  gemeinsam.p = p;
+  if (vorher === p || (!vorher && !p)) return;
+  if (aktiverReiter === "vergleich") {
+    vergleichZeigen();
+    if (archiv.strecke === strecke) void streckenZeigen();
+  }
+}
+beiKontoWechsel(() => {
+  gemeinsam.schluessel = null;
+  gemeinsam.laenge = 0;
+  gemeinsam.p = null;
+  if (aktiverReiter === "vergleich") vergleichZeigen();
+});
+const anzeigeProfile = new WeakMap<Streckenprofil, WeakMap<object, Streckenprofil>>();
+const OHNE_LOKAL = {};
+function anzeigeProfil(gem: GemeinsamesProfil | null, lokal: Streckenprofil | null): Streckenprofil | null {
+  if (!gem) return lokal;
+  let m = anzeigeProfile.get(gem);
+  if (!m) anzeigeProfile.set(gem, (m = new WeakMap()));
+  let p = m.get(lokal ?? OHNE_LOKAL);
+  if (!p) m.set(lokal ?? OHNE_LOKAL, (p = zusammenfuehren(gem, lokal)));
+  return p;
+}
+const umgerechnet = new WeakMap<Float32Array, { nach: Ursprung; l: Float32Array }>();
+/** eigene Fahrlinie (im Maß des eigenen Profils) im Maß des gezeigten Profils */
+function linieFuerAnzeige(l: Float32Array | undefined, lokal: Streckenprofil | null, anzeige: Streckenprofil | null): Float32Array | undefined {
+  if (!l || !anzeige || anzeige === lokal) return l;
+  if (!lokal) return undefined; // Maß der Linie unbekannt: lieber die geschätzte Linie
+  const e = umgerechnet.get(l);
+  if (e && e.nach === anzeige.ursprung) return e.l;
+  const neu = linieUmrechnen(l, lokal.ursprung, anzeige.ursprung);
+  umgerechnet.set(l, { nach: anzeige.ursprung, l: neu });
+  return neu;
+}
 const archivKarten = new Map<Runde, Karte | null>();
 /** Streckenlänge für den Vergleich: aus der gespeicherten Referenzrunde, sonst aus der laufenden Sitzung */
 function vLaenge(): number {
@@ -2089,6 +2148,29 @@ async function streckenZeigen() {
       if (s) void streckeLoeschen(s).then(() => streckeWaehlen(null)).then(() => hinweis(`Gespeicherte Runden von „${s}“ gelöscht.`, "ok"));
     });
     elemente.push(weg);
+    // eigenen Beitrag zum gemeinsamen Streckenprofil zurückziehen (der Server rechnet das gemeinsame Profil neu)
+    const gp = gemeinsam.p;
+    if (gp && gp.strecke === archiv.strecke && gp.eigenerBeitrag) {
+      const zurueck = neu("button", "knopf leise strecke-loeschen", "Geteiltes Streckenprofil zurückziehen");
+      zurueck.type = "button";
+      zurueck.title = `Gemeinsames Profil aus ${gp.beitraege} ${gp.beitraege === 1 ? "Beitrag" : "Beiträgen"} – deiner wird herausgenommen`;
+      zurueck.addEventListener("click", () => {
+        const s = gp.strecke;
+        zurueck.disabled = true;
+        teilenSetzen(false);
+        if (ibtTeilen) ibtTeilen.checked = false;
+        void gemeinsamZurueckziehen(s)
+          .then(() => gemeinsamHolen(s, gp.laengeM, true))
+          .then(() => {
+            hinweis(`Dein Streckenprofil von „${s}“ ist zurückgezogen. Teilen ist ausgeschaltet (wieder an: „Telemetrie-Datei übernehmen …“).`, "ok");
+            void streckenZeigen();
+          }, (err: unknown) => {
+            zurueck.disabled = false;
+            hinweis(`Nicht zurückgezogen: ${err instanceof Error ? err.message : String(err)}`, "fehler");
+          });
+      });
+      elemente.push(zurueck);
+    }
   }
   box.replaceChildren(...elemente);
 }
@@ -2114,15 +2196,58 @@ async function streckeWaehlen(strecke: string | null) {
   vergleichZeigen();
 }
 
-// Telemetrie-Datei (.ibt) übernehmen (Wunsch 04.12.): danach die Strecke der Datei zeigen
+// Telemetrie-Datei (.ibt) übernehmen (Wunsch 04.12.): selbst gewählt → danach die Strecke der Datei zeigen; automatisch
+// → nur die Streckenliste auffrischen (und die gezeigte Strecke, falls es dieselbe ist) und kurz Bescheid geben
 const ibtDialog = ibtDialogEinrichten({
   istApp,
-  fertig: async (e) => {
-    await streckeWaehlen(e.strecke);
-    hinweis(ergebnisText(e), "ok");
+  fertig: async (e, still) => {
+    if (!still) {
+      await streckeWaehlen(e.strecke);
+      hinweis(ergebnisText(e), "ok");
+      if (e.profil && !e.schonDa) void profilTeilen(e.strecke, true);
+      return;
+    }
+    if (e.schonDa) return;
+    if (archiv.strecke === e.strecke) await streckeWaehlen(e.strecke);
+    else void streckenZeigen();
+    hinweis(`Telemetrie-Datei übernommen – ${ergebnisText(e)}`, "ok");
+    if (e.profil) void profilTeilen(e.strecke, false);
   },
 });
+/** Nach dem Übernehmen: das eigene Streckenprofil teilen (abschaltbar im Dialog) und das gemeinsame neu laden. Der Server
+ *  prüft Form, Länge und Lage und ersetzt nur den eigenen Beitrag; Fehler beim automatischen Übernehmen bleiben leise. */
+async function profilTeilen(strecke: string, laut: boolean) {
+  if (!angemeldet() || !teilenAn() || demo.laeuft) return;
+  const p = await profilLaden(strecke).catch(() => null);
+  if (!p) return;
+  try {
+    const n = await gemeinsamTeilen(p);
+    if (laut) hinweis(`Streckenprofil geteilt – das gemeinsame Profil von „${strecke}“ besteht jetzt aus ${n} ${n === 1 ? "Beitrag" : "Beiträgen"}.`, "ok");
+  } catch (err) {
+    if (laut) hinweis(`Streckenprofil nicht geteilt: ${err instanceof Error ? err.message : String(err)}`, "fehler");
+    return;
+  }
+  await gemeinsamHolen(strecke, p.laengeM, true);
+}
+const ibtTeilen = document.getElementById("ibtTeilen") as HTMLInputElement | null;
+if (ibtTeilen) {
+  ibtTeilen.checked = teilenAn();
+  ibtTeilen.addEventListener("change", () => teilenSetzen(ibtTeilen.checked));
+}
 $("vIbtKnopf").addEventListener("click", () => ibtDialog.oeffnen());
+// automatisch: neue Dateien aus Dokumente\iRacing\telemetry, nie während iRacing läuft (dann wird gefahren oder gleich
+// gefahren – das Lesen großer Dateien soll nichts stören), nicht in der Demo
+if (istApp) {
+  const ibtAuto = new IbtAuto({
+    liste: async () => (await import("@tauri-apps/api/core")).invoke<TelemetrieDatei[]>("ibt_liste"),
+    uebernehmen: async (d) => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return !!(await ibtDialog.uebernehmen(() => invoke<ArrayBuffer>("ibt_datei", { name: d.name }), d.name, { still: true }));
+    },
+    darf: () => status?.verbunden !== true && !demo.laeuft && !ibtDialog.beschaeftigt(),
+  });
+  ibtAuto.start();
+}
 // Entwicklung: ?ibt=datei.ibt übernimmt eine Telemetrie-Datei aus privat-testdaten/
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
   const name = new URLSearchParams(location.search).get("ibt");
@@ -2146,7 +2271,7 @@ function vergleichLage(): Record<string, unknown> | null {
   return {
     strecke: archiv.info.get(ref)?.strecke ?? sitzung?.strecke ?? null,
     referenz: { runde: rundeBeschreiben(ref), zeit_s: runden3(ref.zeit), gueltig: ref.gueltig },
-    vergleich: { runde: rundeBeschreiben(x), zeit_s: runden3(x.zeit), gueltig: x.gueltig },
+    deine_runde: { runde: rundeBeschreiben(x), zeit_s: runden3(x.zeit), gueltig: x.gueltig },
     unterschied_s: runden3(x.zeit - ref.zeit),
     zusammenfassung: v.zusammenfassung.slice(0, 400),
     groesste_verluste: v.befunde.slice(0, 4).map((b) => ({ stelle: kurvenName(b.kurve, l), verlust_s: runden3(b.verlust), ursachen: b.ursachen.slice(0, 2), tipp: b.tipp.slice(0, 180) })),
@@ -2234,20 +2359,25 @@ let vKarteDaten: {
   profil?: Streckenprofil | null;
   /** echte Fahrlinien (Referenz, Vergleich) aus der Telemetrie-Datei, Fahrzeugart je Runde */
   linien?: [Float32Array | undefined, Float32Array | undefined];
+  /** Profil kommt (auch) aus den gemeinsamen Streckendaten aller Fahrer */
+  gemeinsam?: { beitraege: number; runden: number; eigenesProfil: boolean } | null;
   typen?: [AutoTyp, AutoTyp];
   /** für die Tipps-Spalte: alle Kurven mit Zeit, Ursachen, Tipp */
   alle?: Befund[]; zusammenfassung?: string; paar?: string;
 } | null = null;
-// 3D mit WebGL (Wunsch 04.12.): Kamera, Bild, Abgleich, Linie – gemerkt auf diesem PC
-type Optionen3d = { kamera: Kamera3d; bild: "einzeln" | "geteilt"; abgleich: "zeit" | "strecke"; linie: "keine" | "renn" | "pedale" };
+// 3D mit WebGL (Wunsch 04.12.): Kamera, Kamera bei, Bild, Autos (Abgleich), Linien – gemerkt auf diesem PC
+type Optionen3d = { kamera: Kamera3d; bild: "einzeln" | "geteilt"; abgleich: "zeit" | "strecke"; linie: "keine" | "renn" | "pedale"; folgen: "x" | "ref" };
+const ERLAUBT_3D: Record<keyof Optionen3d, readonly string[]> = {
+  kamera: ["verfolger", "cockpit", "oben"], bild: ["einzeln", "geteilt"], abgleich: ["zeit", "strecke"], linie: ["renn", "pedale", "keine"], folgen: ["x", "ref"],
+};
 const v3d: Optionen3d = (() => {
-  const o: Optionen3d = { kamera: "verfolger", bild: "einzeln", abgleich: "zeit", linie: "pedale" };
+  const o: Optionen3d = { kamera: "verfolger", bild: "einzeln", abgleich: "zeit", linie: "renn", folgen: "x" };
   try {
     const roh = JSON.parse(localStorage.getItem("gsra_3d") ?? "{}") as Record<string, unknown>;
-    if (roh.kamera === "cockpit" || roh.kamera === "oben" || roh.kamera === "verfolger") o.kamera = roh.kamera;
-    if (roh.bild === "geteilt" || roh.bild === "einzeln") o.bild = roh.bild;
-    if (roh.abgleich === "strecke" || roh.abgleich === "zeit") o.abgleich = roh.abgleich;
-    if (roh.linie === "keine" || roh.linie === "renn" || roh.linie === "pedale") o.linie = roh.linie;
+    for (const schl of Object.keys(ERLAUBT_3D) as Array<keyof Optionen3d>) {
+      const w = roh[schl];
+      if (typeof w === "string" && ERLAUBT_3D[schl].includes(w)) (o as Record<keyof Optionen3d, string>)[schl] = w;
+    }
   } catch {
     /* kaputt oder privater Modus: Standard */
   }
@@ -2291,10 +2421,19 @@ const tipps = new TippSpalte($("vTipps"), (k) => kurveAbspielen(k));
 let vCursor: number | null = null;
 let vAusschnitt: { von: number; bis: number } | null = null;
 let vProjektion: KartenProjektion | null = null;
+let vKurveAktiv: Kurve | null = null;
 const vAbspieler = new Abspieler(() => abspielenZeigen());
+// Diagramme in der großen Ansicht: ziehen = Stelle wählen, das Auto fährt mit (Wunsch 04.12.)
+const spurLeiste = new SpurLeiste($<HTMLCanvasElement>("vSpurBild"));
+spurLeiste.onStelle = (i) => {
+  const d = vKarteDaten;
+  if (!d?.sr || !d.sx) return;
+  if (vAbspieler.laeuft) vAbspieler.pause();
+  const spurGezeigt = v3d.folgen === "ref" && v3d.bild !== "geteilt" ? d.sr : d.sx;
+  vAbspieler.setzen(Math.max(0.001, zeitBeiStelle(spurGezeigt, i)));
+};
 // Ansicht der Karte: von oben oder Mitfahren hinter dem Auto (3D, Wunsch 02.12.) – gemerkt auf diesem PC
 let vAnsicht: "oben" | "3d" = (() => { try { return localStorage.getItem("gsra_vergleich_ansicht") === "3d" ? "3d" : "oben"; } catch { return "oben"; } })();
-let vFolgen: "x" | "ref" = "x";
 const baender = new WeakMap<Karte, Band>();
 function bandFuer(k: Karte): Band {
   let b = baender.get(k);
@@ -2305,28 +2444,66 @@ function bandFuer(k: Karte): Band {
   return b;
 }
 
-/** Abstand im Moment des Abspielens: „Vergleich 0,42 s hinter der Referenz“ */
+/** Abstand im Moment des Abspielens: „Du 0,42 s hinter der Referenz“ */
 function abstandJetzt(): string | null {
   const d = vKarteDaten;
   if (!d?.sr || !d.sx || (vAbspieler.zeit <= 0 && !vAbspieler.laeuft)) return null;
   const a = abstandBei(d.sr, d.sx, stelleBeiZeit(d.sx, vAbspieler.zeit));
-  return Math.abs(a) < 0.005 ? "gleichauf" : `Vergleich ${zahl(Math.abs(a), 2)} s ${a > 0 ? "hinter" : "vor"} der Referenz`;
+  return Math.abs(a) < 0.005 ? "gleichauf" : `Du ${zahl(Math.abs(a), 2)} s ${a > 0 ? "hinter" : "vor"} der Referenz`;
 }
 
 /** Stand beim Abspielen: Zeit, Abstand, Knopf, Schieberegler – und die Karte neu */
 function abspielenZeigen() {
   const d = vKarteDaten;
   const knopf = document.getElementById("vAbspielKnopf");
-  if (knopf) knopf.textContent = vAbspieler.laeuft ? "⏸ Pause" : vAbspieler.zeit > 0 ? "▶ Weiter" : "▶ Zusammen fahren";
+  if (knopf) {
+    const wort = vAbspieler.laeuft ? "Pause" : vAbspieler.zeit > 0 ? "Weiter" : "Zusammen fahren";
+    knopf.classList.toggle("laeuft", vAbspieler.laeuft);
+    knopf.setAttribute("aria-label", wort);
+    knopf.title = wort;
+  }
   const regler = document.getElementById("vZeit") as HTMLInputElement | null;
   if (regler && vAbspieler.dauer > 0) regler.value = String(Math.round((vAbspieler.zeit / vAbspieler.dauer) * 1000));
   const stand = document.getElementById("vStand");
   if (stand && d?.sr && d.sx) {
     const abstand = abstandJetzt();
-    if (abstand === null) stand.textContent = vAnsicht === "3d" ? "Kurve wählen oder „Zusammen fahren“" : "Kurvennummer anklicken: Zoom auf die Kurve";
+    if (abstand === null) stand.textContent = vAnsicht === "3d" ? "Kurve oben auf der Zeitleiste wählen oder ▶ drücken" : "Kurvennummer anklicken: Zoom auf die Kurve";
     else stand.replaceChildren(neu("strong", "", zeitText(vAbspieler.zeit)), document.createTextNode(` · ${abstand}`));
   }
+  // Kurve auf der Zeitleiste hervorheben, in der das gezeigte Auto gerade ist
+  if (d?.sr && d.sx && d.kurven) {
+    const stelle = stelleBeiZeit(v3d.folgen === "ref" && v3d.bild !== "geteilt" ? d.sr : d.sx, vAbspieler.zeit);
+    const jetzt = vAbspieler.zeit > 0 ? d.kurven.find((k) => stelle >= k.start && stelle <= k.ende) ?? null : vKurveAktiv;
+    for (const b of document.querySelectorAll<HTMLButtonElement>("#vKurvenMarken button")) {
+      b.setAttribute("aria-current", String(!!jetzt && b.dataset.nr === String(jetzt.nr)));
+    }
+  }
   vKarteZeichnen();
+}
+
+/** Kurven als kleine Marken über der Zeitleiste (an der Zeit, zu der du am Scheitel bist) – anklicken spielt sie ab */
+function kurvenMarkenBauen() {
+  const ziel = $("vKurvenMarken");
+  const d = vKarteDaten;
+  if (!d?.sr || !d.sx || !d.kurven?.length || vAbspieler.dauer <= 0) {
+    ziel.replaceChildren();
+    return;
+  }
+  const wichtig = new Set(d.marken.filter((m) => m.wichtig).map((m) => m.text));
+  const knoepfe = d.kurven.map((k) => {
+    const b = neu("button", wichtig.has(kurveKurz(k)) ? "wichtig" : "", kurveKurz(k));
+    b.type = "button";
+    b.dataset.nr = String(k.nr);
+    b.title = `${kurveText(k)} abspielen`;
+    b.setAttribute("aria-label", `${kurveText(k)} abspielen`);
+    b.style.left = `${Math.max(0, Math.min(100, (zeitBeiStelle(d.sx!, k.scheitel) / vAbspieler.dauer) * 100))}%`;
+    b.addEventListener("click", () => kurveAbspielen(k));
+    return b;
+  });
+  ziel.replaceChildren(...knoepfe);
+  // zu eng für Nummern (z. B. Handy, Nordschleife): nur Striche
+  const breite = ziel.clientWidth || 300;
+  ziel.classList.toggle("eng", d.kurven.length * 18 > breite);
 }
 
 /** Zoom auf eine Kurve (Bremszone) und sie abspielen – etwas vor dem Bremsen bis zum Ausgang */
@@ -2340,8 +2517,7 @@ function kurveAbspielen(k: Kurve) {
     bis: Math.min(RASTER, Math.min(k.ende, k.scheitel + 220 * proM) + 30 * proM),
   };
   $("vGanzeStrecke").hidden = false;
-  const wahl = d.kurven?.indexOf(k) ?? -1;
-  $<HTMLSelectElement>("vKurveWahl").value = wahl >= 0 ? String(wahl) : "";
+  vKurveAktiv = k;
   // 3D: die Kamera fährt mit, also die ganze Kurvengruppe vom Bremsen bis zum Ausgang (z. B. „Kurve 1 bis 3“)
   const spielVon = vAnsicht === "3d" ? Math.max(0, k.start - 60 * proM) : vAusschnitt.von;
   const spielBis = vAnsicht === "3d" ? Math.min(RASTER, k.ende + 40 * proM) : vAusschnitt.bis;
@@ -2383,8 +2559,16 @@ function vKarteZeichnen() {
   const drei = vAnsicht === "3d" && !!c3 && !!d.sr && !!d.sx;
   c.hidden = drei;
   if (c3) c3.hidden = !drei;
+  $("v3dLeiste").hidden = !drei;
   const kasten = $("vKartenKasten");
   kasten.classList.toggle("mit-tipps", drei && kasten.classList.contains("gross") && !!d.alle?.length);
+  // groß: Diagramme zum Schieben unter dem Bild – der Strich steht dort, wo das gezeigte Auto gerade ist
+  const mitSpur = kasten.classList.contains("gross") && !!d.sr && !!d.sx;
+  $("vSpurLeiste").hidden = !mitSpur;
+  if (mitSpur && d.sr && d.sx) {
+    const gezeigt = v3d.folgen === "ref" && v3d.bild !== "geteilt" ? d.sr : d.sx;
+    spurLeiste.zeichnen(vAbspieler.zeit > 0 ? stelleBeiZeit(gezeigt, vAbspieler.zeit) : vCursor ?? 0);
+  }
   if (drei && c3 && d.sr && d.sx) {
     // Mitfahren: Steht das Abspielen und zeigt die Maus im Diagramm auf eine Stelle: dorthin – mit der Referenz dort, wo
     // sie im selben Moment war (Abgleich „Zeit“) bzw. an derselben Stelle (Abgleich „Strecke“)
@@ -2394,30 +2578,36 @@ function vKarteZeichnen() {
     let text = abstandJetzt() ?? undefined;
     const geteilt = v3d.bild === "geteilt";
     if (v3d.abgleich === "strecke") {
-      const stelle = vFolgen === "ref" && !geteilt ? ir : ix;
+      const stelle = v3d.folgen === "ref" && !geteilt ? ir : ix;
       ir = ix = stelle;
       if (!steht || vCursor !== null) {
         const a = abstandBei(d.sr, d.sx, stelle);
-        text = Math.abs(a) < 0.005 ? "hier gleichauf" : `Vergleich hier ${zahl(Math.abs(a), 2)} s ${a > 0 ? "hinter" : "vor"} der Referenz`;
+        text = Math.abs(a) < 0.005 ? "hier gleichauf" : `Du hier ${zahl(Math.abs(a), 2)} s ${a > 0 ? "hinter" : "vor"} der Referenz`;
       }
     }
-    const folgtStelle = vFolgen === "ref" && !geteilt ? ir : ix;
+    const folgtStelle = v3d.folgen === "ref" && !geteilt ? ir : ix;
     const sz = szeneHolen();
     const s3 = sz ? strecke3dFuer(d) : null;
     if (sz && s3) {
       sz.streckeSetzen(s3);
-      const pr = pfadFuer(d.linien?.[0], s3), px = pfadFuer(d.linien?.[1], s3);
-      // ohne echte Linie fahren beide auf der Mitte: nahe beieinander leicht versetzt, damit man beide sieht
-      const nah = !pr && !px && Math.abs(ir - ix) * (s3.laenge / RASTER) < 7;
+      // jedes Auto fährt auf seiner eigenen Linie (Wunsch 04.12.): echt aus der Telemetrie-Datei, sonst die geschätzte
+      // Ideallinie – Referenz leicht links, du leicht rechts davon
+      const echtR = pfadFuer(d.linien?.[0], s3), echtX = pfadFuer(d.linien?.[1], s3);
+      const pr = echtR ?? ersatzlinie(s3, -0.75), px = echtX ?? ersatzlinie(s3, 0.75);
+      const cockpit = (sp: Spur, i: number) => ({ lenkung: wertBei(sp.l, i), tempo: wertBei(sp.v, i) * 3.6, gang: gangBei(sp.gang, i) });
       const autos: Auto3d[] = [
-        { stelle: ir, farbe: "#4d8dff", name: "Referenz", typ: d.typen?.[0] ?? "gt", pfad: pr, pedale: d.sr, versatz: nah ? -1.4 : 0 },
-        { stelle: ix, farbe: "#ffcc00", name: "Vergleich", typ: d.typen?.[1] ?? "gt", pfad: px, pedale: d.sx, versatz: nah ? 1.4 : 0 },
+        { stelle: ir, farbe: "#4d8dff", name: "Referenz", typ: d.typen?.[0] ?? "gt", pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir) },
+        { stelle: ix, farbe: "#ffcc00", name: "Du", typ: d.typen?.[1] ?? "gt", pfad: px, pedale: d.sx, ...cockpit(d.sx, ix) },
       ];
-      if (sz.zeichnen(c3, autos, { kamera: v3d.kamera, geteilt, folgen: vFolgen === "ref" ? 0 : 1, linie: v3d.linie, marken: d.marken, text })) {
-        const linien = [pr, px].filter(Boolean).length;
+      if (sz.zeichnen(c3, autos, { kamera: v3d.kamera, geteilt, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie, marken: d.marken, text })) {
+        const linien = [echtR, echtX].filter(Boolean).length;
+        const g = d.gemeinsam;
+        const quelle = g
+          ? `Höhenmeter, Randsteine und Breite aus den gemeinsamen Streckendaten (${g.beitraege} Fahrer, ${g.runden} Runden${g.eigenesProfil ? ", plus deine eigenen Randsteine" : ""}).`
+          : `Höhenmeter, Randsteine und Breite aus deiner Telemetrie-Datei (${d.profil?.runden ?? 0} Runden).`;
         h.textContent = s3.mitHoehe
-          ? `Höhenmeter, Randsteine und Breite aus deiner Telemetrie-Datei (${d.profil?.runden ?? 0} Runden).${linien === 2 ? " Beide Fahrlinien echt." : linien === 1 ? " Echte Fahrlinie nur für eine der beiden Runden." : " Fahrlinien nur für Runden aus der Datei – hier auf der Mitte."}`
-          : "Ohne Telemetrie-Datei: Strecke flach, Randstein-Seite geschätzt, beide Autos auf der Mitte. „Telemetrie-Datei übernehmen …“ (oben) holt Höhenmeter, Randsteine und die echte Fahrlinie.";
+          ? `${quelle}${linien === 2 ? " Beide Fahrlinien echt." : linien === 1 ? " Echte Fahrlinie nur für eine der beiden Runden, die andere geschätzt." : " Fahrlinien geschätzt (echt nur für Runden aus der Datei)."}`
+          : "Ohne Telemetrie-Datei: Strecke flach, Randstein-Seite und Fahrlinien geschätzt. „Telemetrie-Datei übernehmen …“ (oben) holt Höhenmeter, Randsteine und die echte Fahrlinie.";
         if (kasten.classList.contains("mit-tipps") && d.alle) tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "");
         return;
       }
@@ -2425,7 +2615,7 @@ function vKarteZeichnen() {
     // ohne WebGL: die einfache Ansicht (Canvas 2D)
     zeichnen3d(c3, bandFuer(d.karte), {
       folgen: folgtStelle,
-      autos: [{ i: ir, farbe: "#4d8dff", name: "Referenz" }, { i: ix, farbe: "#ffcc00", name: "Vergleich" }],
+      autos: [{ i: ir, farbe: "#4d8dff", name: "Referenz" }, { i: ix, farbe: "#ffcc00", name: "Du" }],
       flaechen: d.flaechen3d ?? d.flaechen ?? [], marken: d.marken, spiegeln, text,
     });
     if (kasten.classList.contains("mit-tipps") && d.alle) tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "");
@@ -2448,24 +2638,19 @@ function vKarteZeichnen() {
 $("vAbspielKnopf").addEventListener("click", () => vAbspieler.umschalten());
 $("vZurueck").addEventListener("click", () => vAbspieler.springen(-5));
 $("vVor").addEventListener("click", () => vAbspieler.springen(5));
-$<HTMLSelectElement>("vTempo").addEventListener("change", (e) => { vAbspieler.tempo = Number((e.target as HTMLSelectElement).value) || 1; });
+// Tempo: ein Knopf, jeder Klick das nächste Tempo
+const TEMPI = [0.25, 0.5, 1, 2, 4];
+$("vTempo").addEventListener("click", () => {
+  const jetzt = TEMPI.indexOf(vAbspieler.tempo);
+  vAbspieler.tempo = TEMPI[(jetzt + 1) % TEMPI.length] ?? 1;
+  $("vTempo").textContent = `${zahl(vAbspieler.tempo, vAbspieler.tempo < 1 ? 2 : 0)}×`;
+});
 $<HTMLInputElement>("vZeit").addEventListener("input", (e) => vAbspieler.setzen((Number((e.target as HTMLInputElement).value) / 1000) * vAbspieler.dauer));
 $("vGanzeStrecke").addEventListener("click", () => {
   vAusschnitt = null;
+  vKurveAktiv = null;
   $("vGanzeStrecke").hidden = true;
-  $<HTMLSelectElement>("vKurveWahl").value = "";
-  vKarteZeichnen();
-});
-// Kurve aus der Liste: abspielen (auch in 3D, wo man nicht auf Nummern klicken kann)
-$<HTMLSelectElement>("vKurveWahl").addEventListener("change", (e) => {
-  const wert = (e.target as HTMLSelectElement).value;
-  const k = wert === "" ? null : vKarteDaten?.kurven?.[Number(wert)];
-  if (k) kurveAbspielen(k);
-  else $("vGanzeStrecke").click();
-});
-$<HTMLSelectElement>("vFolgen").addEventListener("change", (e) => {
-  vFolgen = (e.target as HTMLSelectElement).value === "ref" ? "ref" : "x";
-  vKarteZeichnen();
+  abspielenZeigen();
 });
 // Von oben / Mitfahren (3D)
 function ansichtSetzen(a: "oben" | "3d") {
@@ -2479,31 +2664,54 @@ function ansichtSetzen(a: "oben" | "3d") {
   drei3dFelder();
   abspielenZeigen();
 }
+/** 3D-Bedienung im Bild: gedrückte Knöpfe, „Kamera bei“ nur mit einem Bild, Erklärung zu „Autos“ */
 function drei3dFelder() {
-  $("v3dWahl").hidden = vAnsicht !== "3d";
-  // geteilt: beide Autos haben ihr eigenes Bild – „Kamera bei“ entfällt
-  $("vFolgenFeld").hidden = vAnsicht !== "3d" || v3d.bild === "geteilt";
-}
-// 3D-Einstellungen
-{
-  const felder: Array<[keyof Optionen3d, string]> = [["kamera", "v3dKamera"], ["bild", "v3dBild"], ["abgleich", "v3dAbgleich"], ["linie", "v3dLinie"]];
-  for (const [schluessel, id] of felder) {
-    const sel = $<HTMLSelectElement>(id);
-    sel.value = v3d[schluessel];
-    sel.addEventListener("change", () => {
-      const erlaubt = [...sel.options].map((o) => o.value);
-      if (!erlaubt.includes(sel.value)) return;
-      (v3d as Record<keyof Optionen3d, string>)[schluessel] = sel.value;
-      try {
-        localStorage.setItem("gsra_3d", JSON.stringify(v3d));
-      } catch {
-        /* privater Modus: nur für diese Sitzung */
-      }
-      drei3dFelder();
-      abspielenZeigen();
-    });
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#v3dLeiste [data-kamera]")) b.setAttribute("aria-pressed", String(b.dataset.kamera === v3d.kamera));
+  for (const zeile of document.querySelectorAll<HTMLElement>("#v3dMenue .menue-zeile[data-wahl]")) {
+    const schl = zeile.dataset.wahl as keyof Optionen3d;
+    for (const b of zeile.querySelectorAll<HTMLButtonElement>("[data-wert]")) b.setAttribute("aria-pressed", String(b.dataset.wert === v3d[schl]));
+    // geteilt: beide Autos haben ihr eigenes Bild – „Kamera bei“ entfällt
+    if (schl === "folgen") zeile.hidden = v3d.bild === "geteilt";
   }
+  $("v3dHilfe").textContent = v3d.abgleich === "zeit"
+    ? "Echter Abstand: beide Autos zum selben Zeitpunkt seit Rundenbeginn – die Referenz fährt so weit vor dir, wie sie wirklich schneller ist."
+    : "Nebeneinander: beide Autos an derselben Stelle der Strecke – so vergleichst du Linie, Bremspunkt und Gas direkt. Der Abstand steht dann nur als Zahl unten.";
 }
+function v3dSetzen<K extends keyof Optionen3d>(schl: K, wert: string) {
+  if (!ERLAUBT_3D[schl].includes(wert)) return;
+  (v3d as Record<keyof Optionen3d, string>)[schl] = wert;
+  try {
+    localStorage.setItem("gsra_3d", JSON.stringify(v3d));
+  } catch {
+    /* privater Modus: nur für diese Sitzung */
+  }
+  drei3dFelder();
+  abspielenZeigen();
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>("#v3dLeiste [data-kamera]")) b.addEventListener("click", () => v3dSetzen("kamera", b.dataset.kamera ?? ""));
+for (const zeile of document.querySelectorAll<HTMLElement>("#v3dMenue .menue-zeile[data-wahl]")) {
+  const schl = zeile.dataset.wahl as keyof Optionen3d;
+  if (!(schl in ERLAUBT_3D)) continue;
+  for (const b of zeile.querySelectorAll<HTMLButtonElement>("[data-wert]")) b.addEventListener("click", () => v3dSetzen(schl, b.dataset.wert ?? ""));
+}
+// kleines Menü: auf/zu, schließt bei Klick daneben oder Esc
+function v3dMenue(auf: boolean) {
+  $("v3dMenue").hidden = !auf;
+  $("v3dMehr").setAttribute("aria-expanded", String(auf));
+}
+$("v3dMehr").addEventListener("click", (e) => {
+  e.stopPropagation();
+  v3dMenue($("v3dMenue").hidden !== false);
+});
+document.addEventListener("click", (e) => {
+  if (!$("v3dMenue").hidden && !$("v3dLeiste").contains(e.target as Node)) v3dMenue(false);
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("v3dMenue").hidden) {
+    e.stopImmediatePropagation();
+    v3dMenue(false);
+  }
+}, true);
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-ansicht]")) {
   b.addEventListener("click", () => ansichtSetzen(b.dataset.ansicht === "3d" ? "3d" : "oben"));
 }
@@ -2544,7 +2752,7 @@ function grossSetzen(an: boolean) {
     tipps.leeren();
   }
   $("vGross").setAttribute("aria-pressed", String(an));
-  $("vGross").textContent = an ? "✕ Klein" : "⛶ Groß";
+  $("vGross").setAttribute("aria-label", an ? "Klein" : "Groß");
   void vollbildSetzen(an);
   requestAnimationFrame(() => vKarteZeichnen());
 }
@@ -2732,14 +2940,19 @@ function vergleichZeigen() {
   const neuesPaar = vKarteDaten?.sr !== sr || vKarteDaten?.sx !== sx;
   // Streckenprofil aus einer Telemetrie-Datei, wenn es zur Strecke der Referenz passt (auch für Runden dieser Sitzung)
   const streckeRef = archiv.info.get(ref)?.strecke ?? sitzung?.strecke ?? null;
-  const profil = archiv.profil && streckeRef === archiv.profil.strecke ? archiv.profil : null;
+  const lokal = archiv.profil && streckeRef === archiv.profil.strecke ? archiv.profil : null;
+  // gemeinsames Profil aller Fahrer (065): Mitte, Höhen, Breite; eigene Randsteine kommen dazu
+  if (streckeRef && !demo.laeuft) void gemeinsamHolen(streckeRef, lokal?.laengeM ?? l);
+  const gem = demo.laeuft ? null : gemeinsamFuer(streckeRef, lokal?.laengeM ?? l);
+  const profil = anzeigeProfil(gem, lokal);
   const fahrzeug = (r: Runde) => archiv.info.get(r)?.fahrzeug ?? sitzung?.fahrzeug ?? null;
   vKarteDaten = {
     verlust: verlustJeAbschnitt(v.delta),
     marken: v.kurven.map((k) => ({ i: k.scheitel, text: kurveKurz(k), wichtig: v.befunde.some((b) => b.kurve.nr === k.nr) })),
     karte: profil ? profilKarte(profil) : archiv.info.has(ref) ? archivKarte(ref) : karte ?? karteBauen(ref.punkte),
     sr, sx, kurven: v.kurven, flaechen: x.flaechen ?? [], laengeM: l, flaechen3d: flaechenFuer3d(ref, x),
-    profil, linien: [ref.linie, x.linie], typen: [autoTyp(fahrzeug(ref)), autoTyp(fahrzeug(x))],
+    profil, linien: [linieFuerAnzeige(ref.linie, lokal, profil), linieFuerAnzeige(x.linie, lokal, profil)],
+    gemeinsam: gem ? { beitraege: gem.beitraege, runden: gem.runden, eigenesProfil: !!lokal } : null, typen: [autoTyp(fahrzeug(ref)), autoTyp(fahrzeug(x))],
     alle: v.alle, zusammenfassung: v.zusammenfassung, paar: `${ref.zeit}|${x.zeit}|${archiv.info.get(ref)?.id ?? "s"}|${archiv.info.get(x)?.id ?? "s"}`,
   };
   vCursor = null;
@@ -2748,15 +2961,10 @@ function vergleichZeigen() {
     vAbspieler.neu(Math.max(ref.zeit, x.zeit));
     vAusschnitt = null;
     $("vGanzeStrecke").hidden = true;
-    const wahl = $<HTMLSelectElement>("vKurveWahl");
-    const ganz = neu("option", "", "ganze Runde");
-    ganz.value = "";
-    wahl.replaceChildren(ganz, ...v.kurven.map((k, i) => {
-      const o = neu("option", "", kurveText(k));
-      o.value = String(i);
-      return o;
-    }));
+    vKurveAktiv = null;
+    spurLeiste.setzen(sr, sx, v.kurven, ["#4d8dff", "#ffcc00"]);
   }
+  kurvenMarkenBauen();
   abspielenZeigen();
 
   if (ebene === "kurz") {
@@ -2791,11 +2999,11 @@ function vergleichZeigen() {
   const GELB = "#ffcc00";
   const plots: Plot[] = [
     { titel: "Zeitunterschied (Delta)", hoehe: 120, nulllinie: true, deltaFlaeche: true, reihen: [{ name: "Delta", werte: v.delta, farbe: "#ffffff", einheit: "s", stellen: 3 }] },
-    { titel: "Tempo", hoehe: 190, reihen: [{ name: "Referenz", werte: sr.v, farbe: BLAU, einheit: "km/h", stellen: 0, faktor: 3.6 }, { name: "Vergleich", werte: sx.v, farbe: GELB, einheit: "km/h", stellen: 0, faktor: 3.6 }] },
-    { titel: "Gas", hoehe: 90, min: 0, max: 100, reihen: [{ name: "Referenz", werte: sr.g, farbe: BLAU, einheit: "%", stellen: 0, faktor: 100 }, { name: "Vergleich", werte: sx.g, farbe: GELB, einheit: "%", stellen: 0, faktor: 100 }] },
-    { titel: "Bremse", hoehe: 90, min: 0, max: 100, reihen: [{ name: "Referenz", werte: sr.b, farbe: BLAU, einheit: "%", stellen: 0, faktor: 100 }, { name: "Vergleich", werte: sx.b, farbe: GELB, einheit: "%", stellen: 0, faktor: 100 }] },
-    { titel: "Gang", hoehe: 80, stufen: true, reihen: [{ name: "Referenz", werte: sr.gang, farbe: BLAU, einheit: "", stellen: 0 }, { name: "Vergleich", werte: sx.gang, farbe: GELB, einheit: "", stellen: 0 }] },
-    { titel: "Lenkung", hoehe: 90, nulllinie: true, reihen: [{ name: "Referenz", werte: sr.l, farbe: BLAU, einheit: "°", stellen: 0, faktor: 57.2958 }, { name: "Vergleich", werte: sx.l, farbe: GELB, einheit: "°", stellen: 0, faktor: 57.2958 }] },
+    { titel: "Tempo", hoehe: 190, reihen: [{ name: "Referenz", werte: sr.v, farbe: BLAU, einheit: "km/h", stellen: 0, faktor: 3.6 }, { name: "Du", werte: sx.v, farbe: GELB, einheit: "km/h", stellen: 0, faktor: 3.6 }] },
+    { titel: "Gas", hoehe: 90, min: 0, max: 100, reihen: [{ name: "Referenz", werte: sr.g, farbe: BLAU, einheit: "%", stellen: 0, faktor: 100 }, { name: "Du", werte: sx.g, farbe: GELB, einheit: "%", stellen: 0, faktor: 100 }] },
+    { titel: "Bremse", hoehe: 90, min: 0, max: 100, reihen: [{ name: "Referenz", werte: sr.b, farbe: BLAU, einheit: "%", stellen: 0, faktor: 100 }, { name: "Du", werte: sx.b, farbe: GELB, einheit: "%", stellen: 0, faktor: 100 }] },
+    { titel: "Gang", hoehe: 80, stufen: true, reihen: [{ name: "Referenz", werte: sr.gang, farbe: BLAU, einheit: "", stellen: 0 }, { name: "Du", werte: sx.gang, farbe: GELB, einheit: "", stellen: 0 }] },
+    { titel: "Lenkung", hoehe: 90, nulllinie: true, reihen: [{ name: "Referenz", werte: sr.l, farbe: BLAU, einheit: "°", stellen: 0, faktor: 57.2958 }, { name: "Du", werte: sx.l, farbe: GELB, einheit: "°", stellen: 0, faktor: 57.2958 }] },
   ];
   diagramme.setzen(plots, v.kurven.map((k) => ({ i: k.scheitel, text: `K${kurveKurz(k)}` })), RASTER);
   if (zoom) diagramme.bereich(zoom.von, zoom.bis);
@@ -3029,6 +3237,8 @@ if (istApp) {
   });
 }
 void webEinrichten(istApp);
+// Kontomenü oben rechts: über GSRA-Seiten rückt die Seite nach unten, das Menü bleibt ganz vorne (Wunsch 04.12.)
+webMenueAnmelden($("kontoMenue"));
 // Automatische Updates (signiert, von GitHub); ein bereitliegendes Update installiert sich beim Schließen
 const aktualisierung = aktualisierungEinrichten(istApp, hinweis, () => !status?.verbunden && !demo.laeuft && !funkBeschaeftigt()).catch(() => null);
 void fensterEinrichten(istApp, async () => (await aktualisierung)?.vorDemSchliessen() ?? false).catch(() => { /* ohne eigene Fensterleiste weiter */ });

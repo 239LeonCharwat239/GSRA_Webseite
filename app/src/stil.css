@@ -327,54 +327,113 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 .randstein-muster { display: inline-block; width: 16px; height: 6px; margin: 0 4px 0 10px; vertical-align: middle; border-radius: 1px;
   background: repeating-linear-gradient(90deg, #e11d2e 0 4px, #ffffff 4px 8px); }
 
-/* Runden zusammen abspielen (Wunsch 02.12.) */
-.abspielen { display: grid; gap: 8px; margin-top: 10px; }
-.abspielen-knoepfe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.abspielen-knoepfe .knopf { padding: 6px 12px; }
-.abspielen input[type="range"] { width: 100%; accent-color: var(--gelb); }
-.abspielen-stand { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; font-size: 12.5px;
-  color: var(--leise); font-variant-numeric: tabular-nums; }
-.abspielen-stand strong { color: var(--text); }
-.abspielen .legende { margin: 0; font-size: 11.5px; color: var(--leise); }
-.abspielen .legende .punkt:first-child { margin-left: 0; }
+/* Streckenkarte im Vergleich (Wunsch 04.12.: modern, einfach, übersichtlich – alles ohne Scrollen):
+   Kopf mit Karte/3D und Groß, Bühne mit der Bedienung im Bild, eine Abspiel-Leiste, groß zusätzlich Diagramme */
+.karten-kopf { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; min-width: 0; }
+.karten-kopf h2 { margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.segment { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--rand-stark); flex: none; }
+.segment button { border: 0; background: none; color: var(--leise); font: inherit; font-size: 12.5px; font-weight: 700; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; transition: background 0.15s, color 0.15s; }
+.segment button:hover { color: #fff; }
+.segment button[aria-pressed="true"] { background: var(--gelb); color: #000; box-shadow: var(--glow-gelb); }
+.segment button:disabled { opacity: 0.35; cursor: default; }
+.segment.dunkel, .symbol-knopf.dunkel { background: rgba(10, 14, 20, 0.72); border-color: rgba(255, 255, 255, 0.14); backdrop-filter: blur(6px); }
+.segment.dunkel button { padding: 5px 8px; color: #d6dbe4; }
+.symbol-knopf { width: 34px; height: 34px; display: inline-grid; place-items: center; padding: 0; border-radius: 10px; border: 1px solid var(--rand-stark);
+  background: rgba(255, 255, 255, 0.04); color: var(--text); cursor: pointer; flex: none; transition: border-color 0.15s, color 0.15s; }
+.symbol-knopf:hover, .symbol-knopf[aria-expanded="true"], .symbol-knopf[aria-pressed="true"] { border-color: var(--gelb); color: var(--gelb); }
+.symbol-knopf svg, .segment svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#vGross .gross-aus, #vGross[aria-pressed="true"] .gross-an { display: none; }
+#vGross[aria-pressed="true"] .gross-aus { display: inline; }
+.buehne { position: relative; border-radius: 10px; overflow: hidden; }
 #vStrecke { cursor: pointer; }
-/* 3D: Mitfahren hinter dem Auto (Wunsch 02.12.) */
-.ansicht-wahl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
-.ansicht-wahl .knopf { padding: 5px 11px; font-size: 12.5px; }
-.ansicht-wahl .knopf[aria-pressed="true"] { border-color: var(--gelb); color: var(--gelb); box-shadow: 0 0 10px rgba(255, 204, 0, 0.2); }
-.ansicht-wahl #vGross { margin-left: auto; }
-.strecke-3d { width: 100%; height: 320px; display: block; border-radius: 10px; background: #0a0f1e; }
-.abspielen-wahl { display: flex; flex-wrap: wrap; gap: 8px 12px; font-size: 12.5px; color: var(--leise); }
-.abspielen-wahl label { display: flex; align-items: center; gap: 6px; }
-.abspielen-wahl select { max-width: 170px; }
-/* groß: der Kasten füllt das ganze Bild (Vollbild, Wunsch 04.12.) */
-.strecke-karte.gross { position: fixed; inset: 0; z-index: 60; margin: 0; overflow: auto; border-radius: 0; box-shadow: none;
-  background: var(--flaeche-2); }
-.strecke-karte.gross .strecke, .strecke-karte.gross .strecke-3d { height: calc(100vh - 230px); min-height: 260px; }
+.strecke-3d { width: 100%; height: 320px; display: block; background: #0a0f1e; }
+.drei-leiste { position: absolute; top: 10px; left: 10px; z-index: 2; display: flex; align-items: flex-start; gap: 6px; }
+.drei-menue { position: absolute; top: 44px; left: 0; width: min(340px, calc(100vw - 48px)); padding: 12px; display: grid; gap: 10px; border-radius: 12px;
+  background: rgba(14, 18, 26, 0.96); border: 1px solid var(--rand-stark); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55); }
+.drei-menue[hidden] { display: none; }
+.menue-zeile { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--leise); }
+.menue-zeile .segment button { padding: 5px 8px; font-size: 12px; }
+.menue-hilfe { margin: -4px 0 0; font-size: 12px; line-height: 1.45; color: var(--leise); }
+.spiel-leiste { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-width: 0; }
+.spiel-knopf { width: 40px; height: 40px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--gelb); color: #000;
+  cursor: pointer; box-shadow: var(--glow-gelb); }
+.spiel-knopf svg { width: 18px; height: 18px; fill: currentColor; }
+.spiel-knopf .pause, .spiel-knopf.laeuft .spielen { display: none; }
+.spiel-knopf.laeuft .pause { display: block; }
+.zeitleiste { position: relative; flex: 1; min-width: 0; padding-top: 14px; }
+.zeitleiste input { display: block; width: 100%; margin: 0; accent-color: var(--gelb); }
+.kurven-marken { position: absolute; left: 8px; right: 8px; top: 0; height: 14px; }
+.kurven-marken button { position: absolute; top: 0; transform: translateX(-50%); padding: 0 2px; border: 0; background: none; color: var(--leise);
+  font: 700 10px/1 var(--anzeige); cursor: pointer; }
+.kurven-marken button::after { content: ""; display: block; width: 1px; height: 4px; margin: 1px auto 0; background: currentColor; }
+.kurven-marken button.wichtig { color: #ff6b6b; }
+.kurven-marken button:hover, .kurven-marken button[aria-current="true"] { color: var(--gelb); }
+.kurven-marken.eng button { font-size: 0; }
+.tempo-knopf { min-width: 44px; height: 32px; flex: none; border-radius: 8px; border: 1px solid var(--rand-stark); background: rgba(255, 255, 255, 0.04); color: var(--text);
+  font: 700 12.5px var(--anzeige); cursor: pointer; }
+.tempo-knopf:hover { border-color: var(--gelb); color: var(--gelb); }
+.spiel-stand { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; min-height: 26px; margin-top: 4px; font-size: 12.5px;
+  color: var(--leise); font-variant-numeric: tabular-nums; }
+.spiel-stand strong { color: var(--text); }
+.spiel-stand .knopf { padding: 3px 10px; font-size: 12px; }
+.strecke-karte .legende { margin: 6px 0 0; font-size: 11.5px; color: var(--leise); }
+.strecke-karte .legende .punkt:first-child { margin-left: 0; }
+.spur-leiste canvas { width: 100%; height: 100%; display: block; border-radius: 10px; background: var(--flaeche); cursor: ew-resize; touch-action: none; }
+.spur-leiste canvas:focus-visible { outline: 2px solid var(--gelb); outline-offset: 2px; }
+
+/* groß: der Kasten füllt das ganze Bild (Vollbild) – ein festes Raster, nichts scrollt */
+.strecke-karte.gross { position: fixed; inset: 0; z-index: 60; margin: 0; border-radius: 0; box-shadow: none; background: var(--flaeche-2);
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-auto-rows: auto; column-gap: 16px; row-gap: 6px;
+  padding: 14px 18px; height: 100vh; height: 100dvh; overflow: hidden; }
+.strecke-karte.gross > * { grid-column: -2 / -1; min-width: 0; margin: 0; }
+.strecke-karte.gross .buehne { min-height: 0; }
+.strecke-karte.gross .buehne canvas { height: 100%; min-height: 0; }
+.strecke-karte.gross .spur-leiste { height: clamp(110px, 21vh, 200px); }
+.strecke-karte.gross .hinweis, .strecke-karte.gross .legende { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strecke-karte.gross .spiel-leiste { margin-top: 4px; }
 /* groß + 3D: links die Tipps zur Kurve, in der man gerade ist */
 .tipps-spalte { display: none; }
-.strecke-karte.gross.mit-tipps { display: grid; grid-template-columns: minmax(250px, 330px) minmax(0, 1fr); grid-auto-rows: min-content; column-gap: 18px; align-content: start; }
-.strecke-karte.gross.mit-tipps > * { grid-column: 2; min-width: 0; }
-.strecke-karte.gross.mit-tipps > .tipps-spalte { grid-column: 1; grid-row: 1 / span 12; display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 30px); overflow-y: auto; padding-right: 4px; }
-.tipps-spalte h3 { margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--leise); }
-.tipp-jetzt { border: 1px solid var(--rand-stark); border-left: 4px solid var(--gelb); border-radius: 12px; padding: 12px 14px; background: var(--flaeche); display: grid; gap: 6px; }
+.strecke-karte.gross.mit-tipps { grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); }
+.strecke-karte.gross.mit-tipps > .tipps-spalte { grid-column: 1; grid-row: 1 / span 9; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto;
+  padding-right: 4px; scrollbar-width: thin; }
+.tipps-spalte h3 { margin: 4px 0 0; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--leise); }
+.tipp-jetzt { border: 1px solid var(--rand-stark); border-left: 4px solid var(--gelb); border-radius: 12px; padding: 12px 14px; background: var(--flaeche); display: grid; gap: 8px;
+  animation: tipp-ein 0.35s ease-out; }
+@keyframes tipp-ein { from { opacity: 0; transform: translateY(6px); } }
 .tipp-jetzt.verlust { border-left-color: var(--rot); }
 .tipp-jetzt.gewinn { border-left-color: var(--gruen); }
-.tipp-jetzt strong { font-size: 18px; }
-.tipp-jetzt .tipp-zeit { font-family: var(--anzeige); font-size: 15px; }
+.tipp-kopf { display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 8px; }
+.tipp-wann { grid-column: 1 / -1; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--leise); }
+.tipp-kopf strong { font-size: 18px; }
+.tipp-zeit { font-family: var(--anzeige); font-size: 16px; font-weight: 700; }
+.tipp-zeit.verlust { color: var(--rot); }
+.tipp-zeit.gewinn { color: var(--gruen); }
+.tipp-zahlen { display: flex; flex-wrap: wrap; gap: 5px; }
+.tipp-zahlen span { padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--rand); }
+.tipp-zahlen .schlecht { color: #ff8a8a; border-color: rgba(239, 68, 68, 0.4); }
+.tipp-zahlen .gut { color: #6ee7a0; border-color: rgba(34, 197, 94, 0.4); }
 .tipp-jetzt ul { margin: 0; padding-left: 18px; color: var(--text); font-size: 13px; display: grid; gap: 3px; }
 .tipp-jetzt p { margin: 0; color: var(--leise); font-size: 13px; line-height: 1.45; }
-.tipp-kurven { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.tipp-kurven button { width: 100%; display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--rand); background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.tipp-jetzt .tipp-rat { color: var(--text); background: rgba(255, 204, 0, 0.07); border-radius: 8px; padding: 7px 9px; }
+.tipp-danach { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 10px; border: 1px dashed var(--rand-stark); background: transparent;
+  color: var(--leise); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; }
+.tipp-danach:hover { border-color: var(--gelb); color: var(--text); }
+.tipp-kurven { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 4px; }
+.tipp-kurven button { width: 100%; display: flex; justify-content: space-between; gap: 4px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rand); background: transparent;
+  color: var(--text); font: inherit; font-size: 12px; cursor: pointer; text-align: left; font-variant-numeric: tabular-nums; }
 .tipp-kurven button:hover, .tipp-kurven button[aria-current="true"] { border-color: var(--gelb); }
-.tipp-kurven .verlust { color: var(--rot); font-family: var(--anzeige); }
-.tipp-kurven .gewinn { color: var(--gruen); font-family: var(--anzeige); }
+.tipp-danach .verlust, .tipp-kurven .verlust { color: var(--rot); font-family: var(--anzeige); }
+.tipp-danach .gewinn, .tipp-kurven .gewinn { color: var(--gruen); font-family: var(--anzeige); }
 .tipps-spalte .zusammenfassung-klein { font-size: 12.5px; color: var(--leise); margin: 0; line-height: 1.45; }
 @media (max-width: 760px) {
+  .strecke-karte.gross { padding: 10px; row-gap: 5px; }
   .strecke-karte.gross.mit-tipps { grid-template-columns: minmax(0, 1fr); }
-  .strecke-karte.gross.mit-tipps > * { grid-column: 1; }
-  .strecke-karte.gross.mit-tipps > .tipps-spalte { grid-column: 1; grid-row: auto; order: 9; max-height: none; }
-  .strecke-karte.gross .strecke, .strecke-karte.gross .strecke-3d { height: 52vh; }
+  .strecke-karte.gross.mit-tipps > .tipps-spalte { grid-column: 1; grid-row: auto; order: 9; max-height: 26vh; }
+  .strecke-karte.gross .tipps-spalte > :not(.tipp-jetzt) { display: none; }
+  .strecke-karte.gross .spur-leiste { height: 15vh; min-height: 90px; }
+  .strecke-karte.gross .legende { display: none; }
+  .karten-kopf h2 small { display: none; }
 }
 body.gross-offen { overflow: hidden; }
 
@@ -666,6 +725,16 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .ibt-liste strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .ibt-liste small { color: var(--leise); font-size: 12px; }
 .ibt-liste .leer-zeile { color: var(--leise); font-size: 13px; }
+.ibt-liste .ibt-haken { flex: none; font-size: 12px; font-weight: 600; color: var(--gruen); white-space: nowrap; }
+.ibt-auto { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--rand); border-radius: 10px; cursor: pointer; }
+.dialog .ibt-auto input { width: 16px; height: 16px; flex: none; margin: 2px 0 0; padding: 0; accent-color: var(--gelb); }
+.ibt-auto span { display: grid; gap: 2px; }
+.ibt-auto strong { font-size: 13.5px; }
+.ibt-auto small { color: var(--leise); font-size: 12px; }
+.ibt-ablage { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 14px; margin-bottom: 8px; border: 1.5px dashed var(--rand-stark);
+  border-radius: 12px; color: var(--leise); font-size: 13px; transition: border-color 0.15s, background 0.15s; }
+.ibt-ablage.ziel { border-color: var(--gelb); background: rgba(255, 204, 0, 0.07); color: var(--text); }
+.ibt-ablage.aus { opacity: 0.5; pointer-events: none; }
 .ibt-stand { min-height: 20px; color: var(--text) !important; }
 .ibt-stand.fehler { color: var(--rot) !important; }
 .strecken-titel { margin: 0 0 10px; font-size: 15px; }

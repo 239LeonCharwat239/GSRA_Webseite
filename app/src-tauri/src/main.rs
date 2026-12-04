@@ -70,7 +70,8 @@ fn main() {
             systemstimme::systemstimme,
             boxenfunk::box_befehle,
             telemetriedateien::ibt_liste,
-            telemetriedateien::ibt_datei
+            telemetriedateien::ibt_datei,
+            telemetriedateien::ibt_kopf
         ])
         .setup(|app| {
             live::starten(app.handle().clone());

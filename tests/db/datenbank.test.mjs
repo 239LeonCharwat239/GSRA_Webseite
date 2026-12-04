@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL] =
-    Array.from({ length: 64 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 64);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL] =
+    Array.from({ length: 65 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 65);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -4418,6 +4418,177 @@ if (RE_MERKEN_SQL && RE_CHAT_SQL) {
         check("064 verboten: eigene GSRA-ID ändern", eigene !== 999, selbst.error || JSON.stringify(selbst.rows));
     } else {
         check("064 fehlt im Ordner supabase/migrations", false);
+    }
+}
+
+// --- 065: Gemeinsame Streckenprofile (Wunsch 04.12.) – Median aller Beiträge, nur über geprüfte Funktionen ---
+{
+    // Kreis-Strecke (Radius 600 m, ≈ 3770 m), Start im Ursprung; verschiebbar (Meter) und mit Randsteinen
+    const N = 1000, R = 600, LAENGE = 2 * Math.PI * R;
+    const reihe = (f) => `array[${Array.from({ length: N + 1 }, (_, i) => f(i % N).toFixed(3)).join(",")}]::real[]`;
+    const profil = ({ dx = 0, dy = 0, r = R, punkte = N + 1, z = 120, aendern } = {}) => {
+        const w = (i) => (2 * Math.PI * i) / N;
+        let x = reihe((i) => r * Math.sin(w(i)) + dx), y = reihe((i) => r * Math.cos(w(i)) - r + dy), zz = reihe((i) => z + 4 * Math.sin(w(i)));
+        if (punkte !== N + 1) x = `array[${Array.from({ length: punkte }, (_, i) => (r * Math.sin(w(i))).toFixed(3)).join(",")}]::real[]`;
+        if (aendern) ({ x, y, z: zz } = aendern({ x, y, z: zz }));
+        return { x, y, z: zz };
+    };
+    const M_GRAD = (Math.PI / 180) * 6378137; // Meter je Grad Breite
+    const LAT = 45.62, LON = 9.28;
+    const add = (wer, { strecke = "Kreisring", lat = LAT, lon = LON, laenge = LAENGE, breite = 12, runden = 5, p = profil(),
+        flaechen = [{ art: "randstein", von: 0.1, bis: 0.12, seite: 1 }] } = {}) =>
+        as(wer, () => q(`select public.track_profile_add('${strecke}', ${lat}, ${lon}, ${laenge}, ${breite}, ${runden}, ${p.x}, ${p.y}, ${p.z}, $$${JSON.stringify(flaechen)}$$::jsonb) as r`));
+    const lesen = (wer, laenge = LAENGE, strecke = "Kreisring") => as(wer, () => q(`select * from public.track_profile_get('${strecke}', ${laenge ?? "null"})`));
+    const vorher65 = await add(U.max);
+    check("065 Vorher: gemeinsame Streckenprofile gibt es noch nicht", vorher65.error !== null, vorher65.error || "durchgelassen");
+    if (STRECKENPROFIL_SQL) {
+        await db.exec(readFileSync(STRECKENPROFIL_SQL, "utf8"));
+        const ctl65 = await db.exec(readFileSync(STRECKENPROFIL_SQL, "utf8")); // zweiter Lauf
+        const rows65 = ctl65[ctl65.length - 1].rows;
+        console.log("Kontrolle 065:\n  " + rows65.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 065: bereit, Tabellen zu, Gäste ausgeschlossen, Regeln aktiv", rows65.map(r => r.ergebnis).join(",") === "bereit,ja,ja,ja", rows65.map(r => r.ergebnis).join(", "));
+        // zusätzliche Mitglieder für Abstimmung und Konto-Löschen
+        const P1 = "70000000-0000-0000-0000-000000000651", P2 = "70000000-0000-0000-0000-000000000652";
+        await db.exec(`insert into auth.users (id) values ('${P1}'), ('${P2}') on conflict do nothing;
+          insert into public.profiles (id, username) values ('${P1}', 'Profil Paula'), ('${P2}', 'Profil Piet') on conflict do nothing;`);
+
+        // erlaubt: teilen, lesen (ohne Namen), eigener Beitrag erkannt
+        const erst = await add(U.max);
+        check("065: Mitglied teilt ein Streckenprofil", erst.error === null && erst.rows[0]?.r?.beitraege === 1, erst.error || JSON.stringify(erst.rows[0]));
+        const l1 = await lesen(U.lena);
+        const g1 = l1.rows[0];
+        check("065: andere Mitglieder lesen das gemeinsame Profil (1001 Punkte, Ursprung, Randsteine)",
+            l1.error === null && g1?.x?.length === 1001 && Math.abs(g1.ursprung_lat - LAT) < 1e-9 && g1.flaechen.length === 1 && g1.eigener_beitrag === false,
+            l1.error || JSON.stringify({ n: g1?.x?.length, fl: g1?.flaechen, eigen: g1?.eigener_beitrag }));
+        check("065: Antwort verrät nicht, wer beigetragen hat", l1.rows.every(r => !JSON.stringify(r).includes(U.max)), Object.keys(g1 || {}).join(","));
+        const eigenSicht = await lesen(U.max);
+        check("065: eigener Beitrag ist für mich markiert", eigenSicht.rows[0]?.eigener_beitrag === true, eigenSicht.error || "");
+        // anderer Ursprung (100 m östlich, 50 m nördlich) – dieselbe Strecke: wird genau umgerechnet
+        const ost = 100 / (M_GRAD * Math.cos((LAT * Math.PI) / 180)), nord = 50 / M_GRAD;
+        const anna = await add(U.anna, { lat: LAT + nord, lon: LON + ost, p: profil({ dx: -100, dy: -50 }) });
+        // Paula liegt 10 m daneben (z. B. ungenaues GPS): der Median bleibt auf der Strecke, ein Mittelwert nicht
+        const paula = await add(P1, { p: profil({ dy: 10 }), flaechen: [{ art: "randstein", von: 0.5, bis: 0.52, seite: -1 }] });
+        const l3 = (await lesen(U.lena)).rows[0];
+        const yErwartet = R * Math.cos((2 * Math.PI * 250) / N) - R;
+        check("065: anderer Ursprung genau umgerechnet, Median statt Mittelwert (Ausreißer verschiebt nichts)",
+            anna.error === null && paula.error === null && l3?.beitraege === 3 && Math.abs(l3.y[250] - yErwartet) < 0.5 && Math.abs(l3.x[250] - R) < 0.5,
+            anna.error || paula.error || JSON.stringify({ n: l3?.beitraege, y: l3?.y?.[250], x: l3?.x?.[250], yErwartet }));
+        check("065: bis 3 Beiträge zählt jeder Randstein", l3?.flaechen?.length === 2, JSON.stringify(l3?.flaechen));
+        // vierter Beitrag: jetzt braucht ein Randstein 2 Stimmen – Paulas einzelner fällt weg
+        const piet = await add(P2);
+        const l4 = (await lesen(U.lena)).rows[0];
+        check("065: ab 4 Beiträgen braucht ein Randstein 2 Stimmen", piet.error === null && l4?.beitraege === 4 && l4.flaechen.length === 1 && l4.flaechen[0].seite === 1
+            && Math.abs(l4.flaechen[0].von - 0.1) < 0.002 && Math.abs(l4.flaechen[0].bis - 0.121) < 0.002, piet.error || JSON.stringify(l4?.flaechen));
+        // erneut teilen ersetzt den eigenen Beitrag
+        const nochmal = await add(U.max, { runden: 9 });
+        const l5 = (await lesen(U.lena)).rows[0];
+        check("065: erneut teilen ersetzt den eigenen Beitrag (keine doppelte Stimme)", nochmal.error === null && l5?.beitraege === 4 && l5.runden === 5 + 5 + 5 + 9,
+            nochmal.error || JSON.stringify({ n: l5?.beitraege, runden: l5?.runden }));
+        // unbekannte Felder in den Randsteinen werden verworfen
+        await add(U.tim, { flaechen: [{ art: "randstein", von: 0.1, bis: 0.12, seite: 1, notiz: "<script>alert(1)</script>" }, { art: "baum", von: 0.3, bis: 0.31, seite: 1 }] });
+        const rohTim = await one(`select flaechen from public.track_profile_contributions where user_id = '${U.tim}'`);
+        check("065: Randsteine nur mit bekannten Feldern und Arten gespeichert", JSON.stringify(rohTim.flaechen) === JSON.stringify([{ art: "randstein", bis: 0.12, von: 0.1, seite: 1 }]),
+            JSON.stringify(rohTim.flaechen));
+
+        // verboten
+        const sprung = profil({ aendern: (p) => ({ ...p, x: p.x.replace(/^array\[([^,]+),([^,]+),([^,]+),/, (m, a, b) => `array[${a},${b},999,`) }) });
+        const nichtZu = profil({ aendern: (p) => ({ ...p, x: p.x.replace(/,([^,\]]+)\]::real\[\]$/, ",400]::real[]") }) });
+        const verboten = [
+            ["Gäste teilen nichts", null, {}],
+            ["Gesperrte teilen nichts", U.seller, {}],
+            ["1000 statt 1001 Punkte", U.lena, { p: profil({ punkte: 1000 }) }],
+            ["Wert NaN", U.lena, { p: profil({ aendern: (p) => ({ ...p, z: p.z.replace(/^array\[[^,]+,/, "array['NaN',") }) }) }],
+            ["Punkte 30 km weit draußen", U.lena, { p: profil({ dx: 30000 }) }],
+            ["Runde nicht geschlossen", U.lena, { p: nichtZu }],
+            ["Sprung in den Punkten", U.lena, { p: sprung }],
+            ["Länge passt nicht", U.lena, { laenge: 9000 }],
+            ["Breite 2 m", U.lena, { breite: 2 }],
+            ["401 Randstein-Abschnitte", U.lena, { flaechen: Array.from({ length: 401 }, (_, i) => ({ art: "randstein", von: i / 1000, bis: i / 1000, seite: 1 })) }],
+            ["Randsteine kein Array", U.lena, { flaechen: { art: "randstein" } }],
+            ["Strecke leer", U.lena, { strecke: " " }],
+            ["Ursprung Breite 95°", U.lena, { lat: 95 }],
+            ["50 km neben der gemeinsamen Strecke", U.lena, { lat: LAT + 50000 / M_GRAD }],
+            ["passt nicht zur gemeinsamen Strecke (60 m daneben)", U.lena, { p: profil({ dx: 60 }) }],
+        ];
+        for (const [text, wer, opt] of verboten) {
+            const r = await add(wer, opt);
+            check(`065 verboten: ${text}`, r.error !== null, r.error || "durchgelassen!");
+        }
+        const direkt = [
+            ["Beiträge direkt lesen", U.max, `select * from public.track_profile_contributions`],
+            ["Profile direkt lesen", U.max, `select * from public.track_profiles`],
+            ["Profil direkt ändern", U.max, `update public.track_profiles set breite = 19 returning strecke`],
+            ["Beitrag direkt einfügen", U.max, `insert into public.track_profile_contributions (strecke, user_id, laenge_m, breite, runden, x, y, z) values ('X', '${U.max}', 1000, 10, 1, '{}', '{}', '{}') returning id`],
+            ["Neuberechnung von außen", U.max, `select public.track_profile_neu_berechnen('Kreisring', '3770')`],
+            ["Gäste lesen nichts", null, `select * from public.track_profile_get('Kreisring', null)`],
+            ["Gesperrte lesen nichts", U.seller, `select * from public.track_profile_get('Kreisring', null)`],
+        ];
+        for (const [text, wer, sql] of direkt) {
+            const r = await as(wer, () => q(sql));
+            check(`065 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || `${r.rows.length} Zeile(n) durchgelassen!`);
+        }
+        // Varianten unter gleichem Namen (andere Länge): eigenes Profil, gefunden über die Länge; höchstens 5 je Name
+        const klein = await add(U.lena, { p: profil({ r: 500 }), laenge: 2 * Math.PI * 500 });
+        const gross = (await lesen(U.lena, LAENGE)).rows[0], kleinGelesen = (await lesen(U.lena, 2 * Math.PI * 500 * 1.02)).rows[0];
+        const ohneLaenge = (await lesen(U.lena, null)).rows[0];
+        check("065: andere Variante (andere Länge) wird ein eigenes Profil und über die Länge gefunden",
+            klein.error === null && gross?.beitraege === 5 && kleinGelesen?.beitraege === 1 && kleinGelesen.variante !== gross.variante && ohneLaenge?.variante === gross.variante,
+            klein.error || JSON.stringify([gross?.variante, gross?.beitraege, kleinGelesen?.variante, kleinGelesen?.beitraege, ohneLaenge?.variante]));
+        for (const r of [450, 400, 350]) await add(U.lena, { p: profil({ r }), laenge: 2 * Math.PI * r });
+        const sechste = await add(U.lena, { p: profil({ r: 300 }), laenge: 2 * Math.PI * 300 });
+        check("065 verboten: mehr als 5 Varianten unter einem Namen", /genug Varianten/.test(sechste.error || ""), sechste.error || "durchgelassen!");
+        const keine = (await lesen(U.lena, 9000)).rows;
+        check("065: keine passende Länge – kein Profil", keine.length === 0, JSON.stringify(keine.map(r => r.variante)));
+        // Tagesgrenze je Strecke (10)
+        let grenze = null;
+        for (let i = 0; i < 12 && !grenze; i++) {
+            const r = await add(U.anna, { lat: LAT + nord, lon: LON + ost, p: profil({ dx: -100, dy: -50 }) });
+            if (r.error) grenze = r.error;
+        }
+        check("065: höchstens 10 Beiträge je Strecke und Tag", /heute genug geteilt/.test(grenze || ""), grenze || "durchgelassen!");
+
+        // eigenen Beitrag zurückziehen → neu berechnet; ohne eigenen Beitrag passiert nichts
+        const vorZurueck = (await lesen(U.lena)).rows[0]?.beitraege;
+        const fremd = await as(U.admin, () => q(`select public.track_profile_delete_mine('Kreisring') as ok`));
+        const zurueck = await as(U.anna, () => q(`select public.track_profile_delete_mine('Kreisring') as ok`));
+        const nachZurueck = (await lesen(U.lena)).rows[0]?.beitraege;
+        check("065: eigenen Beitrag zurückziehen (nur den eigenen), Profil neu berechnet",
+            fremd.rows[0]?.ok === false && zurueck.rows[0]?.ok === true && nachZurueck === vorZurueck - 1, JSON.stringify([fremd.rows, zurueck.rows, vorZurueck, nachZurueck]));
+        // alle eigenen Varianten auf einmal zurückziehen – die Varianten ohne Beitrag verschwinden
+        const lenaWeg = await as(U.lena, () => q(`select public.track_profile_delete_mine('Kreisring') as ok`));
+        const varianten = (await one(`select count(*)::int as n from public.track_profiles where strecke = 'Kreisring'`)).n;
+        check("065: eigene Beiträge aller Varianten zurückziehen, leere Varianten verschwinden", lenaWeg.rows[0]?.ok === true && varianten === 1, JSON.stringify([lenaWeg.rows, varianten]));
+        // Konto gelöscht → Beitrag weg, Profil neu berechnet
+        await db.exec(`delete from auth.users where id = '${P2}'`);
+        const nachKonto = (await lesen(U.lena)).rows[0]?.beitraege;
+        check("065: Konto gelöscht – Beitrag verschwindet, Profil neu berechnet", nachKonto === vorZurueck - 2, `${nachKonto} statt ${vorZurueck - 2}`);
+
+        // Admin setzt zurück (mit Zwei-Faktor), mit Protokoll ohne Beitragende
+        const alsAal = async (uid, aal, fn) => as(uid, async () => {
+            await db.exec(`set request.jwt.claims = '${JSON.stringify({ sub: uid, aal })}'`);
+            try { return await fn(); } finally { await db.exec(`set request.jwt.claims = ''`); }
+        });
+        const variante = (await lesen(U.max)).rows[0]?.variante;
+        for (const [text, wer, aal] of [["Mitglied", U.max, "aal2"], ["Admin ohne Zwei-Faktor", U.admin, "aal1"]]) {
+            const r = await alsAal(wer, aal, () => q(`select public.track_profile_admin_reset('Kreisring', '${variante}') as n`));
+            check(`065 verboten: ${text} setzt eine Strecke zurück`, r.error !== null, r.error || "durchgelassen!");
+        }
+        const gastReset = await as(null, () => q(`select public.track_profile_admin_reset('Kreisring', '${variante}') as n`));
+        check("065 verboten: Gast setzt zurück", gastReset.error !== null, gastReset.error || "durchgelassen!");
+        const reset = await alsAal(U.admin, "aal2", () => q(`select public.track_profile_admin_reset('Kreisring', '${variante}') as n`));
+        const danach = await one(`select (select count(*)::int from public.track_profiles where strecke = 'Kreisring') as p, (select count(*)::int from public.track_profile_contributions where strecke = 'Kreisring') as c`);
+        check("065: Admin mit Zwei-Faktor setzt eine Strecke zurück", reset.error === null && reset.rows[0]?.n >= 2 && danach.p === 0 && danach.c === 0, reset.error || JSON.stringify([reset.rows, danach]));
+        const log65 = await one(`select details, target_user from public.moderation_log where action = 'streckenprofil_zurueckgesetzt' order by id desc limit 1`);
+        check("065: Zurücksetzen steht im Protokoll (ohne Beitragende)", log65?.details?.strecke === "Kreisring" && log65.target_user === null
+            && ![U.max, U.tim, P1].some(u => JSON.stringify(log65.details).includes(u)), JSON.stringify(log65));
+        // nach dem Zurücksetzen legt der nächste Beitrag einen neuen Ursprung fest
+        const neuStart = await add(U.tim, { lat: LAT + nord, lon: LON + ost });
+        const l6 = (await lesen(U.tim)).rows[0];
+        check("065: nach dem Zurücksetzen beginnt die Strecke neu (neuer Ursprung)", neuStart.error === null && l6?.beitraege === 1 && Math.abs(l6.ursprung_lat - (LAT + nord)) < 1e-9,
+            neuStart.error || JSON.stringify({ n: l6?.beitraege, lat: l6?.ursprung_lat }));
+        await db.exec(`delete from public.track_profile_contributions; delete from public.track_profiles; delete from auth.users where id = '${P1}'`);
+    } else {
+        check("065 fehlt im Ordner supabase/migrations", false);
     }
 }
 

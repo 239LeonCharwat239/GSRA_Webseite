@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–064)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–065)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 215 Funktionen, 67 Tabellen, 0 Spalten-Rechte, 240 Zugriffsregeln,
---          274 Prüfregeln, 46 Trigger, 9 Speicher, 5 Zeitpläne.
+-- Erfasst: 223 Funktionen, 69 Tabellen, 0 Spalten-Rechte, 242 Zugriffsregeln,
+--          278 Prüfregeln, 47 Trigger, 9 Speicher, 5 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -212,6 +212,14 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.team_join(_token text)', 'team_join', '4d85c557823e01cff81e719e252b15f7', true, 'search_path=public', false, true, true),
     ('public.team_remove_member(_user uuid)', 'team_remove_member', 'e1d3654955d7e649adbe2f371a8102f0', true, 'search_path=public', false, true, true),
     ('public.touch_presence(_game text, _set_game boolean, _offline boolean)', 'touch_presence', 'c8aaa4e2e3c10b3869d9bf0abba066cc', true, 'search_path=public', false, true, true),
+    ('public.track_profile_add(_strecke text, _ursprung_lat double precision, _ursprung_lon double precision, _laenge_m real, _breite real, _runden integer, _x real[], _y real[], _z real[], _flaechen jsonb)', 'track_profile_add', 'c3d96ea0dd6aa185661831a86c03321a', true, 'search_path=public', false, true, true),
+    ('public.track_profile_admin_reset(_strecke text, _variante text)', 'track_profile_admin_reset', '17c160f66c82d897f2bd663e3a834cff', true, 'search_path=public', false, true, true),
+    ('public.track_profile_delete_mine(_strecke text)', 'track_profile_delete_mine', '38c8fa9c8bbe566eedb72964857ca965', true, 'search_path=public', false, true, true),
+    ('public.track_profile_flaechen_sauber(_f jsonb)', 'track_profile_flaechen_sauber', 'c5fa190152e04b3ff18fe909e2d5a900', false, 'search_path=public', false, false, true),
+    ('public.track_profile_get(_strecke text, _laenge_m real)', 'track_profile_get', '906ebe953d82be29e467bdc77b6c5725', true, 'search_path=public', false, true, true),
+    ('public.track_profile_nach_loeschen()', 'track_profile_nach_loeschen', '0b6b07b38486f23a5e47d54b5c8bf049', true, 'search_path=public', false, false, true),
+    ('public.track_profile_neu_berechnen(_strecke text, _variante text, _lat0 double precision, _lon0 double precision)', 'track_profile_neu_berechnen', 'dd11b0b0e3cd67008a91ec326fed0be3', true, 'search_path=public', false, false, true),
+    ('public.track_profile_reihe_ok(_werte real[], _min real, _max real)', 'track_profile_reihe_ok', 'c4ed68cc17dc006c7b9b3c44b8916231', false, 'search_path=public', false, false, true),
     ('public.unblock_user(_other uuid)', 'unblock_user', 'b9f0976199e68c7bb3a34d7b2250917b', true, 'search_path=public', false, true, true),
     ('public.user_public_forums(_user uuid)', 'user_public_forums', '181cd2de12ff86f072e6707db216d443', true, 'search_path=public', false, true, true),
     ('public.username_available(_name text)', 'username_available', '5740659b632b5f1936c218b11c1c7eeb', true, 'search_path=public', true, true, true),
@@ -284,6 +292,8 @@ et(name, rls, a_s, a_i, a_u, a_d, m_s, m_i, m_u, m_d, mig) as (values
     ('supporters', true, false, false, false, false, false, false, false, false, true),
     ('team_members', true, true, true, true, true, true, true, true, true, true),
     ('teams', true, true, true, true, true, true, true, true, true, true),
+    ('track_profile_contributions', true, false, false, false, false, false, false, false, false, true),
+    ('track_profiles', true, false, false, false, false, false, false, false, false, true),
     ('user_bans', true, true, true, true, true, true, true, true, true, true),
     ('user_blocks', true, true, true, true, true, true, true, true, true, true),
     ('user_plans', true, true, true, true, true, true, true, true, true, true),
@@ -479,6 +489,8 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('public', 'team_members', 'GSRA: Mitglieder des eigenen Teams', 'r', true, 'authenticated', '7b562a8de65eb31e514fa8e12028db91', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('public', 'teams', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
     ('public', 'teams', 'GSRA: Eigenes Team', 'r', true, 'authenticated', '8fb7eb52ed5ba317df9bdfa041134fd9', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('public', 'track_profile_contributions', 'GSRA: Streckenprofil-Beiträge nur über Funktionen', '*', false, 'public', '68934a3e9455fa72420237eb05902327', '68934a3e9455fa72420237eb05902327', true, false),
+    ('public', 'track_profiles', 'GSRA: Streckenprofile nur über Funktionen', '*', false, 'public', '68934a3e9455fa72420237eb05902327', '68934a3e9455fa72420237eb05902327', true, false),
     ('public', 'user_bans', 'Eigene Sperren sehen', 'r', true, 'authenticated', 'f60991adf049a8766a0aab30ceb0e527', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('public', 'user_bans', 'GSRA Moderation sieht Sperren', 'r', true, 'authenticated', '19a9481e5307ccb75a2db40dc292a15e', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('public', 'user_bans', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
@@ -787,6 +799,10 @@ ec(tab, name, typ, h, gueltig) as (values
     ('teams', 'teams_owner_id_fkey', 'f', '50d81623a219dd2c5064b1dd59c06929', true),
     ('teams', 'teams_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('teams', 'teams_stripe_subscription_id_key', 'u', '4c452bfc718f42ef4f5e84e50065271a', true),
+    ('track_profile_contributions', 'track_profile_contributions_check', 'c', 'ea60a00a0f8904fce4060fb68b665895', true),
+    ('track_profile_contributions', 'track_profile_contributions_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
+    ('track_profile_contributions', 'track_profile_contributions_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
+    ('track_profiles', 'track_profiles_pkey', 'p', 'fc56064472ceb09f1ceac1f7314ad2e0', true),
     ('user_bans', 'user_bans_created_by_fkey', 'f', '1ceab562a11c774dbbb18205981be824', true),
     ('user_bans', 'user_bans_lifted_by_fkey', 'f', 'c31def6b3b10d27fb0f3e2388f3afd20', true),
     ('user_bans', 'user_bans_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
@@ -846,6 +862,7 @@ etr(schema, tab, name, fn) as (values
     ('public', 'setups', 'setups_https_only', 'setups_https_only'),
     ('public', 'setups', 'setups_protect_counters', 'setups_protect_counters'),
     ('public', 'setups', 'setups_validate', 'setups_validate'),
+    ('public', 'track_profile_contributions', 'track_profile_nach_loeschen', 'track_profile_nach_loeschen'),
     ('public', 'user_bans', 'gsra_coach_license_ban', 'coach_license_auto_revoke'),
     ('public', 'user_bans', 'gsra_moderation_ban_rules', 'moderation_ban_rules'),
     ('public', 'user_bans', 'gsra_moderation_log', 'moderation_log_write'),
@@ -1053,7 +1070,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 064' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 065' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

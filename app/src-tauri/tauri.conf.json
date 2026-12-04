@@ -23,7 +23,8 @@
         "center": true,
         "maximized": true,
         "decorations": false,
-        "shadow": true
+        "shadow": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {

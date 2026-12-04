@@ -31,9 +31,34 @@ async function aufrufen<T>(befehl: string, daten?: Record<string, unknown>): Pro
   return aufrufenFn<T>(befehl, daten);
 }
 
+// Menüs der App, die in die Seite ragen (Konto oben rechts, Wunsch 04.12.: „immer die vorderste Schicht“). Eine
+// GSRA-Seite ist ein eigenes Fenster IN der App und liegt technisch immer über allem, was die App selbst zeichnet –
+// darum rückt die Seite nach unten, solange so ein Menü offen ist. So bleibt das Menü ganz vorne und nie verdeckt.
+const menues = new Set<HTMLElement>();
+
+/** Freie Fläche für die Seite: die Inhaltsfläche ohne offene Menüs, die oben hineinragen */
+export function freieFlaeche(flaecheR: { left: number; top: number; right: number; bottom: number },
+  offen: Array<{ left: number; right: number; bottom: number }>): { x: number; y: number; breite: number; hoehe: number } {
+  let oben = flaecheR.top;
+  for (const m of offen) if (m.bottom > oben && m.left < flaecheR.right && m.right > flaecheR.left) oben = m.bottom + 10;
+  oben = Math.min(oben, flaecheR.bottom - 120); // ein Rest der Seite bleibt immer sichtbar
+  return { x: Math.round(flaecheR.left), y: Math.round(oben), breite: Math.round(flaecheR.right - flaecheR.left), hoehe: Math.round(flaecheR.bottom - oben) };
+}
+
 function flaeche() {
   const r = $("webFlaeche").getBoundingClientRect();
-  return { x: Math.round(r.left), y: Math.round(r.top), breite: Math.round(r.width), hoehe: Math.round(r.height) };
+  return freieFlaeche(r, [...menues].filter((m) => !m.hidden).map((m) => m.getBoundingClientRect()));
+}
+
+/** Ein App-Menü anmelden: öffnet oder schließt es sich, rückt die Seite passend */
+export function webMenueAnmelden(menue: HTMLElement): void {
+  menues.add(menue);
+  new MutationObserver(() => {
+    if (!aktiv || !istApp || dialogOffen()) return;
+    requestAnimationFrame(() => {
+      if (aktiv) void aufrufen("bereich_flaeche", flaeche()).catch(() => {});
+    });
+  }).observe(menue, { attributes: true, attributeFilter: ["hidden"] });
 }
 
 function ortZeigen(text: string, art: "laedt" | "gsra" | "zahlung" | "fremd" | "fehler") {
