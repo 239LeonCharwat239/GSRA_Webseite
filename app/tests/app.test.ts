@@ -572,7 +572,12 @@ test("Eigene Stimme: deutsche Zahlen in Worten (die geklonte Stimme liest keine 
 });
 test("Rundenarchiv: Messpunkte verdichten, je Auto 5 schnellste + 20 letzte behalten, Kärtchen je Strecke", () => {
   const punkte = Array.from({ length: 5400 }, (_, i) => ({ a: i / 5399, t: i / 60, v: 50 + (i % 7), g: 1, b: 0, gang: 4, l: 0.5, r: 0.1 }));
-  const d = packen(punkte);
+  // Wunsch 05.12. (Hundertstel): eine 90-s-Runde behält alle 60 Messungen je Sekunde
+  const voll = entpacken(packen(punkte));
+  assert.equal(voll.length, 5400, "nichts weggelassen");
+  assert.ok(voll.every((p, i) => i === 0 || p.t - voll[i - 1].t < 0.02), "höchstens 0,017 s zwischen zwei Punkten");
+  // sehr lange Runden (Nordschleife) werden weiter verdichtet – mit wenigen Punkten geprüft
+  const d = packen(punkte, 2000);
   const zurueck = entpacken(d);
   assert.ok(zurueck.length <= 2000 && zurueck.length > 1700, `Punkte: ${zurueck.length}`);
   assert.equal(zurueck.at(-1)!.a, 1, "der letzte Punkt bleibt");
@@ -1467,7 +1472,10 @@ test(".ibt lesen: Sitzungsinfo, vollständige Runden, Zeiten, Gültigkeit, Rands
   assert.ok(d.runden[0].zeit > 30 && d.runden[0].zeit < 40, `Rundenzeit ${d.runden[0].zeit}`);
   assert.deepEqual(d.runden.map((r) => r.gueltig), [true, true, false]);
   assert.equal(d.runden[2].grund, "Boxengasse");
-  assert.ok(d.runden[0].punkte.length > 50 && d.runden[0].punkte.length <= 2000);
+  assert.ok(d.runden[0].punkte.length > 50 && d.runden[0].punkte.length <= 12_000);
+  // Hundertstel (05.12.): eine kurze Runde behält jede Messung – kein Abstand größer als eine Messung der Datei
+  const pk = d.runden[0].punkte, takt = Math.min(...pk.slice(1, 50).map((p, i) => p.t - pk[i].t));
+  assert.ok(pk.every((p, i) => i === 0 || p.t - pk[i - 1].t < takt * 1.5 + 1e-6), "nichts ausgedünnt");
   assert.equal(d.runden[0].punkte[0].a, 0);
   assert.equal(d.runden[0].punkte.at(-1)!.a, 1);
   assert.equal(d.runden[0].flaechen.filter((f) => f.art === "randstein").length, 2, JSON.stringify(d.runden[0].flaechen));
@@ -1684,6 +1692,36 @@ test("Streckenbreite je Stelle aus Fahrlinie und Belag – wer auf Asphalt war, 
   }
 });
 
+test("Signalwort hält das Mikrofon nur offen, wenn iRacing läuft (Fund 05.12.: Musik am Laptop klang dumpf)", async () => {
+  const { wirksameArt } = await import("../src/sprechtaste.ts");
+  assert.equal(wirksameArt("signalwort", false), "antippen", "ohne Simulation: Mikrofon zu, Knopf geht weiter");
+  assert.equal(wirksameArt("signalwort", true), "signalwort");
+  assert.equal(wirksameArt("halten", false), "halten");
+  assert.equal(wirksameArt("antippen", true), "antippen");
+});
+
+test("Tipps-Spalte neu (Wunsch 05.12.): drei feste Zeilen, Bilanz, Rundenzeit in Hundertsteln", async () => {
+  const { werte, bilanz, rundeText } = await import("../src/tipps-spalte.ts");
+  type B = Parameters<typeof werte>[0];
+  assert.deepEqual(werte({ bremsDiffM: 5.44, scheitelDiffKmh: -3.24, gasDiffM: -12.6 } as unknown as B), [
+    { name: "Bremsen", text: "5,4 m früher", art: "schlecht" },
+    { name: "Scheitel", text: "3,2 km/h langsamer", art: "schlecht" },
+    { name: "Vollgas", text: "13 m früher", art: "gut" }]);
+  const leer = werte({ bremsDiffM: null, scheitelDiffKmh: 0.2, gasDiffM: 0.4 } as unknown as B);
+  assert.deepEqual(leer.map((w) => w.text), ["–", "gleich", "gleich"], "immer drei Zeilen, auch ohne Unterschied");
+  assert.ok(leer.every((w) => w.art === ""));
+  const alle = [{ verlust: 0.12 }, { verlust: -0.05 }, { verlust: 0.3 }] as unknown as B[];
+  const b = bilanz(alle, { ref: 90, du: 90.37 });
+  assert.ok(Math.abs(b.verloren - 0.42) < 1e-9 && Math.abs(b.gewonnen + 0.05) < 1e-9);
+  assert.ok(Math.abs((b.abstand ?? 0) - 0.37) < 1e-9 && Math.abs((b.moeglich ?? 0) - 89.95) < 1e-9);
+  assert.equal(bilanz(alle, null).moeglich, null, "ohne Zeiten keine Bilanzzeit");
+  assert.equal(bilanz(alle, { ref: NaN, du: 90 }).abstand, null);
+  assert.equal(rundeText(89.954), "1:29,95");
+  assert.equal(rundeText(59.996), "1:00,00", "Rundung über die Minute");
+  assert.equal(rundeText(65.05), "1:05,05");
+  assert.equal(rundeText(0), "–");
+});
+
 test("Kurven-Tipps und Konto-Menü: Kennzahlen in Worten, Seite rückt unter offene Menüs (Wunsch 04.12.)", async () => {
   const { kennzahlen } = await import("../src/tipps-spalte.ts");
   const { freieFlaeche } = await import("../src/webbereich.ts");
@@ -1696,6 +1734,61 @@ test("Kurven-Tipps und Konto-Menü: Kennzahlen in Worten, Seite rückt unter off
   assert.deepEqual(freieFlaeche(flaeche, [{ left: 800, right: 1000, bottom: 400 }]), { x: 0, y: 410, breite: 1000, hoehe: 390 }, "Konto-Menü offen: Seite darunter");
   assert.equal(freieFlaeche(flaeche, [{ left: 1100, right: 1300, bottom: 400 }]).y, 50, "Menü neben der Fläche: nichts rücken");
   assert.equal(freieFlaeche(flaeche, [{ left: 0, right: 300, bottom: 790 }]).y, 680, "ein Rest der Seite bleibt sichtbar");
+});
+
+test("Hundertstel (Wunsch 05.12.): feines Raster, Brems- und Gaspunkte genau, Zeitachse bis 0,01 s, KI-Lage begrenzt", async () => {
+  const { abtasten, abtastenFein, feinVon, vergleichen, FEIN, RASTER } = await import("../src/analyse.ts");
+  const { zeitSchritt, zeitMarke } = await import("../src/spur-leiste.ts");
+  const { lageBegrenzen } = await import("../src/ki.ts");
+  // 2 km, 60 Messungen je Sekunde; eine Kurve in der Mitte, die Vergleichsrunde bremst 3 m früher
+  const L = 2000;
+  const runde = (bremsM: number) => {
+    const p: Array<{ a: number; t: number; v: number; g: number; b: number; gang: number; l: number; r: number }> = [];
+    let s = 0, t = 0;
+    while (s < L) {
+      const tief = Math.abs(s - 1000) < 150; // Kurve: 1000 m ± 150 m langsam
+      const v = tief ? 25 + Math.abs(s - 1000) / 10 : 60;
+      p.push({ a: s / L, t, v, g: s > 1080 || s < 850 ? 1 : 0, b: s >= bremsM && s < 1000 ? 0.9 : 0, gang: 4, l: 0, r: 0 });
+      s += v / 60;
+      t += 1 / 60;
+    }
+    p.push({ ...p[p.length - 1], a: 1, t });
+    return p;
+  };
+  const ref = abtastenFein(runde(850)), x = abtastenFein(runde(847));
+  assert.equal(ref.t.length, RASTER + 1);
+  assert.equal(feinVon(ref).s.t.length, RASTER * FEIN + 1, "feine Fassung 10× so dicht");
+  assert.equal(feinVon(abtasten(runde(850))).f, 1, "ohne feine Fassung: das Raster selbst");
+  const v = vergleichen(ref, x, L);
+  const b = v.alle.find((k) => k.bremsDiffM != null)!;
+  assert.ok(b, "Kurve gefunden");
+  assert.ok(Math.abs(b.bremsDiffM! - 3) < 0.6, `Bremspunkt auf unter einen Meter genau: ${b.bremsDiffM}`);
+  for (const k of v.alle) assert.ok(Math.abs(k.einfahrt + k.ausfahrt - k.verlust) < 1e-9, "Einfahrt + Ausgang = Verlust der Kurve");
+  // Zeitachse: so fein wie möglich, mindestens 64 px zwischen zwei Marken; Hundertstel mit zwei Stellen
+  assert.equal(zeitSchritt(0.3, 700), 0.05);
+  assert.equal(zeitSchritt(0.08, 700), 0.01);
+  assert.equal(zeitSchritt(100, 700), 10);
+  assert.equal(zeitMarke(83.456, 0.01), "1:23,46");
+  assert.equal(zeitMarke(59.999, 0.01), "1:00,00", "kein 0:60,00");
+  assert.equal(zeitMarke(83.4, 1), "1:23");
+  // KI: wird die Lage zu groß, fällt zuerst die Liste aller Kurven weg – der Rest bleibt
+  const gross = { a: "x".repeat(7700), vergleich: { unterschied_s: 0.123, alle_kurven: ["Kurve 1: +0,100"] } };
+  const klein = lageBegrenzen(gross) as { vergleich: Record<string, unknown> };
+  assert.equal(klein.vergleich.alle_kurven, undefined);
+  assert.equal(klein.vergleich.unterschied_s, 0.123);
+  const passt = { vergleich: { alle_kurven: ["Kurve 1: +0,100"] } };
+  assert.equal(lageBegrenzen(passt), passt, "klein genug: unverändert");
+});
+
+test("Konto-Menü liegt VOR der Seite: Loch in Kartenform statt Verschieben (Wunsch 05.12.)", async () => {
+  const { lochFuer } = await import("../src/webbereich.ts");
+  const flaeche = { left: 240, top: 66, right: 1240, bottom: 800 };
+  // Menü ragt von oben in die Seite: Loch relativ zur Seite, oberer Teil darf außerhalb liegen
+  assert.deepEqual(lochFuer(flaeche, { left: 980, top: 58, right: 1230, bottom: 260 }, 12), { x: 740, y: -8, breite: 250, hoehe: 202, radius: 12 });
+  assert.equal(lochFuer(flaeche, { left: 980, top: 10, right: 1230, bottom: 60 }, 12), null, "ganz in der Kopfzeile: kein Loch");
+  assert.equal(lochFuer(flaeche, { left: 1250, top: 100, right: 1400, bottom: 300 }, 12), null, "neben der Seite: kein Loch");
+  assert.equal(lochFuer(flaeche, { left: 980, top: 100, right: 1230, bottom: 300 }, NaN)?.radius, 0, "unbekannte Ecken: eckig");
+  assert.equal(lochFuer(flaeche, { left: 980, top: 100, right: 1230, bottom: 300 }, 400)?.radius, 64, "Ecken begrenzt (wie webbereich.rs)");
 });
 
 test(".ibt automatisch übernehmen: nur fertige Dateien, beim ersten Mal die neuesten, danach jede neue einmal (Wunsch 04.12.)", async () => {

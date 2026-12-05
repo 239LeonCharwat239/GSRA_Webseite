@@ -44,6 +44,7 @@ fn main() {
             anmeldung::anmeldung_abbrechen,
             webbereich::bereich_zeigen,
             webbereich::bereich_flaeche,
+            webbereich::bereich_loch,
             webbereich::bereich_verbergen,
             webbereich::bereich_aktion,
             webbereich::bereiche_anmelden,

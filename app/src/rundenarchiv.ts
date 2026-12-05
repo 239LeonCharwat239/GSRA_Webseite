@@ -1,8 +1,9 @@
 // Rundenarchiv (Wunsch 26.11.: „Kärtchen für Strecken – schnellste und letzte Runden, über Sitzungen hinweg
 // vergleichen“). Jede Runde aus einer echten Sitzung wird auf diesem PC gespeichert (IndexedDB, nichts geht ins Netz):
 //  * je Strecke und Auto die 5 schnellsten gültigen Runden und die 20 letzten Runden – ältere werden gelöscht;
-//  * gespeichert werden die Messpunkte (höchstens 2.000 je Runde, als 32-Bit-Zahlen, etwa 64 KB), daraus entstehen
-//    Vergleich, Diagramme und Streckenkarte genau wie bei Runden der laufenden Sitzung.
+//  * gespeichert werden die Messpunkte als 32-Bit-Zahlen, daraus entstehen Vergleich, Diagramme und Streckenkarte genau
+//    wie bei Runden der laufenden Sitzung. Seit 05.12. (Wunsch: Hundertstel) alle 60 Messungen je Sekunde bis 200 s
+//    Rundenzeit (höchstens 12.000 Punkte, etwa 380 KB je Runde) – vorher nur 2.000 Punkte, also etwa 15 je Sekunde.
 import type { Flaeche, Punkt, Runde } from "./runden.ts";
 import type { Streckenprofil } from "./profil.ts";
 import { RASTER } from "./analyse.ts";
@@ -27,7 +28,7 @@ export type ArchivRunde = {
 };
 export type StreckenKarte = { strecke: string; runden: number; beste: number | null; besteAuto: string | null; zuletzt: string; autos: string[] };
 
-export const MAX_PUNKTE = 2000;
+export const MAX_PUNKTE = 12_000;
 export const BESTE_JE_AUTO = 5;
 export const LETZTE_JE_AUTO = 20;
 const DB = "gsra-rundenarchiv";

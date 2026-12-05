@@ -50,7 +50,18 @@ export async function merkenSpeichern(liste: Merken[]): Promise<number> {
   return gespeichert;
 }
 
-export async function kiFragen(art: KiArt, lage: Record<string, unknown>, chat?: KiChat): Promise<KiErgebnis> {
+/** Der Server nimmt höchstens 8.000 Zeichen Lage: wird es knapp, fällt zuerst die Liste aller Kurven des Vergleichs weg
+ *  (die größten Verluste bleiben) – lieber etwas weniger Detail als gar keine Antwort */
+export function lageBegrenzen(lage: Record<string, unknown>, max = 7600): Record<string, unknown> {
+  if (JSON.stringify(lage).length <= max) return lage;
+  const v = lage.vergleich;
+  if (!v || typeof v !== "object" || !("alle_kurven" in v)) return lage;
+  const { alle_kurven: _weg, ...rest } = v as Record<string, unknown>;
+  return { ...lage, vergleich: rest };
+}
+
+export async function kiFragen(art: KiArt, lageRoh: Record<string, unknown>, chat?: KiChat): Promise<KiErgebnis> {
+  const lage = lageBegrenzen(lageRoh);
   if (!eingerichtet) return { fehler: "Der KI-Renningenieur ist noch nicht eingerichtet.", grund: "einrichtung" };
   if (!kiVerfuegbar(art)) return { fehler: "Kurze Pause.", grund: "grenze" };
   const { data } = await sb().auth.getSession();

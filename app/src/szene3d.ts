@@ -828,7 +828,7 @@ export class Szene3d {
    * solange es in der Kurve ist – so dreht sich das Bild mit hinein. Beide Autos fest (nicht durchscheinend).
    * Nach zeichnen() aufrufen (gleiche Strecke). von/scheitel/bis: Raster-Stellen der Kurve.
    */
-  kurveZeichnen(ziel: HTMLCanvasElement, autos: Auto3d[], o: { von: number; scheitel: number; bis: number; folgen: number; linie: Bild3d["linie"] }): boolean {
+  kurveZeichnen(ziel: HTMLCanvasElement, autos: Auto3d[], o: { von: number; scheitel: number; bis: number; folgen: number; linie: Bild3d["linie"]; zoom?: number }): boolean {
     const s = this.strecke;
     if (!s || this.verloren || !autos.length) return false;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -854,11 +854,13 @@ export class Szene3d {
     // Richtung: im Bereich der Kurve die des Autos (dreht mit), sonst die am Kurveneingang
     const h = drin ? lagen[folgen].h : mitte(o.von).h;
     const laengeM = Math.max(40, (o.bis - o.von) / proM);
-    const abstand = Math.max(38, Math.min(110, laengeM * 0.45));
-    // Blickziel: zwischen Scheitel und Auto (in der Kurve), sonst der Scheitel
-    const zx = drin ? scheitel.x * 0.55 + lagen[folgen].x * 0.45 : scheitel.x, zy = drin ? scheitel.y * 0.55 + lagen[folgen].y * 0.45 : scheitel.y;
-    const zz = scheitel.z;
-    const auge: V3 = [zx - Math.sin(h) * abstand, zy - Math.cos(h) * abstand, zz + abstand * 0.72];
+    // Wunsch 05.12.: näher dran (vorher 38–110 m) – und mit Mausrad, Touchpad oder zwei Fingern weiter zoombar
+    const zoom = Math.max(0.4, Math.min(5, o.zoom ?? 1));
+    const abstand = Math.max(9, Math.min(150, Math.max(24, Math.min(70, laengeM * 0.3)) / zoom));
+    // Blickziel: in der Kurve näher am Auto (man sieht, was es tut), sonst der Scheitel
+    const zx = drin ? scheitel.x * 0.4 + lagen[folgen].x * 0.6 : scheitel.x, zy = drin ? scheitel.y * 0.4 + lagen[folgen].y * 0.6 : scheitel.y;
+    const zz = drin ? scheitel.z * 0.4 + lagen[folgen].z * 0.6 : scheitel.z;
+    const auge: V3 = [zx - Math.sin(h) * abstand, zy - Math.cos(h) * abstand, zz + abstand * 0.62];
     const vp = mal(perspektive((48 * Math.PI) / 180, bw / bh, 0.5, 3000), blick(auge, [zx, zy, zz], [0, 0, 1]));
     this.malen(vp, auge, 0.0012, autos, lagen, matrizen, folgen, { linie: o.linie, geteilt: false, imAuto: false, alleFest: true });
     gl.bindVertexArray(null);

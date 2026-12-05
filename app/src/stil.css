@@ -200,22 +200,33 @@ body.web-aktiv main { overflow: hidden; padding: 0; }
 .web-ort[data-art="laedt"]::before { animation: puls 1s ease-in-out infinite; }
 
 /* ================================================================ Bedienelemente */
-/* Wie auf der Webseite: gelb gefüllt – beim Darüberfahren schwarz mit gelber Schrift, gelbem Rand und Leuchten */
+/* Wie auf der Webseite (Wunsch 05.12.: „Button-Effekte mehr im GSRA-Stil“): schräger gelber Knopf, beim Darüberfahren
+   schwarz mit gelbem Rand und gelber Schrift. Der Rand ist die gelbe Fläche hinter einer schwarzen Innenfläche (::after),
+   genau wie „Angebot erstellen“ auf der Webseite. ::before bleibt frei (Seitenleiste nutzt es für „▶“). */
 .knopf {
+  position: relative; isolation: isolate;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  border: 2px solid var(--gelb); cursor: pointer; padding: 6px 14px; border-radius: 9px;
-  font-size: 12.5px; font-weight: 800; letter-spacing: 0.7px; text-transform: uppercase;
-  background: var(--gelb); color: #000; transition: box-shadow 0.25s, transform 0.25s, background 0.25s, color 0.25s, border-color 0.25s;
+  border: 0; cursor: pointer; min-height: 34px; padding: 7px 22px;
+  font-size: 12px; font-weight: 800; letter-spacing: 1.1px; text-transform: uppercase; font-family: inherit;
+  background: var(--gelb); color: #111;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  transition: color 0.2s ease, background 0.2s ease, transform 0.15s ease;
 }
-.knopf:hover:not(:disabled) { background: transparent; color: var(--gelb); box-shadow: var(--glow-gelb); transform: translateY(-2px); }
-.knopf:active:not(:disabled) { transform: translateY(0); }
-@media (prefers-reduced-motion: reduce) { .knopf, .knopf:hover:not(:disabled) { transition: none; transform: none; } }
+.knopf::after { content: ""; position: absolute; inset: 2px; z-index: -1; background: #0b0c10;
+  clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); opacity: 0; transition: opacity 0.2s ease, background 0.2s ease; }
+.knopf:hover:not(:disabled), .knopf:focus-visible { color: var(--gelb); }
+.knopf:hover:not(:disabled)::after, .knopf:focus-visible::after { opacity: 1; }
+.knopf:active:not(:disabled) { transform: translateY(1px); }
+.knopf:focus-visible { outline: none; }
+@media (prefers-reduced-motion: reduce) { .knopf, .knopf::after { transition: none; } .knopf:active:not(:disabled) { transform: none; } }
+/* leise: gleiche schräge Form, dunkel mit feinem Rand – beim Darüberfahren gelber Rand und gelbe Schrift */
 .knopf.leise {
-  background: rgba(255, 255, 255, 0.03); color: var(--text); font-weight: 700; letter-spacing: 0.4px; text-transform: none;
-  font-size: 13px; border: 1px solid var(--rand-stark); padding: 7px 15px;
+  background: var(--rand-stark); color: var(--text); font-weight: 700; letter-spacing: 0.5px; text-transform: none; font-size: 13px; padding: 7px 20px;
 }
-.knopf.leise:hover:not(:disabled) { background: rgba(0, 85, 255, 0.1); color: #fff; border-color: var(--blau); box-shadow: var(--glow-blau); }
-.knopf:disabled { opacity: 0.55; cursor: default; box-shadow: none; }
+.knopf.leise::after { opacity: 1; inset: 1px; background: #12161e; clip-path: polygon(9.5px 0, 100% 0, calc(100% - 9.5px) 100%, 0 100%); }
+.knopf.leise:hover:not(:disabled), .knopf.leise:focus-visible { background: var(--gelb); color: var(--gelb); }
+.knopf.leise:hover:not(:disabled)::after, .knopf.leise:focus-visible::after { background: #0b0c10; }
+.knopf:disabled { opacity: 0.55; cursor: default; }
 /* Links im GSRA-Design (Wunsch 27.11.): gelb, ohne Unterstreichung, beim Darüberfahren weiß mit leichtem Leuchten */
 .link-knopf { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; color: var(--gelb); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: none; cursor: pointer; transition: color 0.15s, text-shadow 0.15s; }
 .link-knopf:hover, .link-knopf:focus-visible { color: #fff; text-shadow: 0 0 10px rgba(255, 204, 0, 0.4); }
@@ -376,10 +387,16 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 .spiel-stand { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; min-height: 26px; margin-top: 4px; font-size: 12.5px;
   color: var(--leise); font-variant-numeric: tabular-nums; }
 .spiel-stand strong { color: var(--text); }
-.spiel-stand .knopf { padding: 3px 10px; font-size: 12px; }
+.spiel-stand .knopf { min-height: 26px; padding: 3px 16px; font-size: 11.5px; }
 .spiel-stand > span:first-child { flex: 1 1 180px; min-width: 0; }
-/* feine Schritte und Kurvenwahl (Wunsch 04.12.) – kleine Knöpfe, bleiben immer an ihrem Platz */
-.fein-schritte, .kurven-wahl { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+/* Bedienung unter der Zeitleiste (Wunsch 05.12.: „verstehe nicht, was 0,1 / 0,01 / 0,001 bedeutet“) – jede Gruppe
+   mit kleiner Überschrift: „Abspielen: Ganze Runde | Eine Kurve“ und „Springen um: ‹ 0,1 s | 0,01 s | 0,001 s ›“ */
+.wahl-gruppe { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.wahl-titel { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--leise); }
+.segment.klein { padding: 2px; border-radius: 8px; }
+.segment.klein button { padding: 3px 8px; font-size: 11.5px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.kurven-wahl { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.kurven-wahl[hidden] { display: none; }
 .mini-knopf { min-width: 26px; height: 26px; display: inline-grid; place-items: center; padding: 0 4px; border-radius: 7px; border: 1px solid var(--rand-stark);
   background: rgba(255, 255, 255, 0.04); color: var(--text); font: 600 11.5px system-ui, sans-serif; cursor: pointer; font-variant-numeric: tabular-nums; }
 .mini-knopf.breit { padding: 0 8px; }
@@ -396,8 +413,17 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 .strecke-3d { touch-action: pan-y; }
 .strecke-3d.zeigt { cursor: pointer; }
 .strecke-karte.gross .strecke-3d { touch-action: none; }
-#vFokus { display: none; }
-.strecke-karte.gross #vFokus { display: inline-grid; }
+/* Kopf über den Diagrammen (groß): Überschrift, kurze Hilfe, „Größer/Kleiner“ (Wunsch 05.12.: nicht mehr oben neben 3D) */
+.spur-kopf { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; font-size: 11.5px; color: var(--leise); }
+.spur-kopf[hidden] { display: none; }
+.spur-kopf > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spur-kopf strong { margin-right: 6px; color: var(--text); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.text-knopf { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; flex: none; border-radius: 8px; border: 1px solid var(--rand-stark);
+  background: rgba(255, 255, 255, 0.04); color: var(--text); font: 600 12px system-ui, sans-serif; cursor: pointer; transition: border-color 0.15s, color 0.15s; }
+.text-knopf svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.text-knopf:hover, .text-knopf[aria-pressed="true"] { border-color: var(--gelb); color: var(--gelb); }
+#vFokus .gross-aus, #vFokus[aria-pressed="true"] .gross-an { display: none; }
+#vFokus[aria-pressed="true"] .gross-aus { display: inline; }
 .strecke-karte .legende { margin: 6px 0 0; font-size: 11.5px; color: var(--leise); }
 .strecke-karte .legende .punkt:first-child { margin-left: 0; }
 .spur-leiste canvas { width: 100%; height: 100%; display: block; border-radius: 10px; background: var(--flaeche); cursor: ew-resize; touch-action: none; }
@@ -423,7 +449,7 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
   animation: tipp-ein 0.35s ease-out; }
 @keyframes tipp-ein { from { opacity: 0; transform: translateY(6px); } }
 /* kleine 3D-Ansicht der Kurve in der Tipp-Karte (Wunsch 04.12.); auf dem Handy aus (Platz) */
-.tipp-3d { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; background: #0a0f1e; }
+.tipp-3d { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; background: #0a0f1e; touch-action: none; cursor: zoom-in; }
 .tipp-jetzt.verlust { border-left-color: var(--rot); }
 .tipp-jetzt.gewinn { border-left-color: var(--gruen); }
 .tipp-kopf { display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 8px; }
@@ -432,25 +458,56 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 .tipp-zeit { font-family: var(--anzeige); font-size: 16px; font-weight: 700; }
 .tipp-zeit.verlust { color: var(--rot); }
 .tipp-zeit.gewinn { color: var(--gruen); }
-.tipp-zahlen { display: flex; flex-wrap: wrap; gap: 5px; }
-.tipp-zahlen span { padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--rand); }
-.tipp-zahlen .schlecht { color: #ff8a8a; border-color: rgba(239, 68, 68, 0.4); }
-.tipp-zahlen .gut { color: #6ee7a0; border-color: rgba(34, 197, 94, 0.4); }
+/* Einfahrt/Ausgang: wo in der Kurve die Zeit liegt (Hundertstel, Wunsch 05.12.) */
+.tipp-teile { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tipp-teil { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rand);
+  background: rgba(255, 255, 255, 0.03); font-size: 12px; color: var(--leise); cursor: help; }
+.tipp-teil strong { font-family: var(--anzeige); font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
+.tipp-teil.verlust strong { color: var(--rot); }
+.tipp-teil.gewinn strong { color: var(--gruen); }
+/* drei feste Zeilen – immer alle drei, damit die Karte beim Kurvenwechsel nicht springt */
+.tipp-werte { margin: 0; display: grid; }
+.tipp-werte > div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 2px; border-bottom: 1px solid var(--rand); font-size: 12.5px; }
+.tipp-werte > div:last-child { border-bottom: 0; }
+.tipp-werte dt { color: var(--leise); }
+.tipp-werte dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tipp-werte .schlecht dd { color: #ff8a8a; }
+.tipp-werte .gut dd { color: #6ee7a0; }
 .tipp-jetzt ul { margin: 0; padding-left: 18px; color: var(--text); font-size: 13px; display: grid; gap: 3px; }
 .tipp-jetzt p { margin: 0; color: var(--leise); font-size: 13px; line-height: 1.45; }
 .tipp-jetzt .tipp-rat { color: var(--text); background: rgba(255, 204, 0, 0.07); border-radius: 8px; padding: 7px 9px; }
-.tipp-danach { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 10px; border: 1px dashed var(--rand-stark); background: transparent;
-  color: var(--leise); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; }
-.tipp-danach:hover { border-color: var(--gelb); color: var(--text); }
-.tipp-kurven { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 4px; }
-.tipp-kurven button { width: 100%; display: flex; justify-content: space-between; gap: 4px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rand); background: transparent;
-  color: var(--text); font: inherit; font-size: 12px; cursor: pointer; text-align: left; font-variant-numeric: tabular-nums; }
-.tipp-kurven button:hover, .tipp-kurven button[aria-current="true"] { border-color: var(--gelb); }
-.tipp-danach .verlust, .tipp-kurven .verlust { color: var(--rot); font-family: var(--anzeige); }
-.tipp-danach .gewinn, .tipp-kurven .gewinn { color: var(--gruen); font-family: var(--anzeige); }
-.tipps-spalte .zusammenfassung-klein { font-size: 12.5px; color: var(--leise); margin: 0; line-height: 1.45; }
+.tipp-jetzt, .tipp-bilanz { flex: none; }
+/* alle Kurven: Balkenliste, füllt den Rest der Spalte (kein leerer Bereich mehr) */
+.tipp-liste { flex: 1 1 0; min-height: 150px; display: flex; flex-direction: column; gap: 6px; padding: 9px 8px 6px; border-radius: 12px; border: 1px solid var(--rand);
+  background: rgba(255, 255, 255, 0.02); }
+.tipp-liste-kopf { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px; }
+.tipp-liste-kopf h3 { margin: 0; }
+.tipp-liste-kopf span { font-size: 11px; color: var(--leise); }
+.tipp-kurven { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 1px; scrollbar-width: thin; }
+.tipp-kurven button { width: 100%; display: grid; grid-template-columns: minmax(62px, 38%) minmax(0, 1fr) 64px; align-items: center; gap: 8px; padding: 4px 6px;
+  border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; text-align: left;
+  font-variant-numeric: tabular-nums; transition: background 0.15s, border-color 0.15s; }
+.tipp-kurven button:hover { background: rgba(255, 255, 255, 0.05); }
+.tipp-kurven button[aria-current="true"] { border-color: var(--gelb); background: rgba(255, 204, 0, 0.07); }
+.k-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-balken { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.k-balken i { display: block; height: 100%; border-radius: 3px; background: var(--leise); }
+.tipp-kurven .verlust .k-balken i { background: var(--rot); }
+.tipp-kurven .gewinn .k-balken i { background: var(--gruen); }
+.k-zeit { text-align: right; font-family: var(--anzeige); color: var(--leise); }
+.tipp-kurven .verlust .k-zeit { color: var(--rot); }
+.tipp-kurven .gewinn .k-zeit { color: var(--gruen); }
+/* Bilanz unten: Abstand, verloren/gewonnen, was möglich wäre */
+.tipp-bilanz { display: grid; gap: 3px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--rand-stark); background: var(--flaeche); }
+.bilanz-zeile { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--leise); }
+.bilanz-zeile strong { font-family: var(--anzeige); color: var(--text); font-variant-numeric: tabular-nums; }
+.bilanz-zeile.verlust strong { color: var(--rot); }
+.bilanz-zeile.gewinn strong { color: var(--gruen); }
+.bilanz-zeile.moeglich { margin-top: 3px; padding-top: 6px; border-top: 1px solid var(--rand); color: var(--text); cursor: help; }
+.bilanz-zeile.moeglich strong { color: var(--gelb); font-size: 15px; }
+.tipps-spalte .zusammenfassung-klein { flex: none; font-size: 12.5px; color: var(--leise); margin: 0; line-height: 1.45; }
 /* Diagramme groß (Wunsch 04.12.: „Diagramme genauer anschauen, 3D und der Rest kleiner, Tipps weg“) */
-.strecke-karte.gross.fokus { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(90px, 27vh) auto auto minmax(0, 1fr); }
+.strecke-karte.gross.fokus { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(90px, 27vh) auto auto auto minmax(0, 1fr); }
 .strecke-karte.gross.fokus > .tipps-spalte, .strecke-karte.gross.fokus .legende { display: none; }
 .strecke-karte.gross.fokus .spur-leiste { height: auto; min-height: 0; }
 @media (max-width: 760px) {
@@ -462,11 +519,13 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
   .strecke-karte.gross .spur-leiste { height: 15vh; min-height: 90px; }
   .strecke-karte.gross .legende { display: none; }
   .karten-kopf h2 small { display: none; }
-  .strecke-karte.gross.fokus { grid-template-rows: auto minmax(80px, 22vh) auto auto minmax(0, 1fr); }
+  .strecke-karte.gross.fokus { grid-template-rows: auto minmax(80px, 22vh) auto auto auto minmax(0, 1fr); }
   .strecke-karte.gross.fokus .spur-leiste { height: auto; min-height: 0; }
   /* Handy: Stand eine eigene Zeile, darunter Schritte und Kurvenwahl */
   .spiel-stand > span:first-child { flex-basis: 100%; }
   .kurve-name { min-width: 46px; max-width: 90px; }
+  .wahl-titel, .spur-hilfe { display: none; }
+  .segment.klein button { padding: 3px 6px; }
 }
 body.gross-offen { overflow: hidden; }
 
@@ -499,12 +558,20 @@ body.gross-offen { overflow: hidden; }
 .umschalter button[aria-selected="true"] { background: var(--gelb); color: #000; box-shadow: var(--glow-gelb); }
 
 .zusammenfassung { font-size: 18px; margin: 4px 0 16px; }
-.befunde { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.staerken { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.staerken h3 { grid-column: 1 / -1; margin-bottom: 0; }
+.befunde { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; }
+.staerken { display: grid; gap: 8px; margin-top: 12px; }
+.staerken h3 { margin: 0; }
+/* Stärken als Kärtchen in einer Zeile (Wunsch 05.12.: weniger scrollen) */
+.staerken-reihe { display: flex; flex-wrap: wrap; gap: 6px; }
+.staerke-chip { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 12px; border-radius: 10px; border: 1px solid rgba(34, 197, 94, 0.35);
+  background: rgba(34, 197, 94, 0.06); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.staerke-chip strong { color: var(--gruen); font-family: var(--anzeige); font-variant-numeric: tabular-nums; }
+.staerke-chip:hover, .staerke-chip:focus-visible { border-color: var(--gruen); background: rgba(34, 197, 94, 0.12); outline: none; }
+.befund-titel { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 2px; min-width: 0; }
+.befund-titel .link-knopf { font-size: 12px; }
 .befund {
   background: linear-gradient(180deg, var(--flaeche-2), var(--flaeche)); border: 1px solid var(--rand); border-left: 3px solid var(--rot);
-  border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+  border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 7px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 12px 30px rgba(0, 0, 0, 0.28);
 }
 .befund.staerke { border-left-color: var(--gruen); }
@@ -560,11 +627,15 @@ body.web-aktiv .toast { right: auto; left: 12px; bottom: 210px; max-width: calc(
 .zweispaltig > .karte { margin-bottom: 14px; }
 .strecke { width: 100%; height: 260px; display: block; }
 .strecke-karte .hinweis { margin: 6px 0 0; }
-.vergleich-raster { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+.vergleich-raster { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 34vw, 420px); gap: 14px; align-items: start; }
 .vergleich-raster .strecke { height: 320px; }
 .klebt { position: sticky; top: 0; }
 @media (max-width: 1250px) {
-  .zweispaltig, .vergleich-raster { grid-template-columns: 1fr; }
+  .zweispaltig { grid-template-columns: 1fr; }
+}
+/* Karte und Text erst auf schmalen Bildschirmen untereinander (vorher schon ab 1250 px – viel Scrollen) */
+@media (max-width: 980px) {
+  .vergleich-raster { grid-template-columns: 1fr; }
   .vergleich-raster aside { order: -1; position: static; }
 }
 /* Bericht */
@@ -958,7 +1029,31 @@ button.strecke-karte:hover { border-color: var(--gelb); box-shadow: 0 0 14px rgb
 .befund.staerke { border-top-color: var(--gruen); background: linear-gradient(180deg, rgba(34, 197, 94, 0.06), transparent 40%), var(--flaeche-2); }
 .befund.staerke:hover { box-shadow: 0 10px 26px -14px rgba(34, 197, 94, 0.6); }
 .zusammenfassung { padding: 14px 16px; border-radius: 12px; background: rgba(0, 85, 255, 0.08); border: 1px solid rgba(0, 85, 255, 0.3); }
-@media (max-width: 760px) { .vergleich-werte { grid-template-columns: 1fr; } }
+/* Vergleich kompakter (Wunsch 05.12.: „weniger scrollen“): Werte flacher, Streckenliste klappt ein, sobald ein
+   Vergleich läuft, Karte und Text schon ab mittlerer Breite nebeneinander, leere Bereiche ohne große Karte */
+.vergleich-werte { margin-bottom: 12px; gap: 10px; }
+.vergleich-werte .wert { padding: 10px 14px; }
+.vergleich-werte .wert strong { font-size: 24px; }
+.vergleich-werte .wert-gross strong { font-size: 28px; }
+.seite[data-seite="vergleich"] .zusammenfassung { font-size: 16px; margin: 0 0 12px; }
+.strecken-bereich.zu { margin-bottom: 10px; }
+.strecken-bereich.zu .zuletzt, .strecken-bereich.zu .strecken-karten { display: none; }
+.strecken-bereich.zu .strecken-titel { margin-bottom: 0; }
+.strecken-bereich.zu .strecken-titel small { display: none; }
+.strecken-bereich.zu .strecken-kopf { align-items: center; }
+#vStreckenAuf[aria-expanded="true"] .auf-pfeil { transform: rotate(180deg); }
+.auf-pfeil { display: inline-block; transition: transform 0.2s; }
+.feld-referenz:has(#fRefListe:empty) { grid-template-columns: minmax(0, 1fr); }
+.feld-referenz:has(#fRefListe:empty) > .strecke-karte { display: none; }
+.feld-referenz:has(#fRefListe:empty) > .karte { margin-bottom: 0; }
+@media (max-width: 760px) {
+  .vergleich-werte { grid-template-columns: 1fr; gap: 6px; }
+  /* Handy: je Wert eine flache Zeile (Titel links, Zeit rechts) statt drei hoher Karten */
+  .vergleich-werte .wert { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 10px; padding: 8px 12px; }
+  .vergleich-werte .wert strong, .vergleich-werte .wert-gross strong { font-size: 20px; }
+  .vergleich-werte .wert small { flex-basis: 100%; font-size: 11.5px; }
+  .vergleich-werte .wert:not(.wert-gross) small { display: none; }
+}
 /* Sprachtest */
 .sprachtest { margin: 14px 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--rand); background: rgba(255, 255, 255, 0.02); }
 .sprachtest summary { cursor: pointer; font-weight: 700; color: var(--gelb); }

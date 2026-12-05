@@ -18,7 +18,11 @@ const UNTERKOPF = 32;
 const VAR = 144;
 export const MAX_IBT_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_RUNDEN = 300;
-const MAX_PUNKTE = 2000;
+/** Messpunkte je Runde: alle 60 je Sekunde bis 200 s Rundenzeit (Wunsch 05.12.: Hundertstel) – ab der 61. Runde
+ *  einer Datei (Langstrecke) wieder sparsam, damit der Speicher reicht */
+const MAX_PUNKTE = 12_000;
+const MAX_PUNKTE_VIELE = 2000;
+const VIELE_RUNDEN = 60;
 
 export type GeoLinie = { lat: Float64Array; lon: Float64Array; alt: Float32Array };
 export type IbtRunde = {
@@ -200,7 +204,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
       const ende = mischen(vorher, s, f, 1);
       if (laufend && !laufend.kaputt) {
         laufend.roh.push(ende);
-        const r = rundeAbschliessen(laufend.roh, laufend.start, ende.t, datumBei(laufend.start), laufend.grund);
+        const r = rundeAbschliessen(laufend.roh, laufend.start, ende.t, datumBei(laufend.start), laufend.grund, runden.length < VIELE_RUNDEN ? MAX_PUNKTE : MAX_PUNKTE_VIELE);
         if (r) runden.push(r);
         laufend.runde = r;
       }
@@ -225,7 +229,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   };
 }
 
-function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: string | null, ausflug: string | null): IbtRunde | null {
+function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: string | null, ausflug: string | null, maxPunkte = MAX_PUNKTE): IbtRunde | null {
   const zeit = ende - start;
   if (roh.length < 50 || !(zeit > 15 && zeit < 3600)) return null;
   // Gültigkeit wie in der App: Boxengasse, sonst Ausflug/X (bis hierher bekannt; ein spätes X kommt über werten() dazu)
@@ -236,7 +240,7 @@ function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: strin
   const nr = [...zaehl.entries()].sort((p, q) => q[1] - p[1])[0]?.[0] ?? 0;
 
   const alle: Punkt[] = roh.map((p) => ({ a: p.a, t: p.t - start, v: p.v, g: p.g, b: p.b, gang: p.gang, l: p.l, r: p.r }));
-  const schritt = Math.max(1, Math.ceil(alle.length / MAX_PUNKTE));
+  const schritt = Math.max(1, Math.ceil(alle.length / maxPunkte));
   const punkte = alle.filter((_, i) => i % schritt === 0 || i === alle.length - 1);
 
   // Randsteine / neben der Strecke: zusammenhängende Abschnitte (Lücken unter 0,4 % der Runde werden überbrückt)

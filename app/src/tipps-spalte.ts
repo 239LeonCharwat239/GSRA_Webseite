@@ -1,7 +1,8 @@
 // Tipps-Spalte in der großen 3D-Ansicht (Wunsch 04.12.: „links für die jeweilige Kurve, wo man gerade ist, was man
-// hätte besser machen können“ – und „ist Kurve 4 erledigt, springt er auf Kurve 5“). Oben die Kurve, in der das Auto
-// gerade ist (sonst die nächste) mit Zeit, den drei Kennzahlen (Bremsen, Scheitel, Vollgas), Ursachen und Tipp; darunter
-// die nächste Kurve als Vorschau und alle Kurven als Kärtchen zum Anspringen. Neu gebaut wird nur, wenn die Kurve wechselt.
+// hätte besser machen können“ – und „ist Kurve 4 erledigt, springt er auf Kurve 5“). Aufbau seit 05.12. („bessere
+// Struktur, kein schwarzer Bereich unten links“): oben die Kurvenkarte (gewählte Kurve fest, sonst die, in der das Auto
+// gerade ist) mit 3D-Bild, Einfahrt/Ausgang, drei festen Zeilen (Bremsen, Scheitel, Vollgas), Ursachen und Tipp; darunter
+// alle Kurven als Balkenliste, die den Rest der Höhe füllt; unten die Bilanz. Neu gebaut wird nur, wenn sich etwas ändert.
 import { kurveKurz, kurveText, zahl, type Befund, type Kurve } from "./analyse.ts";
 
 const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: string) => {
@@ -12,6 +13,17 @@ const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: 
 };
 
 const SPUERBAR = 0.02; // Sekunden: darunter „etwa gleich“
+
+/** Zoom der kleinen 3D-Ansicht: 0,5× (weiter weg) bis 4× (ganz nah) */
+export const tippZoomBegrenzen = (z: number) => (Number.isFinite(z) ? Math.round(Math.max(0.5, Math.min(4, z)) * 1000) / 1000 : 1);
+function zoomLaden(): number {
+  try {
+    const w = Number(localStorage.getItem("gsra_tipp_zoom"));
+    return w > 0 ? tippZoomBegrenzen(w) : 1;
+  } catch {
+    return 1;
+  }
+}
 
 /** Kurve an der Stelle (drin) oder die nächste in Fahrtrichtung */
 export function kurveBei(kurven: Kurve[], stelle: number): { kurve: Kurve; drin: boolean } | null {
@@ -43,6 +55,49 @@ export function kennzahlen(b: Befund): Array<{ text: string; schlecht: boolean }
   return out;
 }
 
+const meter = (x: number) => (x < 10 ? `${zahl(x, 1)} m` : `${Math.round(x)} m`);
+const kmh = (x: number) => (x < 10 ? `${zahl(x, 1)} km/h` : `${Math.round(x)} km/h`);
+
+/** Die drei festen Zeilen der Kurvenkarte (Wunsch 05.12.: „bessere Struktur“) – immer alle drei, damit nichts springt.
+ *  art: schlecht = kostet Zeit, gut = bringt Zeit, "" = gleich/unbekannt */
+export function werte(b: Befund): Array<{ name: string; text: string; art: "schlecht" | "gut" | "" }> {
+  const art = (x: number, grenze: number, schlechtWennPositiv: boolean) =>
+    Math.abs(x) < grenze ? "" : (x > 0) === schlechtWennPositiv ? "schlecht" : "gut";
+  const br = b.bremsDiffM;
+  const ga = b.gasDiffM;
+  const sc = b.scheitelDiffKmh;
+  return [
+    { name: "Bremsen", text: br == null ? "–" : Math.abs(br) < 1 ? "gleich" : `${meter(Math.abs(br))} ${br > 0 ? "früher" : "später"}`,
+      art: br == null ? "" : art(br, 3, true) },
+    { name: "Scheitel", text: !Number.isFinite(sc) ? "–" : Math.abs(sc) < 0.5 ? "gleich" : `${kmh(Math.abs(sc))} ${sc < 0 ? "langsamer" : "schneller"}`,
+      art: Number.isFinite(sc) ? art(sc, 1, false) : "" },
+    { name: "Vollgas", text: ga == null ? "–" : Math.abs(ga) < 1 ? "gleich" : `${meter(Math.abs(ga))} ${ga > 0 ? "später" : "früher"}`,
+      art: ga == null ? "" : art(ga, 3, true) },
+  ];
+}
+
+/** Bilanz unten in der Spalte: Abstand, was in den Kurven liegt und was ohne die Verluste möglich wäre */
+export function bilanz(alle: Befund[], zeiten: { ref: number; du: number } | null) {
+  const verloren = alle.reduce((s, b) => s + Math.max(0, b.verlust), 0);
+  const gewonnen = alle.reduce((s, b) => s + Math.min(0, b.verlust), 0);
+  const ok = !!zeiten && Number.isFinite(zeiten.du) && zeiten.du > 0 && Number.isFinite(zeiten.ref) && zeiten.ref > 0;
+  return {
+    abstand: ok ? zeiten!.du - zeiten!.ref : null,
+    verloren,
+    gewonnen,
+    moeglich: ok ? Math.max(0, zeiten!.du - verloren) : null,
+  };
+}
+
+/** Rundenzeit in Hundertsteln („1:23,45“) */
+export function rundeText(s: number): string {
+  if (!Number.isFinite(s) || s <= 0) return "–";
+  const h = Math.round(s * 100);
+  const m = Math.floor(h / 6000);
+  const rest = (h - m * 6000) / 100;
+  return `${m}:${rest.toFixed(2).padStart(5, "0").replace(".", ",")}`;
+}
+
 export class TippSpalte {
   private schluessel = "";
   private el: HTMLElement;
@@ -51,12 +106,62 @@ export class TippSpalte {
   readonly bild3d: HTMLCanvasElement;
   /** Kurve, die gerade oben steht (für die kleine 3D-Ansicht) */
   kurve: Kurve | null = null;
+  /** Zoom der kleinen 3D-Ansicht (> 1 = näher; Wunsch 05.12.: Mausrad, zwei Finger, Touchpad) – gemerkt auf diesem Gerät */
+  zoom = zoomLaden();
+  /** Zoom geändert → neu zeichnen */
+  onZoom: (() => void) | null = null;
   constructor(el: HTMLElement, waehlen: (k: Kurve) => void) {
     this.el = el;
     this.waehlen = waehlen;
     this.bild3d = document.createElement("canvas");
     this.bild3d.className = "tipp-3d";
-    this.bild3d.setAttribute("aria-label", "Die Kurve von schräg oben mit Referenz und dir");
+    this.bild3d.title = "Zoomen: Mausrad, Touchpad oder zwei Finger · Doppelklick = zurück";
+    this.bild3d.setAttribute("aria-label", "Die Kurve von schräg oben mit Referenz und dir – zoombar");
+    const setzen = (z: number) => {
+      const neu = tippZoomBegrenzen(z);
+      if (neu === this.zoom) return;
+      this.zoom = neu;
+      try {
+        localStorage.setItem("gsra_tipp_zoom", String(neu));
+      } catch {
+        /* privater Modus */
+      }
+      this.onZoom?.();
+    };
+    const c = this.bild3d;
+    c.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const zeile = e.deltaMode === 1 ? 16 : 1;
+      // Touchpad-Spreizen kommt als Strg + Rad (fein), das Mausrad grob
+      setzen(this.zoom * Math.exp(-e.deltaY * zeile * (e.ctrlKey ? 0.01 : 0.0015)));
+    }, { passive: false });
+    c.addEventListener("dblclick", () => setzen(1));
+    const finger = new Map<number, { x: number; y: number }>();
+    let abstand = 0;
+    const spanne = () => {
+      const [a, b] = [...finger.values()];
+      return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+    };
+    c.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch") return;
+      finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      c.setPointerCapture(e.pointerId);
+      if (finger.size === 2) abstand = spanne();
+    });
+    c.addEventListener("pointermove", (e) => {
+      if (!finger.has(e.pointerId)) return;
+      finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (finger.size !== 2 || abstand < 10) return;
+      const d = spanne();
+      if (d > 10) setzen(this.zoom * (d / abstand));
+      abstand = d;
+    });
+    const los = (e: PointerEvent) => {
+      finger.delete(e.pointerId);
+      if (finger.size < 2) abstand = 0;
+    };
+    c.addEventListener("pointerup", los);
+    c.addEventListener("pointercancel", los);
   }
 
   leeren() {
@@ -65,75 +170,114 @@ export class TippSpalte {
     this.el.replaceChildren();
   }
 
-  /** paar = Kennung des Rundenpaars (neu gewählt → neu bauen) */
-  zeigen(paar: string, alle: Befund[], stelle: number, zusammenfassung: string) {
-    const lage = kurveBei(alle.map((b) => b.kurve), stelle);
-    const schluessel = `${paar}|${lage?.kurve.nr ?? "-"}|${lage?.drin ? 1 : 0}`;
+  /** paar = Kennung des Rundenpaars (neu gewählt → neu bauen). gewaehlt = „Eine Kurve“ ist an: genau diese Kurve bleibt
+   *  stehen (Wunsch 05.12.: „ich klicke drauf und komme erst noch auf eine ganz andere Kurve“ – der Vorlauf vor dem Bremsen
+   *  lag oft noch in der Kurve davor). zeiten = Rundenzeiten für die Bilanz unten. */
+  zeigen(paar: string, alle: Befund[], stelle: number, zusammenfassung: string, gewaehlt: Kurve | null = null,
+    zeiten: { ref: number; du: number } | null = null) {
+    const fest = gewaehlt && alle.some((b) => b.kurve.nr === gewaehlt.nr) ? alle.find((b) => b.kurve.nr === gewaehlt.nr)!.kurve : null;
+    const lage = fest ? { kurve: fest, drin: stelle >= fest.start && stelle <= fest.ende } : kurveBei(alle.map((b) => b.kurve), stelle);
+    const schluessel = `${paar}|${lage?.kurve.nr ?? "-"}|${fest ? "f" : lage?.drin ? 1 : 0}|${zeiten?.ref ?? ""}|${zeiten?.du ?? ""}|${zusammenfassung.length}`;
     this.kurve = lage?.kurve ?? null;
     if (schluessel === this.schluessel) return;
     this.schluessel = schluessel;
     const sortiert = [...alle].sort((p, q) => p.kurve.start - q.kurve.start);
     const teile: HTMLElement[] = [];
-    if (lage) {
-      const b = alle.find((x) => x.kurve === lage.kurve);
-      const z = zeitText(b?.verlust ?? 0);
-      const karte = neu("section", `tipp-jetzt ${z.art}`);
-      const kopf = neu("div", "tipp-kopf");
-      kopf.append(neu("span", "tipp-wann", lage.drin ? "Jetzt" : "Gleich"), neu("strong", "", kurveText(lage.kurve)),
-        neu("span", `tipp-zeit ${z.art}`, z.art === "verlust" ? `${z.text}` : z.art === "gewinn" ? z.text : "±0"));
-      karte.append(kopf, this.bild3d);
-      if (b) {
-        const zahlen = kennzahlen(b);
-        if (zahlen.length) {
-          const reihe = neu("div", "tipp-zahlen");
-          for (const k of zahlen) reihe.append(neu("span", k.schlecht ? "schlecht" : "gut", k.text));
-          karte.append(reihe);
-        }
-      }
-      if (b && z.art === "verlust") {
-        if (b.ursachen.length) {
-          const ul = neu("ul");
-          for (const u of b.ursachen.slice(0, 2)) ul.append(neu("li", "", u.charAt(0).toUpperCase() + u.slice(1)));
-          karte.append(ul);
-        }
-        karte.append(neu("p", "tipp-rat", b.tipp));
-      } else if (z.art === "gewinn") {
-        karte.append(neu("p", "", "Hier bist du schneller als die Referenz – genau so weitermachen."));
-      } else {
-        karte.append(neu("p", "", "Hier liegt kaum Zeit – Linie und Pedale passen zur Referenz."));
-      }
-      teile.push(karte);
-      // Vorschau: die Kurve danach
-      const pos = sortiert.findIndex((x) => x.kurve === lage.kurve);
-      const danach = pos >= 0 ? sortiert[(pos + 1) % sortiert.length] : null;
-      if (danach && danach.kurve !== lage.kurve) {
-        const zd = zeitText(danach.verlust);
-        const v = neu("button", "tipp-danach");
-        v.type = "button";
-        v.title = "Diese Kurve abspielen";
-        v.append(neu("span", "", `Danach: ${kurveText(danach.kurve)}`), neu("span", zd.art, zd.text));
-        v.addEventListener("click", () => this.waehlen(danach.kurve));
-        teile.push(v);
-      }
-    }
+    if (lage) teile.push(this.karte(lage.kurve, fest ? "Gewählte Kurve" : lage.drin ? "Jetzt" : "Gleich", alle.find((x) => x.kurve === lage.kurve)));
+    if (alle.length) teile.push(this.liste(sortiert, lage?.kurve ?? null));
+    const bi = bilanz(alle, zeiten);
     if (alle.length) {
-      teile.push(neu("h3", "", "Alle Kurven"));
-      const ul = neu("ul", "tipp-kurven");
-      for (const b of sortiert) {
-        const z = zeitText(b.verlust);
-        const knopf = neu("button");
-        knopf.type = "button";
-        knopf.setAttribute("aria-current", String(b.kurve === lage?.kurve));
-        knopf.title = `${kurveText(b.kurve)} abspielen`;
-        knopf.append(neu("span", "", `K${kurveKurz(b.kurve)}`), neu("span", z.art, z.text));
-        knopf.addEventListener("click", () => this.waehlen(b.kurve));
-        const li = neu("li");
-        li.append(knopf);
-        ul.append(li);
+      const box = neu("section", "tipp-bilanz");
+      const zeile = (name: string, wert: string, klasse = "", titel = "") => {
+        const z = neu("div", `bilanz-zeile ${klasse}`.trim());
+        if (titel) z.title = titel;
+        z.append(neu("span", "", name), neu("strong", "", wert));
+        box.append(z);
+      };
+      if (bi.abstand != null) {
+        const a = zeitText(bi.abstand);
+        zeile("Abstand zur Referenz", a.art ? a.text : "±0,00 s", a.art);
       }
-      teile.push(ul);
+      zeile("In Kurven verloren", bi.verloren > 0.005 ? `+${zahl(bi.verloren, 2)} s` : "0,00 s", bi.verloren > 0.005 ? "verlust" : "");
+      if (bi.gewonnen < -0.005) zeile("In Kurven gewonnen", `−${zahl(-bi.gewonnen, 2)} s`, "gewinn");
+      if (bi.moeglich != null && bi.verloren > 0.005) {
+        zeile("Möglich", rundeText(bi.moeglich), "moeglich",
+          "Deine Runde ohne die Verluste in den Kurven – überall mindestens so gut wie die Referenz, wo du schon schneller bist, bleibt es so");
+      }
+      teile.push(box);
     }
     if (zusammenfassung) teile.push(neu("p", "zusammenfassung-klein", zusammenfassung));
     this.el.replaceChildren(...teile);
+  }
+
+  /** Kurvenkarte: Kopf, kleine 3D-Ansicht, Einfahrt/Ausgang, drei feste Zeilen, Ursachen und Tipp */
+  private karte(kurve: Kurve, wann: string, b: Befund | undefined): HTMLElement {
+    const z = zeitText(b?.verlust ?? 0);
+    const karte = neu("section", `tipp-jetzt ${z.art}`);
+    const kopf = neu("div", "tipp-kopf");
+    kopf.append(neu("span", "tipp-wann", wann), neu("strong", "", kurveText(kurve)), neu("span", `tipp-zeit ${z.art}`, z.art ? z.text : "±0"));
+    karte.append(kopf, this.bild3d);
+    if (!b) return karte;
+    // wo die Zeit liegt: bis zum Scheitel (Bremsen, Einlenken) oder danach (Herausbeschleunigen)
+    const teile = neu("div", "tipp-teile");
+    for (const [name, hilfe, wert] of [["Einfahrt", "Bremsen bis Scheitel", b.einfahrt], ["Ausgang", "Scheitel bis Kurvenende", b.ausfahrt]] as const) {
+      const t = zeitText(wert);
+      const zelle = neu("div", `tipp-teil ${t.art}`);
+      zelle.title = hilfe;
+      zelle.append(neu("span", "", name), neu("strong", "", t.art ? t.text : "±0"));
+      teile.append(zelle);
+    }
+    karte.append(teile);
+    const dl = neu("dl", "tipp-werte");
+    for (const w of werte(b)) {
+      const zeile = neu("div", w.art);
+      zeile.append(neu("dt", "", w.name), neu("dd", "", w.text));
+      dl.append(zeile);
+    }
+    karte.append(dl);
+    if (z.art === "verlust") {
+      // Bremsen/Scheitel/Vollgas stehen schon in den drei Zeilen – hier nur, was dort nicht steht („später gebremst,
+      // aber langsamer durch“)
+      const mehr = b.ursachen.filter((u) => u.includes(" aber "));
+      if (mehr.length) {
+        const ul = neu("ul");
+        for (const u of mehr.slice(0, 2)) ul.append(neu("li", "", u.charAt(0).toUpperCase() + u.slice(1)));
+        karte.append(ul);
+      }
+      karte.append(neu("p", "tipp-rat", b.tipp));
+    } else if (z.art === "gewinn") {
+      karte.append(neu("p", "", "Hier bist du schneller als die Referenz – genau so weitermachen."));
+    } else {
+      karte.append(neu("p", "", "Hier liegt kaum Zeit – Linie und Pedale passen zur Referenz."));
+    }
+    return karte;
+  }
+
+  /** Alle Kurven als Liste mit Balken (rot = verloren, grün = gewonnen) – füllt den Rest der Spalte */
+  private liste(sortiert: Befund[], aktuell: Kurve | null): HTMLElement {
+    const box = neu("section", "tipp-liste");
+    const kopf = neu("div", "tipp-liste-kopf");
+    kopf.append(neu("h3", "", "Alle Kurven"), neu("span", "", "anklicken = abspielen"));
+    box.append(kopf);
+    const groesste = Math.max(0.05, ...sortiert.map((b) => Math.abs(b.verlust)));
+    const ul = neu("ul", "tipp-kurven");
+    for (const b of sortiert) {
+      const z = zeitText(b.verlust);
+      const knopf = neu("button", z.art);
+      knopf.type = "button";
+      knopf.setAttribute("aria-current", String(b.kurve === aktuell));
+      knopf.title = `${kurveText(b.kurve)} abspielen`;
+      const balken = neu("span", "k-balken");
+      const strich = neu("i");
+      strich.style.width = `${z.art ? Math.max(4, Math.round((Math.abs(b.verlust) / groesste) * 100)) : 0}%`;
+      balken.append(strich);
+      knopf.append(neu("span", "k-name", `Kurve ${kurveKurz(b.kurve)}`), balken, neu("span", "k-zeit", z.text));
+      knopf.addEventListener("click", () => this.waehlen(b.kurve));
+      const li = neu("li");
+      li.append(knopf);
+      ul.append(li);
+    }
+    box.append(ul);
+    return box;
   }
 }

@@ -50,7 +50,14 @@ export interface SprechtasteSteuerung {
   nameGeaendert: (name: string) => void;
   /** Spracherkennung im Hintergrund laden (z. B. beim Öffnen des Renningenieurs), damit die erste Frage schnell geht */
   vorbereiten: () => void;
+  /** iRacing läuft (true) oder nicht – das Signalwort hört nur dann dauerhaft mit */
+  simGeaendert: (an: boolean) => void;
 }
+
+/** Wirksame Art für Rust: Das Signalwort hält das Mikrofon dauerhaft offen. Ohne laufende Simulation bleibt es zu
+ *  (Fund 05.12.: am Laptop klang Musik über Bluetooth-Kopfhörer dumpf, sobald die App offen war – ein offenes Mikrofon
+ *  schaltet solche Kopfhörer in den Telefon-Modus, und Windows senkt andere Töne ab). Knopf und Taste gehen weiter. */
+export const wirksameArt = (art: Art, simLaeuft: boolean): Art => (art === "signalwort" && !simLaeuft ? "antippen" : art);
 
 /**
  * @param beiText erkannter Text (wie eine getippte Frage)
@@ -63,7 +70,7 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
   ton?: (art: "an" | "aus") => void): Promise<SprechtasteSteuerung> {
   const knopf = $<HTMLButtonElement>("sKnopf");
   const status = $("sStatus");
-  const leer: SprechtasteSteuerung = { nameGeaendert: () => {}, vorbereiten: () => {} };
+  const leer: SprechtasteSteuerung = { nameGeaendert: () => {}, vorbereiten: () => {}, simGeaendert: () => {} };
   if (!istApp) {
     knopf.disabled = true;
     status.textContent = "Sprechen geht in der GSRA-App für Windows.";
@@ -77,6 +84,7 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
   let stand = await aufrufen<Status>("sprache_status");
   let art: Art = (["halten", "antippen", "signalwort"] as const).find((a) => a === lesen(SPEICHER.art)) ?? "halten";
   let belegung = belegungLesen();
+  let simLaeuft = false;
   const signalFeld = $<HTMLInputElement>("sSignalwoerter");
   signalFeld.value = lesen(SPEICHER.woerter);
 
@@ -100,7 +108,8 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
       r.disabled = !stand.installiert;
     }
     $("sSignal").hidden = art !== "signalwort";
-    $("sSignalAktiv").textContent = `Hört auf: ${signalwoerter().map((w) => `„${w}“`).join(", ")} – auch mit „Hey“, „Hallo“ oder „Okay“ davor.`;
+    $("sSignalAktiv").textContent = `Hört auf: ${signalwoerter().map((w) => `„${w}“`).join(", ")} – auch mit „Hey“, „Hallo“ oder „Okay“ davor.`
+      + (simLaeuft ? " Das Mikrofon hört jetzt mit." : " Das Mikrofon hört erst mit, wenn iRacing läuft – bis dahin bleibt es aus (Knopf und Taste gehen trotzdem).");
     $("sBelegung").textContent = belegung ? belegung.name : "Keine";
     $("sEntfernen").hidden = !belegung;
     $<HTMLButtonElement>("sFestlegen").disabled = !stand.installiert;
@@ -110,10 +119,10 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
 
   const artSetzen = async (neuArt: Art, still = false) => {
     try {
-      await aufrufen("hoermodus_setzen", { modus: neuArt, signalwoerter: signalwoerter() });
+      await aufrufen("hoermodus_setzen", { modus: wirksameArt(neuArt, simLaeuft), signalwoerter: signalwoerter() });
       art = neuArt;
       schreiben(SPEICHER.art, art);
-      if (!still) hinweis(neuArt === "signalwort" ? `Sag „Hey ${name()}“ und dann deine Frage.` : neuArt === "antippen" ? "Einmal drücken – ich höre zu, bis du fertig bist." : "Taste halten, sprechen, loslassen.", "ok");
+      if (!still) hinweis(neuArt === "signalwort" ? (simLaeuft ? `Sag „Hey ${name()}“ und dann deine Frage.` : `Sobald iRacing läuft: „Hey ${name()}“ und dann deine Frage.`) :neuArt === "antippen" ? "Einmal drücken – ich höre zu, bis du fertig bist." : "Taste halten, sprechen, loslassen.", "ok");
     } catch (e) {
       hinweis(typeof e === "string" ? e : "Das ging nicht.", "fehler");
     }
@@ -308,5 +317,11 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
   return {
     nameGeaendert: () => { if (art === "signalwort") void artSetzen("signalwort", true); },
     vorbereiten: () => { if (stand.installiert) void aufrufen("sprache_vorbereiten"); },
+    simGeaendert: (an: boolean) => {
+      if (an === simLaeuft) return;
+      simLaeuft = an;
+      if (art === "signalwort" && stand.installiert) void artSetzen("signalwort", true);
+      else zeigen();
+    },
   };
 }

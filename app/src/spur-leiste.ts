@@ -5,7 +5,11 @@
 // Genauer hinschauen (Wunsch 04.12., „sehr wichtig“): Mausrad, Touchpad oder zwei Finger zoomen in die Zeitachse,
 // Doppelklick zeigt wieder die ganze Runde; mit „Diagramme groß“ kommt die Zeile „Abstand“ dazu (Zeit hinter/vor der
 // Referenz an jeder Stelle). Auf dem Handy rücken Name und Werte in eine Zeile (vorher überlappten sie).
-import { kurveKurz, type Kurve, type Spur } from "./analyse.ts";
+// Hundertstel (Wunsch 05.12.: „noch immer in Zehntelsekunden … ich möchte das in Hundertstelsekunden analysiert haben“):
+// Gezeichnet wird aus der feinen Fassung der Runden (alle Messwerte, 10× so dicht wie das Raster), man kann bis auf
+// wenige Zehntelsekunden der Runde hineinzoomen, und unten läuft eine Zeitachse mit, die bis auf 0,01 s beschriftet.
+import { feinVon, kurveKurz, type Kurve, type Spur } from "./analyse.ts";
+import { stelleBeiZeit } from "./abspielen.ts";
 
 type Zeile = { titel: string; einheit: string; werte: (s: Spur) => ArrayLike<number>; faktor: number; min?: number; max?: number; nulllinie?: boolean; gewicht: number; kurz?: string;
   /** aus beiden Runden zusammen (Abstand): ersetzt werte für die Vergleichsrunde, die Referenz ist dann die Nulllinie */
@@ -22,8 +26,26 @@ const ABSTAND: Zeile = { titel: "Abstand", kurz: "Abst.", einheit: "s", werte: (
 const LINKS = 96; // Breite der Beschriftung (CSS-Pixel)
 // flache Zeilen (Handy): Name und beide Werte nebeneinander in einer Zeile
 const FLACH_WERT1 = 44, FLACH_WERT2 = 70;
-/** kleinster Ausschnitt: 2 % der Runde (≈ 100 m bei 5 km) */
-export const MIN_AUSSCHNITT = 0.02;
+/** kleinster Ausschnitt: 0,3 % der Runde (≈ 15 m bei 5 km, eine gute Zehntelsekunde bei Tempo) */
+export const MIN_AUSSCHNITT = 0.003;
+/** Höhe der Zeitachse unten (CSS-Pixel) */
+const ACHSE = 13;
+const ZEIT_SCHRITTE = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60];
+
+/** Abstand der Zeitmarken: so fein wie möglich, aber mindestens „abstandPx“ Pixel auseinander */
+export function zeitSchritt(spanneS: number, breitePx: number, abstandPx = 64): number {
+  if (!(spanneS > 0) || !(breitePx > 0)) return 60;
+  return ZEIT_SCHRITTE.find((s) => (s / spanneS) * breitePx >= abstandPx) ?? 60;
+}
+
+/** Zeitmarke „1:23,45“ – Nachkommastellen passend zum Abstand der Marken (0,01 s → zwei Stellen) */
+export function zeitMarke(t: number, schritt: number): string {
+  const stellen = schritt < 0.1 ? 2 : schritt < 1 ? 1 : 0;
+  const r = Math.round(Math.max(0, t) * 10 ** stellen) / 10 ** stellen; // 59,999 → 1:00,00 statt 0:60,00
+  const m = Math.floor(r / 60);
+  const s = (r - m * 60).toFixed(stellen).padStart(stellen ? 3 + stellen : 2, "0").replace(".", ",");
+  return `${m}:${s}`;
+}
 
 /** Wert an einer Raster-Stelle mit Bruchteil */
 export function wertBei(w: ArrayLike<number>, i: number): number {
@@ -74,7 +96,8 @@ export function ausschnittFolgen(a: { von: number; bis: number }, n: number, ste
 
 export class SpurLeiste {
   private c: HTMLCanvasElement;
-  private daten: { sr: Spur; sx: Spur; kurven: Kurve[]; farben: [string, string]; abstand: ArrayLike<number> } | null = null;
+  /** sr/sx auf dem Raster (Stellen, Ausschnitt), fr/fx fein (f Punkte je Raster-Punkt) zum Zeichnen und Ablesen */
+  private daten: { sr: Spur; sx: Spur; fr: Spur; fx: Spur; f: number; kurven: Kurve[]; farben: [string, string]; abstand: ArrayLike<number> } | null = null;
   private vorlage: HTMLCanvasElement | null = null;
   private vorlageFuer = "";
   private stelle = 0;
@@ -204,18 +227,24 @@ export class SpurLeiste {
   }
 
   setzen(sr: Spur, sx: Spur, kurven: Kurve[], farben: [string, string]) {
-    this.daten = { sr, sx, kurven, farben, abstand: ABSTAND.paar!(sr, sx) };
+    const a = feinVon(sr), b = feinVon(sx);
+    const f = a.f === b.f ? a.f : 1;
+    const fr = f > 1 ? a.s : sr, fx = f > 1 ? b.s : sx;
+    this.daten = { sr, sx, fr, fx, f, kurven, farben, abstand: ABSTAND.paar!(fr, fx) };
+    this.nullen = new Float64Array(fr.t.length);
     this.ausschnitt = null;
     this.vorlageFuer = "";
   }
+  private nullen = new Float64Array(0);
 
   private zeilen(): Zeile[] {
     return this.mitAbstand ? [...ZEILEN, ABSTAND] : ZEILEN;
   }
+  /** Werte einer Zeile in der feinen Fassung (Index = Raster-Stelle × f) */
   private reihen(z: Zeile): [ArrayLike<number>, ArrayLike<number>] {
     const d = this.daten!;
     // Abstand: Referenz = Nulllinie, du = Abstand
-    return z.paar ? [new Float64Array(d.abstand.length), d.abstand] : [z.werte(d.sr), z.werte(d.sx)];
+    return z.paar ? [this.nullen, d.abstand] : [z.werte(d.fr), z.werte(d.fx)];
   }
 
   /** Kurven einmal je Größe, Ausschnitt und Rundenpaar vorzeichnen */
@@ -237,7 +266,7 @@ export class SpurLeiste {
     const X = (i: number) => links + ((i - von) / (bis - von)) * breite;
     const summe = zeilen.reduce((s, z) => s + z.gewicht, 0);
     let y = 14;
-    const hoehe = H - 18;
+    const hoehe = H - 18 - ACHSE;
     // Kurven: dünne Striche mit Nummer oben – Nummern, die sich berühren würden, entfallen
     c.font = "700 10px system-ui, sans-serif";
     c.textAlign = "center";
@@ -248,7 +277,7 @@ export class SpurLeiste {
       c.strokeStyle = "rgba(255,255,255,0.07)";
       c.beginPath();
       c.moveTo(x, 12);
-      c.lineTo(x, H - 4);
+      c.lineTo(x, H - 4 - ACHSE);
       c.stroke();
       const text = kurveKurz(k), w = c.measureText(text).width;
       if (x - w / 2 < letzteRechts + 4) continue;
@@ -256,11 +285,14 @@ export class SpurLeiste {
       c.fillText(text, x, 10);
       letzteRechts = x + w / 2;
     }
-    const a0 = Math.max(0, Math.floor(von)), a1 = Math.min(d.sr.t.length - 1, Math.ceil(bis));
+    // fein: Index j = Raster-Stelle × f
+    const f = d.f;
+    const a0 = Math.max(0, Math.floor(von * f)), a1 = Math.min(d.fr.t.length - 1, Math.ceil(bis * f));
+    const XF = (j: number) => X(j / f);
     for (const z of zeilen) {
       const h = (hoehe * z.gewicht) / summe;
       const [a, b] = this.reihen(z);
-      const { min, max } = bereichFuer(z, a, b, von, bis);
+      const { min, max } = bereichFuer(z, a, b, von * f, bis * f);
       const Y = (w: number) => y + h - 3 - ((w * z.faktor - min) / (max - min || 1)) * (h - 6);
       c.fillStyle = "rgba(255,255,255,0.025)";
       c.fillRect(links, y, breite, h - 2);
@@ -282,7 +314,7 @@ export class SpurLeiste {
         c.lineWidth = 1.4;
         c.beginPath();
         const schritt = Math.max(1, Math.floor((a1 - a0) / breite / 1.5));
-        for (let i = a0; i <= a1; i += schritt) (i === a0 ? c.moveTo(X(i), Y(w[i])) : c.lineTo(X(i), Y(w[i])));
+        for (let j = a0; j <= a1; j += schritt) (j === a0 ? c.moveTo(XF(j), Y(w[j])) : c.lineTo(XF(j), Y(w[j])));
         c.stroke();
         c.globalAlpha = 1;
       });
@@ -295,17 +327,35 @@ export class SpurLeiste {
       c.fillText((flach ? z.kurz ?? z.titel : z.titel).toUpperCase(), flach ? 4 : 8, flach ? y + Math.min(h - 3, h / 2 + 4) : y + 11);
       y += h;
     }
-    // Ausschnitt: kleiner Hinweis unten rechts – auf dunklem Grund, damit er keine Linie kreuzt; schmal nur die Zahl
+    // Zeitachse unten (Zeit deiner Runde): Marken so fein, wie der Ausschnitt es zulässt – bis auf 0,01 s
+    const yAchse = H - 3;
+    const t0 = wertBei(d.fx.t, von * f), t1 = wertBei(d.fx.t, bis * f);
+    const schrittS = zeitSchritt(t1 - t0, breite);
+    c.font = "600 9.5px system-ui, sans-serif";
+    c.textAlign = "center";
+    let letzteMarke = -Infinity;
+    for (let k = Math.ceil(t0 / schrittS - 1e-9); k * schrittS <= t1 + 1e-9 && k - Math.ceil(t0 / schrittS) < 400; k++) {
+      const x = XF(stelleBeiZeit(d.fx, k * schrittS));
+      const text = zeitMarke(k * schrittS, schrittS), w = c.measureText(text).width;
+      c.strokeStyle = "rgba(255,255,255,0.18)";
+      c.beginPath();
+      c.moveTo(x, H - ACHSE - 4);
+      c.lineTo(x, H - ACHSE + 1);
+      c.stroke();
+      if (x - w / 2 < letzteMarke + 6 || x - w / 2 < links || x + w / 2 > W - 2) continue;
+      c.fillStyle = "rgba(200,208,220,0.7)";
+      c.fillText(text, x, yAchse);
+      letzteMarke = x + w / 2;
+    }
+    // links neben der Achse: Zoom-Stufe (gelb) bzw. was die Achse zeigt
+    c.textAlign = "left";
+    c.font = "700 9px system-ui, sans-serif";
     if (this.ausschnitt) {
-      const faktor = `${Math.round((d.sr.t.length - 1) / (bis - von) * 10) / 10}×`.replace(".", ",");
-      const text = W < 520 ? `Zoom ${faktor} · 2× tippen = alles` : `Zoom ${faktor} · Doppelklick = ganze Runde`;
-      c.font = "600 10px system-ui, sans-serif";
-      c.textAlign = "right";
-      const tw = c.measureText(text).width;
-      c.fillStyle = "rgba(11,13,18,0.82)";
-      c.fillRect(W - 14 - tw, H - 15, tw + 8, 14);
       c.fillStyle = "rgba(255,204,0,0.9)";
-      c.fillText(text, W - 10, H - 4);
+      c.fillText(`ZOOM ${Math.round(((d.sr.t.length - 1) / (bis - von)) * 10) / 10}×`.replace(".", ","), 8, yAchse);
+    } else {
+      c.fillStyle = "rgba(200,208,220,0.55)";
+      c.fillText("ZEIT (DU)", 8, yAchse);
     }
     this.vorlage = v;
     this.vorlageFuer = schluessel;
@@ -338,7 +388,7 @@ export class SpurLeiste {
       c.lineWidth = 1.5;
       c.beginPath();
       c.moveTo(x, 12);
-      c.lineTo(x, H - 2);
+      c.lineTo(x, H - ACHSE - 2);
       c.stroke();
     }
     // Werte an der Stelle: Referenz (blau) und du (gelb) – in flachen Zeilen neben dem Titel, sonst darunter
@@ -346,11 +396,11 @@ export class SpurLeiste {
     const summe = zeilen.reduce((s, z) => s + z.gewicht, 0);
     let y = 14;
     for (const z of zeilen) {
-      const h = ((H - 18) * z.gewicht) / summe;
+      const h = ((H - 18 - ACHSE) * z.gewicht) / summe;
       const flach = h < 30;
       const [a, b] = this.reihen(z);
       const text = (w: ArrayLike<number>) => {
-        const wert = wertBei(w, stelle) * z.faktor;
+        const wert = wertBei(w, stelle * d.f) * z.faktor;
         return z.stellen ? `${wert > 0 ? "+" : ""}${wert.toFixed(z.stellen).replace(".", ",")}` : `${Math.round(wert)}`;
       };
       c.font = `700 ${flach ? 10 : 11}px system-ui, sans-serif`;

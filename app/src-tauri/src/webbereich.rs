@@ -264,6 +264,95 @@ pub async fn bereich_flaeche(app: AppHandle, x: f64, y: f64, breite: f64, hoehe:
     Ok(())
 }
 
+/// Loch für ein Menü der App (Konto oben rechts), in CSS-Pixeln relativ zur Inhaltsfläche.
+/// Wunsch 05.12.: „Die Karte soll einfach im Vordergrund sein, die Seite bleibt genauso.“ Eine eingebettete Seite liegt
+/// technisch immer über der App – statt sie zu verschieben, bekommt sie genau dort ein Loch in Form der Karte, durch
+/// das die App ihr Menü zeigt. Lage, Größe und Inhalt der Seite bleiben unverändert.
+#[derive(serde::Deserialize)]
+pub struct Loch {
+    x: f64,
+    y: f64,
+    breite: f64,
+    hoehe: f64,
+    radius: f64,
+}
+
+fn loch_pruefen(l: &Loch) -> Result<(), String> {
+    let lage = |v: f64| v.is_finite() && (-20_000.0..=20_000.0).contains(&v);
+    let mass = |v: f64| v.is_finite() && (1.0..=4_000.0).contains(&v);
+    if lage(l.x) && lage(l.y) && mass(l.breite) && mass(l.hoehe) && l.radius.is_finite() && (0.0..=64.0).contains(&l.radius) {
+        Ok(())
+    } else {
+        Err("Ungültiger Ausschnitt.".into())
+    }
+}
+
+/// Loch in physischen Pixeln: [links, oben, rechts, unten, Eckendurchmesser]
+fn loch_pixel(l: &Loch, faktor: f64) -> [i32; 5] {
+    let p = |v: f64| (v * faktor).round() as i32;
+    [p(l.x), p(l.y), p(l.x + l.breite), p(l.y + l.hoehe), p(l.radius * 2.0)]
+}
+
+/// Menü-Loch setzen (Some) oder schließen (None). Antwort false = geht auf diesem System nicht, die App rückt dann
+/// ersatzweise die Seite nach unten.
+#[tauri::command]
+pub async fn bereich_loch(app: AppHandle, loch: Option<Loch>) -> Result<bool, String> {
+    if let Some(l) = &loch {
+        loch_pruefen(l)?;
+    }
+    #[cfg(windows)]
+    {
+        for w in web_ansichten(&app) {
+            let faktor = w.window().scale_factor().unwrap_or(1.0);
+            let px = loch.as_ref().map(|l| loch_pixel(l, faktor));
+            let _ = w.with_webview(move |pw| {
+                let mut hwnd = windows::Win32::Foundation::HWND::default();
+                // Das Trägerfenster der Seite (ein Kindfenster des Hauptfensters)
+                if unsafe { pw.controller().ParentWindow(&mut hwnd) }.is_ok() {
+                    loch_setzen(hwnd, px);
+                }
+            });
+        }
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, loch);
+        Ok(false)
+    }
+}
+
+#[cfg(windows)]
+fn loch_setzen(hwnd: windows::Win32::Foundation::HWND, px: Option<[i32; 5]>) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, RGN_DIFF};
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    if hwnd.is_invalid() {
+        return;
+    }
+    unsafe {
+        match px {
+            None => {
+                SetWindowRgn(hwnd, None, true);
+            }
+            Some([x0, y0, x1, y1, d]) => {
+                let mut r = RECT::default();
+                if GetClientRect(hwnd, &mut r).is_err() {
+                    return;
+                }
+                let ganz = CreateRectRgn(0, 0, r.right.max(1), r.bottom.max(1));
+                let karte = CreateRoundRectRgn(x0, y0, x1 + 1, y1 + 1, d, d);
+                CombineRgn(Some(ganz), Some(ganz), Some(karte), RGN_DIFF);
+                let _ = DeleteObject(karte.into());
+                // Gesetzt gehört die Fläche dem System – nur bei Fehlschlag selbst freigeben
+                if SetWindowRgn(hwnd, Some(ganz), true) == 0 {
+                    let _ = DeleteObject(ganz.into());
+                }
+            }
+        }
+    }
+}
+
 /// Alle Bereiche ausblenden (Telemetrie, Dialoge der App)
 #[tauri::command]
 pub async fn bereich_verbergen(app: AppHandle, bereiche: State<'_, Bereiche>) -> Result<(), String> {
@@ -424,5 +513,18 @@ mod tests {
         assert!(grenzen(-5.0, 0.0, 100.0, 100.0).is_err());
         assert!(grenzen(0.0, 0.0, 10.0, 100.0).is_err());
         assert!(grenzen(0.0, 0.0, 1e9, 100.0).is_err());
+    }
+
+    #[test]
+    fn menue_loch_wird_geprueft_und_umgerechnet() {
+        let l = |x: f64, y: f64, b: f64, h: f64, r: f64| Loch { x, y, breite: b, hoehe: h, radius: r };
+        assert!(loch_pruefen(&l(700.0, -40.0, 250.0, 180.0, 12.0)).is_ok(), "Menü darf oben über die Seite hinausragen");
+        assert!(loch_pruefen(&l(f64::NAN, 0.0, 250.0, 180.0, 12.0)).is_err());
+        assert!(loch_pruefen(&l(0.0, 0.0, 0.0, 180.0, 12.0)).is_err(), "leeres Loch");
+        assert!(loch_pruefen(&l(0.0, 0.0, 1e7, 180.0, 12.0)).is_err(), "riesiges Loch");
+        assert!(loch_pruefen(&l(0.0, 0.0, 250.0, 180.0, 500.0)).is_err(), "unsinnige Ecken");
+        assert!(loch_pruefen(&l(0.0, 0.0, 250.0, 180.0, f64::INFINITY)).is_err());
+        // 150 % Bildschirmskalierung: CSS-Pixel → echte Pixel, Ecken als Durchmesser
+        assert_eq!(loch_pixel(&l(700.0, 10.0, 250.0, 180.0, 12.0), 1.5), [1050, 15, 1425, 285, 36]);
     }
 }

@@ -8,9 +8,13 @@
 import type { Punkt } from "./runden.ts";
 
 export const RASTER = 1000;
+/** Feines Raster für „Genau hinsehen“, die großen Diagramme und Brems-/Gaspunkte (Wunsch 05.12.: „in Hundertstelsekunden
+ *  analysiert“): FEIN × so viele Punkte wie RASTER. Bei 5 km liegt alle 0,5 m ein Punkt – selbst bei 300 km/h weniger
+ *  als 0,01 s. Die Messwerte selbst kommen mit 60 je Sekunde (alle 0,017 s) aus der Simulation. */
+export const FEIN = 10;
 
-/** Eine Runde auf RASTER+1 gleich verteilten Punkten (Anteil 0…1) */
-export type Spur = { t: Float64Array; v: Float64Array; g: Float64Array; b: Float64Array; gang: Float64Array; l: Float64Array };
+/** Eine Runde auf RASTER+1 gleich verteilten Punkten (Anteil 0…1); fein = dieselbe Runde auf RASTER·FEIN+1 Punkten */
+export type Spur = { t: Float64Array; v: Float64Array; g: Float64Array; b: Float64Array; gang: Float64Array; l: Float64Array; fein?: Spur };
 
 /** Legt die Punkte einer Runde auf das Raster (lineare Interpolation über den Streckenanteil) */
 export function abtasten(punkte: Punkt[], n = RASTER): Spur {
@@ -31,6 +35,19 @@ export function abtasten(punkte: Punkt[], n = RASTER): Spur {
     s.gang[i] = f < 0.5 ? p.gang : q.gang;
   }
   return s;
+}
+
+/** Runde auf dem Raster MIT feiner Fassung (für den Vergleich zweier Runden; kostet etwa 0,5 MB je Runde) */
+export function abtastenFein(punkte: Punkt[]): Spur {
+  const s = abtasten(punkte, RASTER);
+  s.fein = abtasten(punkte, RASTER * FEIN);
+  return s;
+}
+
+/** Feine Fassung einer Spur, falls vorhanden und passend (sonst die Spur selbst) und der Faktor dazu */
+export function feinVon(s: Spur): { s: Spur; f: number } {
+  const n = s.t.length - 1;
+  return s.fein && s.fein.t.length === n * FEIN + 1 ? { s: s.fein, f: FEIN } : { s, f: 1 };
 }
 
 /** Zeit der Runde beim Anteil a (für das Live-Delta); null ohne Daten */
@@ -138,6 +155,9 @@ export type Befund = {
   kurve: Kurve;
   /** Sekunden: positiv = Vergleichsrunde verliert hier Zeit */
   verlust: number;
+  /** davon vom Bremsbeginn bis zum Scheitel bzw. vom Scheitel bis zum Ausgang (Sekunden, Summe = verlust) */
+  einfahrt: number;
+  ausfahrt: number;
   /** Meter: positiv = Vergleichsrunde bremst früher */
   bremsDiffM: number | null;
   /** km/h: negativ = Vergleichsrunde langsamer im langsamsten Punkt */
@@ -159,8 +179,13 @@ export type Vergleich = {
   zusammenfassung: string;
 };
 
+/** Erste Stelle über der Schwelle – mit Bruchteil zwischen zwei Punkten (genauer als das Raster) */
 const erstes = (w: Float64Array, von: number, bis: number, ueber: number) => {
-  for (let i = von; i <= bis; i++) if (w[i] > ueber) return i;
+  for (let i = von; i <= bis; i++) {
+    if (w[i] <= ueber) continue;
+    if (i === von || w[i] === w[i - 1]) return i;
+    return i - 1 + Math.max(0, Math.min(1, (ueber - w[i - 1]) / (w[i] - w[i - 1])));
+  }
   return null;
 };
 const minimum = (w: Float64Array, von: number, bis: number) => {
@@ -184,17 +209,24 @@ export function vergleichen(ref: Spur, x: Spur, laengeM: number): Vergleich {
   const schritt = laengeM / n;
   const d = delta(ref, x);
   const kurven = kurvenFinden(ref, laengeM);
+  // Brems- und Gaspunkte, langsamster Punkt: auf dem feinen Raster, wenn beide Runden es haben (Wunsch 05.12.)
+  const fr = feinVon(ref), fx = feinVon(x);
+  const f = fr.f === fx.f ? fr.f : 1;
+  const R = f > 1 ? fr.s : ref, X = f > 1 ? fx.s : x, sch = schritt / f;
   const alle: Befund[] = kurven.map((k) => {
     const verlust = d[k.ende] - d[k.start];
-    const bR = erstes(ref.b, k.start, k.scheitel, 0.15);
-    const bX = erstes(x.b, k.start, k.scheitel, 0.15);
-    const bremsDiffM = bR != null && bX != null ? (bR - bX) * schritt : null;
-    const minR = minimum(ref.v, k.start, k.ende);
-    const minX = minimum(x.v, k.start, k.ende);
+    const einfahrt = d[k.scheitel] - d[k.start];
+    const ausfahrt = d[k.ende] - d[k.scheitel];
+    const s0 = k.start * f, s1 = k.scheitel * f, s2 = k.ende * f;
+    const bR = erstes(R.b, s0, s1, 0.15);
+    const bX = erstes(X.b, s0, s1, 0.15);
+    const bremsDiffM = bR != null && bX != null ? (bR - bX) * sch : null;
+    const minR = minimum(R.v, s0, s2);
+    const minX = minimum(X.v, s0, s2);
     const scheitelDiffKmh = (minX.m - minR.m) * 3.6;
-    const gR = erstes(ref.g, minR.at, k.ende, 0.9);
-    const gX = erstes(x.g, minX.at, k.ende, 0.9);
-    const gasDiffM = gR != null && gX != null ? (gX - gR) * schritt : null;
+    const gR = erstes(R.g, minR.at, s2, 0.9);
+    const gX = erstes(X.g, minX.at, s2, 0.9);
+    const gasDiffM = gR != null && gX != null ? (gX - gR) * sch : null;
 
     const ursachen: string[] = [];
     let tipp = "Der Unterschied verteilt sich über die ganze Kurve – unter „Genau hinsehen“ siehst du Tempo und Pedale im Detail.";
@@ -211,7 +243,7 @@ export function vergleichen(ref: Spur, x: Spur, laengeM: number): Vergleich {
     else if (frueh) tipp = "Verschiebe den Bremspunkt in kleinen Schritten (etwa 5 m) nach hinten – merk dir dafür einen festen Punkt neben der Strecke.";
     else if (langsam) tipp = "Lass die Bremse zum Einlenken hin weicher los (Trail-Braking), damit mehr Tempo in die Kurve geht.";
     else if (spaetGas) tipp = "Öffne die Lenkung etwas früher und geh dann gleichmäßig aufs Gas – ein guter Kurvenausgang zahlt sich auf der ganzen Geraden aus.";
-    return { kurve: k, verlust, bremsDiffM, scheitelDiffKmh, gasDiffM, ursachen, tipp };
+    return { kurve: k, verlust, einfahrt, ausfahrt, bremsDiffM, scheitelDiffKmh, gasDiffM, ursachen, tipp };
   });
 
   const gesamt = d[n];

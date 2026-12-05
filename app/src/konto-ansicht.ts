@@ -113,6 +113,14 @@ export async function kontoStarten(istApp: boolean) {
   document.addEventListener("click", (e) => {
     if (!menue.hidden && !menue.contains(e.target as Node) && e.target !== knopf) menue.hidden = true;
   });
+  // Klick in eine eingebettete GSRA-Seite (eigenes Fenster, kein Klick hier) oder Escape: Menü zu
+  window.addEventListener("blur", () => { menue.hidden = true; });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !menue.hidden) {
+      menue.hidden = true;
+      knopf.focus();
+    }
+  });
   $("abmeldenKnopf").addEventListener("click", async () => {
     await abmelden().catch(() => {});
     konto = null;

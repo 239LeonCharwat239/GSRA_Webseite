@@ -2,7 +2,7 @@
 // Daten kommen aus der Simulation (Rust, Ereignisse „gsra://…“) oder aus der Demo. Alle Texte per textContent.
 
 import { Rundenzaehler, type Flaeche, type Runde } from "./runden.ts";
-import { abtasten, kurveKurz, kurvenBenennen, kurvenFinden, kurvenName, kurveText, meterText, sekunden, vergleichen, zahl, zeitBei, RASTER, type Befund, type Kurve, type Spur } from "./analyse.ts";
+import { abtasten, delta, feinVon, kurveKurz, kurvenBenennen, kurvenFinden, kurvenName, kurveText, meterText, sekunden, vergleichen, zahl, zeitBei, FEIN, RASTER, type Befund, type Kurve, type Spur } from "./analyse.ts";
 import { alsKurven, kurvenBezeichnung, offizielleKurvenFinden, type OffizielleKurve } from "./kurven-offiziell.ts";
 import { Abspieler, abstandBei, stelleBeiZeit, zeitBeiStelle } from "./abspielen.ts";
 import { bandBauen, zeichnen3d, type Band } from "./ansicht3d.ts";
@@ -58,7 +58,7 @@ import { IbtAuto, type TelemetrieDatei } from "./ibt-auto.ts";
 import { ersatzlinie, pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, type Auto3d, type Kamera3d, type Pfad, type Strecke3d } from "./szene3d.ts";
 import { ausschnittFolgen, gangBei, SpurLeiste, wertBei } from "./spur-leiste.ts";
 import { autoTyp, type AutoTyp } from "./automodelle.ts";
-import { TippSpalte } from "./tipps-spalte.ts";
+import { kurveBei, TippSpalte } from "./tipps-spalte.ts";
 
 startbildZeigen();
 
@@ -86,6 +86,8 @@ const liter = (l: number | null | undefined, stellen = 1) => (l == null || !Numb
 const zaehler = new Rundenzaehler();
 let sitzung: Sitzung | null = null;
 let status: Status | null = null;
+/** meldet der Sprechtaste, ob iRacing läuft (Signalwort hört nur dann mit – Fund 05.12., Musik am Laptop) */
+let sprachSim: ((an: boolean) => void) | null = null;
 const istApp = "__TAURI_INTERNALS__" in window;
 const verlauf = { tempo: [] as number[], gas: [] as number[], bremse: [] as number[] };
 let groessterMeter = 0;
@@ -860,6 +862,7 @@ function statusSetzen(s: Status) {
   const vorher = status?.verbunden;
   status = s;
   if (Boolean(vorher) !== Boolean(s.verbunden)) praesenz.spielGeaendert();
+  sprachSim?.(Boolean(s.verbunden) && !ausWiedergabe);
   if (s.verbunden && !vorher) {
     // Simulation erkannt (oder Wiedergabe gestartet): Demo beenden, alles neu – auch Schaden, X, Strafen, Piepton
     // (Wunsch 29.11.: „sobald man aus einer Sitzung rausgeht, alles neu starten“)
@@ -1992,10 +1995,19 @@ function spur(r: Runde): Spur {
   }
   return s;
 }
+/** Spur mit feiner Fassung (Hundertstel, Wunsch 05.12.) – nur für die beiden Runden im Vergleich */
+function spurFein(r: Runde): Spur {
+  const s = spur(r);
+  if (!s.fein) s.fein = abtasten(r.punkte, RASTER * FEIN);
+  return s;
+}
 
 let auswahl: { ref: Runde | null; x: Runde | null } = { ref: null, x: null };
 let ebene: "kurz" | "genau" = "kurz";
 let diagramme: Diagramme | null = null;
+/** „Genau hinsehen“: Punkte je Raster-Punkt (FEIN mit feiner Fassung) und Beschriftung der Stelle */
+let diagrammFaktor = 1;
+let diagrammX = (i: number) => String(i);
 let zoom: { von: number; bis: number } | null = null;
 
 const rundenName = (r: Runde, beste: Runde | null) => `Runde ${r.nr} · ${zeitText(r.zeit)}${r === beste ? " · Bestzeit" : ""}${r.gueltig ? "" : ` · ${r.grund ?? "ungültig"}`}`;
@@ -2272,6 +2284,23 @@ streckeSuche.addEventListener("input", () => {
   streckenRendern();
 });
 
+/** Streckenliste ein-/ausklappen (Wunsch 05.12.: „weniger scrollen“). null = von selbst: zu, sobald ein Vergleich
+ *  läuft; offen beim Suchen. Ein Klick auf den Knopf gilt, bis die Seite neu geladen wird. */
+let streckenOffen: boolean | null = null;
+function streckenBereichZeigen() {
+  const auf = streckeSuche.value.trim() !== "" || (streckenOffen ?? !(auswahl.ref && auswahl.x));
+  document.querySelector(".strecken-bereich")?.classList.toggle("zu", !auf);
+  const knopf = $("vStreckenAuf");
+  knopf.setAttribute("aria-expanded", String(auf));
+  knopf.title = auf ? "Streckenliste einklappen – mehr Platz für den Vergleich" : "Gespeicherte Strecken und zuletzt gefahrene Runden zeigen";
+  $("vStreckenAufText").textContent = auf ? "Strecken ausblenden" : "Strecken zeigen";
+}
+$("vStreckenAuf").addEventListener("click", () => {
+  streckenOffen = $("vStreckenAuf").getAttribute("aria-expanded") !== "true";
+  streckenBereichZeigen();
+});
+streckeSuche.addEventListener("input", streckenBereichZeigen);
+
 // „≡ Alle Runden“: jede gespeicherte Runde nach Strecke, je Runde „Referenz“ oder „Du“ – der Dialog bleibt offen, damit
 // man beide wählen kann; höchstens 400 Zeilen auf einmal (sonst die Suche eingrenzen)
 function rundenDialogFuellen() {
@@ -2411,15 +2440,24 @@ function vergleichLage(): Record<string, unknown> | null {
   const { ref, x } = auswahl;
   if (!ref || !x || ref === x) return null;
   const l = vLaenge();
-  const v = vergleichen(spur(ref), spur(x), l);
+  const v = vergleichen(spurFein(ref), spurFein(x), l);
+  // je Kurve in Hundertsteln (Wunsch 05.12.): wo genau – beim Bremsen bis zum Scheitel oder am Ausgang – und warum
+  const genau = (b: Befund) => ({
+    einfahrt_s: runden3(b.einfahrt), ausfahrt_s: runden3(b.ausfahrt),
+    bremst_frueher_m: b.bremsDiffM != null ? Math.round(b.bremsDiffM * 10) / 10 : null,
+    scheitel_diff_kmh: Math.round(b.scheitelDiffKmh * 10) / 10,
+    vollgas_spaeter_m: b.gasDiffM != null ? Math.round(b.gasDiffM * 10) / 10 : null,
+  });
   return {
     strecke: archiv.info.get(ref)?.strecke ?? sitzung?.strecke ?? null,
     referenz: { runde: rundeBeschreiben(ref), zeit_s: runden3(ref.zeit), gueltig: ref.gueltig },
     deine_runde: { runde: rundeBeschreiben(x), zeit_s: runden3(x.zeit), gueltig: x.gueltig },
     unterschied_s: runden3(x.zeit - ref.zeit),
     zusammenfassung: v.zusammenfassung.slice(0, 400),
-    groesste_verluste: v.befunde.slice(0, 4).map((b) => ({ stelle: kurvenName(b.kurve, l), verlust_s: runden3(b.verlust), ursachen: b.ursachen.slice(0, 2), tipp: b.tipp.slice(0, 180) })),
-    hier_schneller: v.staerken.slice(0, 3).map((b) => ({ stelle: kurvenName(b.kurve, l), gewinn_s: runden3(Math.abs(b.verlust)) })),
+    groesste_verluste: v.befunde.slice(0, 4).map((b) => ({ stelle: kurvenName(b.kurve, l), verlust_s: runden3(b.verlust), ...genau(b), ursachen: b.ursachen.slice(0, 2), tipp: b.tipp.slice(0, 180) })),
+    hier_schneller: v.staerken.slice(0, 3).map((b) => ({ stelle: kurvenName(b.kurve, l), gewinn_s: runden3(Math.abs(b.verlust)), ...genau(b) })),
+    // alle Kurven kurz (der Server nimmt höchstens 12 Einträge zu je 60 Zeichen): Zeit je Kurve in Tausendsteln
+    alle_kurven: v.alle.slice(0, 12).map((b) => `${kurveText(b.kurve)}: ${sekunden(b.verlust)} (Ein ${sekunden(b.einfahrt)}, Aus ${sekunden(b.ausfahrt)})`.replace(/ s\b/g, "")),
   };
 }
 $("vKi").addEventListener("click", () => {
@@ -2463,13 +2501,19 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-ebene]")) {
     vergleichZeigen();
   });
 }
-$("vGanz").addEventListener("click", () => diagramme?.bereich(0, RASTER));
+$("vGanz").addEventListener("click", () => diagramme?.bereich(0, RASTER * diagrammFaktor));
 
 function befundKarte(b: Befund, staerke: boolean) {
   const l = vLaenge();
   const karte = neu("article", staerke ? "befund staerke" : "befund");
   const kopf = neu("div", "befund-kopf");
-  kopf.append(neu("strong", "", kurvenName(b.kurve, l)), neu("span", staerke ? "gewinn" : "verlust", sekunden(b.verlust)));
+  // „Genau hinsehen“ oben im Kopf statt als eigene Zeile (Wunsch 05.12.: weniger scrollen)
+  const knopf = neu("button", "link-knopf", "Genau hinsehen");
+  knopf.type = "button";
+  knopf.addEventListener("click", () => genauHinsehen(b.kurve));
+  const titel = neu("div", "befund-titel");
+  titel.append(neu("strong", "", kurvenName(b.kurve, l)), knopf);
+  kopf.append(titel, neu("span", staerke ? "gewinn" : "verlust", sekunden(b.verlust)));
   karte.append(kopf);
   if (staerke) {
     karte.append(neu("p", "", "Hier bist du schneller als in der Referenz – genau so weitermachen."));
@@ -2481,16 +2525,15 @@ function befundKarte(b: Befund, staerke: boolean) {
     }
     karte.append(neu("p", "tipp-text", b.tipp));
   }
-  const knopf = neu("button", "knopf leise", "Genau hinsehen");
-  knopf.type = "button";
-  knopf.addEventListener("click", () => {
-    ebene = "genau";
-    const rand = Math.round(RASTER * 0.01);
-    zoom = { von: Math.max(0, b.kurve.start - rand), bis: Math.min(RASTER, b.kurve.ende + rand) };
-    vergleichZeigen();
-  });
-  karte.append(knopf);
   return karte;
+}
+
+/** „Genau hinsehen“: Diagramme auf die Kurve gezoomt */
+function genauHinsehen(k: Kurve) {
+  ebene = "genau";
+  const rand = Math.round(RASTER * 0.01);
+  zoom = { von: Math.max(0, k.start - rand), bis: Math.min(RASTER, k.ende + rand) };
+  vergleichZeigen();
 }
 
 // ---------------------------------------------------------------- Streckenkarte
@@ -2563,6 +2606,7 @@ function pfadFuer(linie: Float32Array | undefined, s: Strecke3d): Pfad | null {
   return e.p;
 }
 const tipps = new TippSpalte($("vTipps"), (k) => kurveAbspielen(k));
+tipps.onZoom = () => vKarteZeichnen();
 let vCursor: number | null = null;
 let vAusschnitt: { von: number; bis: number } | null = null;
 let vProjektion: KartenProjektion | null = null;
@@ -2597,6 +2641,9 @@ function abstandJetzt(): string | null {
   return Math.abs(a) < 0.0005 ? "gleichauf" : `Du ${zahl(Math.abs(a), 3)} s ${a > 0 ? "hinter" : "vor"} der Referenz`;
 }
 
+/** Rundenzeiten des Paars für die Bilanz in der Tipps-Spalte */
+const tippZeiten = () => (auswahl.ref && auswahl.x ? { ref: auswahl.ref.zeit, du: auswahl.x.zeit } : null);
+
 /** Schieberegler der Zeitleiste: 100.000 Stufen – bei 100 s Rundenzeit eine Tausendstelsekunde je Stufe */
 const ZEIT_STUFEN = 100_000;
 /** Stand beim Abspielen: Zeit, Abstand, Knopf, Schieberegler – und die Karte neu */
@@ -2620,6 +2667,14 @@ function abspielenZeigen() {
   // Kurve auf der Zeitleiste hervorheben, in der das gezeigte Auto gerade ist
   if (d?.sr && d.sx && d.kurven) {
     const stelle = stelleBeiZeit(v3d.folgen === "ref" && v3d.bild !== "geteilt" ? d.sr : d.sx, vAbspieler.zeit);
+    // „Eine Kurve“ gewählt, aber weit weg geschoben (Zeitleiste, Diagramme): zurück zur ganzen Runde
+    if (vKurveAktiv && vAbspieler.zeit > 0) {
+      const proM = RASTER / Math.max(500, d.laengeM ?? vLaenge());
+      if (stelle < vKurveAktiv.start - 300 * proM || stelle > vKurveAktiv.ende + 200 * proM) {
+        vKurveAktiv = null;
+        vAusschnitt = null;
+      }
+    }
     const jetzt = vAbspieler.zeit > 0 ? d.kurven.find((k) => stelle >= k.start && stelle <= k.ende) ?? null : vKurveAktiv;
     for (const b of document.querySelectorAll<HTMLButtonElement>("#vKurvenMarken button")) {
       b.setAttribute("aria-current", String(!!jetzt && b.dataset.nr === String(jetzt.nr)));
@@ -2715,6 +2770,7 @@ function vKarteZeichnen() {
   // wandert ein gezoomter Ausschnitt mit
   const mitSpur = kasten.classList.contains("gross") && !!d.sr && !!d.sx;
   $("vSpurLeiste").hidden = !mitSpur;
+  $("vSpurKopf").hidden = !mitSpur;
   if (mitSpur && d.sr && d.sx) {
     const gezeigt = v3d.folgen === "ref" && v3d.bild !== "geteilt" ? d.sr : d.sx;
     const stelle = vAbspieler.zeit > 0 ? stelleBeiZeit(gezeigt, vAbspieler.zeit) : vCursor ?? 0;
@@ -2762,11 +2818,11 @@ function vKarteZeichnen() {
           ? `${quelle}${linien === 2 ? " Beide Fahrlinien echt." : linien === 1 ? " Echte Fahrlinie nur für eine der beiden Runden, die andere geschätzt." : " Fahrlinien geschätzt (echt nur für Runden aus der Datei)."}`
           : "Ohne Telemetrie-Datei: Strecke flach, Randstein-Seite und Fahrlinien geschätzt. „Telemetrie-Datei übernehmen …“ (oben) holt Höhenmeter, Randsteine und die echte Fahrlinie.";
         if (kasten.classList.contains("mit-tipps") && d.alle) {
-          tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "");
+          tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "", vKurveAktiv, tippZeiten());
           // kleine 3D-Ansicht der Kurve in der Tipp-Karte (nur wenn sichtbar – auf dem Handy ausgeblendet)
           const k = tipps.kurve;
           if (k && tipps.bild3d.isConnected && tipps.bild3d.clientWidth > 0) {
-            sz.kurveZeichnen(tipps.bild3d, autos, { von: k.start, scheitel: k.scheitel, bis: k.ende, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie });
+            sz.kurveZeichnen(tipps.bild3d, autos, { von: k.start, scheitel: k.scheitel, bis: k.ende, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie, zoom: tipps.zoom });
           }
         }
         return;
@@ -2778,7 +2834,7 @@ function vKarteZeichnen() {
       autos: [{ i: ir, farbe: "#4d8dff", name: "Referenz" }, { i: ix, farbe: "#ffcc00", name: "Du" }],
       flaechen: d.flaechen3d ?? d.flaechen ?? [], marken: d.marken, spiegeln, text,
     });
-    if (kasten.classList.contains("mit-tipps") && d.alle) tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "");
+    if (kasten.classList.contains("mit-tipps") && d.alle) tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "", vKurveAktiv, tippZeiten());
     h.textContent = "Strecke ohne Höhenmeter (liefert iRacing live nicht); die Seite der Randsteine ist aus der Kurve geschätzt.";
     return;
   }
@@ -2830,18 +2886,25 @@ function kurveSchritt(richtung: 1 | -1) {
 }
 $("vKurveZurueck").addEventListener("click", () => kurveSchritt(-1));
 $("vKurveVor").addEventListener("click", () => kurveSchritt(1));
+// „Eine Kurve“: die Kurve, in der das gezeigte Auto gerade ist (sonst die nächste) – vom Bremsen bis zum Ausgang
+$("vNurKurve").addEventListener("click", () => {
+  const d = vKarteDaten;
+  if (vKurveAktiv || !d?.sr || !d.sx || !d.kurven?.length) return;
+  const lage = kurveBei(d.kurven, stelleBeiZeit(v3d.folgen === "ref" && v3d.bild !== "geteilt" ? d.sr : d.sx, vAbspieler.zeit));
+  if (lage) kurveAbspielen(lage.kurve);
+});
 function kurvenWahlZeigen() {
   const ks = vKarteDaten?.kurven ?? [];
   $("vGanzeRunde").setAttribute("aria-pressed", String(!vKurveAktiv));
+  $("vNurKurve").setAttribute("aria-pressed", String(!!vKurveAktiv));
+  $<HTMLButtonElement>("vNurKurve").disabled = !ks.length;
+  $("vKurvenWahl").hidden = !vKurveAktiv;
   const name = $("vKurveName");
-  name.textContent = vKurveAktiv ? kurveText(vKurveAktiv) : ks.length ? `${ks.length} Kurven` : "–";
+  name.textContent = vKurveAktiv ? kurveText(vKurveAktiv) : "–";
   name.title = name.textContent;
-  name.classList.toggle("leer", !vKurveAktiv);
-  $<HTMLButtonElement>("vKurveZurueck").disabled = !ks.length;
-  $<HTMLButtonElement>("vKurveVor").disabled = !ks.length;
 }
-// Feine Schritte (Wunsch 04.12., „sehr wichtig“): 0,1 / 0,01 / 0,001 s je Klick oder Pfeiltaste – zwischen zwei
-// Messpunkten (iRacing misst 60-mal je Sekunde) wird gleichmäßig weitergerechnet
+// Feine Schritte (Wunsch 04.12., „sehr wichtig“; 05.12.: verständlich als „Springen um 0,1 / 0,01 / 0,001 s“) – je
+// Klick oder Pfeiltaste; zwischen zwei Messpunkten (iRacing misst 60-mal je Sekunde) wird gleichmäßig weitergerechnet
 const SCHRITTE = [0.1, 0.01, 0.001];
 let feinSchritt = (() => {
   try {
@@ -2852,18 +2915,22 @@ let feinSchritt = (() => {
   }
 })();
 function schrittZeigen() {
-  $("vSchritt").textContent = `${zahl(feinSchritt, feinSchritt < 0.01 ? 3 : feinSchritt < 0.1 ? 2 : 1)} s`;
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#vSchritte [data-schritt]")) b.setAttribute("aria-pressed", String(Number(b.dataset.schritt) === feinSchritt));
 }
 schrittZeigen();
-$("vSchritt").addEventListener("click", () => {
-  feinSchritt = SCHRITTE[(SCHRITTE.indexOf(feinSchritt) + 1) % SCHRITTE.length] ?? 0.01;
-  try {
-    localStorage.setItem("gsra_schritt", String(feinSchritt));
-  } catch {
-    /* privater Modus */
-  }
-  schrittZeigen();
-});
+for (const b of document.querySelectorAll<HTMLButtonElement>("#vSchritte [data-schritt]")) {
+  b.addEventListener("click", () => {
+    const w = Number(b.dataset.schritt);
+    if (!SCHRITTE.includes(w)) return;
+    feinSchritt = w;
+    try {
+      localStorage.setItem("gsra_schritt", String(feinSchritt));
+    } catch {
+      /* privater Modus */
+    }
+    schrittZeigen();
+  });
+}
 function feinGehen(richtung: 1 | -1, mal = 1) {
   if (vAbspieler.dauer <= 0) return;
   if (vAbspieler.laeuft) vAbspieler.pause();
@@ -3006,7 +3073,8 @@ function fokusSetzen(an: boolean) {
   const kasten = $("vKartenKasten");
   kasten.classList.toggle("fokus", an);
   $("vFokus").setAttribute("aria-pressed", String(an));
-  $("vFokus").setAttribute("aria-label", an ? "Diagramme normal" : "Diagramme groß");
+  $("vFokusText").textContent = an ? "Kleiner" : "Größer";
+  $("vFokus").title = an ? "Diagramme wieder kleiner – 3D und Tipps groß (Taste D)" : "Diagramme größer – genauer hinschauen (Taste D)";
   spurLeiste.mitAbstand = an;
   baldZeichnen();
 }
@@ -3291,6 +3359,7 @@ function vergleichZeigen() {
   $("vLeer").hidden = bereit;
   $("vRaster").hidden = !bereit;
   $("vWerte").hidden = !bereit;
+  streckenBereichZeigen();
   if (bereit && ref && x) {
     $("vRefZeit").textContent = zeitText(ref.zeit);
     $("vRefInfo").textContent = rundeBeschreiben(ref);
@@ -3306,8 +3375,8 @@ function vergleichZeigen() {
   $("vGenau").hidden = !bereit || ebene !== "genau";
   if (!bereit || !ref || !x) return;
   const l = vLaenge();
-  const sr = spur(ref);
-  const sx = spur(x);
+  const sr = spurFein(ref);
+  const sx = spurFein(x);
   const v = vergleichen(sr, sx, l);
   // Karte: rot, wo die Vergleichsrunde Zeit verliert; die teuersten Kurven hervorgehoben
   const neuesPaar = vKarteDaten?.sr !== sr || vKarteDaten?.sx !== sx;
@@ -3348,39 +3417,56 @@ function vergleichZeigen() {
     const st = $("vStaerken");
     st.replaceChildren();
     if (v.staerken.length) {
+      // Wunsch 05.12. („weniger scrollen“): Stärken als eine Zeile mit Kärtchen statt großer Karten
       st.append(neu("h3", "", "Hier bist du schneller"));
-      for (const b of v.staerken) st.append(befundKarte(b, true));
+      const reihe = neu("div", "staerken-reihe");
+      for (const b of v.staerken) {
+        const k = neu("button", "staerke-chip");
+        k.type = "button";
+        k.title = "Genau hinsehen – Diagramme dieser Kurve";
+        k.append(neu("span", "", kurveText(b.kurve)), neu("strong", "", sekunden(b.verlust)));
+        k.addEventListener("click", () => genauHinsehen(b.kurve));
+        reihe.append(k);
+      }
+      st.append(reihe);
     }
     return;
   }
 
-  const xText = (i: number) => (laenge() || archiv.info.get(ref)?.laengeM ? meterText((i / RASTER) * l) : `${Math.round((i / RASTER) * 100)} %`);
+  // Diagramme auf dem feinen Raster (Wunsch 05.12.: Hundertstel) – Zoom und Karte bleiben in Raster-Einheiten
+  const fr = feinVon(sr), fx = feinVon(sx);
+  const ff = fr.f === fx.f ? fr.f : 1;
+  const dr = ff > 1 ? fr.s : sr, dx = ff > 1 ? fx.s : sx;
+  diagrammFaktor = ff;
+  const nD = dr.t.length - 1;
+  const mitMetern = !!(laenge() || archiv.info.get(ref)?.laengeM);
+  diagrammX = (i: number) => (mitMetern ? meterText((i / nD) * l) : `${Math.round((i / nD) * 100)} %`);
   if (!diagramme) {
-    diagramme = new Diagramme($("vDiagramme"), xText);
+    diagramme = new Diagramme($("vDiagramme"), (i) => diagrammX(i));
     diagramme.onBereich = (von, bis, ganz) => {
-      zoom = ganz ? null : { von, bis };
-      $("vBereich").textContent = ganz ? "Ganze Runde" : `${xText(von)} – ${xText(bis)}`;
+      zoom = ganz ? null : { von: von / diagrammFaktor, bis: bis / diagrammFaktor };
+      $("vBereich").textContent = ganz ? "Ganze Runde" : `${diagrammX(von)} – ${diagrammX(bis)}`;
       $("vGanz").hidden = ganz;
     };
     // Stelle unter der Maus auch auf der Karte zeigen
     diagramme.onCursor = (i) => {
-      vCursor = i;
+      vCursor = i == null ? null : i / diagrammFaktor;
       vKarteZeichnen();
     };
   }
   const BLAU = "#4d8dff";
   const GELB = "#ffcc00";
   const plots: Plot[] = [
-    { titel: "Zeitunterschied (Delta)", hoehe: 120, nulllinie: true, deltaFlaeche: true, reihen: [{ name: "Delta", werte: v.delta, farbe: "#ffffff", einheit: "s", stellen: 3 }] },
-    { titel: "Tempo", hoehe: 190, reihen: [{ name: "Referenz", werte: sr.v, farbe: BLAU, einheit: "km/h", stellen: 0, faktor: 3.6 }, { name: "Du", werte: sx.v, farbe: GELB, einheit: "km/h", stellen: 0, faktor: 3.6 }] },
-    { titel: "Gas", hoehe: 90, min: 0, max: 100, reihen: [{ name: "Referenz", werte: sr.g, farbe: BLAU, einheit: "%", stellen: 0, faktor: 100 }, { name: "Du", werte: sx.g, farbe: GELB, einheit: "%", stellen: 0, faktor: 100 }] },
-    { titel: "Bremse", hoehe: 90, min: 0, max: 100, reihen: [{ name: "Referenz", werte: sr.b, farbe: BLAU, einheit: "%", stellen: 0, faktor: 100 }, { name: "Du", werte: sx.b, farbe: GELB, einheit: "%", stellen: 0, faktor: 100 }] },
-    { titel: "Gang", hoehe: 80, stufen: true, reihen: [{ name: "Referenz", werte: sr.gang, farbe: BLAU, einheit: "", stellen: 0 }, { name: "Du", werte: sx.gang, farbe: GELB, einheit: "", stellen: 0 }] },
-    { titel: "Lenkung", hoehe: 90, nulllinie: true, reihen: [{ name: "Referenz", werte: sr.l, farbe: BLAU, einheit: "°", stellen: 0, faktor: 57.2958 }, { name: "Du", werte: sx.l, farbe: GELB, einheit: "°", stellen: 0, faktor: 57.2958 }] },
+    { titel: "Zeitunterschied (Delta)", hoehe: 120, nulllinie: true, deltaFlaeche: true, reihen: [{ name: "Delta", werte: ff > 1 ? delta(dr, dx) : v.delta, farbe: "#ffffff", einheit: "s", stellen: 3 }] },
+    { titel: "Tempo", hoehe: 190, reihen: [{ name: "Referenz", werte: dr.v, farbe: BLAU, einheit: "km/h", stellen: 0, faktor: 3.6 }, { name: "Du", werte: dx.v, farbe: GELB, einheit: "km/h", stellen: 0, faktor: 3.6 }] },
+    { titel: "Gas", hoehe: 90, min: 0, max: 100, reihen: [{ name: "Referenz", werte: dr.g, farbe: BLAU, einheit: "%", stellen: 0, faktor: 100 }, { name: "Du", werte: dx.g, farbe: GELB, einheit: "%", stellen: 0, faktor: 100 }] },
+    { titel: "Bremse", hoehe: 90, min: 0, max: 100, reihen: [{ name: "Referenz", werte: dr.b, farbe: BLAU, einheit: "%", stellen: 0, faktor: 100 }, { name: "Du", werte: dx.b, farbe: GELB, einheit: "%", stellen: 0, faktor: 100 }] },
+    { titel: "Gang", hoehe: 80, stufen: true, reihen: [{ name: "Referenz", werte: dr.gang, farbe: BLAU, einheit: "", stellen: 0 }, { name: "Du", werte: dx.gang, farbe: GELB, einheit: "", stellen: 0 }] },
+    { titel: "Lenkung", hoehe: 90, nulllinie: true, reihen: [{ name: "Referenz", werte: dr.l, farbe: BLAU, einheit: "°", stellen: 0, faktor: 57.2958 }, { name: "Du", werte: dx.l, farbe: GELB, einheit: "°", stellen: 0, faktor: 57.2958 }] },
   ];
-  diagramme.setzen(plots, v.kurven.map((k) => ({ i: k.scheitel, text: `K${kurveKurz(k)}` })), RASTER);
-  if (zoom) diagramme.bereich(zoom.von, zoom.bis);
-  else diagramme.bereich(0, RASTER);
+  diagramme.setzen(plots, v.kurven.map((k) => ({ i: k.scheitel * ff, text: `K${kurveKurz(k)}` })), nD);
+  if (zoom) diagramme.bereich(zoom.von * ff, zoom.bis * ff);
+  else diagramme.bereich(0, nD);
 }
 
 // ---------------------------------------------------------------- Bericht (Nachbesprechung)
@@ -3610,7 +3696,7 @@ if (istApp) {
   });
 }
 void webEinrichten(istApp);
-// Kontomenü oben rechts: über GSRA-Seiten rückt die Seite nach unten, das Menü bleibt ganz vorne (Wunsch 04.12.)
+// Kontomenü oben rechts: liegt vor GSRA-Seiten, die Seite bleibt stehen (Wunsch 04./05.12.)
 webMenueAnmelden($("kontoMenue"));
 // Automatische Updates (signiert, von GitHub); ein bereitliegendes Update installiert sich beim Schließen
 const aktualisierung = aktualisierungEinrichten(istApp, hinweis, () => !status?.verbunden && !demo.laeuft && !funkBeschaeftigt()).catch(() => null);
@@ -3692,6 +3778,11 @@ const sprechtaste = sprechtasteEinrichten(istApp, (text) => {
   if (art === "an") funkStoppen();
   if (signaltoeneAn()) signalton(art, funkE);
 }).catch(() => null);
+void sprechtaste.then((s) => {
+  if (!s) return;
+  sprachSim = (an) => s.simGeaendert(an);
+  s.simGeaendert(Boolean(status?.verbunden) && !ausWiedergabe);
+});
 
 // Eigene Stimme (geklont aus einer Aufnahme mit Zustimmung, nur auf dem PC)
 void eigeneStimmeEinrichten(istApp, hinweis, () => funkE, () => persoenlichkeit?.name ?? "Kim",

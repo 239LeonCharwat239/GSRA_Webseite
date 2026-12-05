@@ -32,11 +32,28 @@ async function aufrufen<T>(befehl: string, daten?: Record<string, unknown>): Pro
 }
 
 // Menüs der App, die in die Seite ragen (Konto oben rechts, Wunsch 04.12.: „immer die vorderste Schicht“). Eine
-// GSRA-Seite ist ein eigenes Fenster IN der App und liegt technisch immer über allem, was die App selbst zeichnet –
-// darum rückt die Seite nach unten, solange so ein Menü offen ist. So bleibt das Menü ganz vorne und nie verdeckt.
+// GSRA-Seite ist ein eigenes Fenster IN der App und liegt technisch immer über allem, was die App selbst zeichnet.
+// Wunsch 05.12.: „Die Karte soll einfach im Vordergrund sein, die Seite bleibt genauso“ – darum bekommt die Seite
+// genau dort ein Loch in Form der Karte (bereich_loch in webbereich.rs), durch das die App ihr Menü zeigt. Lage, Größe
+// und Inhalt der Seite bleiben. Nur wo das System das nicht kann, rückt die Seite ersatzweise nach unten (freieFlaeche).
 const menues = new Set<HTMLElement>();
+let lochGeht = true; // bis das System „geht nicht“ meldet
+let lochOffen = false;
 
-/** Freie Fläche für die Seite: die Inhaltsfläche ohne offene Menüs, die oben hineinragen */
+type Kasten = { left: number; top: number; right: number; bottom: number };
+export type Loch = { x: number; y: number; breite: number; hoehe: number; radius: number };
+
+/** Loch für ein offenes Menü, relativ zur Inhaltsfläche (null = das Menü ragt nicht in die Seite) */
+export function lochFuer(flaecheR: Kasten, menueR: Kasten, radius: number): Loch | null {
+  if (menueR.bottom <= flaecheR.top || menueR.top >= flaecheR.bottom || menueR.right <= flaecheR.left || menueR.left >= flaecheR.right) return null;
+  const breite = menueR.right - menueR.left;
+  const hoehe = menueR.bottom - menueR.top;
+  if (!(breite >= 1 && hoehe >= 1)) return null;
+  const r = Number.isFinite(radius) ? Math.min(64, Math.max(0, radius)) : 0;
+  return { x: menueR.left - flaecheR.left, y: menueR.top - flaecheR.top, breite, hoehe, radius: r };
+}
+
+/** Freie Fläche für die Seite: die Inhaltsfläche ohne offene Menüs, die oben hineinragen (nur Ersatzweg) */
 export function freieFlaeche(flaecheR: { left: number; top: number; right: number; bottom: number },
   offen: Array<{ left: number; right: number; bottom: number }>): { x: number; y: number; breite: number; hoehe: number } {
   let oben = flaecheR.top;
@@ -45,20 +62,35 @@ export function freieFlaeche(flaecheR: { left: number; top: number; right: numbe
   return { x: Math.round(flaecheR.left), y: Math.round(oben), breite: Math.round(flaecheR.right - flaecheR.left), hoehe: Math.round(flaecheR.bottom - oben) };
 }
 
+const offeneMenues = () => [...menues].filter((m) => !m.hidden);
+
 function flaeche() {
   const r = $("webFlaeche").getBoundingClientRect();
-  return freieFlaeche(r, [...menues].filter((m) => !m.hidden).map((m) => m.getBoundingClientRect()));
+  return freieFlaeche(r, lochGeht ? [] : offeneMenues().map((m) => m.getBoundingClientRect()));
 }
 
-/** Ein App-Menü anmelden: öffnet oder schließt es sich, rückt die Seite passend */
+/** Menü auf oder zu: Loch in die Seite schneiden bzw. wieder schließen (auch, wenn die Seite gerade versteckt ist) */
+async function menueAnpassen(): Promise<void> {
+  if (!istApp) return;
+  if (lochGeht) {
+    const m = offeneMenues()[0];
+    const loch = m && aktiv && !dialogOffen()
+      ? lochFuer($("webFlaeche").getBoundingClientRect(), m.getBoundingClientRect(), parseFloat(getComputedStyle(m).borderTopLeftRadius))
+      : null;
+    if (!loch && !lochOffen) return;
+    if (await aufrufen<boolean>("bereich_loch", { loch }).catch(() => false)) {
+      lochOffen = !!loch;
+      return;
+    }
+    lochGeht = false;
+  }
+  if (aktiv && !dialogOffen()) await aufrufen("bereich_flaeche", flaeche()).catch(() => {});
+}
+
+/** Ein App-Menü anmelden: öffnet oder schließt es sich, liegt es vor der Seite */
 export function webMenueAnmelden(menue: HTMLElement): void {
   menues.add(menue);
-  new MutationObserver(() => {
-    if (!aktiv || !istApp || dialogOffen()) return;
-    requestAnimationFrame(() => {
-      if (aktiv) void aufrufen("bereich_flaeche", flaeche()).catch(() => {});
-    });
-  }).observe(menue, { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(() => requestAnimationFrame(() => void menueAnpassen())).observe(menue, { attributes: true, attributeFilter: ["hidden"] });
 }
 
 function ortZeigen(text: string, art: "laedt" | "gsra" | "zahlung" | "fremd" | "fehler") {

@@ -302,6 +302,8 @@
             <input type="search" id="vStreckeSuche" class="strecken-suche" placeholder="Strecke oder Auto suchen …" aria-label="Strecken und Runden durchsuchen" maxlength="60" autocomplete="off" spellcheck="false">
             <button type="button" class="knopf leise alle-runden" id="vAlleRunden" aria-haspopup="dialog" title="Alle gespeicherten Runden als Liste – Referenz und deine Runde direkt wählen"><span aria-hidden="true">≡</span> Alle Runden</button>
             <button type="button" class="knopf leise" id="vIbtKnopf" title="Höhenmeter, Randsteine und echte Fahrlinie aus einer Telemetrie-Datei von iRacing">Telemetrie-Datei übernehmen …</button>
+            <!-- Wunsch 05.12. („weniger scrollen“): läuft ein Vergleich, klappt die Streckenliste ein -->
+            <button type="button" class="knopf leise" id="vStreckenAuf" aria-expanded="true" aria-controls="vZuletzt vStrecken"><span id="vStreckenAufText">Strecken ausblenden</span> <span class="auf-pfeil" aria-hidden="true">▾</span></button>
           </div>
         </div>
         <div class="zuletzt" id="vZuletzt" hidden></div>
@@ -377,7 +379,6 @@
               <button type="button" data-ansicht="oben" aria-pressed="true" title="Streckenkarte von oben">Karte</button>
               <button type="button" data-ansicht="3d" aria-pressed="false" title="Mitfahren in 3D">3D</button>
             </div>
-            <button type="button" class="symbol-knopf" id="vFokus" aria-pressed="false" title="Diagramme groß – genauer hinschauen (D)" aria-label="Diagramme groß"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M7 15l3-4 3 2 4-6 3 3"/></svg></button>
             <button type="button" class="symbol-knopf" id="vGross" aria-pressed="false" title="Groß – ganzer Bildschirm (Esc = zurück)" aria-label="Groß"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="gross-an" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="gross-aus" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
           </div>
           <div class="buehne" id="vBuehne">
@@ -415,19 +416,36 @@
           </div>
           <div class="spiel-stand">
             <span id="vStand">Kurvennummer anklicken: Zoom auf die Kurve</span>
-            <!-- feine Schritte (Wunsch 04.12.): 0,1 / 0,01 / 0,001 s; Pfeiltasten in der großen Ansicht -->
-            <div class="fein-schritte" role="group" aria-label="Feine Schritte">
-              <button type="button" class="mini-knopf" id="vFeinZurueck" title="Einen Schritt zurück (←)" aria-label="Einen Schritt zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l-5 5 5 5"/></svg></button>
-              <button type="button" class="mini-knopf breit" id="vSchritt" title="Schrittweite wechseln">0,01 s</button>
-              <button type="button" class="mini-knopf" id="vFeinVor" title="Einen Schritt vor (→)" aria-label="Einen Schritt vor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg></button>
+            <!-- Was abspielen? (Wunsch 05.12.: „Kurven an, ganze Runde an – fahre ich dann die ganze Runde?“): zwei klare
+                 Möglichkeiten; bei „Eine Kurve“ wählen ‹ › die Kurve -->
+            <div class="wahl-gruppe" role="group" aria-label="Was abspielen">
+              <span class="wahl-titel">Abspielen</span>
+              <div class="segment klein">
+                <button type="button" id="vGanzeRunde" aria-pressed="true" title="Die ganze Runde abspielen – die Tipps folgen der Kurve, in der du gerade bist">Ganze Runde</button>
+                <button type="button" id="vNurKurve" aria-pressed="false" title="Nur eine Kurve abspielen: vom Bremsen bis zum Ausgang">Eine Kurve</button>
+              </div>
+              <span class="kurven-wahl" id="vKurvenWahl" hidden>
+                <button type="button" class="mini-knopf" id="vKurveZurueck" title="Vorige Kurve" aria-label="Vorige Kurve"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l-5 5 5 5"/></svg></button>
+                <span class="kurve-name" id="vKurveName" aria-live="polite">Kurve</span>
+                <button type="button" class="mini-knopf" id="vKurveVor" title="Nächste Kurve" aria-label="Nächste Kurve"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg></button>
+              </span>
             </div>
-            <!-- Kurven direkt wählen (Wunsch 04.12.: „Ganze Strecke“ verschwand nach dem Klick und verwirrte) -->
-            <div class="kurven-wahl" role="group" aria-label="Kurve wählen">
-              <button type="button" class="mini-knopf breit" id="vGanzeRunde" aria-pressed="true" title="Ganze Runde zeigen">Ganze Runde</button>
-              <button type="button" class="mini-knopf" id="vKurveZurueck" title="Vorige Kurve" aria-label="Vorige Kurve"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l-5 5 5 5"/></svg></button>
-              <span class="kurve-name" id="vKurveName" aria-live="polite">Kurve</span>
-              <button type="button" class="mini-knopf" id="vKurveVor" title="Nächste Kurve" aria-label="Nächste Kurve"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg></button>
+            <!-- feine Schritte (Wunsch 04./05.12.): ‹ › springen um die gewählte Zeit; Pfeiltasten in der großen Ansicht -->
+            <div class="wahl-gruppe" role="group" aria-label="Springen um">
+              <span class="wahl-titel">Springen um</span>
+              <button type="button" class="mini-knopf" id="vFeinZurueck" title="Um die gewählte Zeit zurück (←)" aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l-5 5 5 5"/></svg></button>
+              <div class="segment klein" id="vSchritte">
+                <button type="button" data-schritt="0.1" aria-pressed="false" title="Eine Zehntelsekunde">0,1 s</button>
+                <button type="button" data-schritt="0.01" aria-pressed="true" title="Eine Hundertstelsekunde">0,01 s</button>
+                <button type="button" data-schritt="0.001" aria-pressed="false" title="Eine Tausendstelsekunde">0,001 s</button>
+              </div>
+              <button type="button" class="mini-knopf" id="vFeinVor" title="Um die gewählte Zeit vor (→)" aria-label="Vor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg></button>
             </div>
+          </div>
+          <!-- groß: Kopf der Diagramme mit „größer/kleiner“ (Wunsch 05.12.: nicht mehr unbeschriftet oben neben 3D) -->
+          <div class="spur-kopf" id="vSpurKopf" hidden>
+            <span><strong>Diagramme</strong> <span class="spur-hilfe">ziehen = Stelle wählen · Mausrad oder zwei Finger = Zoom · Doppelklick = ganze Runde</span></span>
+            <button type="button" class="text-knopf" id="vFokus" aria-pressed="false" title="Diagramme größer – genauer hinschauen (Taste D)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="gross-an" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="gross-aus" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg><span id="vFokusText">Größer</span></button>
           </div>
           <!-- groß: Tempo, Gas, Bremse, Lenkung – ziehen, und das Auto fährt mit -->
           <div class="spur-leiste" id="vSpurLeiste" hidden><canvas id="vSpurBild" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-label="Tempo, Gas, Bremse und Lenkung – ziehen, um die Stelle zu wählen"></canvas></div>
@@ -539,7 +557,7 @@
             <label class="feld-klein">Signalwörter <small>(mit Komma getrennt; der Name deines Renningenieurs ist immer dabei)</small>
               <input type="text" id="sSignalwoerter" maxlength="120" placeholder="Renningenieur, Box" autocomplete="off"></label>
             <p class="signal-aktiv" id="sSignalAktiv" aria-live="polite"></p>
-            <p class="hinweis">Dafür hört das Mikrofon dauerhaft mit – nur auf deinem PC, nichts wird gespeichert oder gesendet. Erst ein Satz, der mit dem Signalwort beginnt, geht an deinen Renningenieur. Tipp: Namen mit zwei Silben werden sicherer erkannt.</p>
+            <p class="hinweis">Dafür hört das Mikrofon mit, solange iRacing läuft – nur auf deinem PC, nichts wird gespeichert oder gesendet. Ohne iRacing bleibt es aus, damit z. B. Musik über Bluetooth-Kopfhörer nicht in den Telefon-Klang wechselt. Erst ein Satz, der mit dem Signalwort beginnt, geht an deinen Renningenieur. Tipp: Namen mit zwei Silben werden sicherer erkannt.</p>
           </div>
           <div class="sprech-mikrofon">
             <label class="feld-klein">Mikrofon <small>(nimm das Headset – Webcam- und Laptop-Mikrofone hören den Raum mit)</small>
