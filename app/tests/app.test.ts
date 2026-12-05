@@ -2015,6 +2015,167 @@ test("3D-Grafik: runde Modelle mit weichen Normalen, Räder mit Felge, Rohre im 
   }
 });
 
+// ---------------------------------------------------------------- Training und Fahrverhalten (Wunsch 05.12.)
+
+/** Künstliche Runde mit bekannter Strecke: Geraden, ein schneller Bogen, drei Kurven; Lenkung = Krümmung · (A + B·v²) */
+function testStrecke(o: { unter?: boolean; ueber?: boolean; vz?: number; ohneRichtung?: boolean } = {}) {
+  const vz = o.vz ?? 1;
+  // [Länge m, Krümmung 1/m]; Übergänge (Klothoide) über 30 m
+  const teile: [number, number][] = [[500, 0], [350, 1 / 400], [300, 0], [94, 1 / 60], [400, 0], [84, -1 / 40], [600, 0], [126, 1 / 80], [400, 0]];
+  const grenzen: { s0: number; s1: number; k: number }[] = [];
+  let s = 0;
+  for (const [l, k] of teile) { grenzen.push({ s0: s, s1: s + l, k }); s += l; }
+  const L = s;
+  const c40 = grenzen[5].s0, c80 = grenzen[7].s0; // Beginn der 40-m- und der 80-m-Kurve
+  const kappa = (x: number) => {
+    const i = grenzen.findIndex((g) => x < g.s1);
+    const g = grenzen[i < 0 ? grenzen.length - 1 : i];
+    const vor = grenzen[Math.max(0, i - 1)];
+    const f = Math.min(1, (x - g.s0) / 30);
+    return i > 0 ? vor.k + (g.k - vor.k) * f : g.k;
+  };
+  // Tempo: Grenze aus 14 m/s² quer, höchstens 45 m/s; vorwärts 6 m/s² beschleunigen, rückwärts 12 m/s² bremsen
+  const ds = 1, n = Math.ceil(L / ds);
+  const vMax = new Float64Array(n + 1);
+  for (let i = 0; i <= n; i++) { const k = Math.abs(kappa(i * ds)); vMax[i] = Math.min(45, k > 1e-6 ? Math.sqrt(14 / k) : 45); }
+  const v = Float64Array.from(vMax);
+  for (let i = 1; i <= n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * 6 * ds));
+  for (let i = n - 1; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * 12 * ds));
+  const A = 32.4, B = 0.002;
+  const punkte: Punkt[] = [];
+  let x = 0, t = 0, r = 0.3;
+  const dt = 1 / 60;
+  while (x < L) {
+    const i = Math.min(n, Math.floor(x / ds));
+    const vi = v[i], k = kappa(x);
+    const bremst = i < n && v[i + 1] < v[i] - 0.01;
+    const beschl = i < n && v[i + 1] > v[i] + 0.01;
+    let l = k * (A + B * vi * vi);
+    let g = bremst ? 0 : beschl ? 1 : vi >= 44.9 ? 0.8 : 0.3;
+    // Untersteuern in der rechten 40-m-Kurve: mitten im Bogen 60 % mehr Lenkung, das Auto dreht aber nicht stärker
+    if (o.unter && x > c40 + 15 && x < c40 + 70) l *= 1.6;
+    // Übersteuern am Ausgang der 80-m-Kurve: Gas, das Heck kommt, Gegenlenken
+    if (o.ueber && x > c80 + 90 && x < c80 + 135) { l = -0.08; g = 1; }
+    punkte.push({ a: x / L, t, v: vi, g, b: bremst ? 1 : 0, gang: 3, l: l * vz, r: o.ohneRichtung ? Number.NaN : r });
+    x += vi * dt;
+    r += k * vi * dt;
+    t += dt;
+  }
+  punkte.push({ ...punkte[punkte.length - 1], a: 1, t });
+  return { punkte, L, zeit: t };
+}
+
+test("Unter- und Übersteuern: erkennt geschobene Vorderräder und Gegenlenken, schweigt bei neutraler Runde", async () => {
+  const { fahrverhalten, verhaltenKurz } = await import("../src/fahrverhalten.ts");
+  const neutral = testStrecke();
+  const kurven = kurvenFinden(abtasten(neutral.punkte), neutral.L);
+  assert.ok(kurven.length >= 3, `Kurven gefunden: ${kurven.length}`);
+  const ruhig = fahrverhalten(neutral.punkte, kurven);
+  assert.equal(ruhig.kalibriert, true, "Lenkmodell aus den ruhigen Stellen gelernt");
+  assert.deepEqual(ruhig.kurven.map(verhaltenKurz), [], "neutrale Runde: nichts Auffälliges");
+
+  for (const vz of [1, -1]) { // Lenkung je nach Simulation andersherum – Ergebnis muss gleich sein
+    const fehler = testStrecke({ unter: true, ueber: true, vz });
+    const fv = fahrverhalten(fehler.punkte, kurven);
+    const unter = fv.kurven.find((k) => k.art === "untersteuern");
+    const ueber = fv.kurven.find((k) => k.art === "uebersteuern");
+    assert.ok(unter, `Untersteuern erkannt (vz ${vz}): ${fv.kurven.map(verhaltenKurz).join("; ")}`);
+    assert.ok(unter.mehrLenkung != null && unter.mehrLenkung >= 40 && unter.mehrLenkung <= 80, `mehr Lenkung ${unter.mehrLenkung} %`);
+    assert.ok(ueber, `Übersteuern erkannt (vz ${vz})`);
+    assert.equal(ueber.gegenlenken, true);
+    assert.equal(ueber.mit, "gas");
+    assert.equal(ueber.phase, "ausgang");
+    assert.ok(unter.kurve.scheitel < ueber.kurve.scheitel, "richtige Kurven");
+    assert.match(ueber.tipp, /Gas/);
+    assert.equal(fv.kurven.length, 2, "keine weiteren Fehlalarme");
+    assert.equal(unter.referenz, null, "ohne Referenz kein Urteil über Auto oder Fahrweise");
+    // Referenz fährt sauber → Fahrweise; Referenz hat dasselbe → eher Auto/Setup
+    const gegenSauber = fahrverhalten(fehler.punkte, kurven, RASTER, testStrecke({ vz }).punkte);
+    assert.deepEqual(gegenSauber.kurven.map((k) => k.referenz), ["nicht", "nicht"]);
+    assert.match(gegenSauber.kurven[0].text, /In der Referenz nicht – das liegt an der Fahrweise\./);
+    const gegenGleich = fahrverhalten(fehler.punkte, kurven, RASTER, testStrecke({ unter: true, ueber: true, vz }).punkte);
+    assert.deepEqual(gegenGleich.kurven.map((k) => k.referenz), ["auch", "auch"]);
+    assert.match(gegenGleich.kurven[0].tipp, /Setup hilft mehr Haftung vorn/);
+    assert.match(verhaltenKurz(gegenGleich.kurven[1]), /Übersteuern mit Gegenlenken am Ausgang \(mit Gas, deutlich, Referenz auch: eher Auto\/Setup\)/);
+  }
+  // ohne Fahrtrichtung (ältere Runden): lieber nichts sagen
+  const alt = testStrecke({ unter: true, ohneRichtung: true });
+  assert.deepEqual(fahrverhalten(alt.punkte, kurven), { kalibriert: false, kurven: [] });
+});
+
+test("Optimale Runde, Konstanz je Kurve, Übungsplan mit Abzeichen (Wunsch 05.12.)", async () => {
+  const { optimaleRunde, konstanzJeKurve, planErstellen, planPruefen, neueAbzeichen, planLesen, abzeichenLesen, abschnittGrenzen, konstanzSatz } = await import("../src/training.ts");
+  const kurven = [
+    { nr: 1, start: 100, scheitel: 150, ende: 200 },
+    { nr: 2, start: 400, scheitel: 450, ende: 500 },
+    { nr: 3, start: 700, scheitel: 750, ende: 800 },
+  ];
+  assert.deepEqual(abschnittGrenzen(kurven), [0, 100, 200, 400, 500, 700, 800, 1000]);
+  // Runde: 100 s gleichmäßig, dazu Zusatzzeit in einem Bereich (a0…a1), Bremsbeginn je Kurve verschiebbar
+  const runde = (extra: [number, number, number][], datum: string, brems = 0, gueltig = true) => {
+    const punkte: Punkt[] = [];
+    for (let i = 0; i <= 3000; i++) {
+      const a = i / 3000;
+      let t = a * 100;
+      for (const [a0, a1, d] of extra) t += d * Math.min(1, Math.max(0, (a - a0) / (a1 - a0)));
+      const inBremse = kurven.some((k) => a >= k.start / 1000 - 0.005 + brems && a < k.scheitel / 1000);
+      punkte.push({ a, t, v: 50, g: inBremse ? 0 : 1, b: inBremse ? 1 : 0, gang: 4, l: 0, r: 0 });
+    }
+    return { punkte, zeit: punkte[punkte.length - 1].t, gueltig, datum };
+  };
+  const a = runde([[0.1, 0.2, 0.5]], "2026-12-01T10:00:00Z", 0);
+  const b = runde([[0.4, 0.5, 0.4]], "2026-12-01T10:02:00Z", 0.002);
+  const c = runde([[0.7, 0.8, 0.3], [0.2, 0.4, 0.2]], "2026-12-01T10:04:00Z", -0.002);
+  const kaputt = runde([], "2026-12-01T10:06:00Z", 0, false); // ungültig – zählt nirgends mit
+  const o = optimaleRunde([a, b, c, kaputt], kurven);
+  assert.ok(o);
+  assert.ok(Math.abs(o.zeit - 100) < 1e-6, `optimal ${o.zeit}`);
+  assert.ok(Math.abs(o.bestzeit - 100.4) < 1e-6 && Math.abs(o.gewinn - 0.4) < 1e-6);
+  assert.equal(o.aus, 3);
+  // zusammengesetzte Runde: Anteil und Zeit steigen, endet bei a = 1 mit der optimalen Zeit
+  for (let i = 1; i < o.punkte.length; i++) {
+    assert.ok(o.punkte[i].a >= o.punkte[i - 1].a && o.punkte[i].t >= o.punkte[i - 1].t - 1e-9, `fortlaufend bei ${i}`);
+  }
+  assert.equal(o.punkte[o.punkte.length - 1].a, 1);
+  assert.ok(Math.abs(abtasten(o.punkte).t[RASTER] - 100) < 1e-6);
+  assert.equal(o.linie, undefined, "ohne Fahrlinien keine zusammengesetzte Linie");
+  assert.equal(optimaleRunde([a], kurven), null, "eine Runde reicht nicht");
+
+  const k = konstanzJeKurve([a, b, c, kaputt], kurven, 5000);
+  assert.equal(k.length, 3);
+  assert.equal(k[0].kurve.nr, 1, "Kurve 1 schwankt am meisten (0,5 s in einer Runde)");
+  assert.ok(Math.abs(k[0].spanne - 0.5) < 1e-6 && Math.abs(k[0].beste - 10) < 1e-6);
+  assert.ok(k[0].bremsStreuungM != null && Math.abs(k[0].bremsStreuungM - 10) < 0.5, `Bremspunkt ±${k[0].bremsStreuungM} m`);
+  assert.match(konstanzSatz(k[0]), /^Kurve 1: ±0,29 s von Runde zu Runde – dein Bremspunkt streut um ±10 m\.$/);
+  assert.deepEqual(konstanzJeKurve([a, b], kurven, 5000), [], "unter drei Runden keine Konstanz");
+
+  const plan = planErstellen("Monza|GT3", k, o, new Date("2026-12-02T08:00:00Z"));
+  assert.ok(plan);
+  assert.deepEqual(plan.aufgaben.map((x) => x.art), ["kurve", "konstanz", "runde"]);
+  assert.equal(plan.aufgaben[0].kurve?.name, "Kurve 1");
+  assert.notEqual(plan.aufgaben[1].kurve?.name, plan.aufgaben[0].kurve?.name, "zwei verschiedene Kurven");
+  // alte Runden zählen nicht; danach: dreimal schnell durch Kurve 1, drei gleichmäßige Runden, eine Runde nah am Optimum
+  assert.ok(planPruefen(plan, [a, b, c]).every((f) => f.geschafft === 0));
+  const spaeter = [0, 1, 2].map((i) => runde([[0.2, 0.4, 0.05]], `2026-12-02T09:0${i}:00Z`));
+  const f = planPruefen(plan, [a, b, c, ...spaeter, kaputt]);
+  assert.deepEqual(f.map((x) => [x.geschafft, x.erledigt]), [[3, true], [3, true], [1, true]]);
+  const vorhanden = new Set<string>();
+  const neu1 = neueAbzeichen(plan, f, [a, b, c, ...spaeter], vorhanden, "Monza", new Date("2026-12-02T10:00:00Z"));
+  assert.deepEqual(neu1.map((x) => x.titel), ["Kurvenjäger", "Uhrwerk", "Optimal", "Plan erfüllt", "Neue Bestzeit"]);
+  for (const x of neu1) vorhanden.add(x.id);
+  assert.deepEqual(neueAbzeichen(plan, f, [a, b, c, ...spaeter], vorhanden, "Monza", new Date()), [], "jedes Abzeichen nur einmal");
+
+  // Gespeichertes wird streng gelesen (localStorage kann alles enthalten)
+  assert.deepEqual(planLesen(JSON.parse(JSON.stringify(plan))), plan);
+  assert.equal(planLesen({ ...plan, erstellt: "gestern" }), null);
+  assert.equal(planLesen({ ...plan, aufgaben: [{ ...plan.aufgaben[0], noetig: 1e9 }] }), null);
+  assert.equal(planLesen("<img src=x onerror=alert(1)>"), null);
+  const gelesen = abzeichenLesen([...neu1, { id: 1 }, null, "x", { id: "a", titel: "<b>" + "x".repeat(100), text: "t", datum: "d" }]);
+  assert.equal(gelesen.length, neu1.length + 1);
+  assert.equal(gelesen[gelesen.length - 1].titel.length, 40, "Titel gekürzt");
+  assert.deepEqual(abzeichenLesen({ nicht: "liste" }), []);
+});
+
 test("Web-Ansicht (/telemetrie/): nur eigene Seiten als Ziel, in der App und in Tests aus", async () => {
   const { webAnsicht, webseitenZiel, anmeldeZiel } = await import("../src/web-ansicht.ts");
   assert.equal(webAnsicht, false, "außerhalb des Web-Builds nie aktiv");

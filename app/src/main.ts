@@ -2,7 +2,9 @@
 // Daten kommen aus der Simulation (Rust, Ereignisse „gsra://…“) oder aus der Demo. Alle Texte per textContent.
 
 import { Rundenzaehler, type Flaeche, type Runde } from "./runden.ts";
-import { abtasten, delta, feinVon, kurveKurz, kurvenBenennen, kurvenFinden, kurvenName, kurveText, meterText, sekunden, vergleichen, zahl, zeitBei, FEIN, RASTER, type Befund, type Kurve, type Spur } from "./analyse.ts";
+import { abtasten, delta, feinVon, kurveKurz, kurvenBenennen, kurvenFinden, kurvenName, kurveText, meterText, sekunden, vergleichen, zahl, zeitBei, FEIN, RASTER, type Befund, type Kurve, type Spur, type Vergleich } from "./analyse.ts";
+import { abzeichenLesen, konstanzJeKurve, konstanzSatz, neueAbzeichen, optimaleRunde, planErstellen, planLesen, planPruefen, type KurvenKonstanz, type OptimaleRunde, type Plan as UebungsPlan, type TrainingsRunde } from "./training.ts";
+import { fahrverhalten as lenkverhaltenErkennen, verhaltenKurz, type Fahrverhalten as Lenkverhalten, type Verhalten } from "./fahrverhalten.ts";
 import { alsKurven, kurvenBezeichnung, offizielleKurvenFinden, type OffizielleKurve } from "./kurven-offiziell.ts";
 import { Abspieler, abstandBei, stelleBeiZeit, zeitBeiStelle } from "./abspielen.ts";
 import { bandBauen, zeichnen3d, type Band } from "./ansicht3d.ts";
@@ -2018,6 +2020,13 @@ function spurFein(r: Runde): Spur {
 }
 
 let auswahl: { ref: Runde | null; x: Runde | null } = { ref: null, x: null };
+/** Optimale Runde als Geist (training.ts, Wunsch 05.12.): beste Abschnitte der gespeicherten Runden dieser Strecke mit
+ *  demselben Auto – im Vergleich als Referenz wählbar; in 3D fährt das Referenz-Auto dann die optimale Runde */
+let optimal: { schluessel: string; runde: Runde; o: OptimaleRunde; fahrzeug: string | null } | null = null;
+/** Name des Referenz-Autos in 3D: „Geist“, wenn die optimale Runde die Referenz ist */
+function refName(): string {
+  return optimal && auswahl.ref === optimal.runde ? "Geist" : "Referenz";
+}
 let ebene: "kurz" | "genau" = "kurz";
 let diagramme: Diagramme | null = null;
 /** „Genau hinsehen“: Punkte je Raster-Punkt (FEIN mit feiner Fassung) und Beschriftung der Stelle */
@@ -2106,15 +2115,19 @@ function vLaenge(): number {
   return a?.laengeM ?? laenge() ?? 4000;
 }
 const rundeBeschreiben = (r: Runde) => {
+  if (optimal && r === optimal.runde) return `optimale Runde: deine besten Abschnitte aus ${optimal.o.aus} Runden${optimal.fahrzeug ? ` (${optimal.fahrzeug})` : ""}`;
   const a = archiv.info.get(r);
   return a ? `gespeicherte Runde vom ${datumKurz(a.datum)}${a.fahrzeug ? ` (${a.fahrzeug})` : ""}` : `Runde ${r.nr} dieser Sitzung`;
 };
 
 function auswahlFuellen() {
   const sitzungRunden = zaehler.runden.filter((r) => r.punkte.length > 10);
-  const alle = [...sitzungRunden, ...archiv.runden];
   const beste = zaehler.beste;
   const archivBeste = archiv.runden.filter((r) => r.gueltig).reduce<Runde | null>((b, r) => (!b || r.zeit < b.zeit ? r : b), null);
+  // optimale Runde für das Auto der gewählten Runde (sonst das der Bestzeit) – vor der Prüfung, ob die Auswahl noch passt
+  const autoVon = (r: Runde | null) => (r && r !== optimal?.runde ? archiv.info.get(r)?.fahrzeug ?? null : null);
+  optimalAktualisieren(autoVon(auswahl.x) ?? autoVon(archivBeste));
+  const alle = [...sitzungRunden, ...archiv.runden, ...(optimal ? [optimal.runde] : [])];
   if (!auswahl.ref || !alle.includes(auswahl.ref)) auswahl.ref = archivBeste ?? beste ?? sitzungRunden[0] ?? archiv.runden[0] ?? null;
   if (!auswahl.x || !alle.includes(auswahl.x) || auswahl.x === auswahl.ref) {
     const kandidaten = [...[...sitzungRunden].reverse(), ...archiv.runden];
@@ -2149,8 +2162,47 @@ function auswahlFuellen() {
       }));
       teile.push(g);
     }
+    // Geist: die optimale Runde (nur als Referenz – und nur, wenn sie schneller ist als die Bestzeit)
+    if (id === "vRef" && optimal && optimal.o.gewinn > 0.0005) {
+      const g = neu("optgroup");
+      g.label = "Geist";
+      g.append(option("o:0", `Optimale Runde · ${zeitText(optimal.o.zeit)} · aus ${optimal.o.aus} Runden`, optimal.runde === gewaehlt));
+      teile.push(g);
+    }
     sel.replaceChildren(...teile);
   }
+}
+
+/** Optimale Runde (neu) zusammensetzen, wenn sich Strecke, Auto oder die gespeicherten Runden geändert haben */
+function optimalAktualisieren(fahrzeug: string | null) {
+  const gueltig = trainingsRunden(fahrzeug).filter((r) => r.gueltig && r.punkte.length > 50);
+  const schluessel = `${archiv.strecke ?? ""}|${fahrzeug ?? ""}|${gueltig.map((r) => archiv.info.get(r)?.id ?? r.zeit).join(",")}`;
+  if (optimal?.schluessel === schluessel) return;
+  const alt = optimal?.runde ?? null;
+  optimal = null;
+  if (gueltig.length >= 2) {
+    const beste = gueltig.reduce((b, r) => (r.zeit < b.zeit ? r : b));
+    const info = archiv.info.get(beste);
+    const o = info ? optimaleRunde(gueltig, kurvenFinden(spur(beste), info.laengeM ?? 4000)) : null;
+    if (o && info) {
+      const runde: Runde = {
+        nr: 0, zeit: o.zeit, gueltig: true, grund: null, sprit: null, spritEnde: null, inBox: false, punkte: o.punkte, linie: o.linie,
+        flaechen: (beste.flaechen ?? []).filter((f) => f.art === "randstein"),
+      };
+      // wie eine gespeicherte Runde dieser Strecke (Länge, Auto, Profil) – mit eigener Kennung, nie im Archiv
+      archiv.info.set(runde, { ...info, id: -1, sitzung: "Optimal", nr: 0, zeit: o.zeit, gueltig: true, grund: null, daten: new Float32Array(0) });
+      optimal = { schluessel, runde, o, fahrzeug };
+    }
+  }
+  if (alt) {
+    archiv.info.delete(alt);
+    if (auswahl.ref === alt) auswahl.ref = optimal?.runde ?? null;
+    if (auswahl.x === alt) auswahl.x = null;
+  }
+}
+/** Gespeicherte Runden dieser Strecke mit einem Auto (Training: optimale Runde, Konstanz, Übungsplan) */
+function trainingsRunden(fahrzeug: string | null): Runde[] {
+  return archiv.runden.filter((r) => (archiv.info.get(r)?.fahrzeug ?? null) === fahrzeug);
 }
 
 // Strecken und Runden finden (Wunsch 04.12.: Suchfeld, zuletzt gefahren mit Datum, Strecke und Bestzeit, „≡“ mit allen
@@ -2373,6 +2425,7 @@ async function streckeWaehlen(strecke: string | null) {
   archiv.strecke = strecke;
   archiv.runden = [];
   archiv.info.clear();
+  optimal = null;
   archiv.profil = null;
   archivKarten.clear();
   if (strecke) {
@@ -2479,6 +2532,17 @@ function vergleichLage(): Record<string, unknown> | null {
     hier_schneller: v.staerken.slice(0, 3).map((b) => ({ stelle: kurvenName(b.kurve, l), gewinn_s: runden3(Math.abs(b.verlust)), ...genau(b) })),
     // alle Kurven kurz (der Server nimmt höchstens 12 Einträge zu je 60 Zeichen): Zeit je Kurve in Tausendsteln
     alle_kurven: v.alle.slice(0, 12).map((b) => `${kurveText(b.kurve)}: ${sekunden(b.verlust)} (Ein ${sekunden(b.einfahrt)}, Aus ${sekunden(b.ausfahrt)})`.replace(/ s\b/g, "")),
+    // Training (Wunsch 05.12.): Unter-/Übersteuern deiner Runde, Konstanz je Kurve, optimale Runde aus deinen Abschnitten
+    ...trainingFuerKi(v, x),
+  };
+}
+function trainingFuerKi(v: Vergleich, x: Runde): Record<string, unknown> {
+  const f = verhaltenFuer(x, v.kurven, auswahl.ref);
+  const d = trainingDaten(x, v.kurven);
+  return {
+    fahrverhalten: f.kalibriert ? f.kurven.slice(0, 4).map(verhaltenKurz) : null,
+    konstanz: d?.konstanz.length ? d.konstanz.slice(0, 3).map(konstanzSatz) : null,
+    optimale_runde: d?.opt ? { zeit_s: runden3(d.opt.zeit), schneller_als_bestzeit_s: runden3(d.opt.gewinn), aus_runden: d.opt.aus } : null,
   };
 }
 $("vKi").addEventListener("click", () => {
@@ -2508,7 +2572,7 @@ $("vKi").addEventListener("click", () => {
 for (const id of ["vRef", "vX"] as const) {
   $<HTMLSelectElement>(id).addEventListener("change", (e) => {
     const [art, nr] = (e.target as HTMLSelectElement).value.split(":");
-    const r = (art === "a" ? archiv.runden[Number(nr)] : zaehler.runden[Number(nr)]) ?? null;
+    const r = (art === "o" ? optimal?.runde : art === "a" ? archiv.runden[Number(nr)] : zaehler.runden[Number(nr)]) ?? null;
     if (id === "vRef") auswahl.ref = r;
     else auswahl.x = r;
     zoom = null;
@@ -2524,7 +2588,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-ebene]")) {
 }
 $("vGanz").addEventListener("click", () => diagramme?.bereich(0, RASTER * diagrammFaktor));
 
-function befundKarte(b: Befund, staerke: boolean) {
+function befundKarte(b: Befund, staerke: boolean, vh?: Verhalten) {
   const l = vLaenge();
   const karte = neu("article", staerke ? "befund staerke" : "befund");
   const kopf = neu("div", "befund-kopf");
@@ -2546,6 +2610,12 @@ function befundKarte(b: Befund, staerke: boolean) {
     }
     karte.append(neu("p", "tipp-text", b.tipp));
   }
+  // Unter-/Übersteuern in dieser Kurve (fahrverhalten.ts): was das Auto gemacht hat und was dagegen hilft
+  if (vh) {
+    const p = neu("p", "verhalten-text");
+    p.append(neu("span", `t-art ${vh.art}`, vh.art === "untersteuern" ? "Untersteuern" : "Übersteuern"), ` ${vh.text} ${vh.tipp}`);
+    karte.append(p);
+  }
   return karte;
 }
 
@@ -2555,6 +2625,219 @@ function genauHinsehen(k: Kurve) {
   const rand = Math.round(RASTER * 0.01);
   zoom = { von: Math.max(0, k.start - rand), bis: Math.min(RASTER, k.ende + rand) };
   vergleichZeigen();
+}
+
+// ---------------------------------------------------------------- Training (Wunsch 05.12.)
+// Optimale Runde als Geist, Konstanz je Kurve, Unter-/Übersteuern, Übungsplan mit Abzeichen – gerechnet in training.ts
+// und fahrverhalten.ts, hier nur gezeigt (alle Texte per textContent). Pläne und Abzeichen bleiben auf diesem Gerät.
+const kurvenZeichen = (kurven: Kurve[]) => kurven.map((k) => `${k.start}-${k.ende}`).join(",");
+const verhaltenCache = new WeakMap<Runde, { zeichen: string; ref: Runde | null; f: Lenkverhalten }>();
+/** Unter-/Übersteuern einer Runde für die Kurven des Vergleichs, mit der Referenz daneben (einmal je Paar und Kurvenliste) */
+function verhaltenFuer(r: Runde, kurven: Kurve[], ref: Runde | null): Lenkverhalten {
+  const zeichen = kurvenZeichen(kurven);
+  const e = verhaltenCache.get(r);
+  if (e && e.zeichen === zeichen && e.ref === ref) return e.f;
+  const f = lenkverhaltenErkennen(r.punkte, kurven, RASTER, ref && ref !== r ? ref.punkte : undefined);
+  verhaltenCache.set(r, { zeichen, ref, f });
+  return f;
+}
+
+const PLAENE = "gsra_uebungsplaene";
+const ABZEICHEN = "gsra_abzeichen";
+function speicherLesen(k: string): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(k) ?? "null");
+  } catch {
+    return null;
+  }
+}
+function speicherSchreiben(k: string, wert: unknown) {
+  try {
+    localStorage.setItem(k, JSON.stringify(wert));
+  } catch { /* privater Modus oder voll: dann nur für jetzt */ }
+}
+function plaeneLesen(): Map<string, UebungsPlan> {
+  const roh = speicherLesen(PLAENE);
+  const aus = new Map<string, UebungsPlan>();
+  if (roh && typeof roh === "object" && !Array.isArray(roh)) {
+    for (const [k, p] of Object.entries(roh).slice(-50)) {
+      const plan = planLesen(p);
+      if (plan && plan.schluessel === k && k.includes("|")) aus.set(k, plan);
+    }
+  }
+  return aus;
+}
+function planSpeichern(p: UebungsPlan) {
+  const alle = plaeneLesen();
+  alle.delete(p.schluessel);
+  alle.set(p.schluessel, p);
+  speicherSchreiben(PLAENE, Object.fromEntries([...alle].slice(-50)));
+}
+
+type TrainingDaten = { strecke: string; fahrzeug: string | null; runden: TrainingsRunde[]; konstanz: KurvenKonstanz[]; opt: OptimaleRunde | null };
+let trainingCache: { schluessel: string; d: TrainingDaten } | null = null;
+/** Runden, Konstanz und optimale Runde für das Auto der Vergleichsrunde (nur gespeicherte Runden dieser Strecke) */
+function trainingDaten(x: Runde, kurven: Kurve[]): TrainingDaten | null {
+  const strecke = archiv.strecke;
+  if (!strecke) return null;
+  const fahrzeug = x === optimal?.runde ? optimal.fahrzeug : archiv.info.get(x)?.fahrzeug ?? (sitzung?.strecke === strecke ? sitzung?.fahrzeug ?? null : null);
+  const runden = trainingsRunden(fahrzeug);
+  if (!runden.length) return null;
+  const schluessel = `${strecke}|${fahrzeug ?? ""}|${runden.map((r) => archiv.info.get(r)?.id ?? r.zeit).join(",")}|${kurvenZeichen(kurven)}|${optimal?.schluessel ?? ""}`;
+  if (trainingCache?.schluessel === schluessel) return trainingCache.d;
+  const tr: TrainingsRunde[] = runden.map((r) => ({ punkte: r.punkte, zeit: r.zeit, gueltig: r.gueltig, linie: r.linie, datum: archiv.info.get(r)?.datum }));
+  const d: TrainingDaten = {
+    strecke, fahrzeug, runden: tr,
+    konstanz: konstanzJeKurve(tr, kurven, vLaenge()),
+    opt: optimal && optimal.fahrzeug === fahrzeug ? optimal.o : null,
+  };
+  trainingCache = { schluessel, d };
+  return d;
+}
+
+/** Kachel mit Überschrift (und kleinem Zusatz) */
+function kachel(id: string, titel: string, klein: string): HTMLElement {
+  const k = $(id);
+  const h = neu("h3", "", titel);
+  if (klein) h.append(" ", neu("small", "", klein));
+  k.replaceChildren(h);
+  return k;
+}
+
+function trainingZeigen(v: Vergleich, x: Runde) {
+  const box = $("vTraining");
+  const d = trainingDaten(x, v.kurven);
+  box.hidden = !d;
+  if (!d) return;
+  const gueltig = d.runden.filter((r) => r.gueltig).length;
+
+  // 1) Optimale Runde als Geist
+  const o = kachel("tOptimal", "Optimale Runde", "Geist");
+  if (d.opt) {
+    o.append(neu("strong", "t-gross", zeitText(d.opt.zeit)));
+    o.append(neu("p", "t-text", d.opt.gewinn > 0.0005
+      ? `Deine besten Abschnitte aus ${d.opt.aus} Runden – ${zahl(d.opt.gewinn, 3)} s schneller als deine Bestzeit.`
+      : `Deine Bestzeit ist schon deine optimale Runde (aus ${d.opt.aus} Runden).`));
+    if (d.opt.gewinn > 0.0005 && optimal) {
+      const istRef = auswahl.ref === optimal.runde;
+      const b = neu("button", "knopf leise", istRef ? "Geist ist die Referenz" : "Gegen den Geist fahren");
+      b.type = "button";
+      b.disabled = istRef;
+      b.title = "Die optimale Runde wird zur Referenz – in 3D fährt sie als blaues Auto mit";
+      b.addEventListener("click", () => {
+        if (!optimal) return;
+        auswahl.ref = optimal.runde;
+        if (auswahl.x === optimal.runde) auswahl.x = null;
+        zoom = null;
+        vergleichZeigen();
+        document.querySelector<HTMLButtonElement>('[data-ansicht="3d"]')?.click();
+        // erst nach dem Neuzeichnen hinscrollen (sonst bricht der Browser das sanfte Scrollen ab)
+        requestAnimationFrame(() => $("vKartenKasten").scrollIntoView({ behavior: "smooth", block: "start" }));
+      });
+      o.append(b);
+    }
+  } else {
+    o.append(neu("p", "t-text", "Ab zwei gültigen Runden mit diesem Auto setzt die App aus deinen besten Abschnitten eine optimale Runde zusammen – und lässt sie als Geist mitfahren."));
+  }
+
+  // 2) Konstanz je Kurve
+  const k = kachel("tKonstanz", "Konstanz je Kurve", gueltig >= 3 ? `${gueltig} Runden` : "");
+  if (d.konstanz.length) {
+    const max = Math.max(...d.konstanz.map((x) => x.streuung), 0.001);
+    const liste = neu("div", "t-liste");
+    for (const kk of d.konstanz.slice(0, 4)) {
+      const z = neu("button", "t-zeile");
+      z.type = "button";
+      z.title = `${konstanzSatz(kk)} Anklicken: genau hinsehen`;
+      const balken = neu("span", "t-balken");
+      const i = neu("i");
+      i.style.width = `${Math.max(4, Math.round((kk.streuung / max) * 100))}%`;
+      balken.append(i);
+      z.append(neu("span", "t-name", kurveText(kk.kurve)), balken, neu("strong", "", `±${zahl(kk.streuung, 2)} s`),
+        neu("small", "", kk.bremsStreuungM != null && kk.bremsStreuungM >= 3 ? `Bremspunkt ±${Math.round(kk.bremsStreuungM)} m` : ""));
+      z.addEventListener("click", () => genauHinsehen(kk.kurve));
+      liste.append(z);
+    }
+    k.append(liste);
+    const ruhig = d.konstanz[d.konstanz.length - 1];
+    if (d.konstanz.length > 1) k.append(neu("p", "t-text", `Am konstantesten: ${kurveText(ruhig.kurve)} (±${zahl(ruhig.streuung, 2)} s).`));
+  } else {
+    k.append(neu("p", "t-text", "Ab drei gültigen Runden mit diesem Auto siehst du hier, welche Kurve von Runde zu Runde am meisten schwankt."));
+  }
+
+  // 3) Unter-/Übersteuern der gezeigten Runde
+  const f = verhaltenFuer(x, v.kurven, auswahl.ref);
+  const u = kachel("tVerhalten", "Unter-/Übersteuern", "deine Runde");
+  if (!f.kalibriert) {
+    u.append(neu("p", "t-text", "Für diese Runde fehlen Lenk- oder Richtungsdaten (ältere Runden) – ab der nächsten Runde erkennt die App, wo das Auto schiebt oder das Heck kommt."));
+  } else if (!f.kurven.length) {
+    u.append(neu("p", "t-text", "Keine Auffälligkeiten – das Auto war in allen Kurven ruhig."));
+  } else {
+    const liste = neu("div", "t-liste");
+    for (const vh of f.kurven.slice(0, 4)) {
+      const z = neu("button", "t-zeile verhalten");
+      z.type = "button";
+      z.title = `${vh.text} ${vh.tipp}`;
+      z.append(neu("span", "t-name", kurveText(vh.kurve)), neu("span", `t-art ${vh.art}`, vh.art === "untersteuern" ? "Untersteuern" : "Übersteuern"),
+        neu("small", "", `${vh.phase === "einlenken" ? "Einlenken" : vh.phase === "scheitel" ? "Scheitel" : "Ausgang"}${vh.gegenlenken ? " · Gegenlenken" : ""}`));
+      z.addEventListener("click", () => genauHinsehen(vh.kurve));
+      liste.append(z);
+    }
+    u.append(liste);
+  }
+
+  // 4) Übungsplan mit Abzeichen
+  const p = kachel("tPlan", "Übungsplan", d.fahrzeug ?? "");
+  const schluessel = `${d.strecke}|${d.fahrzeug ?? ""}`;
+  let plan = plaeneLesen().get(schluessel) ?? null;
+  if (!plan) {
+    plan = planErstellen(schluessel, d.konstanz, d.opt, new Date());
+    if (plan) planSpeichern(plan);
+  }
+  const alleAbzeichen = abzeichenLesen(speicherLesen(ABZEICHEN));
+  if (!plan) {
+    p.append(neu("p", "t-text", "Ab drei gültigen Runden mit diesem Auto stellt dir die App drei Aufgaben zusammen – mit Abzeichen, sobald du sie schaffst."));
+  } else {
+    const fortschritt = planPruefen(plan, d.runden);
+    const neue = neueAbzeichen(plan, fortschritt, d.runden, new Set(alleAbzeichen.map((a) => a.id)), d.strecke, new Date());
+    if (neue.length) {
+      alleAbzeichen.push(...neue);
+      speicherSchreiben(ABZEICHEN, alleAbzeichen.slice(-200));
+      hinweis(`Abzeichen verdient: ${neue.map((a) => a.titel).join(", ")} – ${d.strecke}`, "ok");
+    }
+    const ul = neu("ul", "t-aufgaben");
+    for (const fs of fortschritt) {
+      const li = neu("li", fs.erledigt ? "erledigt" : "");
+      const balken = neu("span", "t-balken");
+      const i = neu("i");
+      i.style.width = `${Math.round((fs.geschafft / fs.aufgabe.noetig) * 100)}%`;
+      balken.append(i);
+      li.append(neu("strong", "", fs.aufgabe.titel), neu("span", "t-stand", fs.erledigt ? "geschafft" : `${fs.geschafft} von ${fs.aufgabe.noetig}`), balken, neu("small", "", fs.aufgabe.text));
+      ul.append(li);
+    }
+    p.append(ul);
+    const fertig = fortschritt.every((x) => x.erledigt);
+    const neuPlan = neu("button", fertig ? "knopf" : "link-knopf", fertig ? "Nächster Plan" : "Neuer Plan");
+    neuPlan.type = "button";
+    neuPlan.title = "Neue Aufgaben aus deinen aktuellen Runden – zählen ab jetzt";
+    neuPlan.addEventListener("click", () => {
+      const neu2 = planErstellen(schluessel, d.konstanz, d.opt, new Date());
+      if (neu2) planSpeichern(neu2);
+      vergleichZeigen();
+    });
+    p.append(neuPlan);
+  }
+  const hier = alleAbzeichen.filter((a) => a.id.startsWith(`${d.strecke}|`)).slice(-6).reverse();
+  if (hier.length) {
+    const reihe = neu("div", "t-abzeichen");
+    reihe.append(neu("span", "t-abz-titel", `Abzeichen (${alleAbzeichen.length})`));
+    for (const a of hier) {
+      const c = neu("span", "abzeichen", a.titel);
+      c.title = `${a.text} · ${datumKurz(a.datum)}`;
+      reihe.append(c);
+    }
+    p.append(reihe);
+  }
 }
 
 // ---------------------------------------------------------------- Streckenkarte
@@ -2825,7 +3108,7 @@ function vKarteZeichnen() {
       const pr = echtR ?? ersatzlinie(s3, -0.75), px = echtX ?? ersatzlinie(s3, 0.75);
       const cockpit = (sp: Spur, i: number) => ({ lenkung: wertBei(sp.l, i), tempo: wertBei(sp.v, i) * 3.6, gang: gangBei(sp.gang, i) });
       const autos: Auto3d[] = [
-        { stelle: ir, farbe: "#4d8dff", name: "Referenz", typ: d.typen?.[0] ?? "gt", pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir) },
+        { stelle: ir, farbe: "#4d8dff", name: refName(), typ: d.typen?.[0] ?? "gt", pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir) },
         { stelle: ix, farbe: "#ffcc00", name: "Du", typ: d.typen?.[1] ?? "gt", pfad: px, pedale: d.sx, ...cockpit(d.sx, ix) },
       ];
       const zoom = v3d.kamera === "cockpit" ? 1 : zoom3d[v3d.kamera];
@@ -2852,7 +3135,7 @@ function vKarteZeichnen() {
     // ohne WebGL: die einfache Ansicht (Canvas 2D)
     zeichnen3d(c3, bandFuer(d.karte), {
       folgen: folgtStelle,
-      autos: [{ i: ir, farbe: "#4d8dff", name: "Referenz" }, { i: ix, farbe: "#ffcc00", name: "Du" }],
+      autos: [{ i: ir, farbe: "#4d8dff", name: refName() }, { i: ix, farbe: "#ffcc00", name: "Du" }],
       flaechen: d.flaechen3d ?? d.flaechen ?? [], marken: d.marken, spiegeln, text,
     });
     if (kasten.classList.contains("mit-tipps") && d.alle) tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "", vKurveAktiv, tippZeiten());
@@ -3432,7 +3715,8 @@ function vergleichZeigen() {
 
   if (ebene === "kurz") {
     $("vZusammen").textContent = v.zusammenfassung;
-    const befunde = v.befunde.map((b) => befundKarte(b, false));
+    const fv = verhaltenFuer(x, v.kurven, ref);
+    const befunde = v.befunde.map((b) => befundKarte(b, false, fv.kurven.find((k) => k.kurve.nr === b.kurve.nr)));
     if (!befunde.length && v.gesamt > 0) befunde.push(neu("p", "hinweis", "Keine einzelne Kurve sticht heraus – der Unterschied verteilt sich über die Runde."));
     $("vBefunde").replaceChildren(...befunde);
     const st = $("vStaerken");
@@ -3451,6 +3735,7 @@ function vergleichZeigen() {
       }
       st.append(reihe);
     }
+    trainingZeigen(v, x);
     return;
   }
 
