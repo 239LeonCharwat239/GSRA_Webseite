@@ -5,7 +5,7 @@
 // Anmelde-Schlüssel → verifyOtp. Konten mit Zwei-Faktor bestätigen danach ihren Code (sonst sperrt 019 alles).
 // Die Adresse und der öffentliche Schlüssel sind dieselben wie auf der Webseite (öffentlich, keine Geheimnisse).
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 import { webAnsicht } from "./web-ansicht.ts";
 
 export const SUPABASE_URL = "https://mqqyvpmddaastacldbyy.supabase.co";
@@ -58,10 +58,18 @@ export async function einloesen(code: string, geheimnis: string): Promise<void> 
   if (error) throw new Error("Die Anmeldung hat nicht geklappt. Bitte starte sie neu.");
 }
 
-/** Aktuelles Konto (null = nicht angemeldet). braucheCode: Zwei-Faktor eingerichtet, aber noch nicht bestätigt */
+/** Angemeldet, aber die Anmeldung ließ sich gerade nicht auffrischen (kein Netz) – die Sitzung bleibt gespeichert */
+export class KontoOffline extends Error {
+  constructor() { super("Keine Verbindung zur GSRA."); }
+}
+
+/** Aktuelles Konto (null = nicht angemeldet). braucheCode: Zwei-Faktor eingerichtet, aber noch nicht bestätigt.
+ *  Fund 06.12.: Startete die App ohne Netz (z. B. direkt nach dem Hochfahren) und war der Zugang älter als eine Stunde,
+ *  lieferte getSession „keine Sitzung“ – die App galt bis zum Neustart als abgemeldet. Jetzt: KontoOffline, erneut versuchen */
 export async function kontoLaden(): Promise<Konto | null> {
-  const { data } = await sb().auth.getSession();
+  const { data, error } = await sb().auth.getSession();
   const sitzung = data.session;
+  if (!sitzung && error && isAuthRetryableFetchError(error)) throw new KontoOffline();
   if (!sitzung) return null;
   const { data: stufe } = await sb().auth.mfa.getAuthenticatorAssuranceLevel();
   const braucheCode = stufe?.nextLevel === "aal2" && stufe.currentLevel !== "aal2";
@@ -72,6 +80,15 @@ export async function kontoLaden(): Promise<Konto | null> {
     if (typeof n === "string" && n.trim()) name = n.trim().slice(0, 40);
   }
   return { id: sitzung.user.id, name, braucheCode };
+}
+
+/** Meldet Änderungen der Anmeldung (aufgefrischt, angemeldet, abgemeldet – auch aus einem anderen Tab der Webseite).
+ *  Achtung: im Rückruf keine weiteren Anmelde-Aufrufe abwarten (sperrt sonst) – deshalb erst im nächsten Takt */
+export function beiAnmeldeAenderung(f: () => void): void {
+  sb().auth.onAuthStateChange((ereignis) => {
+    if (ereignis === "INITIAL_SESSION") return;
+    setTimeout(f, 0);
+  });
 }
 
 /** Zwei-Faktor-Code aus der Authenticator-App bestätigen */

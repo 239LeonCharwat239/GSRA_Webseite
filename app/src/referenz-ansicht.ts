@@ -2,6 +2,7 @@
 // („offiziell“ = per Knopf geteilt, „aus Rennen“ = anonym übernommen). Klick zeigt die schnellsten Runden; eigene
 // lassen sich zurücknehmen, Admins (mit Zwei-Faktor) löschen jede – die Datenbank prüft das (SQL 060/061).
 // Alles per textContent, keine Namen.
+import { anmeldeText } from "./konto-ansicht.ts";
 import { referenzAdminLoeschen, referenzDarfLoeschen, referenzKarten, referenzLoeschen, referenzZeilen, type RefKarte } from "./referenz.ts";
 
 type Optionen = {
@@ -67,7 +68,7 @@ export function referenzAnsicht(o: Optionen) {
 
   async function zeigen(erzwingen = false) {
     if (!o.angemeldet()) {
-      text.textContent = "Melde dich an, um die Referenzrunden der GSRA zu sehen.";
+      text.textContent = anmeldeText("Melde dich an, um die Referenzrunden der GSRA zu sehen.");
       karten.replaceChildren();
       liste.hidden = true;
       return;

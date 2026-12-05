@@ -4,6 +4,9 @@
 // gerade ist) mit 3D-Bild, Einfahrt/Ausgang, drei festen Zeilen (Bremsen, Scheitel, Vollgas), Ursachen und Tipp; darunter
 // alle Kurven als Balkenliste, die den Rest der Höhe füllt; unten die Bilanz. Neu gebaut wird nur, wenn sich etwas ändert.
 import { kurveKurz, kurveText, zahl, type Befund, type Kurve } from "./analyse.ts";
+import { BLICK_NULL, gestenEinrichten, type Blick } from "./blick-steuerung.ts";
+import type { Verhalten } from "./fahrverhalten.ts";
+import { begriffFuer, verhaltenMerkmale, verhaltenTitel, verhaltenWas, verhindern } from "./fahrverhalten-erklaert.ts";
 
 const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: string) => {
   const e = document.createElement(tag);
@@ -108,15 +111,21 @@ export class TippSpalte {
   kurve: Kurve | null = null;
   /** Zoom der kleinen 3D-Ansicht (> 1 = näher; Wunsch 05.12.: Mausrad, zwei Finger, Touchpad) – gemerkt auf diesem Gerät */
   zoom = zoomLaden();
-  /** Zoom geändert → neu zeichnen */
+  /** Zoom oder Blick geändert → neu zeichnen */
   onZoom: (() => void) | null = null;
+  /** frei gedreht/verschoben (Wunsch 06.12.) – bei der nächsten Kurve wieder gerade */
+  blick: Blick = BLICK_NULL;
+  /** Meter je Pixel im letzten Bild (setzt main.ts nach dem Zeichnen) */
+  massstab = 0.1;
+  /** Begriff im Nachschlagewerk aufschlagen (Kennung) */
+  onBegriff: ((id: string) => void) | null = null;
   constructor(el: HTMLElement, waehlen: (k: Kurve) => void) {
     this.el = el;
     this.waehlen = waehlen;
     this.bild3d = document.createElement("canvas");
     this.bild3d.className = "tipp-3d";
-    this.bild3d.title = "Zoomen: Mausrad, Touchpad oder zwei Finger · Doppelklick = zurück";
-    this.bild3d.setAttribute("aria-label", "Die Kurve von schräg oben mit Referenz und dir – zoombar");
+    this.bild3d.title = "Ziehen: drehen · Shift- oder Rechts-Ziehen: verschieben · Mausrad/zwei Finger: zoomen · Doppelklick: zurück";
+    this.bild3d.setAttribute("aria-label", "Die Kurve von schräg oben mit Referenz und dir – drehbar, verschiebbar und zoombar");
     const setzen = (z: number) => {
       const neu = tippZoomBegrenzen(z);
       if (neu === this.zoom) return;
@@ -135,33 +144,21 @@ export class TippSpalte {
       // Touchpad-Spreizen kommt als Strg + Rad (fein), das Mausrad grob
       setzen(this.zoom * Math.exp(-e.deltaY * zeile * (e.ctrlKey ? 0.01 : 0.0015)));
     }, { passive: false });
-    c.addEventListener("dblclick", () => setzen(1));
-    const finger = new Map<number, { x: number; y: number }>();
-    let abstand = 0;
-    const spanne = () => {
-      const [a, b] = [...finger.values()];
-      return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
-    };
-    c.addEventListener("pointerdown", (e) => {
-      if (e.pointerType !== "touch") return;
-      finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      c.setPointerCapture(e.pointerId);
-      if (finger.size === 2) abstand = spanne();
+    c.addEventListener("dblclick", () => {
+      this.blick = BLICK_NULL;
+      if (this.zoom === 1) this.onZoom?.();
+      else setzen(1);
     });
-    c.addEventListener("pointermove", (e) => {
-      if (!finger.has(e.pointerId)) return;
-      finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (finger.size !== 2 || abstand < 10) return;
-      const d = spanne();
-      if (d > 10) setzen(this.zoom * (d / abstand));
-      abstand = d;
+    // Wunsch 06.12.: frei drehen und verschieben (Zoom mit zwei Fingern wie bisher)
+    gestenEinrichten(c, {
+      blick: () => this.blick,
+      setzen: (b) => {
+        this.blick = b;
+        this.onZoom?.();
+      },
+      massstab: () => this.massstab,
+      zoomen: (f) => setzen(this.zoom * f),
     });
-    const los = (e: PointerEvent) => {
-      finger.delete(e.pointerId);
-      if (finger.size < 2) abstand = 0;
-    };
-    c.addEventListener("pointerup", los);
-    c.addEventListener("pointercancel", los);
   }
 
   leeren() {
@@ -174,17 +171,25 @@ export class TippSpalte {
    *  stehen (Wunsch 05.12.: „ich klicke drauf und komme erst noch auf eine ganz andere Kurve“ – der Vorlauf vor dem Bremsen
    *  lag oft noch in der Kurve davor). zeiten = Rundenzeiten für die Bilanz unten. */
   zeigen(paar: string, alle: Befund[], stelle: number, zusammenfassung: string, gewaehlt: Kurve | null = null,
-    zeiten: { ref: number; du: number } | null = null) {
+    zeiten: { ref: number; du: number } | null = null, verhalten: Verhalten[] = []) {
     const fest = gewaehlt && alle.some((b) => b.kurve.nr === gewaehlt.nr) ? alle.find((b) => b.kurve.nr === gewaehlt.nr)!.kurve : null;
     const lage = fest ? { kurve: fest, drin: stelle >= fest.start && stelle <= fest.ende } : kurveBei(alle.map((b) => b.kurve), stelle);
-    const schluessel = `${paar}|${lage?.kurve.nr ?? "-"}|${fest ? "f" : lage?.drin ? 1 : 0}|${zeiten?.ref ?? ""}|${zeiten?.du ?? ""}|${zusammenfassung.length}`;
+    const schluessel = `${paar}|${lage?.kurve.nr ?? "-"}|${fest ? "f" : lage?.drin ? 1 : 0}|${zeiten?.ref ?? ""}|${zeiten?.du ?? ""}|${zusammenfassung.length}|${verhalten.length}`;
+    if ((lage?.kurve.nr ?? null) !== (this.kurve?.nr ?? null)) this.blick = BLICK_NULL; // neue Kurve: Blick wieder gerade
     this.kurve = lage?.kurve ?? null;
     if (schluessel === this.schluessel) return;
     this.schluessel = schluessel;
     const sortiert = [...alle].sort((p, q) => p.kurve.start - q.kurve.start);
     const teile: HTMLElement[] = [];
-    if (lage) teile.push(this.karte(lage.kurve, fest ? "Gewählte Kurve" : lage.drin ? "Jetzt" : "Gleich", alle.find((x) => x.kurve === lage.kurve)));
-    if (alle.length) teile.push(this.liste(sortiert, lage?.kurve ?? null));
+    if (lage) {
+      const karte = this.karte(lage.kurve, fest ? "Gewählte Kurve" : lage.drin ? "Jetzt" : "Gleich", alle.find((x) => x.kurve === lage.kurve));
+      // Unter-/Übersteuern in dieser Kurve (Wunsch 06.12.: „nur auf der Startseite“ – jetzt auch hier, ohne zu scrollen):
+      // was passiert ist, die zwei wichtigsten Schritte dagegen und der Begriff im Nachschlagewerk
+      const vh = verhalten.find((v) => v.kurve.nr === lage.kurve.nr);
+      if (vh) karte.append(this.verhaltenBlock(vh, alle.find((x) => x.kurve === lage.kurve)));
+      teile.push(karte);
+    }
+    if (alle.length) teile.push(this.liste(sortiert, lage?.kurve ?? null, verhalten));
     const bi = bilanz(alle, zeiten);
     if (alle.length) {
       const box = neu("section", "tipp-bilanz");
@@ -208,6 +213,24 @@ export class TippSpalte {
     }
     if (zusammenfassung) teile.push(neu("p", "zusammenfassung-klein", zusammenfassung));
     this.el.replaceChildren(...teile);
+  }
+
+  /** Unter-/Übersteuern kompakt: Art und Phase, ein Satz, zwei Schritte, Verweis ins Nachschlagewerk */
+  private verhaltenBlock(vh: Verhalten, b: Befund | undefined): HTMLElement {
+    const box = neu("section", "tipp-verhalten");
+    const kopf = neu("div", "tipp-verhalten-kopf");
+    kopf.append(neu("span", `t-art ${vh.art}`, verhaltenTitel(vh)), neu("small", "", verhaltenMerkmale(vh)));
+    box.append(kopf, neu("p", "", verhaltenWas(vh)));
+    const ol = neu("ol");
+    for (const s of verhindern(vh, b).slice(0, 2)) ol.append(neu("li", "", s));
+    box.append(neu("strong", "tipp-verhalten-titel", "So verhinderst du es"), ol);
+    const begriff = begriffFuer(vh);
+    const link = neu("button", "link-knopf begriff-link", `${begriff.name} im Nachschlagewerk ›`);
+    link.type = "button";
+    link.title = "Was das genau ist – im Nachschlagewerk";
+    link.addEventListener("click", () => this.onBegriff?.(begriff.id));
+    box.append(link);
+    return box;
   }
 
   /** Kurvenkarte: Kopf, kleine 3D-Ansicht, Einfahrt/Ausgang, drei feste Zeilen, Ursachen und Tipp */
@@ -254,7 +277,7 @@ export class TippSpalte {
   }
 
   /** Alle Kurven als Liste mit Balken (rot = verloren, grün = gewonnen) – füllt den Rest der Spalte */
-  private liste(sortiert: Befund[], aktuell: Kurve | null): HTMLElement {
+  private liste(sortiert: Befund[], aktuell: Kurve | null, verhalten: Verhalten[] = []): HTMLElement {
     const box = neu("section", "tipp-liste");
     const kopf = neu("div", "tipp-liste-kopf");
     kopf.append(neu("h3", "", "Alle Kurven"), neu("span", "", "anklicken = abspielen"));
@@ -271,7 +294,16 @@ export class TippSpalte {
       const strich = neu("i");
       strich.style.width = `${z.art ? Math.max(4, Math.round((Math.abs(b.verlust) / groesste) * 100)) : 0}%`;
       balken.append(strich);
-      knopf.append(neu("span", "k-name", `Kurve ${kurveKurz(b.kurve)}`), balken, neu("span", "k-zeit", z.text));
+      const name = neu("span", "k-name", `Kurve ${kurveKurz(b.kurve)}`);
+      // Unter-/Übersteuern in dieser Kurve: kleiner Punkt (blau = schiebt, rot = Heck) – Klick zeigt die Erklärung oben
+      const vh = verhalten.find((v) => v.kurve.nr === b.kurve.nr);
+      if (vh) {
+        const punkt = neu("i", `k-verhalten ${vh.art}`);
+        punkt.title = verhaltenTitel(vh);
+        name.append(punkt);
+        knopf.title = `${kurveText(b.kurve)} abspielen – ${verhaltenTitel(vh)}`;
+      }
+      knopf.append(name, balken, neu("span", "k-zeit", z.text));
       knopf.addEventListener("click", () => this.waehlen(b.kurve));
       const li = neu("li");
       li.append(knopf);

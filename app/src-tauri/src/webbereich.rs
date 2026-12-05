@@ -90,8 +90,15 @@ pub fn adresse(seite: &str, anker: Option<&str>) -> Option<String> {
     match anker {
         None => Some(format!("{WEBSEITE}/{seite}")),
         Some(a) if seite == "stintplaner.html" => stint_anker(a).map(|a| format!("{WEBSEITE}/{seite}#{a}")),
+        // Begriff im Nachschlagewerk (Wunsch 06.12.: „Untersteuern“ aus der Telemetrie direkt aufschlagen)
+        Some(a) if seite == "nachschlagewerk.html" && begriff_anker(a) => Some(format!("{WEBSEITE}/{seite}#{a}")),
         Some(_) => None,
     }
+}
+
+/// Kennung eines Begriffs im Nachschlagewerk: nur a–z, 0–9 und Bindestrich, höchstens 40 Zeichen
+fn begriff_anker(a: &str) -> bool {
+    !a.is_empty() && a.len() <= 40 && a.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 fn kennung(seite: &str) -> String {
@@ -464,6 +471,19 @@ mod tests {
         assert_eq!(adresse("messenger.html", Some(gut)), None);
         assert_eq!(adresse("stintplaner.html", Some("messwerte=<script>")), None);
         assert_eq!(adresse("stintplaner.html", Some("x=AbCdEfGh")), None);
+    }
+
+    #[test]
+    fn nachschlagewerk_mit_begriff() {
+        assert_eq!(
+            adresse("nachschlagewerk.html", Some("power-oversteer")).as_deref(),
+            Some("https://gsra-webseite.vercel.app/nachschlagewerk.html#power-oversteer")
+        );
+        assert_eq!(adresse("nachschlagewerk.html", Some("Untersteuern")), None, "nur Kleinbuchstaben");
+        assert_eq!(adresse("nachschlagewerk.html", Some("a\"><script>")), None);
+        assert_eq!(adresse("nachschlagewerk.html", Some("")), None);
+        assert_eq!(adresse("nachschlagewerk.html", Some(&"a".repeat(41))), None);
+        assert_eq!(adresse("messenger.html", Some("untersteuern")), None, "Anker nur für Stint-Planer und Nachschlagewerk");
     }
 
     #[test]

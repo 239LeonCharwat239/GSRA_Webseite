@@ -410,8 +410,10 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 .buehne-hinweis { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 3; margin: 0; padding: 6px 12px; border-radius: 999px;
   background: rgba(10, 14, 20, 0.86); color: #fff; font-size: 12.5px; white-space: nowrap; pointer-events: none; animation: tipp-ein 0.2s ease-out; }
 .buehne-hinweis[hidden] { display: none; }
-.strecke-3d { touch-action: pan-y; }
+.strecke-3d { touch-action: pan-y; cursor: grab; }
+.strecke-3d.fest { cursor: default; }
 .strecke-3d.zeigt { cursor: pointer; }
+.strecke-3d.zieht, .tipp-3d.zieht { cursor: grabbing; }
 .strecke-karte.gross .strecke-3d { touch-action: none; }
 /* Kopf über den Diagrammen (groß): Überschrift, kurze Hilfe, „Größer/Kleiner“ (Wunsch 05.12.: nicht mehr oben neben 3D) */
 .spur-kopf { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; font-size: 11.5px; color: var(--leise); }
@@ -420,6 +422,17 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 .spur-kopf strong { margin-right: 6px; color: var(--text); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 .text-knopf { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; flex: none; border-radius: 8px; border: 1px solid var(--rand-stark);
   background: rgba(255, 255, 255, 0.04); color: var(--text); font: 600 12px system-ui, sans-serif; cursor: pointer; transition: border-color 0.15s, color 0.15s; }
+/* „Werte“ der Diagramme (Wunsch 06.12.) */
+.spur-werte { position: relative; margin-left: auto; flex: none; overflow: visible !important; }
+.werte-menue { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; width: min(260px, calc(100vw - 32px)); padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px;
+  border-radius: 12px; background: rgba(14, 18, 26, 0.97); border: 1px solid var(--rand-stark); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55); white-space: normal; }
+.werte-menue[hidden] { display: none; }
+.werte-menue button { display: grid; grid-template-columns: 16px 1fr; gap: 2px 8px; align-items: start; text-align: left; padding: 6px 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.werte-menue button:hover { background: rgba(255, 255, 255, 0.05); }
+.werte-menue button::before { content: ""; width: 12px; height: 12px; margin-top: 2px; border-radius: 3px; border: 1.5px solid var(--rand-stark); }
+.werte-menue button[aria-pressed="true"]::before { background: var(--gelb); border-color: var(--gelb); }
+.werte-menue button small { grid-column: 2; color: var(--leise); font-size: 11px; line-height: 1.35; }
 .text-knopf svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .text-knopf:hover, .text-knopf[aria-pressed="true"] { border-color: var(--gelb); color: var(--gelb); }
 #vFokus .gross-aus, #vFokus[aria-pressed="true"] .gross-an { display: none; }
@@ -449,7 +462,7 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
   animation: tipp-ein 0.35s ease-out; }
 @keyframes tipp-ein { from { opacity: 0; transform: translateY(6px); } }
 /* kleine 3D-Ansicht der Kurve in der Tipp-Karte (Wunsch 04.12.); auf dem Handy aus (Platz) */
-.tipp-3d { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; background: #0a0f1e; touch-action: none; cursor: zoom-in; }
+.tipp-3d { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; background: #0a0f1e; touch-action: none; cursor: grab; }
 .tipp-jetzt.verlust { border-left-color: var(--rot); }
 .tipp-jetzt.gewinn { border-left-color: var(--gruen); }
 .tipp-kopf { display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 8px; }
@@ -567,6 +580,45 @@ body.gross-offen { overflow: hidden; }
   background: rgba(34, 197, 94, 0.06); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
 .staerke-chip strong { color: var(--gruen); font-family: var(--anzeige); font-variant-numeric: tabular-nums; }
 .staerke-chip:hover, .staerke-chip:focus-visible { border-color: var(--gruen); background: rgba(34, 197, 94, 0.12); outline: none; }
+/* Genau hinsehen = Kurve für Kurve (Wunsch 06.12.) */
+.kurven-check { display: grid; gap: 10px; margin-bottom: 12px; }
+.kurven-check:empty { display: none; }
+.check-hilfe { margin: 0; font-size: 12.5px; color: var(--leise); line-height: 1.45; }
+.check-kurven { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.check-chip, .check-pfeil { min-width: 34px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--rand-stark); background: rgba(255, 255, 255, 0.04);
+  color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.check-chip.verlust { border-color: rgba(239, 68, 68, 0.45); }
+.check-chip.gewinn { border-color: rgba(34, 197, 94, 0.45); }
+.check-chip:hover, .check-pfeil:hover:not(:disabled) { border-color: var(--gelb); color: var(--gelb); }
+.check-chip[aria-pressed="true"] { background: var(--gelb); border-color: var(--gelb); color: #000; box-shadow: var(--glow-gelb); }
+.check-pfeil { font-size: 16px; line-height: 1; padding: 0 8px; }
+.check-pfeil:disabled { opacity: 0.35; cursor: default; }
+.check-kopf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.check-kopf h3 { margin: 0; font-size: 16px; }
+.check-kopf .verlust, .check-kopf .gewinn { font-family: var(--anzeige); font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+.check-kopf .verlust { color: var(--rot); }
+.check-kopf .gewinn { color: var(--gruen); }
+.check-kopf small { color: var(--leise); font-size: 12px; font-variant-numeric: tabular-nums; }
+.check-kopf .knopf { margin-left: auto; }
+.check-tabelle { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.check-tabelle th, .check-tabelle td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--rand); }
+.check-tabelle thead th { font-size: 11px; letter-spacing: 0.6px; text-transform: uppercase; color: var(--leise); font-weight: 600; }
+.check-tabelle thead th:nth-child(2) { color: var(--blau-hell); }
+.check-tabelle thead th:nth-child(3) { color: var(--gelb); }
+.check-tabelle tbody th { font-weight: 600; cursor: help; white-space: nowrap; }
+.check-tabelle td.unterschied { font-weight: 600; }
+.check-tabelle td.unterschied.verlust { color: var(--rot); }
+.check-tabelle td.unterschied.gewinn { color: var(--gruen); }
+.check-rat { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--rand); border-left: 3px solid var(--gelb); background: var(--flaeche); }
+.check-rat p { margin: 0; line-height: 1.5; }
+.check-verhalten { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid var(--rand); }
+.check-verhalten .t-art { justify-self: start; }
+@media (max-width: 560px) {
+  .check-tabelle { font-size: 12px; }
+  .check-tabelle th, .check-tabelle td { padding: 5px 4px; }
+  .check-tabelle tbody th { white-space: normal; }
+  .check-kopf .knopf { margin-left: 0; }
+}
 .befund-titel { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 2px; min-width: 0; }
 .befund-titel .link-knopf { font-size: 12px; }
 .befund {
@@ -1166,8 +1218,35 @@ button.strecke-karte:hover { border-color: var(--gelb); box-shadow: 0 0 14px rgb
 .t-zeile .t-balken { grid-area: balken; }
 .t-zeile > strong { grid-area: wert; font-variant-numeric: tabular-nums; }
 .t-zeile > small { grid-area: klein; color: var(--leise); font-size: 11.5px; }
-.t-zeile.verhalten { grid-template-columns: minmax(64px, auto) auto 1fr; grid-template-areas: "name art klein"; }
-.t-zeile.verhalten .t-art { grid-area: art; }
+/* Unter-/Übersteuern (Fund 06.12.): Zeile klappt die Erklärung auf, „?“ erklärt die Grundlagen */
+.t-zeile.verhalten { grid-template-columns: minmax(64px, auto) 1fr auto; grid-template-areas: "name was pfeil"; }
+.t-zeile.verhalten .t-was { grid-area: was; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.t-zeile.verhalten .t-was small { color: var(--leise); font-size: 11.5px; }
+.t-zeile.verhalten .t-pfeil { grid-area: pfeil; color: var(--leise); font-size: 16px; transition: transform 0.15s; }
+.t-zeile.verhalten[aria-expanded="true"] { border-color: var(--rand-stark); background: rgba(255, 255, 255, 0.04); }
+.t-zeile.verhalten[aria-expanded="true"] .t-pfeil { transform: rotate(90deg); color: var(--gelb); }
+.t-details { margin: 4px 0 6px; padding: 8px 10px; border-left: 2px solid var(--gelb); background: rgba(255, 255, 255, 0.03); border-radius: 0 8px 8px 0; font-size: 12.5px; line-height: 1.45; }
+.t-details-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.t-details-knoepfe .knopf { padding: 4px 10px; font-size: 12.5px; }
+/* „So verhinderst du es“ und der Verweis ins Nachschlagewerk (Nachtrag 06.12.) */
+.t-begriffe { margin: -2px 0 0; font-size: 12px; color: var(--leise); }
+.begriff-link { font-size: inherit; }
+.t-was-text { margin: 0 0 6px; color: var(--text); }
+.t-schritte-titel { display: block; color: var(--gelb); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+.t-schritte { margin: 4px 0 6px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--text); }
+.t-begriff { margin: 0; color: var(--leise); font-size: 12px; }
+.verhalten-text strong { color: var(--gelb); font-weight: 600; }
+.tipp-verhalten { display: flex; flex-direction: column; gap: 4px; padding: 8px 9px; border-radius: 8px; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--rand);
+  font-size: 12px; line-height: 1.4; color: var(--text); }
+.tipp-verhalten p { margin: 0; }
+.tipp-verhalten-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.tipp-verhalten-kopf small { color: var(--leise); font-size: 11px; }
+.tipp-verhalten-titel { color: var(--gelb); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+.tipp-verhalten ol { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; }
+.tipp-verhalten .begriff-link { align-self: flex-start; font-size: 11.5px; }
+.k-verhalten { display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; vertical-align: middle; }
+.k-verhalten.untersteuern { background: #6aa0ff; }
+.k-verhalten.uebersteuern { background: #ff7b7b; }
 .t-balken { display: block; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
 .t-balken i { display: block; height: 100%; background: var(--gelb); border-radius: 3px; }
 .t-art { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
@@ -1187,3 +1266,8 @@ button.strecke-karte:hover { border-color: var(--gelb); box-shadow: 0 0 14px rgb
 .abzeichen { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px 2px 8px; font-size: 12px; font-weight: 700; color: #0b0c10; background: var(--gelb);
   clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
 .abzeichen::before { content: "★"; font-size: 11px; }
+/* Geist ↔ echte Bestzeit (Wunsch 06.12.) */
+.geist-knopf { white-space: nowrap; }
+.geist-knopf[aria-pressed="false"] { border-color: rgba(167, 139, 250, 0.7); color: #c4b5fd; }
+.geist-knopf[aria-pressed="false"]:hover { box-shadow: 0 0 14px rgba(167, 139, 250, 0.45); }
+.geist-knopf[aria-pressed="true"] { border-color: var(--gelb); color: var(--gelb); }

@@ -186,7 +186,7 @@
         </ol>
         <div class="live-warten-knoepfe">
           <button class="knopf" type="button" id="lDemo">Mit der Demo ausprobieren</button>
-          <label class="knopf leise datei" title="Eine aufgezeichnete Sitzung (.gsra) abspielen – wie ein echtes Rennen, aber ohne KI-Kosten und ohne Uploads">Aufzeichnung abspielen
+          <label class="knopf leise datei" title="Eine aufgezeichnete Sitzung (.gsra) abspielen – wie ein echtes Rennen, aber ohne Uploads; der Renningenieur meldet sich nicht von selbst über die KI, deine Fragen beantwortet er">Aufzeichnung abspielen
             <input type="file" id="wDatei" accept=".gsra"></label>
         </div>
       </div>
@@ -244,7 +244,14 @@
           <h2>Funk <small id="lFunkQuelle">Kurz gesagt</small></h2>
         </div>
         <p id="lFunkText">Fahr eine Runde – danach sage ich dir, wo du Zeit liegen lässt.</p>
-        <div class="mitfahren"><button type="button" class="knopf leise" id="lMitfahren" aria-pressed="false" title="Piepton genau an den Bremspunkten der Referenzrunde (GSRA-Referenz mit Pedalen oder deine Bestzeit) – auch per Funk: „Fahr eine Runde mit mir“">Fahr eine Runde mit mir</button><small id="lMitfahrenText"></small></div>
+        <div class="mitfahren"><button type="button" class="knopf leise" id="lMitfahren" aria-pressed="false" title="Piepton genau an den Bremspunkten der Referenzrunde (GSRA-Referenz mit Pedalen oder deine Bestzeit) – auch per Funk: „Fahr eine Runde mit mir“">Fahr eine Runde mit mir</button>
+          <!-- Ansagen beim Mitfahren (Wunsch 06.12.): auch per Funk „Sag mir bei allen Kurven den Bremspunkt“ / „nur piepen“ -->
+          <div class="segment klein" id="lMitfahrModus" role="group" aria-label="Ansagen beim Mitfahren">
+            <button type="button" data-modus="wichtig" aria-pressed="true" title="Vor den Kurven, wo du in der letzten Runde 5 m oder mehr daneben lagst: „Kurve 4: 10 Meter später bremsen – etwa beim 100er-Schild“">Wo ich daneben lag</button>
+            <button type="button" data-modus="alle" aria-pressed="false" title="Vor jeder Kurve der Bremspunkt – mit Korrektur in Metern, wo nötig">Jede Kurve</button>
+            <button type="button" data-modus="aus" aria-pressed="false" title="Nur der Piepton am Bremspunkt, ohne Sätze">Nur Piepton</button>
+          </div>
+          <small id="lMitfahrenText"></small></div>
         <div class="mitfahren"><button type="button" class="knopf leise" id="lCoach" aria-pressed="false" title="Vor den Kurven, in denen du gegenüber deiner Geist-Runde (deine besten Abschnitte) am meisten verlierst, ein kurzer Satz – nach der Runde, ob es geholfen hat. Auch per Funk: „Coach mich“ / „Coaching aus“">Live-Coaching</button><small id="lCoachText"></small></div>
         <p class="hinweis">Vorlesen, Stimme, Lautstärke und Spotter stellst du im <button type="button" class="link-knopf" data-gehe="funkEinstellungen">Renningenieur</button> ein.</p>
       </div>
@@ -334,6 +341,7 @@
         </div>
         <p class="ibt-stand" id="ibtStand" aria-live="polite"></p>
         <div class="dialog-knoepfe">
+          <button type="button" class="knopf leise" id="ibtAlle" title="Alle Dateien aus der Liste, die noch nicht übernommen sind – eine nach der anderen (auch ältere Sitzungen); die Runden kommen danach von selbst ins Konto">Alle übernehmen</button>
           <button type="button" class="knopf" id="ibtZu">Schließen</button>
         </div>
       </dialog>
@@ -354,11 +362,12 @@
       </dialog>
       <div class="leiste">
         <label>Referenz <select id="vRef"></select></label>
+        <button type="button" class="knopf leise geist-knopf" id="vGeist" aria-pressed="false" hidden title="Referenz mit einem Klick zwischen Geist (deine besten Abschnitte zusammengesetzt) und deiner echten Bestzeit wechseln">Geist</button>
         <label>Deine Runde <select id="vX"></select></label>
         <button type="button" class="knopf" id="vKi" title="Dein Renningenieur erklärt den Vergleich im Chat – danach kannst du nachfragen">Renningenieur erklärt</button>
         <div class="umschalter" role="tablist" aria-label="Ansicht">
-          <button type="button" role="tab" data-ebene="kurz" aria-selected="true">Kurz gesagt</button>
-          <button type="button" role="tab" data-ebene="genau" aria-selected="false">Genau hinsehen</button>
+          <button type="button" role="tab" data-ebene="kurz" aria-selected="true" title="Das Wichtigste in Sätzen: wo du Zeit verlierst und was hilft">Kurz gesagt</button>
+          <button type="button" role="tab" data-ebene="genau" aria-selected="false" title="Kurve für Kurve: alle Messwerte im Vergleich und die Diagramme genau dieser Kurve">Genau hinsehen</button>
         </div>
       </div>
       <p class="leer" id="vLeer">Für einen Vergleich brauchst du zwei Runden: aus dieser Sitzung oder gespeicherte von einer Strecke oben. Fahr los – oder starte die Demo.</p>
@@ -385,6 +394,8 @@
             <p class="hinweis">Kurvennummern wie auf dem Streckenplan: aus der Fahrtrichtung bestimmt (jede Richtungsänderung eine Kurve), die Anzahl kommt von iRacing.</p>
           </div>
           <div id="vGenau" hidden>
+            <!-- Kurve für Kurve (Wunsch 06.12.: klar getrennt vom Zoom in den Diagrammen unter der 3D-Ansicht) -->
+            <section class="kurven-check" id="vKurvenCheck" aria-live="polite"></section>
             <div class="leiste klein">
               <span class="legende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Du</span>
               <span id="vBereich" class="bereich">Ganze Runde</span>
@@ -408,7 +419,7 @@
           </div>
           <div class="buehne" id="vBuehne">
             <canvas id="vStrecke" class="strecke" title="Kurvennummer anklicken: Zoom auf die Kurve und abspielen"></canvas>
-            <canvas id="vStrecke3d" class="strecke-3d" hidden aria-label="Mitfahren in 3D – Kurvennummer oder Mini-Karte anklicken springt dorthin"></canvas>
+            <canvas id="vStrecke3d" class="strecke-3d" hidden aria-label="Mitfahren in 3D – ziehen dreht den Blick, Kurvennummer oder Mini-Karte anklicken springt dorthin"></canvas>
             <p class="buehne-hinweis" id="v3dZoomHinweis" hidden></p>
             <!-- 3D-Bedienung im Bild: Kamera als drei Symbole, der Rest in einem kleinen Menü -->
             <div class="drei-leiste" id="v3dLeiste" hidden>
@@ -417,6 +428,7 @@
                 <button type="button" data-kamera="cockpit" title="Cockpit – mit Lenkrad" aria-label="Cockpit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M3.5 12h6.3M14.2 12h6.3M12 14.2v6.3"/></svg></button>
                 <button type="button" data-kamera="oben" title="Von oben – dreht mit dem Auto" aria-label="Von oben"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3.5" width="8" height="17" rx="3"/><path d="M9.5 8.5h5M9.5 15.5h5"/></svg></button>
               </div>
+              <button type="button" class="symbol-knopf dunkel" id="v3dBlickZurueck" hidden title="Blick wieder gerade (auch: Doppelklick ins Bild)" aria-label="Blick zurücksetzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4"/></svg></button>
               <button type="button" class="symbol-knopf dunkel" id="v3dMehr" aria-expanded="false" aria-controls="v3dMenue" title="Ansicht einstellen" aria-label="Ansicht einstellen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
               <div class="drei-menue" id="v3dMenue" hidden>
                 <div class="menue-zeile" data-wahl="folgen"><span>Kamera bei</span><div class="segment"><button type="button" data-wert="x">Du</button><button type="button" data-wert="ref">Referenz</button></div></div>
@@ -424,7 +436,7 @@
                 <div class="menue-zeile" data-wahl="abgleich"><span>Autos</span><div class="segment"><button type="button" data-wert="zeit">Echter Abstand</button><button type="button" data-wert="strecke">Nebeneinander</button></div></div>
                 <p class="menue-hilfe" id="v3dHilfe"></p>
                 <div class="menue-zeile" data-wahl="linie"><span>Linien</span><div class="segment"><button type="button" data-wert="renn">Fahrlinie</button><button type="button" data-wert="pedale">Gas &amp; Bremse</button><button type="button" data-wert="keine">Aus</button></div></div>
-                <p class="menue-hilfe">Zoom (Verfolger und von oben): Mausrad, Touchpad oder zwei Finger – Doppelklick setzt zurück. Kurvennummer oder Mini-Karte anklicken springt dorthin.</p>
+                <p class="menue-hilfe">Verfolger und von oben: Ziehen dreht den Blick um das Auto, Shift- oder Rechts-Ziehen (zwei Finger) verschiebt ihn, Mausrad, Touchpad oder zwei Finger zoomen – Doppelklick setzt zurück. Kurvennummer oder Mini-Karte anklicken springt dorthin.</p>
               </div>
             </div>
           </div>
@@ -469,11 +481,16 @@
           </div>
           <!-- groß: Kopf der Diagramme mit „größer/kleiner“ (Wunsch 05.12.: nicht mehr unbeschriftet oben neben 3D) -->
           <div class="spur-kopf" id="vSpurKopf" hidden>
-            <span><strong>Diagramme</strong> <span class="spur-hilfe">ziehen = Stelle wählen · Mausrad oder zwei Finger = Zoom · Doppelklick = ganze Runde</span></span>
+            <span><strong>Mitlaufende Diagramme</strong> <span class="spur-hilfe" title="Diese Diagramme zeigen die Stelle, an der die Autos gerade fahren. Eine Kurve mit allen Zahlen im Vergleich: „Genau hinsehen“ (unter dem Vergleich).">ziehen = Stelle wählen · Mausrad oder zwei Finger = Ausschnitt · Doppelklick = ganze Runde</span></span>
+            <!-- Wunsch 06.12.: Gang und alle sinnvollen Messwerte – hier an- und abwählen -->
+            <span class="spur-werte">
+              <button type="button" class="text-knopf" id="vWerteKnopf" aria-expanded="false" aria-controls="vWerteMenue" title="Welche Messwerte in den Diagrammen stehen: Tempo, Gas, Bremse, Gang, Lenkung, Längs-G, Quer-G, Abstand">Werte</button>
+              <span class="werte-menue" id="vWerteMenue" role="group" aria-label="Messwerte in den Diagrammen" hidden></span>
+            </span>
             <button type="button" class="text-knopf" id="vFokus" aria-pressed="false" title="Diagramme größer – genauer hinschauen (Taste D)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="gross-an" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="gross-aus" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg><span id="vFokusText">Größer</span></button>
           </div>
           <!-- groß: Tempo, Gas, Bremse, Lenkung – ziehen, und das Auto fährt mit -->
-          <div class="spur-leiste" id="vSpurLeiste" hidden><canvas id="vSpurBild" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-label="Tempo, Gas, Bremse und Lenkung – ziehen, um die Stelle zu wählen"></canvas></div>
+          <div class="spur-leiste" id="vSpurLeiste" hidden><canvas id="vSpurBild" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-label="Tempo, Gas, Bremse, Gang und Lenkung (mehr über „Werte“) – ziehen, um die Stelle zu wählen"></canvas></div>
           <p class="legende" id="vLegende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Du <span class="randstein-muster"></span>Randstein <span class="punkt orange"></span>neben der Strecke</p>
           <p class="hinweis" id="vStreckeHinweis"></p>
         </aside>

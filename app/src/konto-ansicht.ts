@@ -1,7 +1,7 @@
 // Konto-Knopf in der Kopfzeile der App: anmelden über die Webseite, Zwei-Faktor-Code, abmelden.
 // Alle Texte per textContent.
 
-import { abmelden, codeBestaetigen, einloesen, kontoLaden, pruefsumme, zufall, type Konto } from "./konto.ts";
+import { abmelden, beiAnmeldeAenderung, codeBestaetigen, einloesen, KontoOffline, kontoLaden, pruefsumme, zufall, type Konto } from "./konto.ts";
 import { anmeldeZiel, webAnsicht } from "./web-ansicht.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
@@ -21,10 +21,17 @@ export function hinweis(text: string, art: "info" | "fehler" | "ok" = "info") {
 
 let konto: Konto | null = null;
 let wartet = false;
+/** Gespeicherte Anmeldung da, aber gerade keine Verbindung (Fund 06.12.) – dann nicht „Anmelden“ zeigen, sondern neu versuchen */
+let offline = false;
 const beobachter = new Set<() => void>();
 
 /** Angemeldet und (falls eingerichtet) Zwei-Faktor bestätigt */
 export const angemeldet = () => !!konto && !konto.braucheCode;
+/** Angemeldet, aber die Verbindung zur GSRA fehlt gerade (der Renningenieur sagt dann nicht „melde dich an“) */
+export const kontoOffline = () => offline && !konto;
+/** „Melde dich an …“ – außer die Anmeldung ist da und nur die Verbindung fehlt */
+export const anmeldeText = (text: string) =>
+  kontoOffline() ? "Gerade keine Verbindung zur GSRA – du bist angemeldet, sobald sie wieder steht, geht es hier von selbst weiter." : text;
 /** Wird aufgerufen, wenn sich die Anmeldung ändert (z. B. um die Einstellungen des Renningenieurs zu laden) */
 export const beiKontoWechsel = (f: () => void) => { beobachter.add(f); };
 let laufend: { geheimnis: string } | null = null;
@@ -40,12 +47,16 @@ function zeigen() {
   } else if (konto) {
     knopf.textContent = konto.braucheCode ? "Code eingeben" : konto.name;
     knopf.title = konto.braucheCode ? "Zwei-Faktor-Code bestätigen" : "Konto";
+  } else if (offline) {
+    knopf.textContent = "Verbinde …";
+    knopf.title = "Du bist angemeldet – die Verbindung zur GSRA fehlt gerade. Die App versucht es von selbst weiter (Klick: sofort).";
   } else {
     knopf.textContent = "Anmelden";
     knopf.title = "Mit deinem GSRA-Konto anmelden (über die Webseite)";
   }
   $("kontoName").textContent = konto ? konto.name : "";
-  const jetzt = angemeldet() ? konto?.id ?? "" : "";
+  // auch „ohne Verbindung“ melden, damit Hinweise nicht „Melde dich an“ stehen lassen
+  const jetzt = angemeldet() ? konto?.id ?? "" : kontoOffline() ? "~offline" : "";
   if (jetzt !== zuletztGemeldet) {
     zuletztGemeldet = jetzt;
     for (const f of beobachter) f();
@@ -53,14 +64,35 @@ function zeigen() {
 }
 let zuletztGemeldet = "";
 
+let ladeNr = 0;
+let nochmalUhr: ReturnType<typeof setTimeout> | null = null;
+let nochmalWarten = 5_000;
 async function aktualisieren() {
+  const nr = ++ladeNr;
+  let neu: Konto | null;
+  let ohneNetz = false;
   try {
-    konto = await kontoLaden();
-  } catch {
-    konto = null;
+    neu = await kontoLaden();
+  } catch (e) {
+    ohneNetz = e instanceof KontoOffline;
+    // ohne Netz: ein schon geladenes Konto behalten (es meldet sich nicht ab, nur weil das WLAN kurz weg ist)
+    neu = ohneNetz ? konto : null;
+  }
+  if (nr !== ladeNr) return; // eine neuere Prüfung läuft schon
+  const vorherCode = konto?.braucheCode ?? false;
+  konto = neu;
+  offline = ohneNetz;
+  if (nochmalUhr) clearTimeout(nochmalUhr);
+  nochmalUhr = null;
+  if (ohneNetz) {
+    // 5 s, 10 s, 20 s … höchstens jede Minute neu versuchen (und sofort, sobald Windows wieder Netz meldet)
+    nochmalUhr = setTimeout(() => void aktualisieren(), nochmalWarten);
+    nochmalWarten = Math.min(60_000, nochmalWarten * 2);
+  } else {
+    nochmalWarten = 5_000;
   }
   zeigen();
-  if (konto?.braucheCode) codeFragen();
+  if (konto?.braucheCode && !vorherCode) codeFragen();
 }
 
 function codeFragen() {
@@ -112,6 +144,7 @@ export async function kontoStarten(istApp: boolean) {
   const menue = $("kontoMenue");
   knopf.addEventListener("click", () => {
     if (wartet) void abbrechen();
+    else if (!konto && offline) void aktualisieren();
     else if (!konto) void starten(istApp);
     else if (konto.braucheCode) codeFragen();
     else menue.hidden = !menue.hidden;
@@ -185,5 +218,9 @@ export async function kontoStarten(istApp: boolean) {
       hinweis("Die Anmeldung ist abgelaufen. Starte sie bei Bedarf neu.", "fehler");
     });
   }
+  // Anmeldung aufgefrischt / in einem anderen Tab an- oder abgemeldet: neu einlesen (Fund 06.12.: bisher nur beim Start)
+  beiAnmeldeAenderung(() => void aktualisieren());
+  window.addEventListener("online", () => { if (offline) void aktualisieren(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && offline) void aktualisieren(); });
   await aktualisieren();
 }

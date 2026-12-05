@@ -46,6 +46,9 @@ import { ibtLesen } from "../src/ibt.ts";
 import { linieFuer, profilBauen } from "../src/profil.ts";
 import { gleicheRunde } from "../src/ibt-import.ts";
 import { IBT_VARS, ibtSchreiben } from "../werkzeuge/ibt-schreiben.ts";
+import { BLICK_NULL, blickAnwenden, blickBegrenzen, blickVeraendert, massstabFuer } from "../src/blick-steuerung.ts";
+import { koerperFuer, modellFuer, vorderradFuer, RUECKLICHTER, VORDERRAD } from "../src/automodelle.ts";
+import { checkZeilen, kurveImBereich, kurvenWerte } from "../src/kurven-check.ts";
 
 function fahren(fahrt: DemoFahrt, runden: number, z = new Rundenzaehler()) {
   const fertige = [];
@@ -2290,4 +2293,281 @@ test("Live-Coaching per Sprache (Wunsch 05.12.): Plan aus dem eigenen Vergleich,
   for (const s of ["Coaching aus", "Hör auf mit dem Coaching", "kein Coaching mehr", "coaching off", "stop coaching", "Coach mich nicht mehr"]) assert.equal(coachBefehl(s), "aus", s);
   for (const s of ["Wie funktioniert das Coaching?", "Fahr eine Runde mit mir", "Piepton aus", "Wo verliere ich Zeit?"]) assert.equal(coachBefehl(s), null, s);
   for (const s of ["Coach mich", "Live-Coaching an", "Coaching aus"]) assert.equal(mitfahrBefehl(s), null, `Piepton bleibt: ${s}`);
+});
+test("Runden im Konto (Fund 06.12.): Demo-Runden nie hoch, jede Strecke früh, unbekannte Fahrtrichtung kein Grund zum Verwerfen", async () => {
+  const { hochladeReihenfolge, istDemoRunde, sperrFehler, rundeKodieren, rundeDekodieren } = await import("../src/konto-runden.ts");
+  assert.equal(istDemoRunde({ strecke: "GSRA-Testring (Demo)", fahrzeug: "Demo-GT3", sitzung: "Rennen" }), true, "alte Demo-Runden mit Sitzungsart");
+  assert.equal(istDemoRunde({ strecke: "Irgendwo", fahrzeug: null, sitzung: "Demo" }), true);
+  assert.equal(istDemoRunde({ strecke: "Lime Rock Park", fahrzeug: "Mazda MX-5", sitzung: "Training" }), false);
+  assert.equal(istDemoRunde({ strecke: "Motorsport Arena Oschersleben", fahrzeug: null, sitzung: "Telemetrie-Datei" }), false);
+  // Reihenfolge: je Strecke zuerst die schnellste gültige, abwechselnd – nicht erst 25 Runden derselben Strecke
+  const r = (strecke: string, zeit: number, tag: number, gueltig = true) => ({ strecke, fahrzeug: "GT3", zeit, gueltig, datum: new Date(Date.UTC(2026, 11, tag)).toISOString() });
+  const liste = [...Array.from({ length: 25 }, (_, i) => r("Monza", 108 + i * 0.1, 1 + (i % 3))), r("Lime Rock", 52.4, 4), r("Lime Rock", 51.9, 2), r("Oschersleben", 85, 3, false), r("Oschersleben", 84.2, 3)];
+  const reihe = hochladeReihenfolge(liste);
+  assert.equal(reihe.length, liste.length, "nichts geht verloren");
+  assert.deepEqual(new Set(reihe.slice(0, 3).map((x) => x.strecke)), new Set(["Monza", "Lime Rock", "Oschersleben"]), "jede Strecke unter den ersten drei");
+  assert.equal(reihe.find((x) => x.strecke === "Lime Rock")?.zeit, 51.9, "schnellste zuerst");
+  assert.equal(reihe.find((x) => x.strecke === "Oschersleben")?.gueltig, true, "gültige vor ungültigen");
+  // Limit und Anmeldung halten an, eine kaputte Runde nicht
+  assert.equal(sperrFehler("Zu viele Runden in kurzer Zeit – bitte versuche es später noch einmal."), true);
+  assert.equal(sperrFehler("Höchstens 300 Runden im Konto – bitte lösche ältere Runden."), true);
+  assert.equal(sperrFehler("Ungültige Rundenzeit."), false);
+  // echte Runde ohne Fahrtrichtung (NaN) und mit einem kaputten Pedalwert: kommt an, Fahrtrichtung bleibt „unbekannt“
+  const daten = new Float32Array(60 * 8);
+  for (let i = 0; i < 60; i++) daten.set([i / 59, i * 0.5, 40, 1, 0, 4, 0.01, i < 20 ? NaN : 0.3], i * 8);
+  daten[5 * 8 + 4] = Infinity;
+  const zurueck = await rundeDekodieren(await rundeKodieren({ daten, flaechen: [], grund: null }));
+  assert.equal(zurueck.daten.length, daten.length);
+  assert.ok(Number.isNaN(zurueck.daten[7]), "Fahrtrichtung unbekannt bleibt NaN");
+  assert.equal(zurueck.daten[5 * 8 + 4], 0, "kaputter Pedalwert wird 0");
+  assert.ok(Math.abs(zurueck.daten[30 * 8 + 7] - 0.3) < 1e-6);
+  // Ort oder Zeit kaputt: weiter abgelehnt
+  const kaputt = daten.slice();
+  kaputt[10 * 8 + 1] = NaN;
+  await assert.rejects(async () => rundeDekodieren(await rundeKodieren({ daten: kaputt, flaechen: [], grund: null })), /ungültige Werte/);
+});
+test("Unter-/Übersteuern verständlich (Fund 06.12.): Titel, Einzelheiten, KI-Felder unter 60 Zeichen, Antwort auf „Wo untersteuere ich?“", async () => {
+  const { fahrverhalten } = await import("../src/fahrverhalten.ts");
+  const e = await import("../src/fahrverhalten-erklaert.ts");
+  const neutral = testStrecke();
+  const kurven = kurvenFinden(abtasten(neutral.punkte), neutral.L);
+  const fehler = testStrecke({ unter: true, ueber: true });
+  const fv = fahrverhalten(fehler.punkte, kurven, RASTER, neutral.punkte);
+  const unter = fv.kurven.find((k) => k.art === "untersteuern")!;
+  const ueber = fv.kurven.find((k) => k.art === "uebersteuern")!;
+  // „Übersteuern · Scheitel“ war unklar – jetzt ein Satzteil
+  assert.equal(e.verhaltenTitel(ueber), "Übersteuern am Ausgang");
+  assert.match(e.verhaltenMerkmale(ueber), /^mit Gas · deutlich · Gegenlenken$/);
+  // Was passiert ist – die Phase in Worten erklärt
+  assert.equal(e.verhaltenWas(ueber), "Am Ausgang (vom Scheitel bis zum Kurvenende, beim Gasgeben) rutscht das Heck nach außen, schon mit Gas – du musstest gegenlenken.");
+  assert.match(e.verhaltenWas(unter), /rutschen die Vorderräder.*Du lenkst dabei etwa \d+ % mehr/);
+  // Nachtrag 06.12.: „Wie verhindere ich das in diesem Fall?“ – die Messwerte dieser Kurve zuerst
+  type B = NonNullable<Parameters<typeof e.verhindern>[1]>;
+  const befund = { kurve: ueber.kurve, verlust: 0.2, einfahrt: 0.05, ausfahrt: 0.15, ursachen: [], tipp: "", bremsDiffM: 0, scheitelDiffKmh: 0, gasDiffM: -12 } as unknown as B;
+  const schritte = e.verhindern(ueber, befund);
+  assert.match(schritte[0], /12 m früher voll auf dem Gas als die Referenz/);
+  assert.match(schritte[1], /Gas in zwei Stufen/);
+  assert.ok(schritte.some((s) => /Gegenlenken klein halten/.test(s)));
+  assert.match(schritte.at(-1)!, /Referenz fährt hier ohne ausbrechendes Heck/);
+  const vU = { ...unter, phase: "einlenken" as const, mit: "bremse" as const, referenz: "auch" as const };
+  const su = e.verhindern(vU, { ...befund, kurve: unter.kurve, scheitelDiffKmh: 6, bremsDiffM: -9, gasDiffM: null } as unknown as B);
+  assert.match(su[0], /6 km\/h schneller zum Scheitel als die Referenz/);
+  assert.match(su[1], /9 m später als die Referenz/);
+  assert.match(su[2], /Weniger Bremsdruck|weniger Bremsdruck/);
+  assert.match(su.at(-1)!, /Referenz hat das auch – dann hilft eher das Setup/);
+  assert.ok(e.verhindern(unter).length >= 2, "auch ohne Vergleich Schritte");
+  // Begriff im Nachschlagewerk – die Kennungen gibt es dort wirklich
+  assert.equal(e.begriffFuer(ueber).id, "power-oversteer");
+  assert.equal(e.begriffFuer({ ...ueber, mit: "rollen" }).id, "lastwechsel");
+  assert.equal(e.begriffFuer({ ...ueber, mit: "bremse" }).id, "uebersteuern");
+  assert.equal(e.begriffFuer(unter).id, "untersteuern");
+  const { readFileSync } = await import("node:fs");
+  const wissen = readFileSync(new URL("../../src/wissen/fahrtechnik.ts", import.meta.url), "utf8");
+  for (const id of ["untersteuern", "uebersteuern", "power-oversteer", "lastwechsel", ...e.BEGRIFFE.map((b) => b.id)]) assert.ok(wissen.includes(`id: "${id}"`), `Nachschlagewerk kennt ${id}`);
+  // KI: jeder Text höchstens 60 Zeichen, Schlüssel nur a–z und _ (sonst kürzt bzw. verwirft der Server)
+  for (const v of fv.kurven) {
+    const k = e.verhaltenFuerKi(v);
+    for (const [schl, wert] of Object.entries(k)) {
+      assert.match(schl, /^[a-z_]{1,24}$/);
+      if (typeof wert === "string") assert.ok(wert.length <= 60, `${schl}: ${wert}`);
+    }
+    for (const en of [false, true]) assert.ok(e.kurzRat(v, en).length <= 60);
+  }
+  assert.equal(e.verhaltenFuerKi(ueber).ursache, "fahrweise");
+  // Funk: Frage erkennen und beantworten
+  for (const f of ["Wo untersteuere ich?", "Wo kommt das Heck raus?", "Where does it oversteer?", "Übersteuert das Auto irgendwo?"]) assert.ok(e.VERHALTEN_FRAGE.test(f), f);
+  for (const f of ["Wie viel Sprit habe ich?", "Wer ist vor mir?"]) assert.ok(!e.VERHALTEN_FRAGE.test(f), f);
+  const nurUnter = e.verhaltenAntwort(fv, "Wo untersteuere ich?");
+  assert.match(nurUnter, /schiebt das Auto über die Vorderräder/);
+  assert.doesNotMatch(nurUnter, /Heck/);
+  assert.match(e.verhaltenAntwort(fv, "Wo kommt das Heck?"), /: Am Ausgang kommt das Heck – du musst gegenlenken\. Gas gefühlvoller aufbauen\./);
+  assert.match(e.verhaltenAntwort(fv, "where do I oversteer", true), /^Turn \S+: the rear steps out on exit – you had to countersteer\./);
+  assert.match(e.verhaltenAntwort({ kalibriert: true, kurven: [] }, "Wo untersteuere ich?"), /Kein auffälliges Untersteuern/);
+  assert.match(e.verhaltenAntwort({ kalibriert: false, kurven: [] }, "Untersteuern?"), /fehlen Lenk- oder Richtungsdaten/);
+  assert.match(e.verhaltenAntwort(null, "Untersteuern?"), /zwei saubere Runden/);
+  // Referenz macht dasselbe → Hinweis auf Auto/Setup
+  const gleich = fahrverhalten(fehler.punkte, kurven, RASTER, testStrecke({ unter: true, ueber: true }).punkte);
+  assert.match(e.verhaltenAntwort(gleich, "Untersteuern oder Übersteuern?"), /eher am Auto oder Setup/);
+  // Themen-Auswahl: die Frage nimmt die Fahrverhalten-Daten mit
+  assert.ok(themen("Wo untersteuere ich?").has("fahrverhalten"));
+  assert.ok("fahrverhalten" in lageFuer("Wo kommt das Heck?", { fahrverhalten: [1], sprit_l: 3 }));
+  assert.ok(!("sprit_l" in lageFuer("Wo kommt das Heck?", { fahrverhalten: [1], sprit_l: 3 })));
+});
+
+test("Mitfahren mit Ansagen (Wunsch 06.12.): Meter früher/später, Bremsschild, wichtige oder alle Kurven", async () => {
+  const m = await import("../src/mitfahren.ts");
+  // Schilder: ±15 m an einem 50er-Schritt, sonst „rund … Meter“
+  assert.equal(m.schildText(104), "etwa beim 100er-Schild");
+  assert.equal(m.schildText(104, true), "around the 100 board");
+  assert.equal(m.schildText(126), "rund 130 Meter vor der Kurve");
+  assert.equal(m.schildText(12), null);
+  assert.equal(m.schildText(null), null);
+  // Kurve hinter dem Bremspunkt (auch über die Ziellinie)
+  const L = 4000, n = RASTER;
+  const kurven = [{ nr: 1, start: Math.round(0.1 * n), scheitel: Math.round(0.12 * n), ende: Math.round(0.14 * n) }, { nr: 2, name: "2 und 3", start: Math.round(0.005 * n), scheitel: Math.round(0.02 * n), ende: Math.round(0.04 * n) }];
+  const z1 = m.kurveNachBremspunkt(0.075, kurven, n, L)!;
+  assert.equal(z1.de, "Kurve 1");
+  assert.equal(z1.vorKurveM, 100);
+  const z2 = m.kurveNachBremspunkt(0.99, kurven, n, L)!;
+  assert.equal(z2.de, "Kurve 2 und 3");
+  assert.equal(z2.en, "Turn 2 and 3");
+  assert.equal(z2.vorKurveM, 60);
+  assert.equal(m.kurveNachBremspunkt(0.5, kurven, n, L), null, "keine Kurve in 600 m");
+  // Sätze: zu früh gebremst → später; zu spät → früher; in 5-m-Schritten, höchstens 30 m
+  const abw = new Map([[0, -11], [1, 4], [2, 23], [3, 60]]);
+  const wichtig = m.wichtigeBremspunkte(abw, 2);
+  assert.deepEqual([...wichtig].sort(), [2, 3]);
+  assert.deepEqual(m.bremsAnsage(0, -11, z1, "alle", wichtig), { de: "Kurve 1: 10 Meter später bremsen – etwa beim 100er-Schild.", en: "Turn 1: brake 10 metres later, around the 100 board." });
+  assert.equal(m.bremsAnsage(0, -11, z1, "wichtig", wichtig), null, "nicht unter den wichtigsten");
+  assert.equal(m.bremsAnsage(2, 23, z1, "wichtig", wichtig)?.de, "Kurve 1: 25 Meter früher bremsen – etwa beim 100er-Schild.");
+  assert.equal(m.bremsAnsage(3, 60, null, "wichtig", wichtig)?.de, "4. Bremspunkt: 30 Meter früher bremsen.");
+  assert.equal(m.bremsAnsage(1, 4, z1, "wichtig", wichtig), null, "4 m: passt");
+  assert.equal(m.bremsAnsage(1, 4, z1, "alle", wichtig)?.de, "Kurve 1: Bremspunkt passt – etwa beim 100er-Schild.");
+  assert.equal(m.bremsAnsage(1, null, z1, "alle", wichtig)?.de, "Kurve 1: bremsen etwa beim 100er-Schild.");
+  assert.equal(m.bremsAnsage(1, null, null, "alle", wichtig)?.de, "2. Bremspunkt: bremsen beim Piepton.");
+  assert.equal(m.bremsAnsage(2, 23, z1, "aus", wichtig), null);
+  // Zeitpunkt: 4,5 bis 1,6 s vor dem Bremspunkt, einmal je Runde, erst nach dem vorigen Bremspunkt
+  const mf = new m.Mitfahrer([0.25, 0.29, 0.6], L);
+  const v = 50; // m/s → Fenster 80–225 m vor dem Bremspunkt
+  const alle = () => true;
+  assert.equal(mf.ansageFaellig(0.2, v, alle), 0, "200 m vor Bremspunkt 1");
+  assert.equal(mf.ansageFaellig(0.205, v, alle), null, "nur einmal");
+  assert.equal(mf.ansageFaellig(0.24, v, alle), null, "Bremspunkt 2 erst nach Bremspunkt 1");
+  assert.equal(mf.ansageFaellig(0.26, v, alle), 1, "Bremspunkt 1 liegt 40 m hinter dir, Bremspunkt 2 noch 120 m vor dir");
+  assert.equal(mf.ansageFaellig(0.56, v, (i) => i !== 2), null, "nichts zu sagen");
+  // über die Ziellinie: Ansage in der alten Runde zählt für die neue
+  const ziel = new m.Mitfahrer([0.02, 0.5], L);
+  ziel.aufnehmen(0.97, v, 0);
+  assert.equal(ziel.ansageFaellig(0.98, v, alle), 0);
+  ziel.aufnehmen(0.99, v, 0);
+  ziel.aufnehmen(0.001, v, 0); // neue Runde
+  assert.equal(ziel.ansageFaellig(0.001, 30, alle), null, "nicht zweimal (76 m vor dem Bremspunkt, bei 30 m/s im Fenster)");
+  // Abweichung der letzten Runde wird für die Ansagen gemerkt
+  const lern = new m.Mitfahrer([0.25], L);
+  lern.aufnehmen(0.2, v, 0);
+  lern.aufnehmen(0.245, v, 0.5); // 20 m zu früh gebremst
+  lern.aufnehmen(0.9, v, 0);
+  lern.aufnehmen(0.01, v, 0);
+  assert.equal(lern.letzteAbweichung.get(0), -20);
+  assert.equal(lern.runde, 1);
+  // Funk: Modus umstellen – „nur piepen, ohne Ansagen“ schaltet NICHT aus
+  assert.equal(m.ansageModusBefehl("Sag mir bei allen Kurven den Bremspunkt"), "alle");
+  assert.equal(m.ansageModusBefehl("Fahr eine Runde mit mir und sag mir jede Kurve"), "alle");
+  assert.equal(m.ansageModusBefehl("Nur piepen bitte, ohne Ansagen"), "aus");
+  assert.equal(m.ansageModusBefehl("just beeps please"), "aus");
+  assert.equal(m.ansageModusBefehl("Beim Mitfahren nur die wichtigen Kurven ansagen"), "wichtig");
+  assert.equal(m.ansageModusBefehl("call every corner when you ride with me"), "alle");
+  assert.equal(m.ansageModusBefehl("Wo bremse ich in allen Kurven zu spät?"), null, "Frage, kein Befehl");
+  assert.equal(m.ansageModusBefehl("Fahr eine Runde mit mir"), null, "nur an – Modus bleibt");
+  assert.equal(m.mitfahrBefehl("Fahr eine Runde mit mir"), "an");
+});
+test("Diagramme mit mehr Messwerten (Wunsch 06.12.): Gang, Längs-G, Quer-G, Auswahl gemerkt", async () => {
+  const s = await import("../src/spur-leiste.ts");
+  // Längs-G: 0 → 50 m/s in 10 s ≈ 0,51 g; Bremsen 50 → 20 m/s in 2 s ≈ −1,53 g
+  const n = 600;
+  const t = new Float64Array(n + 1), v = new Float64Array(n + 1);
+  for (let i = 0; i <= n; i++) {
+    t[i] = i * 0.02;
+    v[i] = t[i] <= 10 ? 5 * t[i] : Math.max(20, 50 - 15 * (t[i] - 10));
+  }
+  const leer = new Float64Array(n + 1);
+  const lg = s.laengsG({ t, v, g: leer, b: leer, gang: leer, l: leer });
+  assert.ok(Math.abs(lg[250] - 5 / 9.81) < 0.02, `beschleunigen ${lg[250]}`);
+  assert.ok(Math.abs(lg[550] + 15 / 9.81) < 0.05, `bremsen ${lg[550]}`);
+  // Quer-G: Kreis mit 100 m Radius bei 30 m/s → v²/r = 9 m/s² ≈ 0,92 g; ohne Fahrtrichtung leer (NaN)
+  const punkte = Array.from({ length: 400 }, (_, i) => {
+    const zeit = i / 60;
+    return { a: i / 399, t: zeit, v: 30, g: 0.5, b: 0, gang: 4, l: 0.1, r: (30 / 100) * zeit };
+  });
+  const q = s.querG(punkte, 200);
+  assert.ok(Math.abs(q[100] - 9 / 9.81) < 0.02, `quer ${q[100]}`);
+  assert.ok(Number.isNaN(s.querG(punkte.map((p) => ({ ...p, r: Number.NaN })), 200)[100]));
+  // Auswahl: Unbekanntes fällt weg, leer = Standard mit Gang
+  assert.deepEqual(s.zeilenLesen(["gang", "quer", "boese", "gang"]), ["gang", "quer"]);
+  assert.deepEqual(s.zeilenLesen(null), ["tempo", "gas", "bremse", "gang", "lenkung"]);
+  assert.ok(s.ZEILEN_WAHL.some((z) => z.id === "laengs") && s.ZEILEN_WAHL.length === 8);
+  // Bereich für g-Werte ohne ganze Einheit Luft, Quer-G ab 0
+  const b = s.bereichFuer({ faktor: 1, min: 0, stellen: 1 }, [0.2, 1.4], [0.5, 1.2]);
+  assert.equal(b.min, 0);
+  assert.ok(b.max < 1.6);
+});
+
+test("3D-Blick frei drehen und verschieben (Wunsch 06.12.)", () => {
+  const auge: [number, number, number] = [0, -20, 5], ziel: [number, number, number] = [0, 0, 0];
+  const D = Math.hypot(20, 5);
+  // ohne Änderung: gleich
+  assert.equal(blickVeraendert(BLICK_NULL), false);
+  const gleich = blickAnwenden(auge, ziel, BLICK_NULL);
+  assert.ok(Math.abs(gleich.auge[0] - auge[0]) < 1e-9 && Math.abs(gleich.auge[1] - auge[1]) < 1e-9 && Math.abs(gleich.auge[2] - auge[2]) < 1e-9);
+  // halbe Drehung: Kamera steht vor dem Ziel, Abstand bleibt
+  const vorn = blickAnwenden(auge, ziel, { ...BLICK_NULL, drehung: Math.PI });
+  assert.ok(vorn.auge[1] > 19.9, `Kamera vor dem Auto: ${vorn.auge[1]}`);
+  assert.ok(Math.abs(Math.hypot(...vorn.auge) - D) < 1e-6);
+  // Neigung: höher, aber nie senkrecht darüber oder unter den Boden
+  const hoch = blickAnwenden(auge, ziel, { ...BLICK_NULL, neigung: 5 });
+  assert.ok(hoch.auge[2] > 5 && hoch.auge[2] < D, `nicht senkrecht: ${hoch.auge[2]}`);
+  const tief = blickAnwenden(auge, ziel, { ...BLICK_NULL, neigung: -5 });
+  assert.ok(tief.auge[2] > 0, "nicht unter dem Boden");
+  // Verschieben: rechts/vor relativ zur Blickrichtung (Kamera schaut nach +y)
+  const rechts = blickAnwenden(auge, ziel, { ...BLICK_NULL, rechts: 10 });
+  assert.ok(Math.abs(rechts.ziel[0] - 10) < 1e-9 && Math.abs(rechts.ziel[1]) < 1e-9);
+  assert.ok(Math.abs(rechts.auge[0] - 10) < 1e-9, "Kamera wandert mit");
+  const vor = blickAnwenden(auge, ziel, { ...BLICK_NULL, vor: 8 });
+  assert.ok(Math.abs(vor.ziel[1] - 8) < 1e-9);
+  // Grenzen: Unsinn wird abgefangen, Drehung gefaltet
+  const b = blickBegrenzen({ drehung: 7 * Math.PI, neigung: 99, rechts: Number.NaN, vor: -1e9 });
+  assert.ok(Math.abs(b.drehung) <= Math.PI + 1e-9);
+  assert.ok(b.neigung <= 1.45 && b.rechts === 0 && b.vor >= -250);
+  // Maßstab: weiter weg = mehr Meter je Pixel
+  assert.ok(massstabFuer([0, -40, 10], ziel, 1, 400) > massstabFuer(auge, ziel, 1, 400));
+});
+
+test("Autos: Vorderräder einzeln (lenken mit), Rücklichter für den Bremsschein (Wunsch 06.12.)", () => {
+  for (const typ of ["gt", "formel", "prototyp"] as const) {
+    const ganz = modellFuer(typ).ecken, teile = koerperFuer(typ).ecken + vorderradFuer(typ, 1).ecken + vorderradFuer(typ, -1).ecken;
+    assert.equal(teile, ganz, `${typ}: Körper + zwei Vorderräder = ganzes Auto`);
+    assert.ok(RUECKLICHTER[typ].length >= 1 && RUECKLICHTER[typ].every((p) => p[1] < 0), `${typ}: Rücklichter hinten`);
+    assert.ok(VORDERRAD[typ].y > 1, `${typ}: Vorderrad vorn`);
+  }
+});
+
+test("Genau hinsehen = Kurve für Kurve: Messwerte je Kurve (Wunsch 06.12.)", () => {
+  const n = 1000, L = 4000;
+  const spur = (bremsAb: number, minKmh: number, gasAb: number) => {
+    const s = { t: new Float64Array(n + 1), v: new Float64Array(n + 1), g: new Float64Array(n + 1), b: new Float64Array(n + 1), gang: new Float64Array(n + 1), l: new Float64Array(n + 1) };
+    let t = 0;
+    for (let i = 0; i <= n; i++) {
+      // Kurve: Start 100, Scheitel 150, Ende 220 (Raster-Punkte, 4 m je Punkt)
+      const v = i < bremsAb ? 60 : i <= 150 ? 60 - ((60 - minKmh / 3.6) * (i - bremsAb)) / (150 - bremsAb) : Math.min(60, minKmh / 3.6 + (i - 150) * 0.4);
+      s.v[i] = v;
+      s.b[i] = i >= bremsAb && i < 145 ? 0.9 : 0;
+      s.g[i] = i >= gasAb ? 1 : i < bremsAb ? 1 : 0.2;
+      s.gang[i] = v < 30 ? 3 : 5;
+      s.l[i] = i > 120 && i < 200 ? 0.4 : 0;
+      if (i > 0) t += (L / n) / Math.max(1, (v + s.v[i - 1]) / 2);
+      s.t[i] = t;
+    }
+    return s;
+  };
+  const k = { nr: 3, start: 100, scheitel: 150, ende: 220 };
+  const r = kurvenWerte(spur(120, 90, 165), k, L);
+  const x = kurvenWerte(spur(115, 85, 170), k, L);
+  // 30 bzw. 35 Punkte × 4 m vor dem Scheitel, plus der Bruchteil bis zur 15-%-Schwelle zwischen zwei Punkten (wie vergleichen())
+  assert.ok(Math.abs(r.bremsVorM! - 123.3) < 0.5, `Referenz: ${r.bremsVorM}`);
+  assert.ok(Math.abs(x.bremsVorM! - 143.3) < 0.5, `Du: ${x.bremsVorM}`);
+  assert.ok(Math.abs(r.minKmh - 90) < 1 && Math.abs(x.minKmh - 85) < 1);
+  assert.equal(r.gang, 3);
+  const z = checkZeilen(r, x);
+  const zeile = (name: string) => z.find((q) => q.name === name)!;
+  assert.equal(zeile("Bremsbeginn vor dem Scheitel").unterschied, "20 m früher");
+  assert.equal(zeile("Bremsbeginn vor dem Scheitel").art, "verlust");
+  assert.equal(zeile("Langsamster Punkt").unterschied, "5 km/h langsamer");
+  assert.equal(zeile("Vollgas ab Scheitel").unterschied, "20 m später");
+  assert.equal(zeile("Gang dort").unterschied, "gleich");
+  assert.ok(z.every((q) => typeof q.hilfe === "string" && q.hilfe.length > 10));
+  // welche Kurve zeigt der Ausschnitt? nur bei engem Ausschnitt
+  const kurven = [k, { nr: 4, start: 300, scheitel: 350, ende: 420 }];
+  assert.equal(kurveImBereich(kurven, 90, 230, n)?.nr, 3);
+  assert.equal(kurveImBereich(kurven, 290, 430, n)?.nr, 4);
+  assert.equal(kurveImBereich(kurven, 0, n, n), null);
 });

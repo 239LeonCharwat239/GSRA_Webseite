@@ -2,8 +2,9 @@
 // Laptop oder Handy wieder abholen – dort laufen Vergleich, Diagramme und 3D wie gewohnt aus dem Rundenarchiv.
 // Neue Runden lädt die App (angemeldet, Schalter an) nach dem Speichern von selbst hoch – eine nach der anderen.
 // Alle Texte nur über textContent; Löschen mit zweitem Klick.
-import { alleRunden, einfuegen, type ArchivRunde } from "./rundenarchiv.ts";
-import { kontoRundeHochladen, kontoRundeHolen, kontoRundeLoeschen, kontoRunden, rundenSchluessel, type KontoRunde } from "./konto-runden.ts";
+import { alleRunden, einfuegen, streckeLoeschen, type ArchivRunde } from "./rundenarchiv.ts";
+import { hochladeReihenfolge, istDemoRunde, kontoRundeHochladen, kontoRundeHolen, kontoRundeLoeschen, kontoRunden, rundenSchluessel, sperrFehler, type KontoRunde } from "./konto-runden.ts";
+import { anmeldeText } from "./konto-ansicht.ts";
 import { webAnsicht } from "./web-ansicht.ts";
 
 const AUTO = "gsra_konto_runden_auto";
@@ -51,6 +52,8 @@ export interface KontoRundenSteuerung {
   nachAblegen: (a: ArchivRunde) => void;
   /** fehlende Runden ohne Dialog holen (Web-Ansicht beim Start); Ergebnis = Anzahl neu geholter Runden */
   holenStill: () => Promise<number>;
+  /** in Kürze alle noch fehlenden Runden dieses Geräts hochladen (App-Start, Anmeldung, nach einer Telemetrie-Datei) */
+  abgleichBald: () => void;
 }
 
 export function kontoRundenEinrichten(o: {
@@ -69,7 +72,6 @@ export function kontoRundenEinrichten(o: {
   auto.addEventListener("change", () => schreiben(AUTO, auto.checked ? "1" : "0"));
 
   let beschaeftigt = false;
-  let warteschlange: Promise<void> = Promise.resolve();
 
   const knoepfe = () => {
     const an = o.angemeldet();
@@ -81,7 +83,7 @@ export function kontoRundenEinrichten(o: {
   async function listeZeigen() {
     knoepfe();
     if (!o.angemeldet()) {
-      liste.replaceChildren(neu("p", "hinweis", "Melde dich an, um Runden in deinem Konto zu speichern und auf anderen Geräten anzusehen."));
+      liste.replaceChildren(neu("p", "hinweis", anmeldeText("Melde dich an, um Runden in deinem Konto zu speichern und auf anderen Geräten anzusehen.")));
       return;
     }
     liste.replaceChildren(neu("p", "hinweis", "Lade …"));
@@ -136,28 +138,91 @@ export function kontoRundenEinrichten(o: {
     }
   }
 
+  /**
+   * Abgleich (Wunsch 06.12.: „sobald ich neue Runden fahre, müssen sie im Konto sein – fundamental“): alle Runden dieses
+   * Geräts, die noch nicht oben sind, ohne Demo-Runden, jede Strecke früh (hochladeReihenfolge). Eine einzelne kaputte
+   * Runde hält nichts auf; bei Limit, Anmeldung oder Sperre geht es später von selbst weiter.
+   */
+  async function abgleichen(fortschritt: (t: string) => void): Promise<{ neu: number; fehler: number; offen: number; gestoppt: string | null; letzter: string }> {
+    const runden = hochladeReihenfolge((await alleRunden()).filter((r) => !istDemoRunde(r)));
+    const schon = hochgeladen();
+    const offen = runden.filter((r) => !schon.has(rundenSchluessel(r)));
+    let neuZahl = 0, fehler = 0, gestoppt: string | null = null, letzter = "";
+    for (let i = 0; i < offen.length; i++) {
+      fortschritt(`Lade hoch … ${i + 1} von ${offen.length}`);
+      try {
+        if ((await kontoRundeHochladen(offen[i])) === "neu") neuZahl++;
+        merken(rundenSchluessel(offen[i]));
+      } catch (e) {
+        const m = e instanceof Error ? e.message : "Hochladen hat nicht geklappt.";
+        if (sperrFehler(m)) {
+          gestoppt = m;
+          break;
+        }
+        fehler++;
+        letzter = m;
+      }
+    }
+    return { neu: neuZahl, fehler, offen: offen.length, gestoppt, letzter };
+  }
+  const abgleichText = (e: Awaited<ReturnType<typeof abgleichen>>) =>
+    !e.offen ? "Alle Runden von hier sind im Konto."
+      : `${e.neu} ${e.neu === 1 ? "Runde" : "Runden"} neu im Konto${e.fehler ? ` · ${e.fehler} nicht geklappt (${e.letzter})` : ""}${e.gestoppt ? ` · angehalten: ${e.gestoppt} Es geht später von selbst weiter.` : ""}`;
+
+  /** Demo-Runden, die früher mit hochgeladen wurden, wieder aus dem Konto nehmen (nur die ausgedachte Demo-Strecke) */
+  async function demoAufraeumen(): Promise<number> {
+    const demo = (await kontoRunden()).filter((r) => istDemoRunde(r));
+    let weg = 0;
+    for (const r of demo) {
+      try {
+        await kontoRundeLoeschen(r);
+        weg++;
+      } catch { /* beim nächsten Mal */ }
+    }
+    return weg;
+  }
+
+  // Automatisch: beim Start, nach jeder Runde, nach einer Telemetrie-Datei; nach einem Limit in 20 Minuten erneut
+  let autoTimer: number | null = null;
+  let autoLaeuft = false;
+  let demoGeprueft = false;
+  function autoPlanen(verzoegerungMs = 3000) {
+    if (webAnsicht || autoTimer != null) return;
+    autoTimer = window.setTimeout(async () => {
+      autoTimer = null;
+      if (autoLaeuft || beschaeftigt || !o.angemeldet() || lesen(AUTO) === "0") return;
+      autoLaeuft = true;
+      try {
+        if (!demoGeprueft) {
+          demoGeprueft = true;
+          const weg = await demoAufraeumen().catch(() => 0);
+          if (weg) o.hinweis(`${weg} Demo-${weg === 1 ? "Runde" : "Runden"} aus deinem Konto entfernt – dort gehören nur echte Runden hin.`, "ok");
+        }
+        const e = await abgleichen(() => {});
+        if (e.gestoppt) {
+          if (/zu viele/i.test(e.gestoppt)) autoPlanen(20 * 60_000);
+          else o.hinweis(`Runden im Konto: ${e.gestoppt}`, "fehler");
+        }
+        if (dialog.open) {
+          stand.textContent = abgleichText(e);
+          void listeZeigen();
+        }
+      } catch { /* offline: beim nächsten Anlass */ } finally {
+        autoLaeuft = false;
+      }
+    }, verzoegerungMs);
+  }
+
   // alle Runden dieses Geräts hochladen (was schon oben ist, überspringt die Datenbank von selbst)
   hoch.addEventListener("click", async () => {
-    if (beschaeftigt) return;
+    if (beschaeftigt || autoLaeuft) return;
     beschaeftigt = true;
     knoepfe();
-    let neuZahl = 0, fehler = 0;
     try {
-      const runden = (await alleRunden()).filter((r) => r.sitzung !== "Demo" && r.strecke !== "Demo-Strecke");
-      const schon = hochgeladen();
-      const offen = runden.filter((r) => !schon.has(rundenSchluessel(r)));
-      for (let i = 0; i < offen.length; i++) {
-        stand.textContent = `Lade hoch … ${i + 1} von ${offen.length}`;
-        try {
-          if ((await kontoRundeHochladen(offen[i])) === "neu") neuZahl++;
-          merken(rundenSchluessel(offen[i]));
-        } catch (e) {
-          fehler++;
-          stand.textContent = e instanceof Error ? e.message : "Hochladen hat nicht geklappt.";
-          if (fehler >= 3) break;
-        }
-      }
-      stand.textContent = `${neuZahl} ${neuZahl === 1 ? "Runde" : "Runden"} neu im Konto${fehler ? ` · ${fehler} nicht geklappt` : ""}.`;
+      await demoAufraeumen().catch(() => 0);
+      stand.textContent = abgleichText(await abgleichen((t) => { stand.textContent = t; }));
+    } catch (e) {
+      stand.textContent = e instanceof Error ? e.message : "Hochladen hat nicht geklappt.";
     } finally {
       beschaeftigt = false;
       void listeZeigen();
@@ -165,22 +230,23 @@ export function kontoRundenEinrichten(o: {
   });
 
   /** fehlende Runden aus dem Konto auf dieses Gerät holen (fortschritt: Zwischenstand anzeigen) */
-  async function fehlendeHolen(fortschritt: (t: string) => void): Promise<{ geholt: number; fehler: number; offen: number }> {
-    let geholt = 0, fehler = 0;
+  async function fehlendeHolen(fortschritt: (t: string) => void): Promise<{ geholt: number; fehler: number; offen: number; letzter: string }> {
+    let geholt = 0, fehler = 0, letzter = "";
     const [konto, hier] = await Promise.all([kontoRunden(), alleRunden().catch(() => [] as ArchivRunde[])]);
     const lokal = new Set(hier.map((r) => rundenSchluessel(r)));
-    const offen = konto.filter((r) => !lokal.has(rundenSchluessel(r)));
+    const offen = konto.filter((r) => !istDemoRunde(r) && !lokal.has(rundenSchluessel(r)));
     for (let i = 0; i < offen.length; i++) {
       fortschritt(`Hole … ${i + 1} von ${offen.length}`);
       try {
         if (await einfuegen(await kontoRundeHolen(offen[i]))) geholt++;
         merken(rundenSchluessel(offen[i]));
-      } catch {
+      } catch (e) {
         fehler++;
+        letzter = `${offen[i].strecke}: ${e instanceof Error ? e.message : "nicht lesbar"}`;
       }
     }
     if (geholt) o.geholt();
-    return { geholt, fehler, offen: offen.length };
+    return { geholt, fehler, offen: offen.length, letzter };
   }
 
   holen.addEventListener("click", async () => {
@@ -188,9 +254,9 @@ export function kontoRundenEinrichten(o: {
     beschaeftigt = true;
     knoepfe();
     try {
-      const { geholt, fehler, offen } = await fehlendeHolen((t) => { stand.textContent = t; });
+      const { geholt, fehler, offen, letzter } = await fehlendeHolen((t) => { stand.textContent = t; });
       stand.textContent = offen
-        ? `${geholt} ${geholt === 1 ? "Runde" : "Runden"} auf dieses Gerät geholt${fehler ? ` · ${fehler} nicht lesbar` : ""}. Je Auto bleiben die 5 schnellsten und die 20 letzten.`
+        ? `${geholt} ${geholt === 1 ? "Runde" : "Runden"} auf dieses Gerät geholt${fehler ? ` · ${fehler} nicht lesbar (${letzter})` : ""}. Je Auto bleiben die 5 schnellsten und die 20 letzten.`
         : "Alle Runden aus dem Konto sind schon auf diesem Gerät.";
     } catch (e) {
       stand.textContent = e instanceof Error ? e.message : "Holen hat nicht geklappt.";
@@ -220,8 +286,14 @@ export function kontoRundenEinrichten(o: {
       if (!o.angemeldet() || beschaeftigt) return 0;
       beschaeftigt = true;
       try {
-        const { geholt } = await fehlendeHolen(() => {});
+        // Demo-Runden, die früher aus dem Konto kamen, aus dem Speicher dieses Browsers nehmen
+        const lokalDemo = new Set((await alleRunden().catch(() => [] as ArchivRunde[])).filter((r) => istDemoRunde(r)).map((r) => r.strecke));
+        for (const s of lokalDemo) await streckeLoeschen(s).catch(() => undefined);
+        await demoAufraeumen().catch(() => 0);
+        const { geholt, fehler, letzter } = await fehlendeHolen(() => {});
+        if (geholt || lokalDemo.size) o.geholt();
         if (geholt) o.hinweis(`${geholt} ${geholt === 1 ? "Runde" : "Runden"} aus deinem Konto geladen.`, "ok");
+        if (fehler) o.hinweis(`${fehler} ${fehler === 1 ? "Runde ließ" : "Runden ließen"} sich nicht laden – ${letzter}`, "fehler");
         return geholt;
       } catch {
         return 0;
@@ -230,17 +302,9 @@ export function kontoRundenEinrichten(o: {
       }
     },
     nachAblegen: (a) => {
-      if (!o.angemeldet() || lesen(AUTO) === "0") return;
-      const schluessel = rundenSchluessel(a);
-      if (hochgeladen().has(schluessel)) return;
-      warteschlange = warteschlange.then(async () => {
-        try {
-          await kontoRundeHochladen(a);
-          merken(schluessel);
-        } catch {
-          /* still: beim nächsten „Alle hochladen“ kommt sie mit */
-        }
-      });
+      if (istDemoRunde(a)) return;
+      autoPlanen(1500);
     },
+    abgleichBald: () => autoPlanen(3000),
   };
 }

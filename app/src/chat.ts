@@ -13,6 +13,8 @@ export type ChatUmgebung = {
   /** Messwerte für die KI – mit Frage nur die passenden (lage-auswahl.ts) */
   lage: (frage?: string) => Record<string, unknown>;
   angemeldet: () => boolean;
+  /** angemeldet, aber gerade ohne Verbindung – dann nicht „melde dich an“ sagen (Fund 06.12.) */
+  offline?: () => boolean;
   art: () => string;
   name: () => string;
   /** Antwort ohne KI auf einfache Fakten – null, wenn die Frage dafür nicht passt */
@@ -125,7 +127,7 @@ export class Chat {
     if (willSparen(frage)) sparHinweis = this.u.sparenStarten();
 
     const code = this.u.sprache(frage);
-    const ohneKi = () => this.u.lokal(frage) ?? sparHinweis ?? ansage(code, this.u.angemeldet() ? "keineKi" : "anmelden");
+    const ohneKi = () => this.u.lokal(frage) ?? sparHinweis ?? ansage(code, this.u.angemeldet() || this.u.offline?.() ? "keineKi" : "anmelden");
     if (!this.u.angemeldet() || !kiVerfuegbar()) {
       this.sagen(ohneKi(), "", false, true);
       return;

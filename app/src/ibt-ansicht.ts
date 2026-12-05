@@ -191,6 +191,36 @@ export function ibtDialogEinrichten(o: { istApp: boolean; fertig: (e: ImportErge
     auto.addEventListener("change", () => autoSetzen(auto.checked));
   }
   document.getElementById("ibtZu")?.addEventListener("click", () => dialog.close());
+  // Wunsch 06.12.: beim ersten Start kommen nur die neuesten Dateien von selbst – „Alle übernehmen“ holt auch die älteren
+  const alleKnopf = document.getElementById("ibtAlle") as HTMLButtonElement | null;
+  if (alleKnopf) {
+    alleKnopf.hidden = !o.istApp;
+    alleKnopf.addEventListener("click", async () => {
+      if (laeuft) return;
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const gesehen = gesehenLaden() ?? new Set<string>();
+        const offen = (await invoke<TelemetrieDatei[]>("ibt_liste")).filter((d) => !gesehen.has(dateiSchluessel(d)));
+        if (!offen.length) {
+          melden("Alle Dateien aus der Liste sind schon übernommen.");
+          return;
+        }
+        let ok = 0, runden = 0;
+        for (let i = 0; i < offen.length; i++) {
+          const d = offen[i];
+          const e = await uebernehmen(() => invoke<ArrayBuffer>("ibt_datei", { name: d.name }), `${i + 1}/${offen.length} ${d.name}`, { still: true });
+          if (e) {
+            ok++;
+            runden += e.neu;
+            gesehenMerken([dateiSchluessel(d)]);
+          }
+        }
+        melden(`${ok} von ${offen.length} Dateien übernommen – ${runden} ${runden === 1 ? "Runde" : "Runden"} neu im Archiv.`);
+      } catch (err) {
+        melden(err instanceof Error ? err.message : String(err), true);
+      }
+    });
+  }
 
   return {
     oeffnen() {

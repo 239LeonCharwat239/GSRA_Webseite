@@ -208,7 +208,7 @@ class Bauer {
   }
 }
 
-function gt(): Modell {
+function gt(vorn = true): Modell {
   const b = new Bauer();
   // Karosserie: eingezogene Taille zwischen den Radhäusern („Coke bottle“), breite Radhäuser
   b.koerper([
@@ -235,7 +235,7 @@ function gt(): Modell {
     b.koerper([{ y: 0.6, w: 0.075, z0: 0.94, z1: 1.03, r: 0.5 }, { y: 0.78, w: 0.075, z0: 0.94, z1: 1.03, r: 0.5 }], LACK, true, s * 1.0, 12, 1);
     b.quader(s * 0.62 - 0.18, s * 0.62 + 0.18, 2.2, 2.3, 0.42, 0.5, SCHEINWERFER, 5);
     b.quader(s * 0.68 - 0.19, s * 0.68 + 0.19, -2.37, -2.3, 0.66, 0.73, RUECKLICHT, 5);
-    b.rad(s * 0.87, 1.45, 0.34, 0.31);
+    if (vorn) b.rad(s * VORDERRAD.gt.x, VORDERRAD.gt.y, VORDERRAD.gt.r, VORDERRAD.gt.breite);
     b.rad(s * 0.87, -1.35, 0.355, 0.33);
   }
   return b.fertig();
@@ -251,7 +251,7 @@ function halo(b: Bauer) {
   b.rohr([0, 0.5, 0.95], [0, 0.62, 0.64], 0.03, KOHLE, 0);
 }
 
-function formel(cockpit = false): Modell {
+function formel(cockpit = false, vorn = true): Modell {
   const b = new Bauer();
   b.koerper([
     { y: -2.3, w: 0.14, z0: 0.14, z1: 0.4, r: 0.5 }, { y: -1.4, w: 0.3, z0: 0.08, z1: 0.58, r: 0.45 },
@@ -274,7 +274,7 @@ function formel(cockpit = false): Modell {
     // Flügel-Endplatten
     b.quader(s * 1.0 - 0.012, s * 1.0 + 0.012, 2.4, 2.9, 0.08, 0.32, LACK, true);
     b.quader(s * 0.56 - 0.012, s * 0.56 + 0.012, -2.68, -2.25, 0.45, 1.0, LACK, true);
-    b.rad(s * 0.8, 1.75, 0.34, 0.36);
+    if (vorn) b.rad(s * VORDERRAD.formel.x, VORDERRAD.formel.y, VORDERRAD.formel.r, VORDERRAD.formel.breite);
     b.rad(s * 0.78, -1.85, 0.36, 0.42);
     // Querlenker vorn und hinten
     b.rohr([s * 0.2, 1.62, 0.3], [s * 0.66, 1.75, 0.33], 0.018, KOHLE, 0, 6);
@@ -286,6 +286,8 @@ function formel(cockpit = false): Modell {
   b.quader(-0.98, 0.98, 2.5, 2.72, 0.17, 0.2, LACK, true);
   b.koerper([{ y: -2.66, w: 0.56, z0: 0.93, z1: 0.95, r: 0.3 }, { y: -2.5, w: 0.56, z0: 0.92, z1: 0.99, r: 0.4 }, { y: -2.3, w: 0.56, z0: 0.94, z1: 0.96, r: 0.3 }], KOHLE, 0, 0, 12, 2);
   b.quader(-0.56, 0.56, -2.6, -2.36, 0.8, 0.84, KOHLE);
+  // Regenlicht hinten an der Crashstruktur (leuchtet beim Bremsen, szene3d.ts)
+  b.quader(-0.07, 0.07, -2.37, -2.31, 0.24, 0.32, RUECKLICHT, 5);
   halo(b);
   // Helm nur von außen (im Cockpit sitzt dort die Kamera)
   if (!cockpit) b.koerper([{ y: -0.14, w: 0.12, z0: 0.68, z1: 0.92, r: 0.6 }, { y: 0.0, w: 0.13, z0: 0.67, z1: 0.94, r: 0.6 }, { y: 0.15, w: 0.12, z0: 0.68, z1: 0.9, r: 0.6 }], [0.92, 0.92, 0.95], 1, 0, 16, 2);
@@ -297,7 +299,7 @@ function formel(cockpit = false): Modell {
   return b.fertig();
 }
 
-function prototyp(): Modell {
+function prototyp(vorn = true): Modell {
   const b = new Bauer();
   b.koerper([
     { y: -2.5, w: 0.95, z0: 0.12, z1: 0.72, r: 0.3 }, { y: -1.5, w: 1.0, z0: 0.08, z1: 0.82, r: 0.3 },
@@ -322,7 +324,7 @@ function prototyp(): Modell {
     b.quader(s * 0.96 - 0.012, s * 0.96 + 0.012, -2.65, -2.25, 0.7, 1.08, LACK, true);
     b.quader(s * 0.72 - 0.16, s * 0.72 + 0.16, 2.22, 2.32, 0.5, 0.56, SCHEINWERFER, 5);
     b.koerper([{ y: 0.5, w: 0.06, z0: 0.74, z1: 0.82, r: 0.5 }, { y: 0.64, w: 0.06, z0: 0.74, z1: 0.82, r: 0.5 }], LACK, true, s * 0.95, 12, 1);
-    b.rad(s * 0.84, 1.55, 0.35, 0.32);
+    if (vorn) b.rad(s * VORDERRAD.prototyp.x, VORDERRAD.prototyp.y, VORDERRAD.prototyp.r, VORDERRAD.prototyp.breite);
     b.rad(s * 0.84, -1.6, 0.36, 0.34);
   }
   return b.fertig();
@@ -451,6 +453,30 @@ const gemerkt = (schluessel: string, bauen: () => Modell) => {
 export function modellFuer(typ: AutoTyp): Modell {
   return gemerkt(typ, () => (typ === "formel" ? formel() : typ === "prototyp" ? prototyp() : gt()));
 }
+
+/** Wagen ohne Vorderräder (Wunsch 06.12.: die lenken in der Szene mit dem echten Lenkwinkel der Runde ein) */
+export function koerperFuer(typ: AutoTyp): Modell {
+  return gemerkt(`koerper-${typ}`, () => (typ === "formel" ? formel(false, false) : typ === "prototyp" ? prototyp(false) : gt(false)));
+}
+/** Ein Vorderrad (seite −1 links, 1 rechts), gebaut an seiner Stelle quer (x), längs bei y = 0 – die Szene schiebt und dreht es */
+export function vorderradFuer(typ: AutoTyp, seite: 1 | -1): Modell {
+  const v = VORDERRAD[typ];
+  return gemerkt(`vorn-${typ}-${seite}`, () => {
+    const b = new Bauer();
+    b.rad(seite * v.x, 0, v.r, v.breite);
+    return b.fertig();
+  });
+}
+/** Vorderräder: Mitte quer (x) und längs (y), Halbmesser, Breite */
+export const VORDERRAD: Record<AutoTyp, { x: number; y: number; r: number; breite: number }> = {
+  gt: { x: 0.87, y: 1.45, r: 0.34, breite: 0.31 }, formel: { x: 0.8, y: 1.75, r: 0.34, breite: 0.36 }, prototyp: { x: 0.84, y: 1.55, r: 0.35, breite: 0.32 },
+};
+/** Lenkübersetzung (Lenkrad-Winkel : Rad-Winkel) – üblich für die Fahrzeugart */
+export const LENK_UEBERSETZUNG: Record<AutoTyp, number> = { gt: 13, formel: 11, prototyp: 12 };
+/** Mitte der Rücklichter (für den Lichtschein beim Bremsen) */
+export const RUECKLICHTER: Record<AutoTyp, Array<[number, number, number]>> = {
+  gt: [[-0.68, -2.37, 0.7], [0.68, -2.37, 0.7]], formel: [[0, -2.37, 0.28]], prototyp: [[-0.6, -2.53, 0.62], [0, -2.53, 0.62], [0.6, -2.53, 0.62]],
+};
 
 /** Innenraum für die Cockpit-Kamera (Formel: das offene Auto ohne Helm, sonst ein eigener Innenraum) */
 export function innenraumFuer(typ: AutoTyp): Modell {

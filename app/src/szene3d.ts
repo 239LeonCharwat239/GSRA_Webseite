@@ -16,7 +16,8 @@
 // Canvas-Ansicht (ansicht3d.ts).
 import { RASTER } from "./analyse.ts";
 import { bandBauen, seiteFuer } from "./ansicht3d.ts";
-import { COCKPIT, HALBE_LAENGE, LENKRAD, innenraumFuer, lenkradFuer, modellFuer, type AutoTyp } from "./automodelle.ts";
+import { blickAnwenden, blickVeraendert, massstabFuer, type Blick } from "./blick-steuerung.ts";
+import { COCKPIT, HALBE_LAENGE, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, VORDERRAD, innenraumFuer, koerperFuer, lenkradFuer, vorderradFuer, type AutoTyp } from "./automodelle.ts";
 import type { Streckenprofil } from "./profil.ts";
 import type { Flaeche } from "./runden.ts";
 import type { Karte } from "./strecke.ts";
@@ -171,13 +172,21 @@ class Gitter {
     this.dreieck(a, b, c, f, m);
     this.dreieck(a, c, d, f, m);
   }
+  /** Viereck mit eigenem Farbwert je Ecke (Asphalt: Lage auf der Fahrbahn statt Farbe) */
+  viereckF(a: number[], fa: number[], b: number[], fb: number[], c: number[], fc: number[], d: number[], fd: number[], m = 0) {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    for (const [p, f] of [[a, fa], [b, fb], [c, fc], [a, fa], [c, fc], [d, fd]] as const) this.w.push(p[0], p[1], p[2], nx, ny, nz, f[0], f[1], f[2], m);
+  }
   daten() {
     return new Float32Array(this.w);
   }
 }
 
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
-const ASPHALT = [0.27, 0.28, 0.31], LINIE = [0.9, 0.9, 0.9];
+const LINIE = [0.9, 0.9, 0.9];
 const GRAS = [0.27, 0.44, 0.22], GRAS2 = [0.25, 0.41, 0.2], LAND = [0.22, 0.36, 0.18];
 const ROT = [0.82, 0.1, 0.1], WEISS = [0.94, 0.94, 0.94], SAND = [0.72, 0.6, 0.42];
 const BODEN = [0.24, 0.34, 0.2];
@@ -208,8 +217,12 @@ function streckenGeometrie(s: Strecke3d): { boden: Float32Array; auflage: Float3
     zMin = Math.min(zMin, s.z[i]);
     x0 = Math.min(x0, s.x[i]); x1 = Math.max(x1, s.x[i]); y0 = Math.min(y0, s.y[i]); y1 = Math.max(y1, s.y[i]);
     const takt = Math.floor(s.s[i] / 12) % 2 === 0;
-    // Asphalt; Körnung und Flecken macht der Shader
-    streifen(boden, i, (h) => -h, (h) => h, k(0), k(0), ASPHALT, M.asphalt);
+    // Asphalt; Körnung, Ränder und Flicken macht der Shader – die Farbe trägt dafür quer/längs (siehe FS)
+    {
+      const j = wrap(i + 1, s.n), ha = s.halb[i], hb = s.halb[j];
+      const sa = s.s[i] / 1000, sb = (i + 1 < s.n ? s.s[i + 1] : s.s[i] + s.laenge / s.n) / 1000;
+      boden.viereckF(P(i, -ha, 0), [0, sa, 0], P(i, ha, 0), [1, sa, 0], P(i + 1, hb, 0), [1, sb, 0], P(i + 1, -hb, 0), [0, sb, 0], M.asphalt);
+    }
     for (const seite of [1, -1]) {
       streifen(boden, i, (h) => seite * h, (h) => seite * (h + RAND_GRAS), k(0), (h) => gelaende(h + RAND_GRAS, h), takt ? GRAS : GRAS2, M.gras);
       streifen(boden, i, (h) => seite * (h + RAND_GRAS), (h) => seite * (h + RAND_LAND), (h) => gelaende(h + RAND_GRAS, h), (h) => gelaende(h + RAND_LAND, h), LAND, M.gras);
@@ -347,6 +360,17 @@ const verschieben = (x: number, y: number, z: number): M4 => new Float32Array([1
 const drehX = (t: number): M4 => new Float32Array([1, 0, 0, 0, 0, Math.cos(t), Math.sin(t), 0, 0, -Math.sin(t), Math.cos(t), 0, 0, 0, 0, 1]);
 /** um die y-Achse (Lenksäule): positiv = im Uhrzeigersinn aus Fahrersicht */
 const drehY = (t: number): M4 => new Float32Array([Math.cos(t), 0, -Math.sin(t), 0, 0, 1, 0, 0, Math.sin(t), 0, Math.cos(t), 0, 0, 0, 0, 1]);
+/** um die z-Achse (hoch): positiv = nach links (gegen den Uhrzeigersinn von oben) */
+const drehZ = (t: number): M4 => new Float32Array([Math.cos(t), Math.sin(t), 0, 0, -Math.sin(t), Math.cos(t), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+/** Rad-Einschlag aus dem Lenkrad-Winkel (Bogenmaß, + = links) über die übliche Lenkübersetzung, höchstens ±0,55 */
+const radEinschlag = (a: Auto3d) => Math.max(-0.55, Math.min(0.55, (Number.isFinite(a.lenkung) ? a.lenkung! : 0) / LENK_UEBERSETZUNG[a.typ]));
+/** Bremslicht 0…1 aus dem Bremspedal an der Stelle des Autos (an ab ~3 %, voll ab ~15 % – wie ein echtes Bremslicht) */
+function bremsLicht(a: Auto3d): number {
+  const b = a.pedale?.b;
+  if (!b || !b.length || !Number.isFinite(a.stelle)) return 0;
+  const w = b[Math.max(0, Math.min(b.length - 1, Math.round(a.stelle)))];
+  return Number.isFinite(w) ? Math.max(0, Math.min(1, (w - 0.03) / 0.12)) : 0;
+}
 const punktIn = (m: M4, p: V3): V3 => [
   m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
 ];
@@ -399,6 +423,8 @@ export type Bild3d = {
   karte?: boolean;
   /** Zoom (Wunsch 04.12., nicht im Cockpit): 1 = Standard, größer = näher dran */
   zoom?: number;
+  /** frei gedreht/verschoben (Wunsch 06.12., nicht im Cockpit) */
+  blick?: Blick;
 };
 /** Klickbare Stellen im letzten Bild (CSS-Pixel): Kurvennummern und die Minikarte */
 type Treffer = { marken: Array<{ x: number; y: number; w: number; h: number; i: number }>; karte: { x: number; y: number; groesse: number } | null };
@@ -424,7 +450,7 @@ void main() {
 const FS = `#version 300 es
 precision highp float;
 in vec3 vNor; in vec3 vCol; in vec3 vWelt; in float vHoehe; flat in float vMat;
-uniform vec3 uLicht; uniform vec3 uAuge; uniform vec3 uNebel; uniform vec3 uOben; uniform float uDichte; uniform float uAlpha; uniform float uHell; uniform float uAo;
+uniform vec3 uLicht; uniform vec3 uAuge; uniform vec3 uNebel; uniform vec3 uOben; uniform float uDichte; uniform float uAlpha; uniform float uHell; uniform float uAo; uniform float uBremse;
 out vec4 farbe;
 const vec3 GRUND = vec3(0.2, 0.25, 0.16);
 const vec3 SONNENLICHT = vec3(1.0, 0.96, 0.88);
@@ -452,10 +478,26 @@ void main() {
   vec3 c = vCol;
   float abstand = length(vWelt - uAuge);
   if (m == 2) {
-    // Asphalt: feine Körnung (nah), Flecken und Ausbesserungen (weit)
+    // Asphalt (Wunsch 06.12.: „aufs nächste Level“): die Farbe trägt hier die Lage auf der Fahrbahn – r = quer (0 links,
+    // 1 rechts), g = Meter längs / 1000. Feine Körnung nah, längs gezogene Struktur (Walzrichtung), Flecken weit,
+    // staubigere Ränder, wo kaum jemand fährt, und hier und da ein quer liegender Flicken im Belag.
+    float q = clamp(vCol.r, 0.0, 1.0), sl = vCol.g * 1000.0;
+    c = vec3(0.265, 0.275, 0.3);
+    float nah = 1.0 - clamp(abstand / 90.0, 0.0, 1.0);
     float fein = mix(rauschen(vWelt.xy * 9.0), 0.5, clamp(abstand / 60.0, 0.0, 1.0));
     float grob = rauschen(vWelt.xy * 0.35) * 0.6 + rauschen(vWelt.xy * 0.045) * 0.4;
-    c *= 0.86 + 0.16 * fein + 0.16 * (grob - 0.5);
+    float laengs = rauschen(vec2(sl * 0.6, q * 70.0)) * 0.6 + rauschen(vec2(sl * 0.12, q * 18.0)) * 0.4;
+    c *= 0.86 + 0.15 * fein + 0.16 * (grob - 0.5) + 0.08 * (laengs - 0.5) * nah;
+    float rand = min(q, 1.0 - q);
+    c = mix(c, c * 1.16 + vec3(0.018, 0.014, 0.004), smoothstep(0.1, 0.0, rand) * 0.85);
+    float feld = floor(sl / 64.0);
+    if (hash(vec2(feld, 7.0)) > 0.6) {
+      float s0 = fract(sl / 64.0), breit = 0.18 + 0.3 * hash(vec2(feld, 3.0)), von = hash(vec2(feld, 11.0)) * (1.0 - breit);
+      float lang = 0.06 + 0.16 * hash(vec2(feld, 5.0));
+      float drin = smoothstep(von, von + 0.004, q) * (1.0 - smoothstep(von + breit, von + breit + 0.004, q))
+        * smoothstep(0.3, 0.302, s0) * (1.0 - smoothstep(0.3 + lang, 0.302 + lang, s0));
+      c *= 1.0 - (0.07 + 0.06 * hash(vec2(feld, 9.0))) * drin;
+    }
   } else if (m == 3) {
     float k = rauschen(vWelt.xy * 0.7) * 0.5 + rauschen(vWelt.xy * 0.08) * 0.5;
     c *= 0.84 + 0.3 * k;
@@ -485,7 +527,8 @@ void main() {
     float fres = pow(1.0 - max(dot(n, v), 0.0), 5.0);
     col += umgebung(reflect(-v, n)) * fres * 0.16 + SONNENLICHT * pow(max(dot(n, normalize(uLicht + v)), 0.0), 12.0) * 0.035;
   }
-  if (m == 5) col = c * 1.3;
+  // Leuchten; rote Rücklichter leuchten beim Bremsen hell auf (Bremspedal der Runde, Wunsch 06.12.)
+  if (m == 5) col = (c.r > 0.6 && c.g < 0.3) ? mix(c * 0.72, vec3(1.9, 0.12, 0.08), uBremse) : c * 1.3;
   if (m == 8) col = c * (0.7 + 0.4 * diff);
   col *= uHell;
   float e = abstand * uDichte;
@@ -585,7 +628,7 @@ export class Szene3d {
       return p;
     };
     this.prog = programm(VS, FS, ["aPos", "aNor", "aCol"]);
-    for (const n of ["uVP", "uM", "uFarbe", "uLicht", "uAuge", "uNebel", "uOben", "uDichte", "uAlpha", "uHell", "uAo"]) this.u[n] = gl.getUniformLocation(this.prog, n);
+    for (const n of ["uVP", "uM", "uFarbe", "uLicht", "uAuge", "uNebel", "uOben", "uDichte", "uAlpha", "uHell", "uAo", "uBremse"]) this.u[n] = gl.getUniformLocation(this.prog, n);
     this.progHimmel = programm(VS_HIMMEL, FS_HIMMEL, []);
     for (const n of ["uKehr", "uNebel", "uOben", "uSonne"]) this.uh[n] = gl.getUniformLocation(this.progHimmel, n);
     this.leer = gl.createVertexArray()!;
@@ -734,7 +777,18 @@ export class Szene3d {
     gl.uniformMatrix4fv(this.u.uVP, false, vp);
     gl.uniform3f(this.u.uAuge, auge[0], auge[1], auge[2]);
     gl.uniform1f(this.u.uDichte, dichte);
+    gl.uniform1f(this.u.uBremse, 0);
     const eins = autoMatrix(0, 0, 0, 0, 0);
+    // Wagen in Teilen (Wunsch 06.12.): Körper und zwei Vorderräder, die mit dem Lenkwinkel der Runde einlenken
+    const teile = (a: Auto3d, m: M4): Array<{ p: Puffer; m: M4 }> => {
+      const v = VORDERRAD[a.typ], w = radEinschlag(a);
+      const liste = [{ p: this.modell(`koerper-${a.typ}`, () => koerperFuer(a.typ).daten), m }];
+      for (const seite of [-1, 1] as const) {
+        const um = mal(verschieben(seite * v.x, v.y, 0), mal(drehZ(w), verschieben(-seite * v.x, 0, 0)));
+        liste.push({ p: this.modell(`vorn-${a.typ}-${seite}`, () => vorderradFuer(a.typ, seite).daten), m: mal(m, um) });
+      }
+      return liste;
+    };
     // ao: 1 = Auto (unten dunkler, Höhe aus den Modellmaßen), 0 = Strecke, Linien, Lenkrad
     const flaeche = (p: Puffer, m: M4, farbe: number[] = [1, 1, 1], alpha = 1, hell = 1, ao = 0) => {
       gl.uniformMatrix4fv(this.u.uM, false, m);
@@ -786,7 +840,9 @@ export class Szene3d {
         return;
       }
       if (geist(k2)) return;
-      flaeche(this.modell(a.typ, () => modellFuer(a.typ).daten), matrizen[k2], farbeRgb(a.farbe), 1, 1, 1);
+      gl.uniform1f(this.u.uBremse, bremsLicht(a));
+      for (const t of teile(a, matrizen[k2])) flaeche(t.p, t.m, farbeRgb(a.farbe), 1, 1, 1);
+      gl.uniform1f(this.u.uBremse, 0);
     });
     // Schatten und durchscheinende Autos: erst Tiefe, dann Farbe (sonst sieht man Innenflächen)
     gl.enable(gl.BLEND);
@@ -798,14 +854,16 @@ export class Szene3d {
     });
     autos.forEach((a, k2) => {
       if (!geist(k2) || (imAuto && k2 === folgen) || nah(k2) <= 0) return;
-      const m = matrizen[k2], p = this.modell(a.typ, () => modellFuer(a.typ).daten);
+      const liste = teile(a, matrizen[k2]);
       gl.depthMask(true);
       gl.colorMask(false, false, false, false);
-      flaeche(p, m);
+      for (const t of liste) flaeche(t.p, t.m);
       gl.colorMask(true, true, true, true);
       gl.depthMask(false);
       gl.depthFunc(gl.LEQUAL);
-      flaeche(p, m, farbeRgb(a.farbe), 0.42 * nah(k2), 1.2, 1);
+      gl.uniform1f(this.u.uBremse, bremsLicht(a));
+      for (const t of liste) flaeche(t.p, t.m, farbeRgb(a.farbe), 0.42 * nah(k2), 1.2, 1);
+      gl.uniform1f(this.u.uBremse, 0);
       gl.depthFunc(gl.LESS);
     });
     gl.depthMask(true);
@@ -828,7 +886,7 @@ export class Szene3d {
    * solange es in der Kurve ist – so dreht sich das Bild mit hinein. Beide Autos fest (nicht durchscheinend).
    * Nach zeichnen() aufrufen (gleiche Strecke). von/scheitel/bis: Raster-Stellen der Kurve.
    */
-  kurveZeichnen(ziel: HTMLCanvasElement, autos: Auto3d[], o: { von: number; scheitel: number; bis: number; folgen: number; linie: Bild3d["linie"]; zoom?: number }): boolean {
+  kurveZeichnen(ziel: HTMLCanvasElement, autos: Auto3d[], o: { von: number; scheitel: number; bis: number; folgen: number; linie: Bild3d["linie"]; zoom?: number; blick?: Blick }): boolean {
     const s = this.strecke;
     if (!s || this.verloren || !autos.length) return false;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -860,8 +918,13 @@ export class Szene3d {
     // Blickziel: in der Kurve näher am Auto (man sieht, was es tut), sonst der Scheitel
     const zx = drin ? scheitel.x * 0.4 + lagen[folgen].x * 0.6 : scheitel.x, zy = drin ? scheitel.y * 0.4 + lagen[folgen].y * 0.6 : scheitel.y;
     const zz = drin ? scheitel.z * 0.4 + lagen[folgen].z * 0.6 : scheitel.z;
-    const auge: V3 = [zx - Math.sin(h) * abstand, zy - Math.cos(h) * abstand, zz + abstand * 0.62];
-    const vp = mal(perspektive((48 * Math.PI) / 180, bw / bh, 0.5, 3000), blick(auge, [zx, zy, zz], [0, 0, 1]));
+    let auge: V3 = [zx - Math.sin(h) * abstand, zy - Math.cos(h) * abstand, zz + abstand * 0.62];
+    let blickZiel: V3 = [zx, zy, zz];
+    // frei gedreht/verschoben (Wunsch 06.12.); bei der nächsten Kurve steht der Blick wieder gerade (tipps-spalte.ts)
+    if (o.blick && blickVeraendert(o.blick)) ({ auge, ziel: blickZiel } = blickAnwenden(auge, blickZiel, o.blick));
+    const fovK = (48 * Math.PI) / 180;
+    const vp = mal(perspektive(fovK, bw / bh, 0.5, 3000), blick(auge, blickZiel, [0, 0, 1]));
+    this.kurveMassstab = massstabFuer(auge, blickZiel, fovK, bh / dpr);
     this.malen(vp, auge, 0.0012, autos, lagen, matrizen, folgen, { linie: o.linie, geteilt: false, imAuto: false, alleFest: true });
     gl.bindVertexArray(null);
     const c = ziel.getContext("2d");
@@ -898,6 +961,9 @@ export class Szene3d {
 
   /** Klickbare Stellen im letzten Bild (für Klick auf Kurvennummer bzw. Minikarte) */
   treffer: Treffer = { marken: [], karte: null };
+  /** Meter je CSS-Pixel am Blickziel im letzten Bild (großes Bild / kleine Kurvenansicht) – fürs Verschieben mit der Maus */
+  massstab = 0.1;
+  kurveMassstab = 0.1;
 
   /** Kurvennummer an der Stelle (CSS-Pixel im Bild)? Rückgabe: ihre Raster-Stelle */
   markeBei(x: number, y: number): number | null {
@@ -946,8 +1012,48 @@ export class Szene3d {
     } else this.flott = 0;
   }
 
-  /** Zeichnet in die sichtbare 2D-Leinwand (Größe = ihre Anzeige-Größe × Pixeldichte) */
-  zeichnen(ziel: HTMLCanvasElement, autos: Auto3d[], o: Bild3d): boolean {
+  /** Weicher roter Schein um die Rücklichter bremsender Autos (nur von hinten sichtbar; nicht am eigenen Auto im Cockpit) */
+  private bremsSchein(c: CanvasRenderingContext2D, autos: Auto3d[], matrizen: M4[],
+    projektionen: Array<{ vp: M4; b: { x: number; y: number; w: number; h: number; folgen: number }; fov: number; auge: V3 }>, rp: number, imAuto: boolean) {
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    for (const pr of projektionen) {
+      const { vp, b } = pr;
+      c.save();
+      c.beginPath();
+      c.rect(b.x / rp, b.y / rp, b.w / rp, b.h / rp);
+      c.clip();
+      autos.forEach((a, k2) => {
+        if (imAuto && k2 === b.folgen) return;
+        const staerke = bremsLicht(a);
+        if (staerke <= 0.02) return;
+        const m = matrizen[k2];
+        // Blick von vorn: die Lichter zeigen weg
+        const mitte = punktIn(m, [0, 0, 0.6]);
+        const zumAuge = [pr.auge[0] - mitte[0], pr.auge[1] - mitte[1], pr.auge[2] - mitte[2]];
+        if (m[4] * zumAuge[0] + m[5] * zumAuge[1] + m[6] * zumAuge[2] > 0) return;
+        for (const l of RUECKLICHTER[a.typ]) {
+          const w = punktIn(m, l);
+          const cx = vp[0] * w[0] + vp[4] * w[1] + vp[8] * w[2] + vp[12], cy = vp[1] * w[0] + vp[5] * w[1] + vp[9] * w[2] + vp[13];
+          const cw = vp[3] * w[0] + vp[7] * w[1] + vp[11] * w[2] + vp[15];
+          if (cw < 0.3) continue;
+          const x = (b.x + ((cx / cw + 1) / 2) * b.w) / rp, y = (b.y + ((1 - cy / cw) / 2) * b.h) / rp;
+          // Größe: etwa 0,5 m in der Tiefe des Lichts, mindestens 3, höchstens 46 Pixel
+          const r = Math.max(3, Math.min(46, (0.5 * (b.h / rp)) / (2 * Math.tan(pr.fov / 2) * cw)));
+          const g = c.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, `rgba(255, 70, 50, ${0.75 * staerke})`);
+          g.addColorStop(0.35, `rgba(255, 30, 20, ${0.32 * staerke})`);
+          g.addColorStop(1, "rgba(255, 0, 0, 0)");
+          c.fillStyle = g;
+          c.fillRect(x - r, y - r, 2 * r, 2 * r);
+        }
+      });
+      c.restore();
+    }
+    c.restore();
+  }
+
+  /** Zeichnet in die sichtbare 2D-Leinwand (Größe = ihre Anzeige-Größe × Pixeldichte) */  zeichnen(ziel: HTMLCanvasElement, autos: Auto3d[], o: Bild3d): boolean {
     const s = this.strecke;
     if (!s || this.verloren || !autos.length) return false;
     const start = performance.now();
@@ -980,7 +1086,7 @@ export class Szene3d {
 
     const lagen = autos.map((a) => this.lage(a));
     const matrizen = lagen.map((l) => autoMatrix(l.x, l.y, l.z, l.h, l.steigung));
-    const projektionen: Array<{ vp: M4; b: (typeof bereiche)[number]; lenkrad: V3 | null }> = [];
+    const projektionen: Array<{ vp: M4; b: (typeof bereiche)[number]; lenkrad: V3 | null; fov: number; auge: V3 }> = [];
     for (const b of bereiche) {
       const gy = rh - b.y - b.h; // WebGL zählt von unten
       gl.viewport(b.x, gy, b.w, b.h);
@@ -988,13 +1094,21 @@ export class Szene3d {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       const imAuto = o.kamera === "cockpit";
       const k = this.kamera(autos[b.folgen], o.kamera, imAuto ? 1 : o.zoom ?? 1);
+      // frei gedreht/verschoben (Wunsch 06.12.): um das Blickziel, das weiter mit dem Auto mitfährt
+      if (!imAuto && o.blick && blickVeraendert(o.blick)) {
+        const n = blickAnwenden(k.auge, k.ziel, o.blick);
+        k.auge = n.auge;
+        k.ziel = n.ziel;
+        k.oben = [0, 0, 1];
+      }
       // Hochformat (Handy, geteilt übereinander): Blickwinkel so weiten, dass seitlich so viel zu sehen ist wie bei 6:5
       const seiten = b.w / b.h;
       const fov = seiten < 1.2 ? Math.min((100 * Math.PI) / 180, 2 * Math.atan((Math.tan(k.fov / 2) * 1.2) / seiten)) : k.fov;
       const vp = mal(perspektive(fov, seiten, imAuto ? 0.08 : 0.5, 4000), blick(k.auge, k.ziel, k.oben));
+      this.massstab = massstabFuer(k.auge, k.ziel, fov, b.h / rp);
 
       const lenkradBild = this.malen(vp, k.auge, k.dichte, autos, lagen, matrizen, b.folgen, { linie: o.linie, geteilt: o.geteilt, imAuto });
-      projektionen.push({ vp, b, lenkrad: lenkradBild });
+      projektionen.push({ vp, b, lenkrad: lenkradBild, fov, auge: k.auge });
     }
     gl.bindVertexArray(null);
 
@@ -1007,6 +1121,8 @@ export class Szene3d {
     c.drawImage(this.leinwand, 0, LH - rh, rw, rh, 0, 0, bw, bh);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     const W = bw / dpr, H = bh / dpr;
+    // Bremslichter mit Lichtschein (Wunsch 06.12.): man sieht beim Mitfahren, wann die Referenz bremst
+    this.bremsSchein(c, autos, matrizen, projektionen, rp, o.kamera === "cockpit");
     // leichte Abdunklung zum Rand (wirkt wie ein Kameraobjektiv)
     const rand = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.78);
     rand.addColorStop(0, "rgba(0,0,0,0)");

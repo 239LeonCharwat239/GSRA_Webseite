@@ -23,6 +23,34 @@ export type KontoRunde = {
 /** Schlüssel einer Runde über Geräte hinweg (Strecke, Datum, Rundennummer) */
 export const rundenSchluessel = (r: { strecke: string; datum: string; nr: number }) => `${r.strecke}|${new Date(r.datum).toISOString()}|${r.nr}`;
 
+/** Demo-Runden (ausgedachte Strecke „GSRA-Testring (Demo)“) gehören nie ins Konto (Fund 06.12.: sie kamen mit hoch) */
+export const istDemoRunde = (r: { strecke: string; fahrzeug?: string | null; sitzung?: string | null }) =>
+  r.sitzung === "Demo" || /\(Demo\)\s*$/.test(r.strecke) || r.strecke === "Demo-Strecke" || r.fahrzeug === "Demo-GT3";
+
+/** Fehler, bei denen weitere Versuche jetzt nichts bringen (Limit, Anmeldung, Sperre) – dann später weiter */
+export const sperrFehler = (meldung: string) => /zu viele|höchstens 300|anmelden|gesperrt|zwei-faktor|nicht erlaubt/i.test(meldung);
+
+/**
+ * Reihenfolge fürs Hochladen (Wunsch 06.12.: alle Strecken müssen ins Konto): je Strecke und Auto zuerst die schnellste
+ * gültige Runde, dann abwechselnd zwischen den Strecken – so kommt jede Strecke früh dran, auch wenn ein Limit greift.
+ * Innerhalb einer Strecke: die 5 schnellsten gültigen, dann die neuesten.
+ */
+export function hochladeReihenfolge<T extends { strecke: string; fahrzeug: string | null; datum: string; zeit: number; gueltig: boolean }>(runden: T[]): T[] {
+  const gruppen = new Map<string, T[]>();
+  for (const r of runden) {
+    const k = `${r.strecke}|${r.fahrzeug ?? ""}`;
+    gruppen.set(k, [...(gruppen.get(k) ?? []), r]);
+  }
+  const reihen = [...gruppen.values()].map((g) => {
+    const beste = g.filter((r) => r.gueltig).sort((a, b) => a.zeit - b.zeit).slice(0, 5);
+    const rest = g.filter((r) => !beste.includes(r)).sort((a, b) => b.datum.localeCompare(a.datum));
+    return [...beste, ...rest];
+  }).sort((a, b) => Math.max(...b.map((r) => Date.parse(r.datum) || 0)) - Math.max(...a.map((r) => Date.parse(r.datum) || 0)));
+  const aus: T[] = [];
+  for (let i = 0; reihen.some((r) => i < r.length); i++) for (const r of reihen) if (i < r.length) aus.push(r[i]);
+  return aus;
+}
+
 // ---------------------------------------------------------------- Datei (gepackt)
 async function strom(daten: Uint8Array, art: CompressionStream | DecompressionStream, max: number): Promise<Uint8Array> {
   const leser = new Blob([daten.slice()]).stream().pipeThrough(art).getReader();
@@ -86,7 +114,15 @@ export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float
   }
   const kopie = roh.slice(KOPF, KOPF + n * 4 + nl * 4); // eigener, ausgerichteter Speicher
   const daten = new Float32Array(kopie.buffer, 0, n);
-  if (!daten.every(Number.isFinite)) throw new Error("Die Rundendatei enthält ungültige Werte.");
+  // Fund 06.12.: Echte Runden kennen nicht überall die Fahrtrichtung (r = NaN) – das ist erlaubt. Ort, Zeit und Tempo
+  // müssen stimmen; bei Pedalen, Gang und Lenkung wird Unsinn zu 0 (vorher fiel die ganze Runde still weg).
+  for (let i = 0; i < n; i++) {
+    if (Number.isFinite(daten[i])) continue;
+    const spalte = i % 8;
+    if (spalte === 7) daten[i] = NaN;
+    else if (spalte >= 3) daten[i] = 0;
+    else throw new Error("Die Rundendatei enthält ungültige Werte.");
+  }
   const linie = nl ? new Float32Array(kopie.buffer, n * 4, nl).slice() : undefined;
   let zusatz: { flaechen?: unknown; grund?: unknown } = {};
   try {
@@ -127,8 +163,11 @@ export async function kontoRunden(): Promise<KontoRunde[]> {
 
 /** Runde ins Konto: erst die Eckdaten (liefert die Nummer), dann die Datei. „schon-da“ = lag schon im Konto */
 export async function kontoRundeHochladen(a: ArchivRunde): Promise<"neu" | "schon-da"> {
+  if (istDemoRunde(a)) throw new Error("Demo-Runden kommen nicht ins Konto.");
   const uid = await ich();
   const punkte = Math.floor(a.daten.length / 8);
+  // erst packen (kann scheitern), dann die Zeile anlegen – sonst bliebe eine Zeile ohne Datei zurück
+  const datei = await rundeKodieren(a);
   const laenge = a.laengeM != null && a.laengeM >= 200 && a.laengeM <= 40000 ? a.laengeM : null;
   const { data, error } = await sb().rpc("konto_runde_anlegen", {
     _strecke: a.strecke.slice(0, 120), _fahrzeug: a.fahrzeug?.slice(0, 120) ?? null, _laenge_m: laenge, _datum: new Date(a.datum).toISOString(),
@@ -138,7 +177,6 @@ export async function kontoRundeHochladen(a: ArchivRunde): Promise<"neu" | "scho
   const zeile = (Array.isArray(data) ? data[0] : data) as { runde_id?: unknown; neu?: unknown } | null;
   const id = Number(zeile?.runde_id);
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Die Runde ließ sich nicht anlegen.");
-  const datei = await rundeKodieren(a);
   const { error: fehler } = await sb().storage.from(SPEICHER).upload(`${uid}/runde-${id}.bin`, new Blob([datei.slice()], { type: "application/octet-stream" }),
     { contentType: "application/octet-stream", upsert: false });
   if (fehler) {
