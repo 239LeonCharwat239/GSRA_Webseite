@@ -2190,3 +2190,104 @@ test("Web-Ansicht (/telemetrie/): nur eigene Seiten als Ziel, in der App und in 
   const weiter = new URL(anmeldeZiel(), "https://gsra.example").searchParams.get("weiter");
   assert.equal(weiter, "telemetrie/");
 });
+test("Live-Coaching per Sprache (Wunsch 05.12.): Plan aus dem eigenen Vergleich, rechtzeitig vor dem Bremspunkt, Bilanz, Funk-Befehl", async () => {
+  const { coachingPlan, LiveCoach, coachBilanz, coachBilanzSatz, coachBefehl } = await import("../src/live-coaching.ts");
+  const ref = abtasten(punkteAus(profil(idealeFahrweise())));
+  // Kurve 4: zu früh gebremst und langsamer; Kurve 6: spät am Gas
+  const f = idealeFahrweise();
+  f.bremse[3] = 0.7;
+  f.tempo[3] = 0.93;
+  f.ausgang[5] = 0.55;
+  const x = abtasten(punkteAus(profil(f)));
+  const v = vergleichen(ref, x, DEMO_LAENGE);
+  const plan = coachingPlan(v.alle, [], x);
+  assert.ok(plan.length >= 2 && plan.length <= 3, `Plan mit ${plan.length} Hinweisen`);
+  // größter Verlust zuerst, je Kurve ein Satz
+  for (let i = 1; i < plan.length; i++) assert.ok(plan[i - 1].verlust >= plan[i].verlust);
+  assert.equal(new Set(plan.map((h) => h.kurve.nr)).size, plan.length);
+  const k4 = plan.find((h) => h.kurve.nr === 4);
+  const k6 = plan.find((h) => h.kurve.nr === 6);
+  assert.ok(k4 && k6, "Kurve 4 und 6 im Plan");
+  assert.equal(k4.art, "spaeter-bremsen");
+  assert.match(k4.de, /^Kurve 4: (5|10|15) Meter später bremsen\.$/);
+  assert.match(k4.en, /^Turn 4: brake (5|10|15) metres later\.$/);
+  assert.equal(k6.art, "gas");
+  assert.match(k6.de, /früher aufs Gas/);
+  // Zeitpunkt: 3 bis 5 s vor DEINEM Bremspunkt, nie vor dem Scheitel der Kurve davor
+  const zeitBeiAnteil = (a: number) => {
+    const i = a * RASTER, lo = Math.floor(i), hi = Math.min(RASTER, lo + 1);
+    return x.t[lo] + (x.t[hi] - x.t[lo]) * (i - lo);
+  };
+  for (const h of plan) {
+    let brems = h.kurve.start;
+    for (let i = h.kurve.start; i <= h.kurve.scheitel; i++) if (x.b[i] > 0.15) { brems = i; break; }
+    if (h.ansageBei > h.spaetestens) continue; // über die Ziellinie: unten mit festen Werten geprüft
+    const vorlauf = x.t[brems] - zeitBeiAnteil(h.ansageBei);
+    assert.ok(vorlauf <= 5.01 && vorlauf >= 2.99, `Kurve ${h.kurve.nr}: ${vorlauf.toFixed(2)} s vor dem Bremspunkt`);
+    assert.ok(Math.abs(x.t[brems] - zeitBeiAnteil(h.spaetestens) - 3) < 0.02, "spätestens 3 s vorher");
+    const davor = v.kurven[v.kurven.findIndex((k) => k.nr === h.kurve.nr) - 1];
+    if (davor) assert.ok(h.ansageBei * RASTER >= davor.scheitel, `Kurve ${h.kurve.nr}: nicht in die Kurve davor reden`);
+  }
+  // gleiche Runde: nichts zu sagen
+  assert.deepEqual(coachingPlan(vergleichen(ref, ref, DEMO_LAENGE).alle, [], ref), []);
+  // höchstens max Kurven
+  assert.equal(coachingPlan(v.alle, [], x, { max: 1 }).length, 1);
+
+  // Unter-/Übersteuern nur, wenn es an der Fahrweise liegt
+  const ohneUrsache = { ...v.alle[1], verlust: 0.12, bremsDiffM: 0, scheitelDiffKmh: 0, gasDiffM: 0 };
+  const vh = (referenz: "auch" | "nicht") => ({ kurve: ohneUrsache.kurve, art: "untersteuern" as const, phase: "ausgang" as const, mit: "gas" as const,
+    staerke: "deutlich" as const, mehrLenkung: 20, gegenlenken: false, dauer: 0.4, referenz, text: "", tipp: "" });
+  const pv = coachingPlan([ohneUrsache], [vh("nicht")], x, { vorlaufS: 2, mindestS: 1 });
+  assert.equal(pv.length, 1);
+  assert.equal(pv[0].art, "untersteuern");
+  assert.match(pv[0].de, /Front schiebt, erst Lenkung öffnen, dann Gas/);
+  assert.deepEqual(coachingPlan([ohneUrsache], [vh("auch")], x, { vorlaufS: 2, mindestS: 1 }), [], "Referenz auch: Auto/Setup, kein Fahr-Tipp");
+  assert.deepEqual(coachingPlan([ohneUrsache], [], x, { vorlaufS: 2, mindestS: 1 }), [], "ohne klare Ursache lieber still");
+
+  // Ablauf mit festen Fenstern: Kurve 1 direkt nach der Ziellinie (Fenster über die Linie), Kurve 2 in der Mitte
+  const kurve = (nr: number) => ({ nr, start: 0, scheitel: 1, ende: 2 });
+  const h1 = { kurve: kurve(1), art: "gas" as const, ansageBei: 0.97, spaetestens: 0.01, verlust: 0.1, de: "eins", en: "one" };
+  const h2 = { kurve: kurve(2), art: "tempo" as const, ansageBei: 0.4, spaetestens: 0.45, verlust: 0.2, de: "zwei", en: "two" };
+  const c = new LiveCoach();
+  c.planSetzen([h2, h1]);
+  assert.equal(c.tick(0.39, true), null);
+  assert.equal(c.tick(0.395, true), null);
+  assert.equal(c.tick(0.41, true), h2);
+  assert.equal(c.tick(0.42, true), null, "einmal je Durchfahrt");
+  assert.equal(c.tick(0.415, true), null, "rückwärts");
+  assert.equal(c.tick(0.5, true), null);
+  assert.equal(c.tick(0.96, true), null);
+  assert.equal(c.tick(0.975, false), null, "Funk belegt: warten");
+  assert.equal(c.tick(0.98, true), h1, "dann sofort");
+  assert.equal(c.tick(0.999, true), null);
+  // an der Ziellinie kommt ein neuer Plan – Kurve 1 wurde in dieser Durchfahrt schon angesagt
+  c.planSetzen([{ ...h1, de: "eins neu" }, h2]);
+  assert.equal(c.tick(0.002, true), null, "nicht doppelt über die Linie");
+  assert.deepEqual(c.rundeAbschliessen().map((h) => h.kurve.nr), [2], "Kurve 1 zählt zur nächsten Runde");
+  assert.equal(c.tick(0.02, true), null);
+  assert.equal(c.tick(0.41, true)?.kurve.nr, 2, "nächste Runde wieder");
+  assert.deepEqual(c.rundeAbschliessen().map((h) => h.kurve.nr), [1, 2]);
+  // Fenster ganz verpasst (Funk die ganze Zeit belegt): kein verspäteter Satz
+  assert.equal(c.tick(0.9, true), null);
+  assert.equal(c.tick(0.05, true), null);
+  assert.equal(c.tick(0.43, false), null);
+  assert.equal(c.tick(0.46, true), null, "nach dem Fenster zu spät");
+  assert.equal(c.tick(NaN, true), null);
+
+  // Bilanz nach der Runde
+  const b = coachBilanz([k4, k6, k4], (h) => (h === k4 ? k4.verlust - 0.08 : k6.verlust + 0.005));
+  assert.equal(b.length, 2, "jede Kurve einmal");
+  assert.equal(coachBilanzSatz(b, false), "Coaching – Kurve 4: 0,08 s besser, Kurve 6: gleich.");
+  assert.equal(coachBilanzSatz(b, true), "Coaching – Turn 4: 0.08 s better, Turn 6: the same.");
+  assert.equal(coachBilanzSatz(coachBilanz([k4], () => k4.verlust - 0.1), false), "Coaching – Kurve 4: 0,10 s besser. Genau so!");
+  assert.equal(coachBilanzSatz(coachBilanz([k4], () => k4.verlust + 0.05), false), "Coaching – Kurve 4: 0,05 s langsamer.");
+  assert.equal(coachBilanzSatz(coachBilanz([k4], () => null), false), null);
+  // Kurvennamen wie auf dem Streckenplan, englisch mit „and“
+  assert.match(coachBilanzSatz([{ kurve: { ...k4.kurve, name: "1 und 2" }, vorher: 0.2, jetzt: 0.1 }], true) ?? "", /^Coaching – Turn 1 and 2: 0\.10 s better/);
+
+  // Funk-Befehl: an, aus – Fragen gehen an die KI; keine Verwechslung mit dem Piepton
+  for (const s of ["Coach mich", "Live-Coaching an", "coach me please", "Kannst du mich coachen?", "Gib mir Tipps beim Fahren", "turn on live coaching"]) assert.equal(coachBefehl(s), "an", s);
+  for (const s of ["Coaching aus", "Hör auf mit dem Coaching", "kein Coaching mehr", "coaching off", "stop coaching", "Coach mich nicht mehr"]) assert.equal(coachBefehl(s), "aus", s);
+  for (const s of ["Wie funktioniert das Coaching?", "Fahr eine Runde mit mir", "Piepton aus", "Wo verliere ich Zeit?"]) assert.equal(coachBefehl(s), null, s);
+  for (const s of ["Coach mich", "Live-Coaching an", "Coaching aus"]) assert.equal(mitfahrBefehl(s), null, `Piepton bleibt: ${s}`);
+});

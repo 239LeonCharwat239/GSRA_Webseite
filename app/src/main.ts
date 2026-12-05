@@ -31,6 +31,7 @@ import { lageFuer } from "./lage-auswahl.ts";
 import { waehle } from "./abwechslung.ts";
 import { hochladen as kontoHochladen, holen as kontoHolen, liste as kontoListe, loeschen as kontoLoeschen } from "./aufzeichnung-konto.ts";
 import { bilanzSatz, bremsStellen, bremsStellenAusReferenz, Mitfahrer, mitfahrBefehl } from "./mitfahren.ts";
+import { coachBefehl, coachBilanz, coachBilanzSatz, coachingPlan, LiveCoach, type CoachHinweis } from "./live-coaching.ts";
 import { korrekturSatz, letzteRundeSatz, ortText, outlapSatz, startSatz, ungueltigSatz } from "./rundenansage.ts";
 import { funkCheckAntwort, istFunkCheck } from "./funkcheck.ts";
 import { istStrategieFrage, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
@@ -292,6 +293,153 @@ function mitfahrenRunde(r: Runde, beste: Runde | null) {
     }
   }
   if (satz.length) chat?.melden(satz.join(" "));
+}
+
+// ---------------------------------------------------------------- Live-Coaching per Sprache (Wunsch 05.12.)
+// Vor den Kurven mit dem größten Verlust gegenüber deiner eigenen Referenz (Geist-Runde aus deinen besten Abschnitten
+// dieser Sitzung und gespeicherter Runden mit demselben Auto, sonst deine Bestzeit) ein kurzer Satz – nach der Runde, ob
+// es geholfen hat. Ohne KI, sofort. Plan neu nach jeder sauberen Runde (live-coaching.ts).
+const COACH_SPEICHER = "gsra_live_coaching";
+let coachAn = (() => { try { return localStorage.getItem(COACH_SPEICHER) === "an"; } catch { return false; } })();
+const liveCoach = new LiveCoach();
+let coachStand: { ref: Runde; de: string; en: string } | null = null;
+/** Referenz je Hinweis – die Bilanz vergleicht gegen genau die Runde, aus der der Hinweis entstand */
+const coachRefVon = new WeakMap<CoachHinweis, Runde>();
+let coachArchiv: { schluessel: string; runden: Runde[] } | null = null;
+let coachLetzter = "";
+/** so viele saubere Runden fehlen noch für einen Vergleich (Referenz und deine Runde) */
+let coachFehlen = 2;
+const coachOrt = () => ({ strecke: sitzung?.strecke ?? (demo.laeuft ? "Demo-Strecke" : null), fahrzeug: sitzung?.fahrzeug ?? (demo.laeuft ? "Demo-Auto" : null) });
+
+function coachAnzeigen() {
+  const knopf = $("lCoach");
+  knopf.setAttribute("aria-pressed", String(coachAn));
+  knopf.textContent = coachAn ? "Coaching aus" : "Live-Coaching";
+  const plan = liveCoach.plan;
+  const was = !coachAn ? "" : !coachStand ? (coachFehlen === 1 ? "ab der nächsten sauberen Runde" : "sobald du zwei saubere Runden hast")
+    : plan.length ? `${plan.length === 1 ? "Kurve" : "Kurven"} ${plan.map((h) => kurveKurz(h.kurve)).join(", ")} · gegen ${coachStand.de}`
+    : `überall nah dran · gegen ${coachStand.de}`;
+  $("lCoachText").textContent = coachAn && coachLetzter ? `${was} · zuletzt: ${coachLetzter}` : was;
+}
+
+/** Gespeicherte Runden dieser Strecke mit diesem Auto (Rundenarchiv auf diesem PC) – einmal je Strecke und Auto */
+async function coachArchivLaden(strecke: string, fahrzeug: string | null, schluessel: string) {
+  coachArchiv = { schluessel, runden: [] };
+  const liste = await rundenDerStrecke(strecke).catch(() => [] as ArchivRunde[]);
+  if (coachArchiv?.schluessel !== schluessel) return; // inzwischen andere Strecke
+  coachArchiv.runden = liste.filter((a) => a.gueltig && (a.fahrzeug ?? null) === fahrzeug && a.daten.length >= 400).slice(0, 30).map(alsRunde);
+  const vorher = coachStand;
+  coachPlanen();
+  if (coachAn && !vorher && coachStand && liveCoach.plan.length) {
+    const en = ansageSprache() !== "de";
+    chat?.melden(en ? `Found your saved laps here – coaching starts right away against ${coachStand.en}.`
+      : `Deine gespeicherten Runden von hier sind da – das Coaching läuft ab sofort gegen ${coachStand.de}.`);
+  }
+}
+
+/** Plan aus dem eigenen Vergleich: letzte saubere Runde gegen die Referenz */
+function coachPlanen() {
+  const leer = () => {
+    liveCoach.planSetzen([]);
+    coachStand = null;
+    coachAnzeigen();
+  };
+  const L = laenge();
+  const { strecke, fahrzeug } = coachOrt();
+  if (!coachAn || !strecke) return leer();
+  const schluessel = `${strecke}|${fahrzeug ?? ""}`;
+  if (!demo.laeuft && coachArchiv?.schluessel !== schluessel) void coachArchivLaden(strecke, fahrzeug, schluessel);
+  const sitzungsRunden = zaehler.runden.filter((r) => r.gueltig && !r.inBox && r.punkte.length > 50);
+  const gespeichert = coachArchiv?.schluessel === schluessel ? coachArchiv.runden : [];
+  const du = sitzungsRunden.at(-1) ?? gespeichert[0] ?? null; // gespeichert: neueste zuerst
+  const alle = [...sitzungsRunden, ...gespeichert];
+  coachFehlen = Math.max(0, 2 - alle.length);
+  if (!L || !du || coachFehlen > 0) return leer();
+  const beste = alle.reduce((b, r) => (r.zeit < b.zeit ? r : b));
+  const o = alle.length >= 2 ? optimaleRunde(alle, kurvenFinden(spur(beste), L)) : null;
+  let ref: Runde = beste;
+  let stand = { de: `deine Bestzeit ${zeitText(beste.zeit)}`, en: `your best lap ${zeitText(beste.zeit).replace(",", ".")}` };
+  if (o && o.gewinn > 0.0005) {
+    ref = { nr: 0, zeit: o.zeit, gueltig: true, grund: null, sprit: null, spritEnde: null, inBox: false, punkte: o.punkte, flaechen: [] };
+    stand = { de: `deine Geist-Runde ${zeitText(o.zeit)}`, en: `your ghost lap ${zeitText(o.zeit).replace(",", ".")}` };
+  }
+  if (ref === du) {
+    liveCoach.planSetzen([]);
+    coachStand = { ref, ...stand };
+    coachAnzeigen();
+    return;
+  }
+  const v = vergleichen(spur(ref), spur(du), L);
+  const vh = lenkverhaltenErkennen(du.punkte, v.kurven, RASTER, ref.punkte).kurven;
+  const plan = coachingPlan(v.alle, vh, spur(du));
+  for (const h of plan) coachRefVon.set(h, ref);
+  liveCoach.planSetzen(plan);
+  coachStand = { ref, ...stand };
+  coachAnzeigen();
+}
+
+function coachUmschalten(an = !coachAn, frage?: string): string {
+  const en = ansageSprache(frage) !== "de";
+  coachAn = an;
+  try { localStorage.setItem(COACH_SPEICHER, an ? "an" : "aus"); } catch { /* ohne Speicher: nur für diese Sitzung */ }
+  coachLetzter = "";
+  coachPlanen();
+  if (!an) return en ? "Okay, coaching off." : "Alles klar, kein Coaching mehr.";
+  const n = liveCoach.plan.length;
+  if (!coachStand) {
+    const ab = coachFehlen === 1 ? (en ? "after your next clean lap" : "nach deiner nächsten sauberen Runde") : (en ? "once you have two clean laps" : "sobald du zwei saubere Runden hast");
+    return en ? `Will do – ${ab} I'll tell you before the corners where the time is.`
+      : `Mach ich – ${ab} sage ich dir vor den Kurven, wo die Zeit liegt.`;
+  }
+  if (!n) {
+    return en ? `Will do – right now you're close to ${coachStand.en} everywhere. As soon as time is lost somewhere, I'll tell you before that corner.`
+      : `Mach ich – gerade bist du überall nah an ${coachStand.de}. Sobald irgendwo Zeit liegt, sage ich es dir vor der Kurve.`;
+  }
+  return en ? `Got it – I'm coaching you against ${coachStand.en}: before ${n === 1 ? "one corner" : `${n} corners`} I'll tell you what to change, and after the lap whether it worked. Say "coaching off" to stop.`
+    : `Alles klar – ich coache dich gegen ${coachStand.de}: vor ${n === 1 ? "einer Kurve" : `${n} Kurven`} sage ich dir kurz, was du ändern kannst, und nach der Runde, ob es geholfen hat. Sag „Coaching aus“, wenn ich aufhören soll.`;
+}
+
+/** Bei jeder Messung: Hinweis ansagen, wenn das Auto in sein Fenster kommt und der Funk frei ist */
+function coachMessung(p: Probe) {
+  if (!coachAn || p.anteil == null || !liveCoach.plan.length) return;
+  const frei = !p.inBox && !stillModus && !funkBeschaeftigt() && (p.tempo ?? 0) > 8;
+  const h = liveCoach.tick(p.anteil, frei);
+  if (!h) return;
+  const en = ansageSprache() !== "de";
+  coachLetzter = en ? h.en : h.de;
+  coachAnzeigen();
+  // Coaching heißt sprechen: auch wenn „Vorlesen“ für die Rundenmeldungen aus ist
+  void sprechen(coachLetzter, { ...funkE, vorlesen: true }, { sprache: en ? "en" : "de", stimmlage: persoenlichkeit?.stimme ?? "ruhig" });
+}
+
+/** An der Ziellinie: Bilanz der angesagten Kurven, dann neuer Plan aus dieser Runde */
+function coachRunde(r: Runde) {
+  const gesagt = liveCoach.rundeAbschliessen();
+  if (!coachAn) return;
+  const L = laenge();
+  if (gesagt.length && r.gueltig && !r.inBox && L && r.punkte.length > 50) {
+    const vergleiche = new Map<Runde, Vergleich>();
+    const ergebnis = coachBilanz(gesagt, (h) => {
+      const ref = coachRefVon.get(h);
+      if (!ref) return null;
+      let v = vergleiche.get(ref);
+      if (!v) {
+        v = vergleichen(spur(ref), spur(r), L);
+        vergleiche.set(ref, v);
+      }
+      return v.alle.find((b) => b.kurve.nr === h.kurve.nr)?.verlust ?? null;
+    });
+    const en = ansageSprache() !== "de";
+    const satz = coachBilanzSatz(ergebnis, en);
+    if (satz) {
+      coachLetzter = satz;
+      chat?.melden(satz);
+      // wird die Rundenmeldung nicht vorgelesen, kommt die Bilanz trotzdem über Funk (Coaching heißt sprechen)
+      const wirdGesprochen = funkE.vorlesen || Date.now() - sprachfrageZeit < 120_000;
+      if (!stillModus && !wirdGesprochen) void sprechen(satz, { ...funkE, vorlesen: true }, { sprache: en ? "en" : "de", stimmlage: persoenlichkeit?.stimme ?? "ruhig" });
+    }
+  }
+  coachPlanen();
 }
 /** Boxenstopp per Zuruf (boxenfunk.ts / boxenfunk.rs): Lage für die Sprit-Empfehlung */
 function boxLage(): BoxLage {
@@ -785,6 +933,8 @@ function sitzungUebernehmen(neu: Sitzung) {
     neueSitzung(alt.strecke !== neu.strecke || alt.fahrzeug !== neu.fahrzeug);
   }
   sitzung = neu;
+  // Live-Coaching: andere Strecke oder anderes Auto (oder App-Start) → Plan aus den gespeicherten Runden von hier
+  if (coachAn && (!alt || alt.strecke !== neu.strecke || alt.fahrzeug !== neu.fahrzeug)) coachPlanen();
 }
 
 /** Neue Sitzung (Fund 29.11.: Schaden und Topspeed aus der alten Sitzung bzw. dem alten Auto wurden Runde für Runde
@@ -814,6 +964,11 @@ function neueSitzung(autoOderStrecke: boolean) {
     mitfahrenGeplant = false;
     mitfahrenWartet = false;
     mitfahrenAnzeigen();
+    liveCoach.planSetzen([]); // Hinweise der alten Strecke nie auf der neuen
+    coachStand = null;
+    coachArchiv = null;
+    coachLetzter = "";
+    coachAnzeigen();
     offizielleKurvenSetzen(null);
     offizielleKurvenFuer = null;
     offizielleKurvenFest = false;
@@ -937,6 +1092,7 @@ function proben(liste: Probe[]) {
     verlauf.gas.push(p.gas ?? 0);
     verlauf.bremse.push(p.bremse ?? 0);
     if (r) rundeFertig(r);
+    coachMessung(p); // nach der Ziellinie: schon mit dem neuen Plan
   }
   for (const w of [verlauf.tempo, verlauf.gas, verlauf.bremse]) if (w.length > 600) w.splice(0, w.length - 600);
   if (!geplant) {
@@ -1085,6 +1241,7 @@ function rundeFertig(r: Runde) {
     || (gegner.vor != null && gegner.vor.abstand <= 1) || (gegner.hinter != null && gegner.hinter.abstand <= 0.8) || r.nr % 5 === 0;
   funkMelden(vorlage, { ...rundenLage(r, befund), vor_mir: gegner.vor, hinter_mir: gegner.hinter }, besonders);
   mitfahrenRunde(r, beste);
+  coachRunde(r);
   if (zielFlaggeGesehen && istRennen(sitzung?.sitzungsart ?? null)) zielflagge(); // über die Linie unter Karierter
   else if (weisseFlagge === "wartet") {
     weisseFlagge = "gesagt";
@@ -1745,6 +1902,8 @@ function meineFahrerLage(): Record<string, unknown> {
 function lokaleAntwort(frage: string): string | null {
   // In der Sprache der Antwort; erkannt wird die Frage in jeder Sprache (Stichwörter aus ansagen.ts)
   const code = ansageSprache(frage);
+  const coach = coachBefehl(frage);
+  if (coach) return coachUmschalten(coach === "an", frage);
   const befehl = mitfahrBefehl(frage);
   if (befehl) return mitfahrenUmschalten(befehl === "an");
   const a = absicht(frage, code);
@@ -1793,6 +1952,8 @@ function chatEinrichten() {
         const antwort = funkCheckAntwort(ansageSprache(frage));
         if (antwort) return antwort;
       }
+      const coach = coachBefehl(frage);
+      if (coach) return coachUmschalten(coach === "an", frage);
       const b = mitfahrBefehl(frage);
       if (b) return mitfahrenUmschalten(b === "an", /n(ä|ae)chste\w*\s+runde|next\s+lap/i.test(frage));
       const ruhe = ruheBefehl(frage);
@@ -3895,6 +4056,8 @@ $("sStintKnopf").addEventListener("click", async () => {
 });
 
 $("lMitfahren").addEventListener("click", () => hinweis(mitfahrenUmschalten(), "ok"));
+$("lCoach").addEventListener("click", () => hinweis(coachUmschalten(), "ok"));
+coachAnzeigen();
 
 // Prüf-Fenster „Werte aus iRacing“ (Fund 28.11.: X und Schaden kamen beim Renningenieur nicht an) – nur wenn aufgeklappt
 const LAGE_TEXT: Record<string, string> = { "-1": "nicht im Auto", "0": "neben der Strecke", "1": "Box-Platz", "2": "Boxeneinfahrt", "3": "auf der Strecke" };
@@ -3929,6 +4092,7 @@ window.setInterval(() => {
     ["Topspeed", a.topspeedJetztKmh != null ? `${a.topspeedJetztKmh} km/h (vorher ${a.topspeedVorherKmh})` : "unverändert"],
     ["Letzte Runde", letzte ? (letzte.gueltig ? "gültig" : `ungültig – ${letzte.grund ?? ""}`) : "–"],
     ["Piepton", mitfahrer ? `an – ${mitfahrer.stellen.length} Bremspunkte` : "aus"],
+    ["Live-Coaching", !coachAn ? "aus" : liveCoach.plan.length ? `an – ${liveCoach.plan.map((h) => kurveText(h.kurve)).join(", ")}` : "an – wartet auf eine saubere Runde mit Zeitverlust"],
     // Wunsch 29.11.: Wetter, Reifen, Kurven
     ["Wetter", wetterBericht(p, false)?.replace(/^Wetter: /, "") ?? "– (liefert iRacing nicht)"],
     ["Reifen jetzt / nächster Stopp", p?.reifenMischung != null ? `${sitzung?.reifenMischungen?.[p.reifenMischung] ?? `Mischung ${p.reifenMischung}`} / ${p.boxMischung != null ? (sitzung?.reifenMischungen?.[p.boxMischung] ?? `Mischung ${p.boxMischung}`) : "–"}` : "–"],

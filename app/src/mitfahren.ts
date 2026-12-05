@@ -115,7 +115,7 @@ export function bilanzSatz(b: Bilanz, en: boolean): string {
 // schalteten den Piepton EIN – erkannt wurde nur „Piepton aus“ direkt hintereinander. Jetzt: erst das Thema (Piepton,
 // mitfahren, zusammen fahren, Bremspunkte), dann irgendwo im Satz ein „aus“-Wort → aus, sonst an.
 const MITFAHR_THEMA = /piep\w*|\bbeep\w*|mitfahr\w*|fahr\w*\s+(eine\s+|ne\s+|einer\s+)?runde\s+mit|runde\s+zusammen|(zusammen|gemeinsam)\s*-?\s*(eine\s+|ne\s+)?(runde\s+)?fahr\w*|mit\s+(mir|dir)\s+(eine\s+|ne\s+)?(runde\s+)?(zusammen\s*|gemeinsam\s*)?fahr\w*|bremspunkt\w*|ride\s*-?\s*along|lap\s+together|(drive|do|ride)\s+(a\s+lap\s+)?with\s+me|braking\s+points?/i;
-const AUS_WORT = /\b(aus|ausschalten|ausmachen|abschalten|abstellen|ausstellen|beenden|beende|beendet|stopp?|stoppen|aufhören|nicht\s+mehr|kein\w*|genug|lass\s+(das|es)|ohne|off|disable|no\s+more|don'?t|do\s+not|enough|quit|end)\b|\bhör\w*\s+(\w+\s+){0,3}auf\b|\bhoer\w*\s+(\w+\s+){0,3}auf\b|\bstop\b|\bschluss\b/i;
+export const AUS_WORT = /\b(aus|ausschalten|ausmachen|abschalten|abstellen|ausstellen|beenden|beende|beendet|stopp?|stoppen|aufhören|nicht\s+mehr|kein\w*|genug|lass\s+(das|es)|ohne|off|disable|no\s+more|don'?t|do\s+not|enough|quit|end)\b|\bhör\w*\s+(\w+\s+){0,3}auf\b|\bhoer\w*\s+(\w+\s+){0,3}auf\b|\bstop\b|\bschluss\b/i;
 
 /** „Fahr eine Runde mit mir“ → "an", „Piepton aus“ / „nicht mehr zusammen fahren“ → "aus", sonst null */
 export function mitfahrBefehl(frage: string): "an" | "aus" | null {
