@@ -839,6 +839,24 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
   border-radius: 12px; color: var(--leise); font-size: 13px; transition: border-color 0.15s, background 0.15s; }
 .ibt-ablage.ziel { border-color: var(--gelb); background: rgba(255, 204, 0, 0.07); color: var(--text); }
 .ibt-ablage.aus { opacity: 0.5; pointer-events: none; }
+/* Runden im Konto (SQL 068, Wunsch 05.12.) */
+.kr-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; }
+.kr-liste { max-height: min(46vh, 420px); overflow-y: auto; display: grid; gap: 10px; scrollbar-width: thin; }
+.kr-gruppe h3 { margin: 0 0 4px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--leise); }
+.kr-runden { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.kr-runden li { display: grid; grid-template-columns: 112px 82px minmax(0, 1fr) auto auto; align-items: baseline; gap: 10px; padding: 5px 8px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.kr-runden strong { color: var(--gelb); font-family: var(--anzeige); }
+.kr-runden strong.ungueltig { color: var(--rot); }
+.kr-datum, .kr-auto { color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kr-da { color: var(--gruen); font-size: 11.5px; }
+.kr-fehlt { color: var(--leise); font-size: 11.5px; }
+.kr-weg { font-size: 12px; }
+.kr-weg::after { content: none; }
+@media (max-width: 760px) {
+  .kr-runden li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
+  .kr-auto, .kr-da, .kr-fehlt { display: none; }
+}
 .ibt-stand { min-height: 20px; color: var(--text) !important; }
 .ibt-stand.fehler { color: var(--rot) !important; }
 .strecken-titel { margin: 0 0 10px; font-size: 15px; }
@@ -1121,3 +1139,13 @@ button.strecke-karte:hover { border-color: var(--gelb); box-shadow: 0 0 14px rgb
 /* Aufzeichnen und Abspielen */
 .live-warten-knoepfe { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .aufz-leiste { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; }
+
+/* Web-Ansicht (/telemetrie/ auf der Webseite, web-ansicht.ts): nur der Vergleich – alles, was iRacing am PC braucht,
+   bleibt in der App. GSRA-Seiten in der Leiste sind dort normale Links auf die Webseite. */
+.web-ansicht .navi [data-reiter]:not([data-reiter="vergleich"]),
+.web-ansicht [data-web="login.html"],
+.web-ansicht #dsKnopf2,
+.web-ansicht #kopfSuche,
+.web-ansicht #vKi,
+.web-ansicht .feld-referenz,
+.web-ansicht .leiste-fuss { display: none; }

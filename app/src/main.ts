@@ -59,6 +59,8 @@ import { ersatzlinie, pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, 
 import { ausschnittFolgen, gangBei, SpurLeiste, wertBei } from "./spur-leiste.ts";
 import { autoTyp, type AutoTyp } from "./automodelle.ts";
 import { kurveBei, TippSpalte } from "./tipps-spalte.ts";
+import { kontoRundenEinrichten } from "./konto-runden-ansicht.ts";
+import { webAnsicht, webseitenZiel } from "./web-ansicht.ts";
 
 startbildZeigen();
 
@@ -568,6 +570,12 @@ function reiterZeigen(name: string) {
 }
 /** Eine GSRA-Seite (Messenger, Setups …) direkt in der App */
 function webBereichZeigen(seite: string, anker?: string) {
+  // Web-Ansicht (/telemetrie/): GSRA-Seiten sind hier normale Seiten der Webseite – einfach hingehen
+  if (webAnsicht) {
+    const ziel = webseitenZiel(seite);
+    if (ziel) location.assign(ziel);
+    return;
+  }
   const knopf = document.querySelector<HTMLElement>(`[data-web="${CSS.escape(seite)}"], [data-webseite="${CSS.escape(seite)}"]`);
   if (!knopf) return;
   aktiverReiter = "web";
@@ -1090,10 +1098,17 @@ function rundeFertig(r: Runde) {
   if (beste && beste.punkte.length > 10) kurvenMarken = kurvenFinden(spur(beste), laenge() ?? 4000).map((k) => ({ i: k.scheitel, text: kurveKurz(k) }));
   if (beste === r) letzterVerlust = null;
   // Rundenarchiv: jede Runde mit Messpunkten auf diesem PC ablegen (Strecken-Kärtchen im Vergleich)
-  if (!ausWiedergabe) void ablegen(r, {
-    strecke: sitzung?.strecke ?? (demo.laeuft ? "Demo-Strecke" : null), fahrzeug: sitzung?.fahrzeug ?? (demo.laeuft ? "Demo-Auto" : null),
-    laengeM: laenge(), sitzung: sitzung?.sitzungsart ?? (demo.laeuft ? "Demo" : null),
-  }).then((ok) => { if (ok && aktiverReiter === "vergleich") void streckenZeigen(); }, () => { /* ohne Archiv weiter */ });
+  if (!ausWiedergabe) {
+    const echt = !demo.laeuft;
+    void ablegen(r, {
+      strecke: sitzung?.strecke ?? (demo.laeuft ? "Demo-Strecke" : null), fahrzeug: sitzung?.fahrzeug ?? (demo.laeuft ? "Demo-Auto" : null),
+      laengeM: laenge(), sitzung: sitzung?.sitzungsart ?? (demo.laeuft ? "Demo" : null),
+    }).then((a) => {
+      if (a && aktiverReiter === "vergleich") void streckenZeigen();
+      // Runden im Konto (SQL 068, Wunsch 05.12.): echte Runden von selbst hochladen (Schalter im Dialog „Runden im Konto“)
+      if (a && echt) kontoRundenSteuerung.nachAblegen(a);
+    }, () => { /* ohne Archiv weiter */ });
+  }
   if (aktiverReiter === "runden") rundenZeigen();
   if (aktiverReiter === "vergleich") vergleichZeigen();
   if (aktiverReiter === "sprit") spritZeigen();
@@ -2149,6 +2164,8 @@ const streckeSuche = $<HTMLInputElement>("vStreckeSuche");
 const rundenDialog = $<HTMLDialogElement>("rundenDialog");
 const rundenSuche = $<HTMLInputElement>("rundenSuche");
 const archivId =(r: Runde | null) => (r ? archiv.info.get(r)?.id ?? null : null);
+// Runden im Konto (SQL 068, Wunsch 05.12.: auf Laptop und Handy ansehen)
+const kontoRundenSteuerung = kontoRundenEinrichten({ angemeldet, hinweis, geholt: () => void streckenZeigen() });
 
 /** Kärtchen je gespeicherter Strecke; Klick lädt ihre Runden in die Auswahl */
 async function streckenZeigen() {
@@ -2210,7 +2227,11 @@ function streckenRendern() {
   zuletztZeigen();
   const karten = streckenListe;
   if (!karten.length) {
-    box.replaceChildren(neu("p", "hinweis", "Noch keine gespeicherten Runden – nach jeder Runde (auch in der Demo) landet sie hier, sortiert nach Strecke."));
+    box.replaceChildren(neu("p", "hinweis", webAnsicht
+      ? (angemeldet()
+        ? "Noch keine Runden in deinem Konto. In der GSRA-App am PC: Vergleich › „Runden im Konto …“ – neue Runden kommen dann von selbst hierher."
+        : "Melde dich oben rechts an – dann erscheinen hier deine Runden aus dem Konto (hochgeladen von der GSRA-App am PC).")
+      : "Noch keine gespeicherten Runden – nach jeder Runde (auch in der Demo) landet sie hier, sortiert nach Strecke."));
     return;
   }
   // ohne Suche nur die zuletzt gefahrenen Strecken (die gewählte immer), der Rest über die Suche, „weitere“ oder „≡“
@@ -3819,3 +3840,24 @@ void kontoStarten(istApp);
 window.addEventListener("resize", () => {
   if (aktiverReiter === "live" && !webAktiv()) live();
 });
+
+// Web-Ansicht (/telemetrie/ auf der Webseite, web-ansicht.ts): nur der Vergleich; die Runden kommen aus dem Konto
+if (webAnsicht) {
+  document.body.classList.add("web-ansicht");
+  document.title = "GSRA – Meine Runden";
+  $("abmeldenKnopf").textContent = "Abmelden";
+  const klein = document.querySelector(".strecken-titel small");
+  if (klein) klein.textContent = "aus deinem Konto, in diesem Browser gespeichert: je Auto die 5 schnellsten und die 20 letzten Runden";
+  $("vLeer").textContent = "Für einen Vergleich brauchst du zwei Runden auf einer Strecke – wähle oben eine Strecke.";
+  beiKontoWechsel(() => streckenRendern());
+  reiterZeigen("vergleich");
+  let geholtFuer = "";
+  const holen = async () => {
+    const id = angemeldet() ? (await angemeldeteId()) ?? "" : "";
+    if (!id || id === geholtFuer) return;
+    geholtFuer = id;
+    await kontoRundenSteuerung.holenStill();
+  };
+  beiKontoWechsel(() => void holen());
+  void holen();
+}

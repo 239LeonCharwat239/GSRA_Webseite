@@ -741,6 +741,8 @@ const GSRA_NAV = [
         { label: "Stint-Planer", href: "stintplaner.html", icon: "fa-gas-pump", text: "Sprit, Stints und Boxenstopps planen", vorschau: true },
         // Telemetrie gibt es in der GSRA-App (Wunsch 26.11.: auf der Webseite erklären, was die App bringt)
         { label: "GSRA-App", href: "app.html", icon: "fa-desktop", text: "Telemetrie, Spotter und Funk am PC", vorschau: true },
+        // Web-Ansicht der App (05.12.): Runden aus dem Konto mit Vergleich, Diagrammen und 3D – auch am Handy
+        { label: "Meine Runden", href: "telemetrie/", icon: "fa-chart-line", text: "Vergleich, Diagramme und 3D – auch am Handy", vorschau: true },
         { label: "Renningenieur", href: "renningenieur.html", icon: "fa-headset", text: "Dein KI-Renningenieur", vorschau: true },
         { label: "Liveries", href: "liveries.html", icon: "fa-palette", text: "Painter für dein Design finden" }
     ] },

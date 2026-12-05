@@ -6,6 +6,7 @@
 // Die Adresse und der öffentliche Schlüssel sind dieselben wie auf der Webseite (öffentlich, keine Geheimnisse).
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { webAnsicht } from "./web-ansicht.ts";
 
 export const SUPABASE_URL = "https://mqqyvpmddaastacldbyy.supabase.co";
 // Öffentlicher Schlüssel (wie in supabase-client.js der Webseite) – Rechte regelt die Datenbank
@@ -13,9 +14,11 @@ export const SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1xcXl2cG1kZGFhc3RhY2xkYnl5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc0MzAzNzUsImV4cCI6MjEwMzAwNjM3NX0.OWY2FUS7n9Jw-6FP0Hp1B9aY6AUAkEpZ6Xd7MpS0GLI";
 
 let client: SupabaseClient | null = null;
+// App: eigener Speicher „gsra-app-auth“. Web-Ansicht (/telemetrie/, web-ansicht.ts): der Standard-Speicher – derselbe
+// wie auf den Seiten der Webseite, damit gilt dort genau deren Anmeldung (inkl. Zwei-Faktor-Stufe), ohne zweite.
 export const sb = () =>
   (client ??= createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { storageKey: "gsra-app-auth", persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    auth: { ...(webAnsicht ? {} : { storageKey: "gsra-app-auth" }), persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
   }));
 
 export const base64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

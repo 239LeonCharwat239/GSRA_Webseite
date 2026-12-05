@@ -135,6 +135,12 @@ jobs:
       - name: Logik-Tests (Runden, Sprit, Vergleich, Demo)
         working-directory: app
         run: npm test
+      - name: Web-Ansicht bauen (Meine Runden unter /telemetrie/, wie auf Vercel)
+        working-directory: app
+        run: |
+          npm run build:web
+          test -f ../dist/telemetrie/index.html || { echo "::error::dist/telemetrie/index.html fehlt"; exit 1; }
+          if grep -rl "__privat" ../dist/telemetrie/assets; then echo "::error::Entwicklungs-Lader im Build"; exit 1; fi
       - name: Telemetrie-Leser in Rust (exakt nach Cargo.lock)
         working-directory: app
         run: cargo test -p gsra-telemetrie --locked

@@ -302,6 +302,7 @@
             <input type="search" id="vStreckeSuche" class="strecken-suche" placeholder="Strecke oder Auto suchen …" aria-label="Strecken und Runden durchsuchen" maxlength="60" autocomplete="off" spellcheck="false">
             <button type="button" class="knopf leise alle-runden" id="vAlleRunden" aria-haspopup="dialog" title="Alle gespeicherten Runden als Liste – Referenz und deine Runde direkt wählen"><span aria-hidden="true">≡</span> Alle Runden</button>
             <button type="button" class="knopf leise" id="vIbtKnopf" title="Höhenmeter, Randsteine und echte Fahrlinie aus einer Telemetrie-Datei von iRacing">Telemetrie-Datei übernehmen …</button>
+            <button type="button" class="knopf leise" id="vKontoRunden" aria-haspopup="dialog" title="Runden in deinem GSRA-Konto – auf Laptop und Handy ansehen">Runden im Konto …</button>
             <!-- Wunsch 05.12. („weniger scrollen“): läuft ein Vergleich, klappt die Streckenliste ein -->
             <button type="button" class="knopf leise" id="vStreckenAuf" aria-expanded="true" aria-controls="vZuletzt vStrecken"><span id="vStreckenAufText">Strecken ausblenden</span> <span class="auf-pfeil" aria-hidden="true">▾</span></button>
           </div>
@@ -333,6 +334,21 @@
         <p class="ibt-stand" id="ibtStand" aria-live="polite"></p>
         <div class="dialog-knoepfe">
           <button type="button" class="knopf" id="ibtZu">Schließen</button>
+        </div>
+      </dialog>
+      <!-- Runden im Konto (SQL 068, Wunsch 05.12.): vom Renn-PC ins private Konto, auf Laptop und Handy wieder abholen -->
+      <dialog id="kontoRundenDialog" class="dialog ibt-dialog konto-runden-dialog" aria-labelledby="krTitel">
+        <h2 id="krTitel">Runden in deinem Konto</h2>
+        <p id="krText">Privat – nur du siehst sie. So hast du deine Runden auch auf dem Laptop und dem Handy (Webseite › Garage › Meine Runden), mit Vergleich, Diagrammen und 3D. Gespeichert werden nur deine eigenen Messwerte (keine Namen anderer Fahrer), höchstens 300 Runden.</p>
+        <label class="ibt-auto" id="krAutoZeile"><input type="checkbox" id="krAuto" checked> <span><strong>Neue Runden automatisch ins Konto</strong><small>nach jeder gespeicherten Runde, solange du angemeldet bist</small></span></label>
+        <div class="kr-knoepfe">
+          <button type="button" class="knopf leise" id="krHoch">Alle Runden von hier hochladen</button>
+          <button type="button" class="knopf" id="krHolen">Fehlende hierher holen</button>
+        </div>
+        <p class="ibt-stand" id="krStand" aria-live="polite"></p>
+        <div class="kr-liste" id="krListe"></div>
+        <div class="dialog-knoepfe">
+          <button type="button" class="knopf leise" id="krZu">Schließen</button>
         </div>
       </dialog>
       <div class="leiste">

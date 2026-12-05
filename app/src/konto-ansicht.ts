@@ -2,6 +2,7 @@
 // Alle Texte per textContent.
 
 import { abmelden, codeBestaetigen, einloesen, kontoLaden, pruefsumme, zufall, type Konto } from "./konto.ts";
+import { anmeldeZiel, webAnsicht } from "./web-ansicht.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
   const e = document.getElementById(id);
@@ -72,6 +73,11 @@ function codeFragen() {
 }
 
 async function starten(istApp: boolean) {
+  // Web-Ansicht: die normale Anmeldung der Webseite, danach zurück hierher
+  if (webAnsicht) {
+    location.assign(anmeldeZiel());
+    return;
+  }
   if (!istApp) {
     hinweis("Die Anmeldung funktioniert in der installierten GSRA-App (nicht in der Browser-Vorschau).");
     return;
@@ -125,7 +131,7 @@ export async function kontoStarten(istApp: boolean) {
     await abmelden().catch(() => {});
     konto = null;
     zeigen();
-    hinweis("Du bist in der App abgemeldet.");
+    hinweis(webAnsicht ? "Du bist abgemeldet." : "Du bist in der App abgemeldet.");
   });
 
   // Zwei-Faktor-Code

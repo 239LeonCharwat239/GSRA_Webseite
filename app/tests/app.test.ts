@@ -1692,6 +1692,38 @@ test("Streckenbreite je Stelle aus Fahrlinie und Belag – wer auf Asphalt war, 
   }
 });
 
+test("Runden im Konto (Wunsch 05.12.): Datei packen/entpacken, streng geprüft", async () => {
+  const { rundeKodieren, rundeDekodieren, rundenSchluessel, MAX_ENTPACKT } = await import("../src/konto-runden.ts");
+  const n = 6000;
+  const daten = new Float32Array(n * 8);
+  for (let i = 0; i < n; i++) daten.set([i / (n - 1), i * 0.0167, 50 + 30 * Math.sin(i / 300), 1, 0, 4, 0.01 * Math.sin(i / 50), 9000], i * 8);
+  const linie = new Float32Array(3003).map((_, i) => Math.sin(i) * 100);
+  const flaechen = [{ art: "randstein" as const, von: 0.1, bis: 0.12 }, { art: "neben" as const, von: 0.5, bis: 0.51 }];
+  const datei = await rundeKodieren({ daten, linie, flaechen, grund: null });
+  assert.ok(datei.length < daten.byteLength, `gepackt kleiner (${datei.length} statt ${daten.byteLength})`);
+  const zurueck = await rundeDekodieren(datei);
+  assert.deepEqual([...zurueck.daten.subarray(0, 16)], [...daten.subarray(0, 16)]);
+  assert.equal(zurueck.daten.length, daten.length);
+  assert.equal(zurueck.linie?.length, 3003);
+  assert.deepEqual(zurueck.flaechen, flaechen);
+  // verboten: beschädigt, falsche Kennung, NaN-Werte, zu wenige Punkte, Schadcode in den Zusatzdaten bleibt Text
+  await assert.rejects(rundeDekodieren(datei.slice(0, 40)), "abgeschnittene Datei");
+  await assert.rejects(rundeDekodieren(new Uint8Array([1, 2, 3, 4])), "keine gzip-Datei");
+  const mitNaN = daten.slice();
+  mitNaN[17] = NaN;
+  await assert.rejects(rundeDekodieren(await rundeKodieren({ daten: mitNaN, flaechen: [], grund: null })), "NaN in den Messpunkten");
+  await assert.rejects(rundeKodieren({ daten: new Float32Array(8 * 10), flaechen: [], grund: null }), "zu wenige Punkte");
+  const boese = await rundeDekodieren(await rundeKodieren({ daten, flaechen: [{ art: "<img src=x onerror=alert(1)>" as "neben", von: 0, bis: 1 }],
+    grund: "<script>alert(1)</script>".repeat(10) }));
+  assert.deepEqual(boese.flaechen, [], "unbekannte Fläche verworfen");
+  assert.ok(boese.grund!.length <= 80, "Grund gekürzt (wird nur als Text gezeigt)");
+  // „Zip-Bombe“: entpackt größer als erlaubt → abgelehnt, ohne alles zu entpacken
+  const riesig = new Uint8Array(MAX_ENTPACKT + 1000);
+  const bombe = new Uint8Array(await new Response(new Blob([riesig]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  await assert.rejects(rundeDekodieren(bombe), /zu groß/);
+  assert.equal(rundenSchluessel({ strecke: "Monza", datum: "2026-12-05T10:00:00.000Z", nr: 3 }), rundenSchluessel({ strecke: "Monza", datum: "2026-12-05T11:00:00+01:00", nr: 3 }));
+});
+
 test("Signalwort hält das Mikrofon nur offen, wenn iRacing läuft (Fund 05.12.: Musik am Laptop klang dumpf)", async () => {
   const { wirksameArt } = await import("../src/sprechtaste.ts");
   assert.equal(wirksameArt("signalwort", false), "antippen", "ohne Simulation: Mikrofon zu, Knopf geht weiter");
@@ -1981,4 +2013,19 @@ test("3D-Grafik: runde Modelle mit weichen Normalen, Räder mit Felge, Rohre im 
     // Größe bleibt im Rahmen (Ladezeit, Handy): je Auto unter 40 000 Ecken
     assert.ok(modellFuer(t).ecken < 40_000, `${t}: ${modellFuer(t).ecken} Ecken`);
   }
+});
+
+test("Web-Ansicht (/telemetrie/): nur eigene Seiten als Ziel, in der App und in Tests aus", async () => {
+  const { webAnsicht, webseitenZiel, anmeldeZiel } = await import("../src/web-ansicht.ts");
+  assert.equal(webAnsicht, false, "außerhalb des Web-Builds nie aktiv");
+  assert.equal(webseitenZiel("messenger.html"), "/messenger.html");
+  assert.equal(webseitenZiel("stintplaner.html?messwerte=abc-1.2"), "/stintplaner.html?messwerte=abc-1.2");
+  // keine fremden Adressen, keine Pfade nach oben, kein Skript, kein Fragment mit Code
+  for (const boese of ["javascript:alert(1)", "//boese.example/x.html", "https://boese.example/a.html", "../geheim.html",
+    "a/b.html", "x.html#<img src=x onerror=alert(1)>", "x.html?a=<script>", "", "index.htm", " index.html", "index.html\n"]) {
+    assert.equal(webseitenZiel(boese), null, `abgelehnt: ${JSON.stringify(boese)}`);
+  }
+  // Anmeldung: zurück genau zur Web-Ansicht (login.js lässt nur „telemetrie/“ als festen Pfad zu)
+  const weiter = new URL(anmeldeZiel(), "https://gsra.example").searchParams.get("weiter");
+  assert.equal(weiter, "telemetrie/");
 });

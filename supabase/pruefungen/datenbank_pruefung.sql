@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–067)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–068)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 227 Funktionen, 69 Tabellen, 0 Spalten-Rechte, 242 Zugriffsregeln,
---          280 Prüfregeln, 48 Trigger, 9 Speicher, 5 Zeitpläne.
+-- Erfasst: 230 Funktionen, 70 Tabellen, 0 Spalten-Rechte, 253 Zugriffsregeln,
+--          289 Prüfregeln, 48 Trigger, 10 Speicher, 5 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -110,6 +110,9 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.is_pro_painter(_user uuid)', 'is_pro_painter', 'ac289a9f143b1ec76f322b6768a590e4', true, 'search_path=public', false, true, true),
     ('public.is_site_admin()', 'is_site_admin', 'fbdc62637f696dcdc0a3e324fbe4a5c4', true, 'search_path=public', false, true, true),
     ('public.join_public_group(_chat_id uuid)', 'join_public_group', 'faa46f5801ec336a475e1c791ac13c30', true, 'search_path=public', false, true, true),
+    ('public.konto_runde_anlegen(_strecke text, _fahrzeug text, _laenge_m real, _datum timestamp with time zone, _nr integer, _zeit double precision, _gueltig boolean, _punkte integer)', 'konto_runde_anlegen', 'f97532a82c1a1c47d31c9cb3cd1425e7', true, 'search_path=public', false, true, true),
+    ('public.konto_runde_datei_erlaubt(_name text)', 'konto_runde_datei_erlaubt', 'a87505675f5e05e1c7d4e059e4e48c83', true, 'search_path=public', false, true, true),
+    ('public.konto_runde_hochladen_erlaubt(_name text)', 'konto_runde_hochladen_erlaubt', '8976e041778daa0f2d9635e67c794162', true, 'search_path=public', false, true, true),
     ('public.last_seen_of(_user uuid)', 'last_seen_of', '67a864e503332e40de3f20cd189e8adc', true, 'search_path=public', false, true, true),
     ('public.livery_images_cleanup()', 'livery_images_cleanup', 'fd25bcc6519c3fb0d61d4d45a4225d2c', true, 'search_path=public', false, false, true),
     ('public.livery_offer_delete(_id uuid)', 'livery_offer_delete', '931265cedcd00463fd697995bddc49cf', true, 'search_path=public', false, true, true),
@@ -262,6 +265,7 @@ et(name, rls, a_s, a_i, a_u, a_d, m_s, m_i, m_u, m_d, mig) as (values
     ('friendships', true, true, true, true, true, true, true, true, true, false),
     ('home_posts', true, true, false, false, false, true, false, false, false, true),
     ('known_devices', true, false, false, false, false, true, false, false, false, true),
+    ('konto_runden', true, false, false, false, false, true, false, false, true, true),
     ('livery_offers', true, false, false, false, false, true, false, false, false, true),
     ('livery_saves', true, false, false, false, false, false, false, false, false, true),
     ('marketplace', true, true, true, true, true, true, true, true, true, false),
@@ -394,6 +398,10 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('public', 'home_posts', 'GSRA Startseite lesen', 'r', true, 'anon', '0a01c1318720c6f9661ba44b00e1df5a', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('public', 'home_posts', 'GSRA Startseite lesen angemeldet', 'r', true, 'authenticated', 'b88d103b326c10acf8e85612e5684ab2', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('public', 'known_devices', 'GSRA: Eigene Geräte lesen', 'r', true, 'authenticated', '6a6b7c2a3a520c44377894171204e8d2', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('public', 'konto_runden', 'GSRA Konto-Runden gesperrt', '*', false, 'authenticated', 'e6494b91698c90a54a7bed7bcc33550f', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('public', 'konto_runden', 'GSRA Konto-Runden nur eigene lesen', 'r', true, 'authenticated', '3a807491e0a912fbfbee0ffa087b82f6', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('public', 'konto_runden', 'GSRA Konto-Runden nur eigene löschen', 'd', true, 'authenticated', '3a807491e0a912fbfbee0ffa087b82f6', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('public', 'konto_runden', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
     ('public', 'livery_offers', 'GSRA Livery-Angebote ansehen', 'r', true, 'authenticated', 'ae9ff14de6f5b6298aa2742af8f26b4f', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('public', 'livery_offers', 'Gesperrte Konten haben keinen Zugriff', '*', false, 'authenticated', 'a182b7011f8b647b01c71a23986850b2', 'a182b7011f8b647b01c71a23986850b2', true, false),
     ('public', 'marketplace', 'Eingeloggte Nutzer können Angebote erstellen', 'a', true, 'public', 'd41d8cd98f00b204e9800998ecf8427e', 'b326b5062b2f0e69046810717534cb09', false, true),
@@ -522,6 +530,13 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('storage', 'objects', 'GSRA Chat-Anhänge nur Admins löschen', 'd', false, 'public', '44f6c9f2f2a520be6712d9f0e921933f', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Chat-Anhänge nur angemeldet hochladen', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', 'ec3ab9dd3a7c62634ec5deebbd4bc544', true, false),
     ('storage', 'objects', 'GSRA Chatmitglieder sehen Anhänge', 'r', true, 'authenticated', '7ff0bdeec81907a51de14df67d3a21af', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Konto-Runden Dateien hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', 'c0f23aa465040b6063d73bf6262e7c11', true, false),
+    ('storage', 'objects', 'GSRA Konto-Runden Dateien hochladen (Sperre)', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', 'e5170710791826f05c072d7a4d98c8ed', true, false),
+    ('storage', 'objects', 'GSRA Konto-Runden Dateien lesen', 'r', true, 'authenticated', 'a216fb26e3ffafea57e9c48beb97c8e8', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Konto-Runden Dateien löschen', 'd', true, 'authenticated', 'a216fb26e3ffafea57e9c48beb97c8e8', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Konto-Runden Dateien löschen (Sperre)', 'd', false, 'public', 'bc88c62feea383d5be417ec61f4c6c50', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Konto-Runden Dateien nicht ändern', 'w', false, 'public', '811ec3d1a71561d07b880fb5f1269174', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Konto-Runden Dateien nur eigene (Sperre)', 'r', false, 'public', 'bc88c62feea383d5be417ec61f4c6c50', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Liveries und Videos eigene löschen', 'd', true, 'authenticated', 'cb020dc94ab4eadccc74736f54a2a55a', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Liveries und Videos hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', '86d982ad780969008a32bb024bf6c3f8', true, false),
     ('storage', 'objects', 'GSRA Liveries und Videos nur berechtigt', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', '7751a2335bc5a2eda7a879559d4b97de', true, false),
@@ -671,6 +686,15 @@ ec(tab, name, typ, h, gueltig) as (values
     ('known_devices', 'known_devices_label_check', 'c', '6914377c7033b0c51944f695114eeb94', true),
     ('known_devices', 'known_devices_pkey', 'p', 'c0591eff2dc6f6aecbb9262efc1f738f', true),
     ('known_devices', 'known_devices_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
+    ('konto_runden', 'konto_runden_einmal', 'u', '03e50aeeedd167a495b7f8915d5e212d', true),
+    ('konto_runden', 'konto_runden_fahrzeug', 'c', 'acaf6467d5a46a47cb1359ce883bad3e', true),
+    ('konto_runden', 'konto_runden_laenge', 'c', '071cbe556ede5066136dfa31d02dbd78', true),
+    ('konto_runden', 'konto_runden_nr', 'c', 'e14c7bc3f2b164ff386f8413f0b3cafd', true),
+    ('konto_runden', 'konto_runden_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
+    ('konto_runden', 'konto_runden_punkte', 'c', '8daac21284deff525ba57231f1e7ca6e', true),
+    ('konto_runden', 'konto_runden_strecke', 'c', 'ab8de3b06003ba25f1af7d65181b0219', true),
+    ('konto_runden', 'konto_runden_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
+    ('konto_runden', 'konto_runden_zeit', 'c', 'f58b62280baec453cf9ce864e225c505', true),
     ('livery_offers', 'livery_offers_classes_check', 'c', 'ec7d235b5b6813a6bc50d982828b3a2e', true),
     ('livery_offers', 'livery_offers_delivery_days_check', 'c', 'cb28aa79ba988c9783b48aa7f506d5f1', true),
     ('livery_offers', 'livery_offers_description_check', 'c', '206720ca1a82fc0609156d7e26768fdb', true),
@@ -883,6 +907,7 @@ eb(id, public, groesse, mime, mig) as (values
     ('chat_attachments', false, 52428800::bigint, 'application/vnd.gsra.setup,audio/mp4,audio/mpeg,audio/ogg,audio/wav,audio/webm,image/gif,image/heic,image/heif,image/jpeg,image/png,image/webp,video/3gpp,video/mp4,video/quicktime,video/webm', true),
     ('liveries', true, 3145728::bigint, 'image/jpeg,image/png,image/webp', true),
     ('marketplace', true, 8388608::bigint, 'image/jpeg,image/png,image/webp', true),
+    ('runden', false, 1572864::bigint, 'application/octet-stream', true),
     ('setups', true, 5242880::bigint, '', true),
     ('setups-pro', false, 5242880::bigint, '', true),
     ('startseite', true, 3145728::bigint, 'image/jpeg,image/png,image/webp', true),
@@ -1077,7 +1102,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 067' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 068' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

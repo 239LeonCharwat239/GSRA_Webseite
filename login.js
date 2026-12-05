@@ -49,10 +49,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
     const captchaUsed = () => captcha?.reset();
 
-    // Nach der Anmeldung zurück zur ursprünglich aufgerufenen Unterseite (nur eigene Seiten, sonst Dashboard)
+    // Nach der Anmeldung zurück zur ursprünglich aufgerufenen Unterseite (nur eigene Seiten, sonst Dashboard).
+    // „telemetrie/“ = Web-Ansicht der App (Meine Runden, 05.12.) – fest benannt, kein freier Pfad
     const params = new URLSearchParams(window.location.search);
     const requestedPage = params.get('weiter') || '';
-    const nextPage = /^[\w-]+\.html(\?[^#]*)?$/.test(requestedPage) && !/^(login|passwort-neu)\.html/.test(requestedPage)
+    const nextPage = (/^[\w-]+\.html(\?[^#]*)?$/.test(requestedPage) && !/^(login|passwort-neu)\.html/.test(requestedPage))
+        || requestedPage === 'telemetrie/'
         ? requestedPage
         : 'dashboard.html';
 

@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL] =
-    Array.from({ length: 67 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 67);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL] =
+    Array.from({ length: 68 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 68);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -4723,6 +4723,152 @@ if (RE_MERKEN_SQL && RE_CHAT_SQL) {
         check("066: eigenes Lebenszeichen ändert nur den eigenen Status", fremd.error === null && pNach.current_game === "ACC", fremd.error || JSON.stringify(pNach));
     } else {
         check("066 fehlt im Ordner supabase/migrations", false);
+    }
+}
+
+// --- 068: Runden im eigenen Konto (Wunsch 05.12.: auf Handy und Laptop anschauen) – privat, nur über geprüfte Funktion ---
+{
+    const A = "70000000-0000-0000-0000-000000000681", B = "70000000-0000-0000-0000-000000000682", C = "70000000-0000-0000-0000-000000000683";
+    await db.exec(`insert into auth.users (id) values ('${A}'), ('${B}'), ('${C}') on conflict do nothing;
+      insert into public.profiles (id, username) values ('${A}', 'Runden Rita'), ('${B}', 'Bremser Bernd'), ('${C}', 'Schnell Clara') on conflict do nothing;`);
+    const anlegenSql = ({ strecke = "Autodromo Nazionale Monza", auto = "Ferrari 296 GT3", laenge = "5793", datum = "2026-12-05T10:00:00Z", nr = 3,
+        zeit = "108.65", gueltig = "true", punkte = 6000 } = {}) =>
+        `select * from public.konto_runde_anlegen(${strecke === null ? "null" : `$$${strecke}$$`}, ${auto === null ? "null" : `$$${auto}$$`},
+          ${laenge}::real, '${datum}'::timestamptz, ${nr}, ${zeit}::double precision, ${gueltig}, ${punkte})`;
+    const anlegen = (wer, opt = {}) => as(wer, () => q(anlegenSql(opt)));
+    // Konto mit eingerichtetem Zwei-Faktor: ohne bestätigten Code (aal1) bzw. mit (aal2)
+    const Z = "70000000-0000-0000-0000-000000000684";
+    await db.exec(`insert into auth.users (id) values ('${Z}') on conflict do nothing;
+      insert into public.profiles (id, username) values ('${Z}', 'Zweifaktor Zoe') on conflict do nothing;
+      insert into auth.mfa_factors (user_id, status) values ('${Z}', 'verified');`);
+    const mitStufe = (aal, sql) => as(Z, async () => {
+        await db.exec(`set request.jwt.claims = '${JSON.stringify({ sub: Z, aal })}'`);
+        try { return await q(sql); } finally { await db.exec(`set request.jwt.claims = ''`); }
+    });
+    const hoch = (wer, name) => as(wer, () => q(`insert into storage.objects (bucket_id, name) values ('runden', '${name}') returning id`));
+    const vorher68 = await anlegen(A);
+    check("068 Vorher: Runden im Konto gibt es noch nicht", vorher68.error !== null, vorher68.error || "durchgelassen");
+    if (KONTO_RUNDEN_SQL) {
+        await db.exec(readFileSync(KONTO_RUNDEN_SQL, "utf8"));
+        const ctl68 = await db.exec(readFileSync(KONTO_RUNDEN_SQL, "utf8")); // zweiter Lauf
+        const rows68 = ctl68[ctl68.length - 1].rows;
+        console.log("Kontrolle 068:\n  " + rows68.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 068: bereit, Gäste ausgeschlossen, Schreiben nur über die Funktion", rows68.map(r => r.ergebnis).join(",") === "bereit,ja,ja", rows68.map(r => r.ergebnis).join(", "));
+
+        // erlaubt: eigene Runde anlegen, dieselbe nochmal = dieselbe Nummer
+        const r1 = await anlegen(A);
+        const id1 = r1.rows[0]?.runde_id;
+        check("068: eigene Runde anlegen", r1.error === null && id1 != null && r1.rows[0].neu === true, r1.error || JSON.stringify(r1.rows));
+        const r1b = await anlegen(A);
+        check("068: dieselbe Runde nochmal – kein zweiter Eintrag", r1b.error === null && String(r1b.rows[0]?.runde_id) === String(id1) && r1b.rows[0].neu === false,
+            r1b.error || JSON.stringify(r1b.rows));
+        const rB = await anlegen(B, { nr: 1 });
+        const idB = rB.rows[0]?.runde_id;
+        const sieht = await as(A, () => q(`select id, strecke, zeit from public.konto_runden`));
+        check("068: eigene Runden sichtbar", sieht.rows.length === 1 && String(sieht.rows[0].id) === String(id1), JSON.stringify(sieht.rows));
+        for (const [text, wer] of [["Mitglied sieht fremde Runden", B], ["Admin liest mit", U.admin], ["Moderator/anderes Mitglied", U.lena]]) {
+            const r = await as(wer, () => q(`select id from public.konto_runden where user_id = '${A}'`));
+            check(`068 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || JSON.stringify(r.rows));
+        }
+        const gast = await as(null, () => q(`select id from public.konto_runden`));
+        check("068 verboten: Gast liest Runden", gast.error !== null || gast.rows.length === 0, gast.error || JSON.stringify(gast.rows));
+
+        // Datei: eigene hochladen und lesen
+        const datei = await hoch(A, `${A}/runde-${id1}.bin`);
+        check("068: Datei zur eigenen Runde hochladen", datei.error === null && datei.rows.length === 1, datei.error || "");
+        const dateiSieht = await as(A, () => q(`select name from storage.objects where bucket_id = 'runden'`));
+        check("068: eigene Datei sichtbar", dateiSieht.rows.length === 1, JSON.stringify(dateiSieht.rows));
+        for (const [text, wer] of [["fremde Datei sehen", B], ["Admin sieht Dateien", U.admin], ["Gast sieht Dateien", null]]) {
+            const r = await as(wer, () => q(`select name from storage.objects where bucket_id = 'runden'`));
+            check(`068 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || JSON.stringify(r.rows));
+        }
+        for (const [text, wer, name] of [
+            ["in fremden Ordner", B, `${A}/runde-${id1}.bin`],
+            ["zu fremder Runde", A, `${A}/runde-${idB}.bin`],
+            ["zu einer Runde, die es nicht gibt", A, `${A}/runde-999999.bin`],
+            ["falscher Dateiname", A, `${A}/runde-${id1}.exe`],
+            ["Pfad-Trick", A, `${A}/../${B}/runde-${idB}.bin`],
+            ["ohne Ordner", A, `runde-${id1}.bin`],
+            ["Gesperrter", U.seller, `${U.seller}/runde-${id1}.bin`],
+            ["Gast", null, `x/runde-${id1}.bin`],
+            ["zweimal dieselbe Datei", A, `${A}/runde-${id1}.bin`],
+        ]) {
+            const r = await hoch(wer, name);
+            check(`068 verboten: Datei ${text}`, r.error !== null || r.rows.length === 0, r.error || "durchgelassen!");
+        }
+        const dateiAendern = await as(A, () => q(`update storage.objects set name = '${A}/runde-1.bin' where bucket_id = 'runden' returning id`));
+        check("068 verboten: Datei ändern/überschreiben", dateiAendern.error !== null || dateiAendern.rows.length === 0, dateiAendern.error || "durchgelassen!");
+
+        // verboten: direkt schreiben, fremd löschen, ungültige Werte, Gesperrte, Zwei-Faktor offen
+        for (const [text, wer, sql] of [
+            ["direkt eintragen", A, `insert into public.konto_runden (user_id, strecke, datum, zeit, punkte) values ('${A}', 'X', now(), 90, 100) returning id`],
+            ["direkt ändern (schnellere Zeit)", A, `update public.konto_runden set zeit = 60 where id = ${id1} returning id`],
+            ["fremde Runde löschen", B, `delete from public.konto_runden where id = ${id1} returning id`],
+            ["fremde Datei löschen", B, `delete from storage.objects where bucket_id = 'runden' returning id`],
+            ["Gast legt an", null, `select * from public.konto_runde_anlegen('X', null, null, now(), 1, 90, true, 100)`],
+        ]) {
+            const r = await as(wer, () => q(sql));
+            check(`068 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || `${r.rows.length} Zeile(n) durchgelassen!`);
+        }
+        // Zwei-Faktor eingerichtet: ohne bestätigten Code weder anlegen noch lesen noch hochladen, mit Code alles wie gewohnt
+        const zOhne = await mitStufe("aal1", anlegenSql({ nr: 40 }));
+        check("068 verboten: Zwei-Faktor eingerichtet, Code nicht bestätigt – anlegen", zOhne.error !== null, zOhne.error || "durchgelassen!");
+        const zMit = await mitStufe("aal2", anlegenSql({ nr: 40 }));
+        const zId = zMit.rows[0]?.runde_id;
+        check("068: mit bestätigtem Zwei-Faktor-Code anlegen", zMit.error === null && zId != null, zMit.error || "");
+        const zLiestOhne = await mitStufe("aal1", `select id from public.konto_runden`);
+        check("068 verboten: ohne bestätigten Code die eigenen Runden lesen", zLiestOhne.error !== null || zLiestOhne.rows.length === 0, zLiestOhne.error || JSON.stringify(zLiestOhne.rows));
+        const zLiestMit = await mitStufe("aal2", `select id from public.konto_runden`);
+        check("068: mit Code die eigenen Runden lesen", zLiestMit.rows.length === 1, zLiestMit.error || JSON.stringify(zLiestMit.rows));
+        const zHochOhne = await mitStufe("aal1", `insert into storage.objects (bucket_id, name) values ('runden', '${Z}/runde-${zId}.bin') returning id`);
+        check("068 verboten: ohne bestätigten Code Datei hochladen", zHochOhne.error !== null || zHochOhne.rows.length === 0, zHochOhne.error || "durchgelassen!");
+        for (const [text, wer, opt] of [
+            ["Gesperrter legt an", U.seller, {}],
+            ["leere Strecke", C, { strecke: "  " }],
+            ["Strecke mit Steuerzeichen", C, { strecke: "Monza\u0007" }],
+            ["Strecke zu lang", C, { strecke: "M".repeat(121) }],
+            ["Rundenzeit NaN", C, { zeit: "'NaN'" }],
+            ["Rundenzeit 2 s", C, { zeit: "2" }],
+            ["Rundenzeit 2 Stunden", C, { zeit: "7200" }],
+            ["zu viele Messpunkte", C, { punkte: 20000 }],
+            ["zu wenige Messpunkte", C, { punkte: 10 }],
+            ["Datum in der Zukunft", C, { datum: "2099-01-01T00:00:00Z" }],
+            ["Streckenlänge 50 m", C, { laenge: "50" }],
+        ]) {
+            const r = await anlegen(wer, opt);
+            check(`068 verboten: ${text}`, r.error !== null, r.error || "durchgelassen!");
+        }
+        // Grenzen: höchstens 120 neue je Stunde, höchstens 300 je Person
+        await db.exec(`insert into public.konto_runden (user_id, strecke, datum, nr, zeit, punkte)
+            select '${C}', 'Spa', timestamptz '2026-11-01' + (g || ' minutes')::interval, g, 140, 3000 from generate_series(1, 120) g`);
+        const zuSchnell = await anlegen(C, { strecke: "Spa", nr: 500 });
+        check("068 verboten: mehr als 120 neue Runden je Stunde", zuSchnell.error !== null, zuSchnell.error || "durchgelassen!");
+        await db.exec(`update public.konto_runden set created_at = now() - interval '2 hours' where user_id = '${C}'`);
+        const wiederOk = await anlegen(C, { strecke: "Spa", nr: 501 });
+        check("068: nach einer Stunde wieder erlaubt", wiederOk.error === null && wiederOk.rows[0]?.neu === true, wiederOk.error || "");
+        await db.exec(`insert into public.konto_runden (user_id, strecke, datum, nr, zeit, punkte, created_at)
+            select '${C}', 'Spa', timestamptz '2026-10-01' + (g || ' minutes')::interval, 1000 + g, 140, 3000, now() - interval '1 day' from generate_series(1, 179) g`);
+        const zuViele = await anlegen(C, { strecke: "Spa", nr: 9999 });
+        check("068 verboten: mehr als 300 Runden je Person", zuViele.error !== null, zuViele.error || "durchgelassen!");
+        const nochmal = await anlegen(C, { strecke: "Spa", nr: 501 });
+        check("068: vorhandene Runde nochmal geht auch am Limit (gleiche Nummer)", nochmal.error === null && nochmal.rows[0]?.neu === false, nochmal.error || "");
+
+        // erlaubt: eigene Datei und Runde löschen
+        const dateiWeg = await as(A, () => q(`delete from storage.objects where bucket_id = 'runden' and name = '${A}/runde-${id1}.bin' returning id`));
+        const rundeWeg = await as(A, () => q(`delete from public.konto_runden where id = ${id1} returning id`));
+        check("068: eigene Datei und Runde löschen", dateiWeg.rows.length === 1 && rundeWeg.rows.length === 1, dateiWeg.error || rundeWeg.error || "");
+        const gesperrtLiest = await as(U.seller, () => q(`select id from public.konto_runden`));
+        check("068 verboten: Gesperrte lesen nichts", gesperrtLiest.error !== null || gesperrtLiest.rows.length === 0, gesperrtLiest.error || JSON.stringify(gesperrtLiest.rows));
+        const speicher = await one(`select public, file_size_limit from storage.buckets where id = 'runden'`);
+        check("068: Speicher privat, höchstens 1,5 MB je Datei", speicher.public === false && Number(speicher.file_size_limit) === 1572864, JSON.stringify(speicher));
+        // Konto gelöscht → Runden weg
+        await db.exec(`delete from auth.users where id = '${B}'`);
+        const bWeg = Number((await one(`select count(*) as n from public.konto_runden where user_id = '${B}'`)).n);
+        check("068: Konto gelöscht – seine Runden verschwinden mit", bWeg === 0, String(bWeg));
+        await db.exec(`delete from storage.objects where bucket_id = 'runden'; delete from public.konto_runden; delete from auth.mfa_factors where user_id = '${Z}';
+          delete from auth.users where id in ('${A}', '${C}', '${Z}')`);
+    } else {
+        check("068 fehlt im Ordner supabase/migrations", false);
     }
 }
 

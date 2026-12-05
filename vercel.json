@@ -1,11 +1,20 @@
 {
   "framework": null,
-  "installCommand": "npm ci --ignore-scripts",
-  "buildCommand": "npm run build",
+  "installCommand": "npm ci --ignore-scripts && cd app && npm ci --ignore-scripts",
+  "buildCommand": "npm run build && cd app && npm run build:web",
   "outputDirectory": "dist",
+  "redirects": [
+    { "source": "/telemetrie", "destination": "/telemetrie/", "permanent": false }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/telemetrie/assets/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]

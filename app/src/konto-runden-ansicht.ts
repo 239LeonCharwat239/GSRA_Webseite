@@ -1,0 +1,246 @@
+// Dialog „Runden in deinem Konto“ (SQL 068, Wunsch 05.12.): Runden vom Renn-PC ins private Konto laden und auf dem
+// Laptop oder Handy wieder abholen – dort laufen Vergleich, Diagramme und 3D wie gewohnt aus dem Rundenarchiv.
+// Neue Runden lädt die App (angemeldet, Schalter an) nach dem Speichern von selbst hoch – eine nach der anderen.
+// Alle Texte nur über textContent; Löschen mit zweitem Klick.
+import { alleRunden, einfuegen, type ArchivRunde } from "./rundenarchiv.ts";
+import { kontoRundeHochladen, kontoRundeHolen, kontoRundeLoeschen, kontoRunden, rundenSchluessel, type KontoRunde } from "./konto-runden.ts";
+import { webAnsicht } from "./web-ansicht.ts";
+
+const AUTO = "gsra_konto_runden_auto";
+const HOCH = "gsra_konto_runden_hoch"; // schon hochgeladen (Schlüssel), damit nichts doppelt geht
+
+const lesen = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const schreiben = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privater Modus */ } };
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
+  const e = document.getElementById(id);
+  if (!e) throw new Error(`Element #${id} fehlt`);
+  return e as T;
+};
+const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: string) => {
+  const e = document.createElement(tag);
+  if (klasse) e.className = klasse;
+  if (text != null) e.textContent = text;
+  return e;
+};
+export const zeitKurz = (s: number) => {
+  if (!Number.isFinite(s) || s <= 0) return "–";
+  const m = Math.floor(s / 60);
+  return `${m}:${(s - m * 60).toFixed(3).padStart(6, "0").replace(".", ",")}`;
+};
+const datumKurz = (d: string) => {
+  const t = new Date(d);
+  return Number.isNaN(t.getTime()) ? "" : t.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
+
+function hochgeladen(): Set<string> {
+  try {
+    const l = JSON.parse(lesen(HOCH) ?? "[]") as unknown;
+    return new Set(Array.isArray(l) ? l.filter((x): x is string => typeof x === "string").slice(-3000) : []);
+  } catch {
+    return new Set();
+  }
+}
+function merken(schluessel: string) {
+  const s = hochgeladen();
+  s.add(schluessel);
+  schreiben(HOCH, JSON.stringify([...s].slice(-3000)));
+}
+
+export interface KontoRundenSteuerung {
+  /** nach dem Speichern einer echten Runde (nicht Demo/Wiedergabe): automatisch hochladen, falls eingeschaltet */
+  nachAblegen: (a: ArchivRunde) => void;
+  /** fehlende Runden ohne Dialog holen (Web-Ansicht beim Start); Ergebnis = Anzahl neu geholter Runden */
+  holenStill: () => Promise<number>;
+}
+
+export function kontoRundenEinrichten(o: {
+  angemeldet: () => boolean;
+  hinweis: (t: string, art?: "ok" | "fehler") => void;
+  /** nach dem Holen: Streckenliste neu zeigen */
+  geholt: () => void;
+}): KontoRundenSteuerung {
+  const dialog = $<HTMLDialogElement>("kontoRundenDialog");
+  const auto = $<HTMLInputElement>("krAuto");
+  const stand = $("krStand");
+  const liste = $("krListe");
+  const hoch = $<HTMLButtonElement>("krHoch");
+  const holen = $<HTMLButtonElement>("krHolen");
+  auto.checked = lesen(AUTO) !== "0";
+  auto.addEventListener("change", () => schreiben(AUTO, auto.checked ? "1" : "0"));
+
+  let beschaeftigt = false;
+  let warteschlange: Promise<void> = Promise.resolve();
+
+  const knoepfe = () => {
+    const an = o.angemeldet();
+    hoch.disabled = !an || beschaeftigt;
+    holen.disabled = !an || beschaeftigt;
+    auto.disabled = !an;
+  };
+
+  async function listeZeigen() {
+    knoepfe();
+    if (!o.angemeldet()) {
+      liste.replaceChildren(neu("p", "hinweis", "Melde dich an, um Runden in deinem Konto zu speichern und auf anderen Geräten anzusehen."));
+      return;
+    }
+    liste.replaceChildren(neu("p", "hinweis", "Lade …"));
+    try {
+      const [konto, hier] = await Promise.all([kontoRunden(), alleRunden().catch(() => [] as ArchivRunde[])]);
+      const lokal = new Set(hier.map((r) => rundenSchluessel(r)));
+      if (!konto.length) {
+        liste.replaceChildren(neu("p", "hinweis", "Noch keine Runden im Konto. „Alle Runden von hier hochladen“ legt sie an – neue Runden kommen danach von selbst dazu."));
+        return;
+      }
+      const fehlen = konto.filter((r) => !lokal.has(rundenSchluessel(r))).length;
+      stand.textContent = `${konto.length} ${konto.length === 1 ? "Runde" : "Runden"} im Konto${fehlen ? ` · ${fehlen} davon noch nicht auf diesem Gerät` : " · alle auch auf diesem Gerät"}.`;
+      const nachStrecke = new Map<string, KontoRunde[]>();
+      for (const r of konto) nachStrecke.set(r.strecke, [...(nachStrecke.get(r.strecke) ?? []), r]);
+      const teile: HTMLElement[] = [];
+      for (const [strecke, runden] of nachStrecke) {
+        const gruppe = neu("section", "kr-gruppe");
+        gruppe.append(neu("h3", "", `${strecke} (${runden.length})`));
+        const ul = neu("ul", "kr-runden");
+        for (const r of runden) {
+          const li = neu("li");
+          const da = lokal.has(rundenSchluessel(r));
+          li.append(neu("span", "kr-datum", datumKurz(r.datum)), neu("strong", r.gueltig ? "" : "ungueltig", zeitKurz(r.zeit)),
+            neu("span", "kr-auto", r.fahrzeug ?? ""), neu("span", da ? "kr-da" : "kr-fehlt", da ? "hier" : "nur im Konto"));
+          const weg = neu("button", "link-knopf kr-weg", "Löschen");
+          weg.type = "button";
+          let sicher = false;
+          weg.addEventListener("click", async () => {
+            if (!sicher) {
+              sicher = true;
+              weg.textContent = "Wirklich? Nochmal klicken";
+              window.setTimeout(() => { sicher = false; weg.textContent = "Löschen"; }, 4000);
+              return;
+            }
+            try {
+              await kontoRundeLoeschen(r);
+              o.hinweis("Runde aus dem Konto gelöscht (auf diesem Gerät bleibt sie).", "ok");
+            } catch (e) {
+              o.hinweis(e instanceof Error ? e.message : "Löschen hat nicht geklappt.", "fehler");
+            }
+            void listeZeigen();
+          });
+          li.append(weg);
+          ul.append(li);
+        }
+        gruppe.append(ul);
+        teile.push(gruppe);
+      }
+      liste.replaceChildren(...teile);
+    } catch (e) {
+      liste.replaceChildren(neu("p", "hinweis", e instanceof Error ? e.message : "Die Runden im Konto ließen sich nicht laden."));
+    }
+  }
+
+  // alle Runden dieses Geräts hochladen (was schon oben ist, überspringt die Datenbank von selbst)
+  hoch.addEventListener("click", async () => {
+    if (beschaeftigt) return;
+    beschaeftigt = true;
+    knoepfe();
+    let neuZahl = 0, fehler = 0;
+    try {
+      const runden = (await alleRunden()).filter((r) => r.sitzung !== "Demo" && r.strecke !== "Demo-Strecke");
+      const schon = hochgeladen();
+      const offen = runden.filter((r) => !schon.has(rundenSchluessel(r)));
+      for (let i = 0; i < offen.length; i++) {
+        stand.textContent = `Lade hoch … ${i + 1} von ${offen.length}`;
+        try {
+          if ((await kontoRundeHochladen(offen[i])) === "neu") neuZahl++;
+          merken(rundenSchluessel(offen[i]));
+        } catch (e) {
+          fehler++;
+          stand.textContent = e instanceof Error ? e.message : "Hochladen hat nicht geklappt.";
+          if (fehler >= 3) break;
+        }
+      }
+      stand.textContent = `${neuZahl} ${neuZahl === 1 ? "Runde" : "Runden"} neu im Konto${fehler ? ` · ${fehler} nicht geklappt` : ""}.`;
+    } finally {
+      beschaeftigt = false;
+      void listeZeigen();
+    }
+  });
+
+  /** fehlende Runden aus dem Konto auf dieses Gerät holen (fortschritt: Zwischenstand anzeigen) */
+  async function fehlendeHolen(fortschritt: (t: string) => void): Promise<{ geholt: number; fehler: number; offen: number }> {
+    let geholt = 0, fehler = 0;
+    const [konto, hier] = await Promise.all([kontoRunden(), alleRunden().catch(() => [] as ArchivRunde[])]);
+    const lokal = new Set(hier.map((r) => rundenSchluessel(r)));
+    const offen = konto.filter((r) => !lokal.has(rundenSchluessel(r)));
+    for (let i = 0; i < offen.length; i++) {
+      fortschritt(`Hole … ${i + 1} von ${offen.length}`);
+      try {
+        if (await einfuegen(await kontoRundeHolen(offen[i]))) geholt++;
+        merken(rundenSchluessel(offen[i]));
+      } catch {
+        fehler++;
+      }
+    }
+    if (geholt) o.geholt();
+    return { geholt, fehler, offen: offen.length };
+  }
+
+  holen.addEventListener("click", async () => {
+    if (beschaeftigt) return;
+    beschaeftigt = true;
+    knoepfe();
+    try {
+      const { geholt, fehler, offen } = await fehlendeHolen((t) => { stand.textContent = t; });
+      stand.textContent = offen
+        ? `${geholt} ${geholt === 1 ? "Runde" : "Runden"} auf dieses Gerät geholt${fehler ? ` · ${fehler} nicht lesbar` : ""}. Je Auto bleiben die 5 schnellsten und die 20 letzten.`
+        : "Alle Runden aus dem Konto sind schon auf diesem Gerät.";
+    } catch (e) {
+      stand.textContent = e instanceof Error ? e.message : "Holen hat nicht geklappt.";
+    } finally {
+      beschaeftigt = false;
+      void listeZeigen();
+    }
+  });
+
+  $("vKontoRunden").addEventListener("click", () => {
+    stand.textContent = "";
+    dialog.showModal();
+    void listeZeigen();
+  });
+  $("krZu").addEventListener("click", () => dialog.close());
+
+  // Web-Ansicht (/telemetrie/): hier entsteht keine Runde – nichts hochladen, nur holen
+  if (webAnsicht) {
+    $("krText").textContent = "Deine Runden aus dem Konto – hochgeladen von der GSRA-App am PC. Hier siehst du sie mit Vergleich, Diagrammen und 3D; dafür liegen sie auch im Speicher dieses Browsers. Privat – nur du siehst sie.";
+    $("krAutoZeile").hidden = true;
+    hoch.hidden = true;
+    holen.textContent = "Neue Runden holen";
+  }
+
+  return {
+    holenStill: async () => {
+      if (!o.angemeldet() || beschaeftigt) return 0;
+      beschaeftigt = true;
+      try {
+        const { geholt } = await fehlendeHolen(() => {});
+        if (geholt) o.hinweis(`${geholt} ${geholt === 1 ? "Runde" : "Runden"} aus deinem Konto geladen.`, "ok");
+        return geholt;
+      } catch {
+        return 0;
+      } finally {
+        beschaeftigt = false;
+      }
+    },
+    nachAblegen: (a) => {
+      if (!o.angemeldet() || lesen(AUTO) === "0") return;
+      const schluessel = rundenSchluessel(a);
+      if (hochgeladen().has(schluessel)) return;
+      warteschlange = warteschlange.then(async () => {
+        try {
+          await kontoRundeHochladen(a);
+          merken(schluessel);
+        } catch {
+          /* still: beim nächsten „Alle hochladen“ kommt sie mit */
+        }
+      });
+    },
+  };
+}

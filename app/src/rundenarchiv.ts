@@ -112,10 +112,11 @@ export async function rundenDerStrecke(strecke: string): Promise<ArchivRunde[]> 
   return liste.sort((a, b) => b.datum.localeCompare(a.datum));
 }
 
-/** Runde ablegen und die Strecke aufräumen. Nur echte Runden mit genug Messpunkten. */
-export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug: string | null; laengeM: number | null; sitzung: string | null; datum?: string | null }): Promise<boolean> {
+/** Runde ablegen und die Strecke aufräumen. Nur echte Runden mit genug Messpunkten. Rückgabe: der gespeicherte Eintrag
+ *  (z. B. fürs Hochladen ins Konto) oder null */
+export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug: string | null; laengeM: number | null; sitzung: string | null; datum?: string | null }): Promise<ArchivRunde | null> {
   const strecke = info.strecke?.trim().slice(0, 120);
-  if (!strecke || r.punkte.length < 50 || !(r.zeit > 0)) return false;
+  if (!strecke || r.punkte.length < 50 || !(r.zeit > 0)) return null;
   const eintrag: ArchivRunde = {
     strecke, fahrzeug: info.fahrzeug?.trim().slice(0, 120) || null, laengeM: info.laengeM, sitzung: info.sitzung?.slice(0, 40) ?? null,
     datum: info.datum && !Number.isNaN(Date.parse(info.datum)) ? new Date(info.datum).toISOString() : new Date().toISOString(),
@@ -124,6 +125,27 @@ export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug
   };
   const db = await oeffnen();
   await anfrage(db.transaction(SPEICHER, "readwrite").objectStore(SPEICHER).add(eintrag));
+  const weg = aufraeumen(await rundenDerStrecke(strecke));
+  if (weg.length) {
+    const t = db.transaction(SPEICHER, "readwrite");
+    for (const id of weg) t.objectStore(SPEICHER).delete(id);
+    await new Promise<void>((ok) => { t.oncomplete = () => ok(); t.onerror = () => ok(); });
+  }
+  return eintrag;
+}
+
+/** Runde aus dem Konto ins Archiv (Wunsch 05.12.: Runden auf Laptop/Handy). Schon vorhanden (gleiche Strecke, gleiches
+ *  Datum, gleiche Rundennummer) → nichts tun. Danach wie immer aufräumen (je Auto die schnellsten und die letzten). */
+export async function einfuegen(a: ArchivRunde): Promise<boolean> {
+  const strecke = a.strecke.trim().slice(0, 120);
+  if (!strecke || a.daten.length < 50 * 8 || !(a.zeit > 0)) return false;
+  const vorhanden = await rundenDerStrecke(strecke);
+  const zeit = Date.parse(a.datum);
+  if (vorhanden.some((r) => Date.parse(r.datum) === zeit && r.nr === a.nr)) return false;
+  const { id: _weg, ...ohneId } = a;
+  void _weg;
+  const db = await oeffnen();
+  await anfrage(db.transaction(SPEICHER, "readwrite").objectStore(SPEICHER).add({ ...ohneId, strecke }));
   const weg = aufraeumen(await rundenDerStrecke(strecke));
   if (weg.length) {
     const t = db.transaction(SPEICHER, "readwrite");
