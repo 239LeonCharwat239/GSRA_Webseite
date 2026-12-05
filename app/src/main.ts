@@ -15,8 +15,12 @@ import { DemoQuelle } from "./demo.ts";
 import { Diagramme, verlaufZeichnen, type Plot } from "./diagramm.ts";
 import type { Feld, Probe, Sitzung, Status } from "./typen.ts";
 import { angemeldet, anmeldeText, beiKontoWechsel, hinweis, kontoOffline, kontoStarten } from "./konto-ansicht.ts";
+import { istDemoRunde } from "./konto-runden.ts";
+import { aboLaden, beiAboAenderung, hatPole, poleKasten } from "./abo.ts";
+import { fairness, setupVergleich, type Merkmal } from "./setup-vergleich.ts";
 import { BLICK_NULL, blickVeraendert, gestenEinrichten, type Blick } from "./blick-steuerung.ts";
 import { checkZeilen, kurveImBereich, kurvenWerte } from "./kurven-check.ts";
+import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
 import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
 import { spracheName, spracheVonText } from "./sprachen.ts";
@@ -27,7 +31,7 @@ import { Chat, pruefSatz, pruefSaetze } from "./chat.ts";
 import { Spotter, spotterSatz } from "./spotter.ts";
 import { abstandSatz, type Gegner } from "./vorlagen.ts";
 import { Feldrunden, deltaZu, verlustIn, type FeldRunde } from "./feldreferenz.ts";
-import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, VorfallZaehler, type Einschlag } from "./crash.ts";
+import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, schwererSchaden, VorfallZaehler, type Einschlag } from "./crash.ts";
 import { aenderung, iratingAntwort, iratingFrage, iratingLage } from "./irating.ts";
 import { Aufzeichner, lesen, Wiedergabe, type Aufnahme } from "./aufzeichnung.ts";
 import { lageFuer } from "./lage-auswahl.ts";
@@ -37,7 +41,7 @@ import { ANSAGE_MODI, ansageModusBefehl, bilanzSatz, bremsAnsage, bremsStellen, 
 import { coachBefehl, coachBilanz, coachBilanzSatz, coachingPlan, LiveCoach, type CoachHinweis } from "./live-coaching.ts";
 import { korrekturSatz, letzteRundeSatz, ortText, outlapSatz, startSatz, ungueltigSatz } from "./rundenansage.ts";
 import { funkCheckAntwort, istFunkCheck } from "./funkcheck.ts";
-import { istStrategieFrage, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
+import { boxPflicht, istStrategieFrage, pflichtSatz, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type BoxPflicht, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, setupAntwort, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
 import { referenzAnsicht } from "./referenz-ansicht.ts";
 import { detailAntwort, detailFrage, fahrerSatz, NachbarWaechter, StrafenWaechter, strafeAus, strafeSatz, werMitInfo, type Strafe } from "./fahrer-info.ts";
@@ -62,7 +66,7 @@ import { gemeinsamLaden, gemeinsamTeilen, gemeinsamZurueckziehen, linieUmrechnen
 import { ibtDialogEinrichten, ergebnisText } from "./ibt-ansicht.ts";
 import { IbtAuto, type TelemetrieDatei } from "./ibt-auto.ts";
 import { ersatzlinie, pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, type Auto3d, type Kamera3d, type Pfad, type Strecke3d } from "./szene3d.ts";
-import { ausschnittFolgen, gangBei, SpurLeiste, wertBei, ZEILEN_WAHL, zeilenLesen } from "./spur-leiste.ts";
+import { ausschnittFolgen, gangBei, GRUPPEN_NAME, SpurLeiste, wertBei, ZEILEN_VORLAGEN, ZEILEN_WAHL, zeilenLesen, type ZeilenId } from "./spur-leiste.ts";
 import { autoTyp, type AutoTyp } from "./automodelle.ts";
 import { kurveBei, TippSpalte } from "./tipps-spalte.ts";
 import { kontoRundenEinrichten } from "./konto-runden-ansicht.ts";
@@ -81,6 +85,17 @@ const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: 
   if (text != null) e.textContent = text;
   return e;
 };
+
+// ---------------------------------------------------------------- Abo-Stufen (Wunsch 07.12., abo.ts)
+/** Tipps, Fahrverhalten, Coaching, Ansagen, Übungsplan: im Pole-Abo – und immer bei Demo-Runden (zum Ausprobieren) */
+function pole(): boolean {
+  if (hatPole() || demo.laeuft) return true;
+  const x = auswahl.x ? archiv.info.get(auswahl.x) : undefined;
+  return !!x && istDemoRunde({ strecke: x.strecke, fahrzeug: x.fahrzeug });
+}
+function aboOeffnen() {
+  webBereichZeigen("abo.html");
+}
 
 export const zeitText = (s: number | null | undefined) => {
   if (s == null || !Number.isFinite(s) || s <= 0) return "–";
@@ -232,6 +247,8 @@ let mitfahrModus: AnsageModus = (() => {
     return "wichtig";
   }
 })();
+/** gesprochene Hinweise („5 Meter später bremsen“) gibt es im Pole-Abo, der Piepton an den Bremspunkten für alle */
+const mitfahrModusJetzt = (): AnsageModus => (pole() ? mitfahrModus : "aus");
 const MODUS_TEXT: Record<AnsageModus, string> = { wichtig: "Ansagen: wo du daneben lagst", alle: "Ansagen: jede Kurve", aus: "nur Piepton" };
 let mitfahrSaetze: { fuer: Mitfahrer; runde: number; modus: AnsageModus; saetze: Map<number, { de: string; en: string }> } | null = null;
 /** Kurven für die Ansagen: offizielle Kurvennummern, sonst aus deiner Bestzeit */
@@ -242,22 +259,23 @@ function mitfahrKurven(): Kurve[] {
 }
 /** Sätze je Bremspunkt für diese Runde (aus der Abweichung der letzten) – einmal je Runde und Modus */
 function mitfahrSaetzeHolen(m: Mitfahrer): Map<number, { de: string; en: string }> {
-  if (mitfahrSaetze?.fuer === m && mitfahrSaetze.runde === m.runde && mitfahrSaetze.modus === mitfahrModus) return mitfahrSaetze.saetze;
+  const modus = mitfahrModusJetzt();
+  if (mitfahrSaetze?.fuer === m && mitfahrSaetze.runde === m.runde && mitfahrSaetze.modus === modus) return mitfahrSaetze.saetze;
   const L = laenge() ?? 4000;
   const kurven = mitfahrKurven();
   const wichtig = wichtigeBremspunkte(m.letzteAbweichung);
   const saetze = new Map<number, { de: string; en: string }>();
   m.stellen.forEach((s, i) => {
-    const satz = bremsAnsage(i, m.letzteAbweichung.get(i) ?? null, kurveNachBremspunkt(s, kurven, RASTER, L), mitfahrModus, wichtig);
+    const satz = bremsAnsage(i, m.letzteAbweichung.get(i) ?? null, kurveNachBremspunkt(s, kurven, RASTER, L), modus, wichtig);
     if (satz) saetze.set(i, satz);
   });
-  mitfahrSaetze = { fuer: m, runde: m.runde, modus: mitfahrModus, saetze };
+  mitfahrSaetze = { fuer: m, runde: m.runde, modus, saetze };
   return saetze;
 }
 /** Live: vor dem Bremspunkt sprechen, wenn der Funk frei ist (gepiept wird trotzdem am Bremspunkt) */
 function mitfahrAnsage(p: Probe) {
   const m = mitfahrer;
-  if (!m || mitfahrModus === "aus" || p.anteil == null || p.inBox || stillModus || funkBeschaeftigt()) return;
+  if (!m || mitfahrModusJetzt() === "aus" || p.anteil == null || p.inBox || stillModus || funkBeschaeftigt()) return;
   const saetze = mitfahrSaetzeHolen(m);
   if (!saetze.size) return;
   const i = m.ansageFaellig(p.anteil, p.tempo ?? 0, (k) => saetze.has(k));
@@ -451,6 +469,11 @@ function coachPlanen() {
 
 function coachUmschalten(an = !coachAn, frage?: string): string {
   const en = ansageSprache(frage) !== "de";
+  // Live-Coaching = der Algorithmus, wo du Zeit holst – im Pole-Abo (Wunsch 07.12.)
+  if (an && !pole()) {
+    return en ? "Live coaching is part of the Pole membership – you'll find it under Membership."
+      : "Live-Coaching gibt es im Pole-Abo – unter „Mitgliedschaft“ kannst du es dir ansehen.";
+  }
   coachAn = an;
   try { localStorage.setItem(COACH_SPEICHER, an ? "an" : "aus"); } catch { /* ohne Speicher: nur für diese Sitzung */ }
   coachLetzter = "";
@@ -566,8 +589,17 @@ function hinterMir(): Hintermann[] {
     return [{ name: info ? `${info.nummer ? `#${info.nummer} ` : ""}${info.name}` : `Auto ${i}`, abstand: d * rz }];
   });
 }
+/** Box-Pflicht jetzt (Fund 07.12.): offene Strafe, Fleischball oder schwerer Schaden – geht jeder Sprit-Rechnung vor.
+ *  Nicht in der Demo/Wiedergabe-Demo und nicht, wenn das Auto schon in der Box steht. */
+function boxPflichtJetzt(): BoxPflicht | null {
+  const p = zaehler.jetzt;
+  if (demo.laeuft || !p || p.inBox) return null;
+  return boxPflicht({ flaggen: p.flaggen, schaden: schwererSchaden(fahrverhalten.nachEinschlag ? fahrverhalten.auswirkung() : null, p.reparatur) });
+}
 function strategieAntwort(en: boolean): string {
   const p = strategiePlan();
+  const pflicht = boxPflichtJetzt();
+  if (pflicht) return pflichtSatz(pflicht, p, en);
   if (!p) return en ? "I need a couple of laps of fuel data and the remaining time or laps of the race." : "Dafür brauche ich ein paar Runden Verbrauch und die Restzeit oder Restrunden des Rennens.";
   const w = istRennen(sitzung?.sitzungsart ?? null) ? wiedereinstieg(platzJetzt(), hinterMir(), boxLage().boxVerlust) : null;
   return [planSatz(p, en), p.stopps > 0 && w ? wiedereinstiegSatz(w, en) : null].filter(Boolean).join(" ");
@@ -588,6 +620,10 @@ function boxFunk(frage: string): string | null {
     const m = zaehler.jetzt?.boxMischung, namen = sitzung?.reifenMischungen ?? [];
     const mischung = stand && m != null && namen[m] ? (en ? ` Tyre compound: ${namen[m]}.` : ` Reifenmischung: ${/wet|rain/i.test(namen[m]) ? "Regenreifen" : namen[m]}.`) : "";
     return stand ? `${stand}${mischung}` : (en ? "I can't see the pit settings right now." : "Die Box-Einstellung sehe ich gerade nicht.");
+  }
+  if (art === "sprit") {
+    const pflicht = boxPflichtJetzt();
+    if (pflicht) return pflichtSatz(pflicht, strategiePlan(), en);
   }
   if (art === "sprit") return empfehlung(boxLage(), en) ?? (en ? "I need a few clean laps to know your fuel use and the laps left." : "Dafür brauche ich ein paar Runden Verbrauch und die Restzeit oder Restrunden des Rennens.");
   const wunsch = boxWunschLesen(frage);
@@ -1323,7 +1359,7 @@ function rundeFertig(r: Runde) {
   // Strategie meldet sich von selbst: Plan, Box-Fenster offen, „diese Runde rein“ (nur im Rennen)
   if (!demo.laeuft && istRennen(sitzung?.sitzungsart ?? null)) {
     const en = ansageSprache() !== "de";
-    for (const a of strategieWaechter.pruefen(strategiePlan(), zaehler.laufend?.nr ?? r.nr + 1, en)) chat?.melden(a.text, "", a.wichtig);
+    for (const a of strategieWaechter.pruefen(strategiePlan(), zaehler.laufend?.nr ?? r.nr + 1, en, boxPflichtJetzt())) chat?.melden(a.text, "", a.wichtig);
   }
   // Karte aus der ersten gültigen Runde mit Fahrtrichtung; Kurvennummern aus der Bestzeit
   if (!karte && r.gueltig) karte = karteBauen(r.punkte);
@@ -1947,13 +1983,17 @@ function ruheUmschalten(still: boolean): string {
 /** Strategie für die KI (feste Rechnung der App – die KI erklärt sie nur) */
 function strategieLageKi(): Record<string, unknown> | null {
   const p = strategiePlan();
-  if (!p) return null;
+  // Box-Pflicht (Strafe, Fleischball, schwerer Schaden) geht vor – die KI darf dann nie „kein Stopp nötig“ sagen
+  const pflicht = boxPflichtJetzt();
+  const pflichtTeil = pflicht ? { box_pflicht: pflichtSatz(pflicht, p, false), box_pflicht_grund: pflicht.grund } : {};
+  if (!p) return pflicht ? pflichtTeil : null;
   const w = istRennen(sitzung?.sitzungsart ?? null) ? wiedereinstieg(platzJetzt(), hinterMir(), boxLage().boxVerlust) : null;
   return {
     stopps: p.stopps, box_fenster_von_runde: p.fensterVon, box_fenster_bis_runde: p.fensterBis, liter_beim_stopp: p.liter,
     ohne_stopp_sparen_l_pro_runde: p.sparenL, sparen_prozent: p.sparenProzent, sparen_lohnt_unter_s_pro_runde: p.sparenGrenzeS,
     nach_stopp_platz: w?.platz ?? null, nach_stopp_vor: w?.hinter?.name ?? null, nach_stopp_hinter: w?.vor?.name ?? null,
-    zusammenfassung: planSatz(p, false),
+    zusammenfassung: pflicht ? pflichtSatz(pflicht, p, false) : planSatz(p, false),
+    ...pflichtTeil,
   };
 }
 
@@ -2298,7 +2338,7 @@ let optimal: { schluessel: string; runde: Runde; o: OptimaleRunde; fahrzeug: str
 function refName(): string {
   return optimal && auswahl.ref === optimal.runde ? "Geist" : "Referenz";
 }
-let ebene: "kurz" | "genau" = "kurz";
+let ebene: "kurz" | "genau" | "training" | "setup" = "kurz";
 let diagramme: Diagramme | null = null;
 /** „Genau hinsehen“: Punkte je Raster-Punkt (FEIN mit feiner Fassung) und Beschriftung der Stelle */
 let diagrammFaktor = 1;
@@ -2339,6 +2379,12 @@ async function gemeinsamHolen(strecke: string, laengeM: number | null, neu = fal
     if (archiv.strecke === strecke) void streckenZeigen();
   }
 }
+// Abo-Stufe: beim Start und bei jeder Änderung der Anmeldung neu – danach die Auswertung neu zeigen
+beiKontoWechsel(() => void aboLaden().catch(() => undefined));
+beiAboAenderung(() => {
+  if (aktiverReiter === "vergleich") vergleichZeigen();
+  tipps.neuZeigen();
+});
 beiKontoWechsel(() => {
   gemeinsam.schluessel = null;
   gemeinsam.laenge = 0;
@@ -2883,7 +2929,8 @@ $("vGeist").addEventListener("click", () => {
 });
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-ebene]")) {
   b.addEventListener("click", () => {
-    ebene = b.dataset.ebene === "genau" ? "genau" : "kurz";
+    const e = b.dataset.ebene;
+    ebene = e === "genau" || e === "training" || e === "setup" ? e : "kurz";
     vergleichZeigen();
   });
 }
@@ -2894,7 +2941,7 @@ function befundKarte(b: Befund, staerke: boolean, vh?: Verhalten) {
   const karte = neu("article", staerke ? "befund staerke" : "befund");
   const kopf = neu("div", "befund-kopf");
   // „Genau hinsehen“ oben im Kopf statt als eigene Zeile (Wunsch 05.12.: weniger scrollen)
-  const knopf = neu("button", "link-knopf", "Genau hinsehen");
+  const knopf = neu("button", "link-knopf", "Kurve für Kurve");
   knopf.type = "button";
   knopf.addEventListener("click", () => genauHinsehen(b.kurve));
   const titel = neu("div", "befund-titel");
@@ -3018,7 +3065,12 @@ function kurvenCheckZeigen(k: Kurve | null) {
     }
     teile.push(tabelle);
 
-    // Was tun – derselbe Rat wie in „Kurz gesagt“, dazu Unter-/Übersteuern mit den Schritten dagegen
+    // Was tun – derselbe Rat wie in „Kurz gesagt“, dazu Unter-/Übersteuern mit den Schritten dagegen (Pole-Abo)
+    if (!pole()) {
+      teile.push(poleKasten("Was du in dieser Kurve anders machst – und ob das Auto schiebt oder das Heck kommt, mit den Schritten dagegen.", aboOeffnen, true));
+      box.replaceChildren(...teile);
+      return;
+    }
     const rat = neu("div", "check-rat");
     if (b && b.verlust > 0.04) {
       rat.append(neu("strong", "", "Was du hier tun kannst"));
@@ -3147,6 +3199,10 @@ function verhaltenHilfe(vh: Verhalten, b: Befund | null | undefined, max = 4): H
 }
 function verhaltenKachel(f: Lenkverhalten, alle: Befund[]) {
   const u = kachel("tVerhalten", "Unter-/Übersteuern", "deine Runde");
+  if (!pole()) {
+    u.append(poleKasten("Wo dein Auto schiebt (Untersteuern) oder das Heck kommt (Übersteuern) – Kurve für Kurve, mit „Wie verhindere ich das?“.", aboOeffnen, true));
+    return;
+  }
   const kopf = neu("p", "t-begriffe");
   kopf.append("Nachschlagen: ");
   BEGRIFFE.forEach((b, i) => {
@@ -3212,8 +3268,75 @@ function kachel(id: string, titel: string, klein: string): HTMLElement {
   return k;
 }
 
-function trainingZeigen(v: Vergleich, x: Runde) {
-  const box = $("vTraining");
+// ---------------------------------------------------------------- Setup-Vergleich (Wunsch 07.12.)
+// Wie verhält sich das Auto in beiden Runden – und waren die Bedingungen gleich (Sprit, Temperaturen, Reifenalter)?
+function setupZeile(titel: string, einheit: string, hilfe: string, r: string, d: string, diff: string, art: string): HTMLElement {
+  const z = neu("div", "s-zeile");
+  const name = neu("span", "s-name");
+  const kopf = neu("span", "s-titel");
+  kopf.append(neu("b", "", titel));
+  if (einheit) kopf.append(" ", neu("small", "", einheit));
+  name.append(kopf, neu("small", "s-hilfe", hilfe));
+  z.append(name, neu("span", "s-ref", r), neu("span", "s-du", d), neu("strong", `s-diff ${art}`.trim(), diff));
+  return z;
+}
+function setupKopf(): HTMLElement {
+  const z = neu("div", "s-zeile s-kopf");
+  z.setAttribute("aria-hidden", "true");
+  z.append(neu("span", "", ""), neu("span", "s-ref", "Referenz"), neu("span", "s-du", "Du"), neu("span", "s-diff", "Unterschied"));
+  return z;
+}
+const merkmalArt = (m: Merkmal) => (!m.deutlich ? "" : m.hoeherBesser == null ? "anders" : (m.hoeherBesser ? m.diff > 0 : m.diff < 0) ? "besser" : "schlechter");
+/** Unterschied der ANGEZEIGTEN (gerundeten) Werte – sonst stünde bei 96 und 97 „±0“ */
+const unterschiedText = (ref: number, du: number, stellen: number) => {
+  const f = 10 ** stellen;
+  const d = Math.round(du * f) / f - Math.round(ref * f) / f;
+  return Math.abs(d) < 0.5 / f ? "±0" : `${d > 0 ? "+" : "−"}${zahl(Math.abs(d), stellen)}`;
+};
+
+function setupZeigen(sr: Spur, sx: Spur, v: Vergleich, ref: Runde, x: Runde, laengeM: number, autoRef: string | null, autoX: string | null) {
+  const s = setupVergleich(sr, sx, v.kurven, laengeM);
+  const a = kachel("sAuto", "Auto-Verhalten", "");
+  if (autoRef && autoX && autoRef !== autoX) {
+    a.append(neu("p", "s-warnung", `Zwei verschiedene Autos (${autoRef} und ${autoX}) – die Unterschiede kommen vor allem vom Auto, nicht vom Setup.`));
+  }
+  if (!s.merkmale.length) {
+    a.append(neu("p", "t-text", "Für diesen Vergleich fehlen Messwerte – dafür braucht es zwei vollständige Runden."));
+  } else {
+    const tabelle = neu("div", "s-tabelle");
+    tabelle.append(setupKopf(), ...s.merkmale.map((m) => setupZeile(m.titel, m.einheit, m.hilfe, zahl(m.ref, m.stellen), zahl(m.du, m.stellen),
+      unterschiedText(m.ref, m.du, m.stellen), merkmalArt(m))));
+    a.append(tabelle);
+    if (pole()) {
+      a.append(neu("h4", "s-unter", "Was das fürs Setup heißen kann"));
+      const liste = neu("ul", "s-deutung");
+      for (const satz of s.deutung) liste.append(neu("li", "", satz));
+      a.append(liste, neu("p", "t-begriff", "Grün = deine Runde ist hier besser, Rot = schlechter. Ein Teil kommt immer auch vom Fahren – ändere am Setup immer nur eine Sache und vergleiche dann wieder."));
+    } else {
+      a.append(poleKasten("Was die Unterschiede fürs Setup bedeuten – Flügel, Übersetzung, Federn, Differenzial, Bremsbalance – in klaren Sätzen.", aboOeffnen, true));
+    }
+  }
+
+  const f = fairness(ref.bedingungen, x.bedingungen);
+  const b = kachel("sBedingungen", "Bedingungen", f.fair === true ? "fairer Vergleich" : f.fair === false ? "nicht ganz gleich" : "");
+  if (f.fair === null) {
+    b.append(neu("p", "t-text", "Für diese beiden Runden fehlen die Angaben. Ab jetzt schreibt die App zu jeder Runde mit, wie viel Sprit an Bord war, wie warm Strecke und Luft waren und wie viele Runden die Reifen schon hinter sich hatten – auch beim Einlesen von Telemetrie-Dateien."));
+    return;
+  }
+  const tabelle = neu("div", "s-tabelle");
+  tabelle.append(setupKopf(), ...f.zeilen.map((z) => setupZeile(z.titel, "", z.hilfe, z.ref, z.du, z.diff ?? "–", z.auffaellig ? "achtung" : "")));
+  b.append(tabelle);
+  if (f.hinweise.length) {
+    const liste = neu("ul", "s-deutung s-hinweise");
+    for (const h of f.hinweise) liste.append(neu("li", "", h));
+    b.append(liste);
+  } else {
+    b.append(neu("p", "t-text", "Die Bedingungen waren ähnlich – der Unterschied liegt am Fahren oder am Setup."));
+  }
+  if (!ref.bedingungen || !x.bedingungen) b.append(neu("p", "t-begriff", `Bei ${!ref.bedingungen ? "der Referenz" : "deiner Runde"} fehlen die Angaben (ältere Runde) – „–“.`));
+}
+
+function trainingZeigen(v: Vergleich, x: Runde) {  const box = $("vTraining");
   const d = trainingDaten(x, v.kurven);
   box.hidden = !d;
   if (!d) return;
@@ -3256,7 +3379,7 @@ function trainingZeigen(v: Vergleich, x: Runde) {
     for (const kk of d.konstanz.slice(0, 4)) {
       const z = neu("button", "t-zeile");
       z.type = "button";
-      z.title = `${konstanzSatz(kk)} Anklicken: genau hinsehen`;
+      z.title = `${konstanzSatz(kk)} Anklicken: Kurve für Kurve`;
       const balken = neu("span", "t-balken");
       const i = neu("i");
       i.style.width = `${Math.max(4, Math.round((kk.streuung / max) * 100))}%`;
@@ -3287,7 +3410,9 @@ function trainingZeigen(v: Vergleich, x: Runde) {
     if (plan) planSpeichern(plan);
   }
   const alleAbzeichen = abzeichenLesen(speicherLesen(ABZEICHEN));
-  if (!plan) {
+  if (!pole()) {
+    p.append(poleKasten("Drei Aufgaben aus deinen eigenen Runden („Bremspunkt Kurve 4 dreimal sauber treffen“), Häkchen nach jeder Runde und Abzeichen, wenn du sie schaffst.", aboOeffnen, true));
+  } else if (!plan) {
     p.append(neu("p", "t-text", "Ab drei gültigen Runden mit diesem Auto stellt dir die App drei Aufgaben zusammen – mit Abzeichen, sobald du sie schaffst."));
   } else {
     const fortschritt = planPruefen(plan, d.runden);
@@ -3397,6 +3522,14 @@ function strecke3dFuer(d: NonNullable<typeof vKarteDaten>): Strecke3d | null {
   return e.s;
 }
 const pfade = new WeakMap<Float32Array, { s: Strecke3d; p: Pfad | null }>();
+/** Schwimmwinkel einer Runde auf ihrer echten Linie (einmal gerechnet je Linie und Runde) */
+const schwimmSpeicher = new WeakMap<Pfad, WeakMap<Runde, Float32Array | null>>();
+function schwimmFuer(r: Runde, p: Pfad): Float32Array | null {
+  let m = schwimmSpeicher.get(p);
+  if (!m) schwimmSpeicher.set(p, (m = new WeakMap()));
+  if (!m.has(r)) m.set(r, schwimmwinkel(r.punkte, p, RASTER));
+  return m.get(r) ?? null;
+}
 function pfadFuer(linie: Float32Array | undefined, s: Strecke3d): Pfad | null {
   if (!linie || !s.mitHoehe) return null;
   let e = pfade.get(linie);
@@ -3406,6 +3539,8 @@ function pfadFuer(linie: Float32Array | undefined, s: Strecke3d): Pfad | null {
 const tipps = new TippSpalte($("vTipps"), (k) => kurveAbspielen(k));
 tipps.onZoom = () => vKarteZeichnen();
 tipps.onBegriff = (id) => begriffZeigen(id);
+tipps.pole = pole;
+tipps.onAbo = aboOeffnen;
 let vCursor: number | null = null;
 let vAusschnitt: { von: number; bis: number } | null = null;
 let vProjektion: KartenProjektion | null = null;
@@ -3602,9 +3737,14 @@ function vKarteZeichnen() {
       const echtR = pfadFuer(d.linien?.[0], s3), echtX = pfadFuer(d.linien?.[1], s3);
       const pr = echtR ?? ersatzlinie(s3, -0.75), px = echtX ?? ersatzlinie(s3, 0.75);
       const cockpit = (sp: Spur, i: number) => ({ lenkung: wertBei(sp.l, i), tempo: wertBei(sp.v, i) * 3.6, gang: gangBei(sp.gang, i) });
+      // Schwimmwinkel nur mit echter Fahrlinie (Wunsch 07.12.: „dass man sieht, dass man das Heck verliert“)
+      const schwimm = (r: Runde | null, p: Pfad | null, i: number) => {
+        const w = r && p ? schwimmFuer(r, p) : null;
+        return w ? wertBei(w, i) : 0;
+      };
       const autos: Auto3d[] = [
-        { stelle: ir, farbe: "#4d8dff", name: refName(), typ: d.typen?.[0] ?? "gt", pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir) },
-        { stelle: ix, farbe: "#ffcc00", name: "Du", typ: d.typen?.[1] ?? "gt", pfad: px, pedale: d.sx, ...cockpit(d.sx, ix) },
+        { stelle: ir, farbe: "#4d8dff", name: refName(), typ: d.typen?.[0] ?? "gt", pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir), schwimm: schwimm(auswahl.ref, echtR, ir) },
+        { stelle: ix, farbe: "#ffcc00", name: "Du", typ: d.typen?.[1] ?? "gt", pfad: px, pedale: d.sx, ...cockpit(d.sx, ix), schwimm: schwimm(auswahl.x, echtX, ix) },
       ];
       const zoom = v3d.kamera === "cockpit" ? 1 : zoom3d[v3d.kamera];
       const blick = v3d.kamera === "cockpit" ? undefined : blick3d[v3d.kamera];
@@ -3887,25 +4027,49 @@ $("vFokus").addEventListener("click", () => fokusSetzen(!$("vKartenKasten").clas
 {
   const SPEICHER = "gsra_spur_zeilen";
   spurLeiste.sichtbar = zeilenLesen(speicherLesen(SPEICHER));
+  // Großansicht einzelner Diagramme: Knöpfe (dazunehmen, herausnehmen, alle) in der Kopfzeile
+  spurLeiste.wahlIn($("vSpurEinzeln"));
   const knopf = $("vWerteKnopf"), menue = $("vWerteMenue");
+  // Wunsch 07.12. („übersichtlicher, Begriffe ausschreiben und erklären“): Schnellwahl Einfach/Standard/Alles, Werte
+  // nach Gruppen, jede mit Farbe (wie im Diagramm) und kurzer Erklärung direkt darunter
+  const setzen = (ids: readonly ZeilenId[]) => {
+    spurLeiste.sichtbar = zeilenLesen(ZEILEN_WAHL.map((x) => x.id).filter((id) => ids.includes(id)));
+    speicherSchreiben(SPEICHER, spurLeiste.sichtbar);
+    spurLeiste.einzelnSetzen([]); // neue Auswahl: wieder alle zeigen
+    fuellen();
+    baldZeichnen();
+  };
   const fuellen = () => {
-    menue.replaceChildren(...ZEILEN_WAHL.map((z) => {
-      const b = neu("button");
+    const jetzt = new Set(spurLeiste.sichtbar);
+    const vorlagen = neu("div", "werte-vorlagen");
+    vorlagen.append(...ZEILEN_VORLAGEN.map((v) => {
+      const b = neu("button", "", v.name);
       b.type = "button";
-      b.setAttribute("aria-pressed", String(spurLeiste.sichtbar.includes(z.id)));
-      b.title = z.hilfe;
-      b.append(neu("span", "", z.titel));
-      b.addEventListener("click", () => {
-        const an = new Set(spurLeiste.sichtbar);
-        if (an.has(z.id)) an.delete(z.id);
-        else an.add(z.id);
-        spurLeiste.sichtbar = zeilenLesen(ZEILEN_WAHL.map((x) => x.id).filter((id) => an.has(id)));
-        speicherSchreiben(SPEICHER, spurLeiste.sichtbar);
-        fuellen();
-        baldZeichnen();
-      });
+      b.title = v.hilfe;
+      b.setAttribute("aria-pressed", String(v.ids.length === jetzt.size && v.ids.every((id) => jetzt.has(id))));
+      b.addEventListener("click", () => setzen(v.ids));
       return b;
     }));
+    const teile: HTMLElement[] = [neu("strong", "werte-titel", "Schnellwahl"), vorlagen];
+    for (const g of ["vergleich", "tempo", "pedale", "auto"] as const) {
+      teile.push(neu("strong", "werte-titel", GRUPPEN_NAME[g]));
+      for (const z of ZEILEN_WAHL.filter((x) => x.gruppe === g)) {
+        const b = neu("button", "werte-wahl");
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(jetzt.has(z.id)));
+        b.style.setProperty("--farbe", z.farbe);
+        b.append(neu("span", "", z.titel), neu("small", "", z.hilfe));
+        b.addEventListener("click", () => {
+          const an = new Set(spurLeiste.sichtbar);
+          if (an.has(z.id)) an.delete(z.id);
+          else an.add(z.id);
+          setzen([...an]);
+        });
+        teile.push(b);
+      }
+    }
+    teile.push(neu("small", "werte-fuss", "Im Diagramm: auf den Namen einer Zeile zeigen oder tippen erklärt sie – anklicken (am Handy nochmal tippen) zeigt nur diese Zeile groß; oben lassen sich bis zu drei dazunehmen."));
+    menue.replaceChildren(...teile);
   };
   const zu = () => {
     menue.hidden = true;
@@ -3921,9 +4085,15 @@ $("vFokus").addEventListener("click", () => fokusSetzen(!$("vKartenKasten").clas
     if (!menue.hidden && !(e.target as HTMLElement).closest(".spur-werte")) zu();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || menue.hidden) return;
-    e.stopPropagation(); // Esc schließt erst das Menü, nicht gleich die große Ansicht
-    zu();
+    if (e.key !== "Escape") return;
+    // Esc schließt erst das Menü bzw. die Einzelansicht eines Diagramms, nicht gleich die große Ansicht
+    if (!menue.hidden) {
+      e.stopPropagation();
+      zu();
+    } else if (spurLeiste.einzeln.length && !$("vSpurLeiste").hidden) {
+      e.stopPropagation();
+      spurLeiste.einzelnSetzen([]);
+    }
   }, true);
 }
 // Tasten in der großen Ansicht: ← → feine Schritte (Umschalt = 10×), Leertaste Abspielen, + − Zoom, D Diagramme groß
@@ -4058,14 +4228,89 @@ document.addEventListener("fullscreenchange", () => {
 // Größe geändert (Fenster, Groß, Spalten): neu zeichnen – höchstens einmal je Bild
 {
   let geplant = false;
-  new ResizeObserver(() => {
+  const beobachter = new ResizeObserver(() => {
     if (geplant) return;
     geplant = true;
     requestAnimationFrame(() => {
       geplant = false;
       vKarteZeichnen();
     });
-  }).observe($("vKartenKasten"));
+  });
+  beobachter.observe($("vKartenKasten"));
+  // die Bühne (3D/Karte) ändert ihre Größe auch, wenn nur die Diagramme höher/niedriger werden – sonst wäre das Bild gestreckt
+  beobachter.observe($("vBuehne"));
+}
+// Griff über den Diagrammen (Wunsch 07.12.: „3D deutlich zu klein“): ziehen = Diagramme höher/niedriger, Pfeiltasten
+// in Schritten, Doppelklick = automatisch. Gemerkt als Anteil der Fensterhöhe (passt auf Laptop und großem Bildschirm).
+{
+  const griff = $("vSpurGriff");
+  const kasten = $("vKartenKasten");
+  const SPEICHER = "gsra_spur_hoehe";
+  const GRENZEN = [12, 62] as const;
+  const anwenden = (vh: number | null) => {
+    if (vh == null) kasten.style.removeProperty("--spur-nutzer");
+    else kasten.style.setProperty("--spur-nutzer", `${vh.toFixed(1)}vh`);
+    griff.setAttribute("aria-valuetext", vh == null ? "automatisch" : `${Math.round(vh)} % der Höhe`);
+  };
+  const merken = (vh: number | null) => {
+    try {
+      if (vh == null) localStorage.removeItem(SPEICHER);
+      else localStorage.setItem(SPEICHER, vh.toFixed(1));
+    } catch {
+      /* privater Modus */
+    }
+  };
+  let gemerkt = Number.NaN;
+  try {
+    gemerkt = Number(localStorage.getItem(SPEICHER) ?? Number.NaN);
+  } catch {
+    /* privater Modus */
+  }
+  let jetzt: number | null = Number.isFinite(gemerkt) && gemerkt >= GRENZEN[0] && gemerkt <= GRENZEN[1] ? gemerkt : null;
+  anwenden(jetzt);
+  const hoeheVh = () => ($("vSpurLeiste").getBoundingClientRect().height / Math.max(1, window.innerHeight)) * 100;
+  const setzen = (vh: number) => {
+    jetzt = Math.max(GRENZEN[0], Math.min(GRENZEN[1], vh));
+    anwenden(jetzt);
+  };
+  let start: { y: number; vh: number; id: number } | null = null;
+  const loslassen = () => {
+    if (!start) return;
+    try { if (griff.hasPointerCapture(start.id)) griff.releasePointerCapture(start.id); } catch { /* schon frei */ }
+    start = null;
+    griff.classList.remove("zieht");
+    merken(jetzt);
+  };
+  griff.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    start = { y: e.clientY, vh: hoeheVh(), id: e.pointerId };
+    try { griff.setPointerCapture(e.pointerId); } catch { /* schon losgelassen */ }
+    griff.classList.add("zieht");
+  });
+  griff.addEventListener("pointermove", (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    if (e.pointerType === "mouse" && e.buttons === 0) {
+      loslassen();
+      return;
+    }
+    // nach oben ziehen = Diagramme höher
+    setzen(start.vh + ((start.y - e.clientY) / Math.max(1, window.innerHeight)) * 100);
+  });
+  griff.addEventListener("pointerup", loslassen);
+  griff.addEventListener("pointercancel", loslassen);
+  griff.addEventListener("lostpointercapture", loslassen);
+  griff.addEventListener("dblclick", () => {
+    jetzt = null;
+    anwenden(null);
+    merken(null);
+  });
+  griff.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    setzen((jetzt ?? hoeheVh()) + (e.key === "ArrowUp" ? 3 : -3));
+    merken(jetzt);
+  });
 }
 ansichtSetzen(vAnsicht);
 // Kurvennummer auf der Karte anklicken → Zoom auf die Kurve und abspielen
@@ -4220,6 +4465,8 @@ function vergleichZeigen() {
   }
   $("vKurz").hidden = !bereit || ebene !== "kurz";
   $("vGenau").hidden = !bereit || ebene !== "genau";
+  $("vTrainingSeite").hidden = !bereit || ebene !== "training";
+  $("vSetupSeite").hidden = !bereit || ebene !== "setup";
   if (!bereit || !ref || !x) return;
   const l = vLaenge();
   const sr = spurFein(ref);
@@ -4260,7 +4507,21 @@ function vergleichZeigen() {
   if (ebene === "kurz") {
     $("vZusammen").textContent = v.zusammenfassung;
     const fv = verhaltenFuer(x, v.kurven, ref);
-    const befunde = v.befunde.map((b) => befundKarte(b, false, fv.kurven.find((k) => k.kurve.nr === b.kurve.nr)));
+    // ohne Pole-Abo: wo die Zeit liegt (Kurve und Zeit), aber nicht der Rat dazu (Wunsch 07.12.)
+    const befunde: HTMLElement[] = pole()
+      ? v.befunde.map((b) => befundKarte(b, false, fv.kurven.find((k) => k.kurve.nr === b.kurve.nr)))
+      : v.befunde.length ? [(() => {
+        const liste = neu("div", "staerken-reihe verlust-reihe");
+        for (const b of v.befunde) {
+          const k = neu("button", "staerke-chip verlust");
+          k.type = "button";
+          k.title = "Kurve für Kurve – alle Messwerte dieser Kurve";
+          k.append(neu("span", "", kurveText(b.kurve)), neu("strong", "", sekunden(b.verlust)));
+          k.addEventListener("click", () => genauHinsehen(b.kurve));
+          liste.append(k);
+        }
+        return liste;
+      })(), poleKasten("Warum du dort Zeit verlierst und was du anders machst – Bremspunkt, Scheiteltempo, Gas, Unter- und Übersteuern.", aboOeffnen)] : [];
     if (!befunde.length && v.gesamt > 0) befunde.push(neu("p", "hinweis", "Keine einzelne Kurve sticht heraus – der Unterschied verteilt sich über die Runde."));
     $("vBefunde").replaceChildren(...befunde);
     const st = $("vStaerken");
@@ -4272,14 +4533,21 @@ function vergleichZeigen() {
       for (const b of v.staerken) {
         const k = neu("button", "staerke-chip");
         k.type = "button";
-        k.title = "Genau hinsehen – Diagramme dieser Kurve";
+        k.title = "Kurve für Kurve – alle Messwerte dieser Kurve";
         k.append(neu("span", "", kurveText(b.kurve)), neu("strong", "", sekunden(b.verlust)));
         k.addEventListener("click", () => genauHinsehen(b.kurve));
         reihe.append(k);
       }
       st.append(reihe);
     }
+    return;
+  }
+  if (ebene === "training") {
     trainingZeigen(v, x);
+    return;
+  }
+  if (ebene === "setup") {
+    setupZeigen(sr, sx, v, ref, x, l, fahrzeug(ref), fahrzeug(x));
     return;
   }
 

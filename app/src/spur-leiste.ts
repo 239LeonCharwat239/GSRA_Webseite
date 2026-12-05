@@ -4,43 +4,74 @@
 // Ausschnitt und Rundenpaar gezeichnet; beim Abspielen kommt nur der Strich dazu.
 // Genauer hinschauen (Wunsch 04.12., „sehr wichtig“): Mausrad, Touchpad oder zwei Finger zoomen in die Zeitachse,
 // Doppelklick zeigt wieder die ganze Runde; mit „Diagramme groß“ kommt die Zeile „Abstand“ dazu (Zeit hinter/vor der
-// Referenz an jeder Stelle). Auf dem Handy rücken Name und Werte in eine Zeile (vorher überlappten sie).
-// Hundertstel (Wunsch 05.12.: „noch immer in Zehntelsekunden … ich möchte das in Hundertstelsekunden analysiert haben“):
-// Gezeichnet wird aus der feinen Fassung der Runden (alle Messwerte, 10× so dicht wie das Raster), man kann bis auf
-// wenige Zehntelsekunden der Runde hineinzoomen, und unten läuft eine Zeitachse mit, die bis auf 0,01 s beschriftet.
-// Mehr Messwerte (Wunsch 06.12.: „Gang ist noch nicht dabei – alle Daten des Autos mit einbringen“): dazu Gang (als
-// Stufen), Längs-G (Bremsen/Beschleunigen, aus dem Tempo), Quer-G (Kurvenkraft, aus Fahrtrichtung und Tempo) und der
-// Abstand – welche Zeilen zu sehen sind, wählt man über „Werte“ (gemerkt auf diesem Gerät).
+// Referenz an jeder Stelle).
+// Hundertstel (Wunsch 05.12.): Gezeichnet wird aus der feinen Fassung der Runden (alle Messwerte, 10× so dicht wie das
+// Raster), man kann bis auf wenige Zehntelsekunden der Runde hineinzoomen, unten läuft eine Zeitachse bis 0,01 s mit.
+// Mehr Messwerte (Wunsch 06.12.): Gang (als Stufen), Längs-G, Quer-G und Abstand – Auswahl über „Werte“.
+// Übersichtlichkeit (Wunsch 07.12.: „so viele Kurven … kann eine Person extrem überfordern … deutlich besser geordnet,
+// dass man weiß, was Tempo ist, was Gas/Bremse ist“): Jede Zeile hat eine Mindesthöhe (die Leiste wächst mit, statt
+// alles zu quetschen), eine eigene Farbe und ihren Namen im Diagramm. Zeilen stehen in Gruppen (Abstand · Tempo ·
+// Pedale · Auto) mit Abstand dazwischen; Gas und Bremse sind gefüllte Flächen, der Abstand rot (verloren) und grün
+// (gewonnen); Kurvenbereiche sind hinterlegt. Mit der Maus zeigt ein Fadenkreuz die Werte unter dem Zeiger.
 import { feinVon, kurveKurz, type Kurve, type Spur } from "./analyse.ts";
 import { stelleBeiZeit } from "./abspielen.ts";
 import type { Punkt } from "./runden.ts";
 
 export type ZeilenId = "tempo" | "gas" | "bremse" | "gang" | "lenkung" | "laengs" | "quer" | "abstand";
+export type ZeilenGruppe = "vergleich" | "tempo" | "pedale" | "auto";
 type Zeile = { id: ZeilenId; titel: string; einheit: string; werte: (s: Spur) => ArrayLike<number>; faktor: number; min?: number; max?: number; nulllinie?: boolean; gewicht: number; kurz?: string;
+  /** Erkennungsfarbe der Zeile (Strich links, Name im Diagramm) – die Linien bleiben blau (Referenz) und gelb (du) */
+  farbe: string; gruppe: ZeilenGruppe;
+  /** Fläche unter der Linie (Pedale) */
+  flaeche?: boolean;
   /** aus beiden Runden zusammen (Abstand): ersetzt werte für die Vergleichsrunde, die Referenz ist dann die Nulllinie */
   paar?: boolean; stellen?: number; vorzeichen?: boolean;
   /** Gang: als Stufen zeichnen und nicht mitteln */
   stufen?: boolean;
   /** abgeleitete Werte (Längs-/Quer-G): beim Setzen einmal gerechnet */
   abgeleitet?: "laengs" | "quer";
-  hilfe: string };
+  /** ausführliche Erklärung (Menü „Werte“, Tooltip) */
+  hilfe: string;
+  /** kurze Erklärung im Diagramm, wenn man auf den Namen zeigt oder tippt (Wunsch 07.12.: „man weiß gar nicht, was mit
+   *  quer, längs gemeint ist“) – passt in eine Zeile */
+  kurzHilfe: string };
+// Namen ausgeschrieben (Wunsch 07.12.), keine Abkürzungen wie „Längs“ oder „Quer“; „kurz“ = Name auf dem Handy (ganze Wörter)
 const ZEILEN: Zeile[] = [
-  { id: "tempo", titel: "Tempo", einheit: "km/h", werte: (s) => s.v, faktor: 3.6, gewicht: 1.5, hilfe: "Geschwindigkeit in km/h" },
-  { id: "gas", titel: "Gas", einheit: "%", werte: (s) => s.g, faktor: 100, min: 0, max: 100, gewicht: 1, hilfe: "Gaspedal in Prozent" },
-  { id: "bremse", titel: "Bremse", einheit: "%", werte: (s) => s.b, faktor: 100, min: 0, max: 100, gewicht: 1, hilfe: "Bremspedal in Prozent" },
-  { id: "gang", titel: "Gang", einheit: "", werte: (s) => s.gang, faktor: 1, gewicht: 0.8, stufen: true, hilfe: "Eingelegter Gang – wo du früher oder später schaltest" },
-  { id: "lenkung", titel: "Lenkung", kurz: "Lenk.", einheit: "°", werte: (s) => s.l, faktor: 57.2958, nulllinie: true, gewicht: 1.15, hilfe: "Lenkradwinkel in Grad" },
-  { id: "laengs", titel: "Längs-G", kurz: "Längs", einheit: "g", werte: (s) => s.v, faktor: 1, nulllinie: true, gewicht: 1, stellen: 1, vorzeichen: true, abgeleitet: "laengs",
-    hilfe: "Verzögerung (−) und Beschleunigung (+) in g – zeigt, wie hart du bremst und wie gut das Auto herausbeschleunigt" },
-  { id: "quer", titel: "Quer-G", kurz: "Quer", einheit: "g", werte: (s) => s.v, faktor: 1, min: 0, gewicht: 1, stellen: 1, abgeleitet: "quer",
-    hilfe: "Kurvenkraft in g – wie viel Haftung du in der Kurve nutzt (aus Fahrtrichtung und Tempo; ältere Runden ohne Richtung: leer)" },
-  { id: "abstand", titel: "Abstand", kurz: "Abst.", einheit: "s", werte: (s) => s.t, faktor: 1, nulllinie: true, gewicht: 1.3, stellen: 2, vorzeichen: true, paar: true,
-    hilfe: "Zeit hinter (+) oder vor (−) der Referenz an jeder Stelle" },
+  { id: "abstand", titel: "Abstand zur Referenz", kurz: "Abstand", einheit: "s", werte: (s) => s.t, faktor: 1, nulllinie: true, gewicht: 1.2, stellen: 2, vorzeichen: true, paar: true,
+    farbe: "#ffd84d", gruppe: "vergleich", hilfe: "Wie viele Sekunden du an jeder Stelle hinter (+, rot) oder vor (−, grün) der Referenz liegst",
+    kurzHilfe: "über der Linie rot = du liegst hinten, darunter grün = vorn" },
+  { id: "tempo", titel: "Tempo", einheit: "km/h", werte: (s) => s.v, faktor: 3.6, gewicht: 1.4, farbe: "#e9eef6", gruppe: "tempo", hilfe: "Geschwindigkeit in km/h",
+    kurzHilfe: "Geschwindigkeit – Täler sind die Kurven" },
+  { id: "gas", titel: "Gaspedal", kurz: "Gas", einheit: "%", werte: (s) => s.g, faktor: 100, min: 0, max: 100, gewicht: 1, flaeche: true, farbe: "#38d27c", gruppe: "pedale",
+    hilfe: "Wie weit das Gaspedal gedrückt ist, 0 bis 100 %", kurzHilfe: "wie weit du Gas gibst, 0 bis 100 %" },
+  { id: "bremse", titel: "Bremspedal", kurz: "Bremse", einheit: "%", werte: (s) => s.b, faktor: 100, min: 0, max: 100, gewicht: 1, flaeche: true, farbe: "#ff5c5c", gruppe: "pedale",
+    hilfe: "Wie fest das Bremspedal gedrückt ist, 0 bis 100 %", kurzHilfe: "wie fest du bremst, 0 bis 100 %" },
+  { id: "gang", titel: "Gang", einheit: "", werte: (s) => s.gang, faktor: 1, gewicht: 0.8, stufen: true, farbe: "#b9a3ff", gruppe: "auto",
+    hilfe: "Eingelegter Gang – wo du früher oder später schaltest", kurzHilfe: "eingelegter Gang – jede Stufe ist ein Schaltvorgang" },
+  { id: "lenkung", titel: "Lenkradwinkel", kurz: "Lenkung", einheit: "°", werte: (s) => s.l, faktor: 57.2958, nulllinie: true, gewicht: 1, farbe: "#4fd3e8", gruppe: "auto",
+    hilfe: "Wie weit das Lenkrad eingeschlagen ist, in Grad – über der Mittellinie nach links, darunter nach rechts",
+    kurzHilfe: "Lenkeinschlag – über der Linie links, darunter rechts" },
+  { id: "laengs", titel: "Bremsen & Beschleunigen", kurz: "Längskraft", einheit: "g", werte: (s) => s.v, faktor: 1, nulllinie: true, gewicht: 1, stellen: 1, vorzeichen: true, abgeleitet: "laengs",
+    farbe: "#ffa24c", gruppe: "auto",
+    hilfe: "Längskraft in g (1 g = Erdanziehung): unter null bremst das Auto, über null beschleunigt es – zeigt, wie hart du bremst und wie gut du herausbeschleunigst",
+    kurzHilfe: "Kraft nach vorn/hinten: unter 0 bremsen, über 0 beschleunigen" },
+  { id: "quer", titel: "Kurvenkraft", einheit: "g", werte: (s) => s.v, faktor: 1, min: 0, gewicht: 1, stellen: 1, abgeleitet: "quer",
+    farbe: "#ff7fa6", gruppe: "auto",
+    hilfe: "Seitliche Kraft in der Kurve in g – je höher, desto mehr Haftung der Reifen nutzt du (ältere Runden ohne Fahrtrichtung: leer)",
+    kurzHilfe: "seitliche Kraft – je höher, desto mehr Haftung genutzt" },
 ];
-/** Für die Auswahl „Werte“: Kennung, Name und Erklärung */
-export const ZEILEN_WAHL: readonly { id: ZeilenId; titel: string; hilfe: string }[] = ZEILEN.map(({ id, titel, hilfe }) => ({ id, titel, hilfe }));
+export const GRUPPEN_NAME: Record<ZeilenGruppe, string> = { vergleich: "Vergleich", tempo: "Tempo", pedale: "Pedale", auto: "Auto" };
+/** Für die Auswahl „Werte“: Kennung, Name, Gruppe, Farbe und Erklärung (Reihenfolge = Reihenfolge im Diagramm) */
+export const ZEILEN_WAHL: readonly { id: ZeilenId; titel: string; hilfe: string; gruppe: ZeilenGruppe; farbe: string }[] =
+  ZEILEN.map(({ id, titel, hilfe, gruppe, farbe }) => ({ id, titel, hilfe, gruppe, farbe }));
 export const ZEILEN_STANDARD: readonly ZeilenId[] = ["tempo", "gas", "bremse", "gang", "lenkung"];
-/** gespeicherte Auswahl lesen – Unbekanntes fällt weg, leer = Standard */
+/** Schnellwahl im Menü „Werte“ (Wunsch 07.12.: weniger auf einmal, wenn man nur das Wichtigste sehen will) */
+export const ZEILEN_VORLAGEN: readonly { name: string; hilfe: string; ids: readonly ZeilenId[] }[] = [
+  { name: "Einfach", hilfe: "Nur Tempo, Gas und Bremse – das Wichtigste auf einen Blick", ids: ["tempo", "gas", "bremse"] },
+  { name: "Standard", hilfe: "Dazu Gang und Lenkung", ids: ZEILEN_STANDARD },
+  { name: "Alles", hilfe: "Alle Messwerte, auch Abstand, Bremsen & Beschleunigen und Kurvenkraft", ids: ZEILEN.map((z) => z.id) },
+];
+/** gespeicherte Auswahl lesen – Unbekanntes fällt weg, leer = Standard; Reihenfolge wie im Diagramm */
 export function zeilenLesen(roh: unknown): ZeilenId[] {
   const ids = new Set(ZEILEN.map((z) => z.id));
   const liste = Array.isArray(roh) ? roh.filter((x): x is ZeilenId => typeof x === "string" && ids.has(x as ZeilenId)) : [];
@@ -90,14 +121,72 @@ export function querG(punkte: readonly Punkt[], n: number): Float64Array {
   }
   return aus;
 }
-const LINKS = 96; // Breite der Beschriftung (CSS-Pixel)
-// flache Zeilen (Handy): Name und beide Werte nebeneinander in einer Zeile
-const FLACH_WERT1 = 44, FLACH_WERT2 = 70;
+
 /** kleinster Ausschnitt: 0,3 % der Runde (≈ 15 m bei 5 km, eine gute Zehntelsekunde bei Tempo) */
 export const MIN_AUSSCHNITT = 0.003;
-/** Höhe der Zeitachse unten (CSS-Pixel) */
-const ACHSE = 13;
+/** oben: Kurvennummern; unten: Zeitachse (CSS-Pixel) */
+const OBEN = 17, ACHSE = 14;
+/** Abstand zwischen zwei Zeilen und – größer – zwischen zwei Gruppen (Wunsch 07.12.: Abgrenzung deutlich erkennen) */
+const ZWISCHEN = 3, LUECKE = 8;
+/** Wunschhöhe je Gewicht 1 (Laptop / Handy); wird es enger, rutschen Name und Werte in eine Zeile */
+const ZEILE_HOCH = 30, ZEILE_SCHMAL = 26;
+/** ab dieser Höhe etwas größere Schrift und die Einheit neben dem Namen (alles bleibt in einer Zeile) */
+const ZWEIZEILIG = 34;
+/** höchstens so viele Diagramme in der Großansicht (sonst ist es keine) */
+export const GROSS_MAX = 3;
+/** schmal = Handy (andere Beschriftung) */
+export const istSchmal = (breite: number) => breite < 520;
+/** Breite der Namensspalte links (Name, Einheit, Werte – echte Schrift, siehe .spur-name) */
+const linksFuer = (breite: number) => (istSchmal(breite) ? 100 : 156);
+/** Diagrammfläche: nach der Namensspalte, rechts etwas Rand */
+const plotLinks = (breite: number) => linksFuer(breite) + 4;
+const plotBreite = (breite: number) => Math.max(20, breite - plotLinks(breite) - 8);
 const ZEIT_SCHRITTE = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60];
+
+export type ZeilenPlatz = { id: ZeilenId; y: number; h: number };
+/** Platz für Lücken: zwischen Zeilen „zwischen“, beim Wechsel der Gruppe „luecke“ */
+const lueckenSumme = (zeilen: readonly Pick<Zeile, "gruppe">[], luecke: number, zwischen: number) =>
+  zeilen.reduce((s, z, i) => s + (i === 0 ? 0 : z.gruppe !== zeilen[i - 1].gruppe ? luecke : zwischen), 0);
+/** Zeilen auf die Höhe verteilen: nach Gewicht, zwischen den Zeilen ein kleiner, zwischen Gruppen ein größerer Abstand */
+export function zeilenAufteilen(zeilen: readonly Pick<Zeile, "id" | "gewicht" | "gruppe">[], oben: number, hoehe: number, luecke = LUECKE, zwischen = ZWISCHEN): ZeilenPlatz[] {
+  const frei = Math.max(0, hoehe - lueckenSumme(zeilen, luecke, zwischen));
+  const summe = zeilen.reduce((s, z) => s + z.gewicht, 0) || 1;
+  let y = oben;
+  return zeilen.map((z, i) => {
+    if (i > 0) y += z.gruppe !== zeilen[i - 1].gruppe ? luecke : zwischen;
+    const h = (frei * z.gewicht) / summe;
+    const platz = { id: z.id, y, h };
+    y += h;
+    return platz;
+  });
+}
+
+/** Höhe, bei der jede Zeile gut lesbar ist (die Leiste wächst mit der Zahl der Werte; CSS deckelt sie) */
+export function wunschHoehe(ids: readonly ZeilenId[], schmal: boolean): number {
+  const zeilen = ZEILEN.filter((z) => ids.includes(z.id));
+  const je = schmal ? ZEILE_SCHMAL : ZEILE_HOCH;
+  return Math.round(OBEN + ACHSE + 4 + lueckenSumme(zeilen, LUECKE, ZWISCHEN) + zeilen.reduce((s, z) => s + z.gewicht * je, 0));
+}
+
+/** Größe der Zeichenfläche in Bildschirmpunkten: genau so viele, wie das Bild auf dem Schirm hat – sonst skaliert der
+ *  Browser nach und alles wird unscharf (Fehler 07.12.: Windows-Skalierung 125 %/150 %). gemessen = Angabe des
+ *  ResizeObserver (device-pixel-content-box), falls sie zur Größe passt. */
+export function bildpunkte(breiteCss: number, hoeheCss: number, dpr: number, gemessen?: { w: number; h: number } | null): { w: number; h: number } {
+  const w = Math.max(1, Math.round(breiteCss * dpr)), h = Math.max(1, Math.round(hoeheCss * dpr));
+  if (gemessen && Math.abs(gemessen.w - breiteCss * dpr) < 2 && Math.abs(gemessen.h - hoeheCss * dpr) < 2) return { w: gemessen.w, h: gemessen.h };
+  return { w, h };
+}
+
+/** Werte-Skala für hohe Zeilen (Einzelansicht): runde Schritte (1, 2, 2,5, 5 × 10^k), etwa alle „abstandPx“ Pixel */
+export function skalaMarken(min: number, max: number, hoehePx: number, abstandPx = 42): number[] {
+  if (!Number.isFinite(min) || !Number.isFinite(max) || !(max > min) || !(hoehePx > 0)) return [];
+  const roh = (max - min) / Math.max(1, Math.floor(hoehePx / abstandPx));
+  const zehner = 10 ** Math.floor(Math.log10(roh));
+  const schritt = [1, 2, 2.5, 5, 10].map((f) => f * zehner).find((s) => s >= roh * 0.999) ?? 10 * zehner;
+  const marken: number[] = [];
+  for (let k = Math.ceil(min / schritt - 1e-9); k * schritt <= max + 1e-9 && marken.length < 40; k++) marken.push(Math.round(k * schritt * 1e6) / 1e6 || 0); // || 0: nie „−0“
+  return marken;
+}
 
 /** Abstand der Zeitmarken: so fein wie möglich, aber mindestens „abstandPx“ Pixel auseinander */
 export function zeitSchritt(spanneS: number, breitePx: number, abstandPx = 64): number {
@@ -162,6 +251,32 @@ export function ausschnittFolgen(a: { von: number; bis: number }, n: number, ste
   return { von, bis: von + b };
 }
 
+/** Farbe mit Deckkraft („#rrggbb“ → rgba) */
+const mitAlpha = (hex: string, a: number) => {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+const SCHRIFT = `"Segoe UI", system-ui, sans-serif`;
+
+type Platz = { z: Zeile; y: number; h: number };
+type NamenFeld = { el: HTMLDivElement; name: HTMLElement; ref: HTMLSpanElement; du: HTMLSpanElement };
+
+/** Wert einer Zeile als Text (Gang: N/R, Kräfte mit Vorzeichen und Komma) */
+function wertText(z: Zeile, w: ArrayLike<number>, i: number): string {
+  if (z.stufen) {
+    const g = gangBei(w, i);
+    return g === 0 ? "N" : g < 0 ? "R" : String(g);
+  }
+  const wert = wertBei(w, i) * z.faktor;
+  if (!Number.isFinite(wert)) return "–";
+  return z.stellen ? `${z.vorzeichen && wert > 0 ? "+" : ""}${wert.toFixed(z.stellen).replace(".", ",")}` : `${Math.round(wert)}`;
+}
+const textSetzen = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
+
+// Wunsch 07.12. (zweite Runde): „extrem unscharf … verwischt … noch nicht modern … 3D deutlich zu klein“. Darum:
+// – Namen und Werte links sind echte Schrift (scharf auf jedem Bildschirm, mit Hover), nicht ins Bild gemalt;
+// – das Bild hat genau so viele Punkte wie der Bildschirm (bildpunkte), Linien ohne Leuchten, klare Flächen;
+// – kompakter (die 3D-Ansicht bekommt den Platz zurück), die Höhe lässt sich am Griff über den Diagrammen ziehen.
 export class SpurLeiste {
   private c: HTMLCanvasElement;
   /** sr/sx auf dem Raster (Stellen, Ausschnitt), fr/fx fein (f Punkte je Raster-Punkt) zum Zeichnen und Ablesen */
@@ -175,10 +290,32 @@ export class SpurLeiste {
   private ziehen = false;
   private finger = new Map<number, number>();
   private pinch = 0;
+  /** Maus über dem Diagramm (ohne Taste): Stelle und Höhe für Fadenkreuz und Werte */
+  private zeiger: { i: number; x: number; y: number } | null = null;
+  private hoeheGesetzt = "";
+  /** Größe in Bildschirmpunkten laut ResizeObserver (scharf bei 125 %/150 %) */
+  private pixel: { w: number; h: number } | null = null;
+  /** Namensspalte als echte Elemente über dem Bild */
+  private namen: HTMLDivElement | null = null;
+  private namenFuer = "";
+  private namenEl = new Map<ZeilenId, NamenFeld>();
+  private erklaerung: HTMLDivElement | null = null;
+  /** Zeile, auf deren Namen die Maus zeigt oder die per Tippen erklärt wird */
+  private hervor: ZeilenId | null = null;
+  private erklaerUhr = 0;
+  private letzte: { plaetze: Platz[]; W: number; H: number } = { plaetze: [], W: 0, H: 0 };
   /** sichtbarer Ausschnitt (Raster); null = ganze Runde */
   ausschnitt: { von: number; bis: number } | null = null;
   /** mit Zeile „Abstand“ (Diagramme groß) */
   mitAbstand = false;
+  /** Großansicht einzelner Diagramme (Wunsch 07.12.: „die Diagramme anklicken – dann sieht man nur noch dieses, deutlich
+   *  größer, und kann ranzoomen; beim Ziehen fahren die Autos mit … 3D soll oben drin bleiben … vielleicht mehrere“):
+   *  nur diese Zeilen (höchstens GROSS_MAX), mit Werte-Skala – in derselben Höhe, 3D und Tipps bleiben. Leer = alle. */
+  einzeln: ZeilenId[] = [];
+  /** Knöpfe der Großansicht (Dazunehmen, Herausnehmen, Alle) – in der Kopfzeile über den Diagrammen */
+  private wahl: HTMLElement | null = null;
+  /** die Erklärung wurde per Finger geöffnet (dann: „nochmal tippen“ statt „klicken“) */
+  private erklaerFinger = false;
   /** Stelle gewählt (Raster mit Bruchteil) */
   onStelle: ((i: number) => void) | null = null;
   /** Ausschnitt geändert (z. B. neu zeichnen) */
@@ -186,12 +323,35 @@ export class SpurLeiste {
 
   constructor(c: HTMLCanvasElement) {
     this.c = c;
+    const box = c.parentElement;
+    if (box) {
+      this.namen = document.createElement("div");
+      this.namen.className = "spur-namen";
+      this.namen.setAttribute("aria-hidden", "true");
+      this.erklaerung = document.createElement("div");
+      this.erklaerung.className = "spur-erklaerung";
+      this.erklaerung.setAttribute("role", "tooltip");
+      this.erklaerung.hidden = true;
+      box.append(this.namen, this.erklaerung);
+    }
+    // Größe ändert sich (Werte, Fenster, Drehen, Griff): neu zeichnen statt zu strecken – mit der genauen Punktzahl
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver((eintraege) => {
+        const g = eintraege[0]?.devicePixelContentBoxSize?.[0];
+        this.pixel = g ? { w: g.inlineSize, h: g.blockSize } : null;
+        if (this.daten) this.zeichnen(this.stelle);
+      });
+      try {
+        ro.observe(c, { box: "device-pixel-content-box" });
+      } catch {
+        ro.observe(c);
+      }
+    }
     const stelleBei = (clientX: number) => {
       const d = this.daten;
       if (!d) return null;
       const r = c.getBoundingClientRect();
-      const links = this.links(r.width);
-      const t = Math.max(0, Math.min(1, (clientX - r.left - links) / Math.max(1, r.width - links - 8)));
+      const t = Math.max(0, Math.min(1, (clientX - r.left - plotLinks(r.width)) / Math.max(1, plotBreite(r.width))));
       const { von, bis } = this.bereich();
       return von + t * (bis - von);
     };
@@ -199,8 +359,17 @@ export class SpurLeiste {
       const i = stelleBei(e.clientX);
       if (i != null) this.onStelle?.(i);
     };
+    const ende = (e: PointerEvent) => {
+      if (!this.finger.has(e.pointerId)) return;
+      this.finger.delete(e.pointerId);
+      try { if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId); } catch { /* schon frei */ }
+      if (this.finger.size < 2) this.pinch = 0;
+      if (!this.finger.size) this.ziehen = false;
+    };
     let letzterTipp = { zeit: 0, x: 0 };
     c.addEventListener("pointerdown", (e) => {
+      // nur die linke Maustaste wählt die Stelle (rechts öffnete sonst ein Menü und das Loslassen ging verloren)
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       // zweimal schnell tippen (Finger) = ganze Runde – nicht jedes Handy meldet dafür einen Doppelklick
       if (e.pointerType === "touch" && this.finger.size === 0) {
         if (e.timeStamp - letzterTipp.zeit < 320 && Math.abs(e.clientX - letzterTipp.x) < 30 && this.ausschnitt) {
@@ -211,7 +380,7 @@ export class SpurLeiste {
         letzterTipp = { zeit: e.timeStamp, x: e.clientX };
       }
       this.finger.set(e.pointerId, e.clientX);
-      c.setPointerCapture(e.pointerId);
+      try { c.setPointerCapture(e.pointerId); } catch { /* schon losgelassen */ }
       if (this.finger.size === 2) {
         // zwei Finger: zoomen statt ziehen
         this.ziehen = false;
@@ -223,6 +392,16 @@ export class SpurLeiste {
       melden(e);
     });
     c.addEventListener("pointermove", (e) => {
+      // Maus ohne Taste, obwohl wir noch „ziehen“: das Loslassen ging verloren (Fehler 07.12. am PC) – beenden
+      if (e.pointerType === "mouse" && e.buttons === 0 && this.finger.has(e.pointerId)) ende(e);
+      // Maus ohne Taste: Fadenkreuz mit den Werten unter dem Zeiger (Wunsch 07.12.: bessere Hover-Effekte)
+      if (e.pointerType === "mouse" && !this.finger.has(e.pointerId)) {
+        const i = stelleBei(e.clientX);
+        const r = c.getBoundingClientRect();
+        this.zeiger = i == null ? null : { i, x: e.clientX - r.left, y: e.clientY - r.top };
+        this.zeichnen(this.stelle);
+        return;
+      }
       if (!this.finger.has(e.pointerId)) return;
       this.finger.set(e.pointerId, e.clientX);
       if (this.finger.size === 2 && this.pinch > 0) {
@@ -235,13 +414,20 @@ export class SpurLeiste {
       }
       if (this.ziehen) melden(e);
     });
-    const ende = (e: PointerEvent) => {
-      this.finger.delete(e.pointerId);
-      if (this.finger.size < 2) this.pinch = 0;
-      if (!this.finger.size) this.ziehen = false;
-    };
+    c.addEventListener("pointerleave", () => {
+      if (!this.zeiger) return;
+      this.zeiger = null;
+      this.zeichnen(this.stelle);
+    });
     c.addEventListener("pointerup", ende);
     c.addEventListener("pointercancel", ende);
+    c.addEventListener("lostpointercapture", ende);
+    c.addEventListener("contextmenu", (e) => e.preventDefault());
+    window.addEventListener("blur", () => {
+      this.finger.clear();
+      this.ziehen = false;
+      this.pinch = 0;
+    });
     // Mausrad, Touchpad (zwei Finger schieben = Strg + Rad): in die Zeitachse zoomen; waagerecht schieben = verschieben
     c.addEventListener("wheel", (e) => {
       if (!this.daten) return;
@@ -262,6 +448,12 @@ export class SpurLeiste {
     c.addEventListener("keydown", (e) => {
       const n = this.daten ? this.daten.sr.t.length - 1 : 0;
       if (!n) return;
+      if (e.key === "Escape" && this.einzeln.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.einzelnSetzen([]);
+        return;
+      }
       if (e.key === "+" || e.key === "-") {
         e.preventDefault();
         this.zoomen(this.stelle, e.key === "+" ? 1.5 : 1 / 1.5);
@@ -275,10 +467,6 @@ export class SpurLeiste {
     });
   }
 
-  private links(_w: number) {
-    return LINKS;
-  }
-
   private bereich(): { von: number; bis: number } {
     const n = this.daten ? this.daten.sr.t.length - 1 : 1;
     return this.ausschnitt ?? { von: 0, bis: n };
@@ -290,6 +478,69 @@ export class SpurLeiste {
     const n = d.sr.t.length - 1;
     const neu = ausschnittZoomen(this.bereich(), n, mitte, faktor);
     this.ausschnittSetzen(neu.bis - neu.von >= n * 0.999 ? null : neu);
+  }
+
+  /** Großansicht: diese Zeilen groß (in der Reihenfolge des Diagramms), leer = alle */
+  einzelnSetzen(ids: readonly ZeilenId[]) {
+    const neu = ZEILEN.map((z) => z.id).filter((id) => ids.includes(id)).slice(0, GROSS_MAX);
+    if (neu.length === this.einzeln.length && neu.every((id, i) => id === this.einzeln[i])) return;
+    this.einzeln = neu;
+    this.c.parentElement?.classList.toggle("einzeln", neu.length > 0);
+    this.namenFuer = "";
+    this.vorlageFuer = "";
+    this.hervor = null;
+    clearTimeout(this.erklaerUhr);
+    this.erklaerungZeigen();
+    this.wahlFuellen();
+    if (this.daten) this.zeichnen(this.stelle);
+  }
+  /** Name angeklickt: ohne Großansicht → nur diese Zeile; in der Großansicht → diese herausnehmen (die letzte → alle) */
+  private nameGeklickt(id: ZeilenId) {
+    this.einzelnSetzen(this.einzeln.length ? this.einzeln.filter((x) => x !== id) : [id]);
+  }
+  /** Wo die Knöpfe der Großansicht stehen (Kopfzeile über den Diagrammen) */
+  wahlIn(el: HTMLElement) {
+    this.wahl = el;
+    // viele Werte: Mausrad schiebt die Knopfreihe seitlich
+    el.addEventListener("wheel", (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+      el.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
+    this.wahlFuellen();
+  }
+  private wahlFuellen() {
+    const box = this.wahl;
+    if (!box) return;
+    const an = this.einzeln.length > 0;
+    box.hidden = !an;
+    box.parentElement?.classList.toggle("einzeln", an);
+    if (!an) {
+      box.replaceChildren();
+      return;
+    }
+    const knopf = (text: string, klasse: string, titel: string, tun: () => void, farbe?: string) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = klasse;
+      b.textContent = text;
+      b.title = titel;
+      if (farbe) b.style.setProperty("--farbe", farbe);
+      b.addEventListener("click", tun);
+      return b;
+    };
+    // vorn „Alle“ (immer sichtbar), dann die großen Diagramme (✕ = herausnehmen), dann „+“ zum Dazunehmen
+    const teile: HTMLElement[] = [knopf("← Alle", "gross-alle", "Wieder alle gewählten Werte zeigen (Esc)", () => this.einzelnSetzen([]))];
+    const alle = this.alleZeilen();
+    for (const z of alle.filter((x) => this.einzeln.includes(x.id))) {
+      teile.push(knopf(`${z.kurz ?? z.titel} ✕`, "gross-an", `${z.titel} wieder herausnehmen`, () => this.einzelnSetzen(this.einzeln.filter((x) => x !== z.id)), z.farbe));
+    }
+    if (this.einzeln.length < GROSS_MAX) {
+      for (const z of alle.filter((x) => !this.einzeln.includes(x.id))) {
+        teile.push(knopf(`+ ${z.kurz ?? z.titel}`, "gross-dazu", `${z.titel} dazunehmen – höchstens ${GROSS_MAX} Diagramme groß`, () => this.einzelnSetzen([...this.einzeln, z.id]), z.farbe));
+      }
+    }
+    box.replaceChildren(...teile);
   }
 
   ausschnittSetzen(a: { von: number; bis: number } | null) {
@@ -313,14 +564,23 @@ export class SpurLeiste {
     this.nullen = new Float64Array(fr.t.length);
     this.ausschnitt = null;
     this.vorlageFuer = "";
+    this.namen?.style.setProperty("--ref", farben[0]);
+    this.namen?.style.setProperty("--du", farben[1]);
   }
   private nullen = new Float64Array(0);
 
-  private zeilen(): Zeile[] {
+  /** alle gewählten Zeilen („Werte“, bei „Größer“ mit Abstand) – ohne Großansicht */
+  private alleZeilen(): Zeile[] {
     const an = new Set<ZeilenId>(this.sichtbar);
     if (this.mitAbstand) an.add("abstand");
     const liste = ZEILEN.filter((z) => an.has(z.id));
     return liste.length ? liste : ZEILEN.filter((z) => ZEILEN_STANDARD.includes(z.id));
+  }
+  /** gezeigte Zeilen: in der Großansicht nur diese (solange sie gewählt sind), sonst alle */
+  private zeilen(): Zeile[] {
+    const alle = this.alleZeilen();
+    const gross = this.einzeln.length ? alle.filter((z) => this.einzeln.includes(z.id)) : [];
+    return gross.length ? gross : alle;
   }
   /** Werte einer Zeile in der feinen Fassung (Index = Raster-Stelle × f) */
   private reihen(z: Zeile): [ArrayLike<number>, ArrayLike<number>] {
@@ -330,199 +590,467 @@ export class SpurLeiste {
     if (z.abgeleitet) return d[z.abgeleitet];
     return [z.werte(d.fr), z.werte(d.fx)];
   }
+  private plaetze(H: number): Platz[] {
+    const zeilen = this.zeilen();
+    return zeilenAufteilen(zeilen, OBEN, H - OBEN - ACHSE - 4).map((p, i) => ({ z: zeilen[i], y: p.y, h: p.h }));
+  }
 
-  /** Kurven einmal je Größe, Ausschnitt und Rundenpaar vorzeichnen */
-  private vorzeichnen(W: number, H: number, dpr: number): HTMLCanvasElement | null {
+  // ------------------------------------------------------------ Namensspalte (echte Schrift, Hover, Erklärung)
+  private namenBauen(z: Zeile): NamenFeld {
+    const el = document.createElement("div");
+    el.className = "spur-name";
+    el.style.setProperty("--farbe", z.farbe);
+    const kopf = document.createElement("span");
+    kopf.className = "sn-kopf";
+    const name = document.createElement("b");
+    // Einheit nicht neben dem Namen (Wunsch 07.12.: wie bei Gas/Bremse) – sie steht in der Erklärung beim Zeigen;
+    // später wählbar (km/h oder mph je nach Land), deshalb nur an einer Stelle
+    kopf.append(document.createElement("i"), name);
+    const werte = document.createElement("span");
+    werte.className = "sn-werte";
+    const ref = document.createElement("span");
+    ref.className = "ref";
+    ref.hidden = !!z.paar;
+    const du = document.createElement("span");
+    du.className = "du";
+    werte.append(ref, du);
+    el.append(kopf, werte);
+    // Maus: zeigen = erklären, klicken = nur diese Zeile groß (nochmal = alle). Finger: tippen = erklären (5 s),
+    // nochmal tippen = nur diese Zeile groß bzw. wieder alle
+    let art = "mouse";
+    el.addEventListener("pointerenter", (e) => {
+      if (e.pointerType !== "mouse") return;
+      this.erklaerFinger = false;
+      this.erklaeren(z.id, 0);
+    });
+    el.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && this.hervor === z.id) this.erklaeren(null, 0); });
+    el.addEventListener("pointerdown", (e) => {
+      art = e.pointerType;
+      if (e.pointerType === "mouse") return;
+      e.preventDefault();
+      if (this.hervor === z.id) {
+        this.erklaeren(null, 0);
+        this.nameGeklickt(z.id);
+        return;
+      }
+      this.erklaerFinger = true;
+      this.erklaeren(z.id, 5000);
+    });
+    el.addEventListener("click", (e) => {
+      if (art !== "mouse" || e.button !== 0) return;
+      this.nameGeklickt(z.id);
+      // nach dem Umschalten gleich wieder erklären (die Maus steht ja noch auf dem Namen)
+      this.erklaeren(z.id, 0);
+    });
+    return { el, name, ref, du };
+  }
+
+  private namenSetzen(plaetze: Platz[], W: number) {
+    const box = this.namen;
+    if (!box) return;
+    const schmal = istSchmal(W);
+    const schluessel = `${schmal}|${Math.round(W)}|${plaetze.map((p) => `${p.z.id}:${p.y.toFixed(1)}:${p.h.toFixed(1)}`).join(",")}`;
+    if (schluessel === this.namenFuer) return;
+    this.namenFuer = schluessel;
+    const behalten = new Set(plaetze.map((p) => p.z.id));
+    for (const [id, f] of this.namenEl) {
+      if (behalten.has(id)) continue;
+      f.el.remove();
+      this.namenEl.delete(id);
+    }
+    const breite = linksFuer(W);
+    for (const { z, y, h } of plaetze) {
+      let f = this.namenEl.get(z.id);
+      if (!f) {
+        f = this.namenBauen(z);
+        this.namenEl.set(z.id, f);
+      }
+      box.append(f.el); // Reihenfolge wie im Diagramm
+      // Wunsch 07.12.: überall gleich – Name links, Werte daneben (auch bei Tempo); hohe Zeilen etwas größer
+      f.el.classList.add("flach");
+      f.el.classList.toggle("hoch", h >= ZWEIZEILIG);
+      f.el.classList.toggle("eng", h < 19);
+      f.el.classList.toggle("einzeln", this.einzeln.includes(z.id));
+      f.el.style.top = `${y}px`;
+      f.el.style.height = `${h}px`;
+      f.el.style.width = `${breite}px`;
+      textSetzen(f.name, z.kurz ?? z.titel);
+    }
+    if (this.hervor) this.erklaerungZeigen();
+  }
+
+  private erklaeren(id: ZeilenId | null, dauer: number) {
+    this.hervor = id;
+    clearTimeout(this.erklaerUhr);
+    if (id && dauer) this.erklaerUhr = window.setTimeout(() => this.erklaeren(null, 0), dauer);
+    this.erklaerungZeigen();
+    if (this.daten) this.zeichnen(this.stelle);
+  }
+
+  /** Erklärung als kleine Karte rechts neben dem Namen, über dem Diagramm (nichts verschiebt sich) */
+  private erklaerungZeigen() {
+    const box = this.erklaerung;
+    if (!box) return;
+    const id = this.hervor;
+    const p = id ? this.letzte.plaetze.find((q) => q.z.id === id) : undefined;
+    for (const [k, f] of this.namenEl) f.el.classList.toggle("an", k === id && !!p);
+    if (!p) {
+      box.hidden = true;
+      return;
+    }
+    const z = p.z;
+    const kopf = document.createElement("b");
+    kopf.textContent = z.titel;
+    if (z.einheit) {
+      // Einheit in normaler Schreibweise (km/h, nicht KM/H) – die einzige Stelle, an der sie steht
+      const e = document.createElement("em");
+      e.textContent = `· ${z.einheit}`;
+      kopf.append(" ", e);
+    }
+    const kurz = document.createElement("span");
+    kurz.textContent = z.kurzHilfe;
+    box.replaceChildren(kopf, kurz);
+    if (z.hilfe.length > z.kurzHilfe.length + 15) {
+      const mehr = document.createElement("small");
+      mehr.textContent = z.hilfe;
+      box.append(mehr);
+    }
+    const tun = document.createElement("i");
+    tun.className = "aktion";
+    const was = !this.einzeln.length ? "nur diese Zeile, groß" : this.einzeln.length === 1 ? "wieder alle Werte" : "aus der Großansicht nehmen";
+    tun.textContent = `${this.erklaerFinger ? "Nochmal tippen" : "Klicken"}: ${was}`;
+    box.append(tun);
+    box.style.setProperty("--farbe", z.farbe);
+    box.style.left = `${plotLinks(this.letzte.W) + 8}px`;
+    const H = this.letzte.H;
+    // untere Hälfte: nach oben aufklappen (sonst ragt die Karte aus dem Bild)
+    if (p.y + p.h / 2 > H / 2) {
+      box.style.top = "";
+      box.style.bottom = `${Math.max(0, H - p.y - p.h)}px`;
+    } else {
+      box.style.bottom = "";
+      box.style.top = `${p.y}px`;
+    }
+    box.hidden = false;
+  }
+
+  // ------------------------------------------------------------ Bild
+  /** Kurven einmal je Größe, Ausschnitt und Rundenpaar vorzeichnen (W/H in CSS-Pixeln, pw/ph in Bildschirmpunkten) */
+  private vorzeichnen(W: number, H: number, pw: number, ph: number): HTMLCanvasElement | null {
     const d = this.daten;
     if (!d) return null;
     const { von, bis } = this.bereich();
-    const zeilen = this.zeilen();
-    const schluessel = `${W}x${H}@${dpr}|${von.toFixed(2)}-${bis.toFixed(2)}|${zeilen.map((z) => z.id).join(",")}`;
+    const plaetze = this.plaetze(H);
+    const schluessel = `${pw}x${ph}|${W.toFixed(2)}x${H.toFixed(2)}|${von.toFixed(2)}-${bis.toFixed(2)}|${plaetze.map((p) => p.z.id).join(",")}`;
     if (this.vorlage && this.vorlageFuer === schluessel) return this.vorlage;
     const v = this.vorlage ?? document.createElement("canvas");
-    v.width = Math.round(W * dpr);
-    v.height = Math.round(H * dpr);
+    v.width = pw;
+    v.height = ph;
     const c = v.getContext("2d");
     if (!c) return null;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const sx = pw / W, sy = ph / H;
+    c.setTransform(sx, 0, 0, sy, 0, 0);
     c.clearRect(0, 0, W, H);
-    const links = this.links(W), breite = W - links - 8;
+    c.lineJoin = "round";
+    c.lineCap = "round";
+    // auf ganze Bildschirmpunkte setzen: 1-Punkt-Linien bleiben scharf
+    const snapX = (x: number) => (Math.floor(x * sx) + 0.5) / sx;
+    const snapY = (y: number) => (Math.floor(y * sy) + 0.5) / sy;
+    const links = plotLinks(W), breite = plotBreite(W), rechts = links + breite;
     const X = (i: number) => links + ((i - von) / (bis - von)) * breite;
-    const summe = zeilen.reduce((s, z) => s + z.gewicht, 0);
-    let y = 14;
-    const hoehe = H - 18 - ACHSE;
-    // Kurven: dünne Striche mit Nummer oben – Nummern, die sich berühren würden, entfallen
-    c.font = "700 10px system-ui, sans-serif";
+    const f = d.f;
+    const XF = (j: number) => X(j / f);
+    // Zeitmarken (für die Achse unten und feine senkrechte Linien in allen Zeilen)
+    const t0 = wertBei(d.fx.t, von * f), t1 = wertBei(d.fx.t, bis * f);
+    const schrittS = zeitSchritt(t1 - t0, breite);
+    const marken: { x: number; text: string }[] = [];
+    for (let k = Math.ceil(t0 / schrittS - 1e-9); k * schrittS <= t1 + 1e-9 && marken.length < 400; k++) {
+      marken.push({ x: XF(stelleBeiZeit(d.fx, k * schrittS)), text: zeitMarke(k * schrittS, schrittS) });
+    }
+    // Kurvennummern oben als kleine Schilder
+    c.font = `700 9.5px ${SCHRIFT}`;
     c.textAlign = "center";
+    c.textBaseline = "middle";
     let letzteRechts = -Infinity;
     for (const k of d.kurven) {
       if (k.scheitel < von || k.scheitel > bis) continue;
       const x = X(k.scheitel);
-      c.strokeStyle = "rgba(255,255,255,0.07)";
+      const text = kurveKurz(k), w = c.measureText(text).width + 10;
+      if (x - w / 2 < letzteRechts + 3) continue;
+      c.fillStyle = "rgba(255,255,255,0.08)";
       c.beginPath();
-      c.moveTo(x, 12);
-      c.lineTo(x, H - 4 - ACHSE);
-      c.stroke();
-      const text = kurveKurz(k), w = c.measureText(text).width;
-      if (x - w / 2 < letzteRechts + 4) continue;
-      c.fillStyle = "rgba(255,255,255,0.45)";
-      c.fillText(text, x, 10);
+      c.roundRect(x - w / 2, 2, w, 13, 6.5);
+      c.fill();
+      c.fillStyle = "rgba(232,237,245,0.9)";
+      c.fillText(text, x, 8.7);
       letzteRechts = x + w / 2;
     }
-    // fein: Index j = Raster-Stelle × f
-    const f = d.f;
+    c.textBaseline = "alphabetic";
     const a0 = Math.max(0, Math.floor(von * f)), a1 = Math.min(d.fr.t.length - 1, Math.ceil(bis * f));
-    const XF = (j: number) => X(j / f);
-    for (const z of zeilen) {
-      const h = (hoehe * z.gewicht) / summe;
-      const [a, b] = this.reihen(z);
-      const { min, max } = bereichFuer(z, a, b, von * f, bis * f);
-      const Y = (w: number) => y + h - 3 - ((w * z.faktor - min) / (max - min || 1)) * (h - 6);
-      c.fillStyle = "rgba(255,255,255,0.025)";
-      c.fillRect(links, y, breite, h - 2);
-      if (z.nulllinie) {
-        c.strokeStyle = "rgba(255,255,255,0.12)";
-        c.beginPath();
-        c.moveTo(links, Y(0));
-        c.lineTo(links + breite, Y(0));
-        c.stroke();
-      }
+    // so viele Messpunkte, wie Bildschirmpunkte da sind (mehr sieht man nicht)
+    const schritt = Math.max(1, Math.floor((a1 - a0) / (breite * sx)));
+    for (const { z, y, h } of plaetze) {
+      // Karte der Zeile: ruhige Fläche mit runden Ecken – zwischen den Karten scheint der Grund durch (Abgrenzung)
+      c.fillStyle = "rgba(255,255,255,0.038)";
+      c.beginPath();
+      c.roundRect(0, y, W, h, 8);
+      c.fill();
       c.save();
       c.beginPath();
-      c.rect(links, y - 1, breite, h);
+      c.rect(links, y, breite, h);
       c.clip();
-      [a, b].forEach((w, k) => {
-        if (z.paar && k === 0) return; // Referenz = Nulllinie
-        c.strokeStyle = z.paar ? "#ffcc00" : d.farben[k];
-        c.globalAlpha = k === 0 ? 0.85 : 1;
-        c.lineWidth = 1.4;
-        c.beginPath();
-        const schritt = Math.max(1, Math.floor((a1 - a0) / breite / 1.5));
+      // Kurvenbereiche (Bremsbeginn bis Ausgang) leicht hinterlegt – zeigt die Struktur der Runde
+      c.fillStyle = "rgba(255,255,255,0.03)";
+      for (const k of d.kurven) {
+        if (k.ende < von || k.start > bis) continue;
+        const x0 = Math.max(links, X(k.start)), x1 = Math.min(rechts, X(k.ende));
+        c.fillRect(x0, y, Math.max(1, x1 - x0), h);
+      }
+      // feine senkrechte Zeitlinien: man liest über alle Zeilen hinweg dieselbe Stelle
+      c.fillStyle = "rgba(255,255,255,0.045)";
+      for (const m of marken) c.fillRect(snapX(m.x) - 0.5 / sx, y, 1 / sx, h);
+      const [a, b] = this.reihen(z);
+      const { min, max } = bereichFuer(z, a, b, von * f, bis * f);
+      const innen = Math.max(4, h - 8);
+      const Y = (w: number) => y + 4 + innen - ((w * z.faktor - min) / (max - min || 1)) * innen;
+      // hohe Zeile (Einzelansicht, „Größer“): Werte-Skala mit feinen Linien, Zahlen links im Diagramm
+      if (h >= 70) {
+        const Ywert = (wert: number) => y + 4 + innen - ((wert - min) / (max - min || 1)) * innen;
+        const marken = z.stufen ? skalaMarken(min, max, h, 22).filter((m) => Number.isInteger(m)) : skalaMarken(min, max, h);
+        c.font = `600 9.5px ${SCHRIFT}`;
+        c.textAlign = "left";
+        c.textBaseline = "bottom";
+        for (const m of marken) {
+          const yy = snapY(Ywert(m));
+          if (yy < y + 3 || yy > y + h - 1) continue;
+          c.fillStyle = "rgba(255,255,255,0.06)";
+          c.fillRect(links, yy - 0.5 / sy, breite, 1 / sy);
+          // ganz oben: Zahl unter die Linie statt darüber (sonst ragt sie aus der Zeile)
+          const oben = yy - 11 < y;
+          c.textBaseline = oben ? "top" : "bottom";
+          c.fillStyle = "rgba(200,208,220,0.62)";
+          c.fillText(z.stufen ? String(m) : m.toLocaleString("de-DE", { maximumFractionDigits: 2 }), links + 5, oben ? yy + 2 : yy - 2);
+        }
+        c.textBaseline = "alphabetic";
+      }
+      // Hilfslinie: Nulllinie (Lenkung, Kräfte, Abstand) – sonst keine
+      if (z.nulllinie) {
+        c.fillStyle = "rgba(255,255,255,0.16)";
+        c.fillRect(links, snapY(Y(0)) - 0.5 / sy, breite, 1 / sy);
+      }
+      // Linie und – mit basisY – die Fläche zwischen Linie und basisY. Die Fläche läuft über dieselben Punkte (Fund 07.12.:
+      // vorher wurde die Linie als eigener Teilpfad angehängt und schräg geschlossen – in der Einzelansicht eine Diagonale)
+      const pfad = (w: ArrayLike<number>, basisY?: number) => {
+        const p = new Path2D();
+        const fl = basisY != null ? new Path2D() : null;
+        let offen = false, flOffen = false, erstes = NaN, letztes = NaN;
         if (z.stufen) {
-          // Gang: waagerecht bis zum Schaltpunkt, dann senkrecht (der kurze Leerlauf beim Schalten zählt zum Gang davor)
           let vorY = 0;
           for (let j = a0; j <= a1; j += schritt) {
             const yy = Y(gangBei(w, j));
-            if (j === a0) c.moveTo(XF(j), yy);
-            else { c.lineTo(XF(j), vorY); c.lineTo(XF(j), yy); }
+            if (j === a0) p.moveTo(XF(j), yy);
+            else { p.lineTo(XF(j), vorY); p.lineTo(XF(j), yy); }
             vorY = yy;
           }
-        } else {
-          // Lücken (z. B. Quer-G ohne Fahrtrichtung) unterbrechen die Linie
-          let offen = false;
-          for (let j = a0; j <= a1; j += schritt) {
-            const yy = Y(w[j]);
-            if (!Number.isFinite(yy)) { offen = false; continue; }
-            if (offen) c.lineTo(XF(j), yy);
-            else { c.moveTo(XF(j), yy); offen = true; }
-          }
+          return { p, fl: null, erstes: XF(a0), letztes: XF(a1) };
         }
-        c.stroke();
-        c.globalAlpha = 1;
-      });
+        // Lücken (z. B. Kurvenkraft ohne Fahrtrichtung) unterbrechen Linie und Fläche
+        for (let j = a0; j <= a1; j += schritt) {
+          const yy = Y(w[j]);
+          if (!Number.isFinite(yy)) {
+            if (fl && flOffen) { fl.lineTo(letztes, basisY!); fl.closePath(); flOffen = false; }
+            offen = false;
+            continue;
+          }
+          const xx = XF(j);
+          if (offen) p.lineTo(xx, yy);
+          else { p.moveTo(xx, yy); offen = true; }
+          if (fl) {
+            if (!flOffen) { fl.moveTo(xx, basisY!); flOffen = true; }
+            fl.lineTo(xx, yy);
+          }
+          if (Number.isNaN(erstes)) erstes = xx;
+          letztes = xx;
+        }
+        if (fl && flOffen) { fl.lineTo(letztes, basisY!); fl.closePath(); }
+        return { p, fl, erstes, letztes };
+      };
+      if (z.paar) {
+        // Abstand: Fläche zur Nulllinie – rot, wo du hinten liegst, grün, wo du vorn bist
+        const y0 = Y(0);
+        const { p, fl, erstes } = pfad(b, y0);
+        if (fl && Number.isFinite(erstes)) {
+          c.save();
+          c.beginPath();
+          c.rect(links, y, breite, Math.max(0, y0 - y));
+          c.clip();
+          c.fillStyle = "rgba(255,92,92,0.26)";
+          c.fill(fl);
+          c.restore();
+          c.save();
+          c.beginPath();
+          c.rect(links, y0, breite, Math.max(0, y + h - y0));
+          c.clip();
+          c.fillStyle = "rgba(56,210,124,0.26)";
+          c.fill(fl);
+          c.restore();
+        }
+        c.strokeStyle = d.farben[1];
+        c.lineWidth = 1.6;
+        c.stroke(p);
+      } else {
+        [a, b].forEach((w, k) => {
+          // Fläche unter deiner Linie (Pedale, Tempo): klar, ohne Verlauf – man sieht sofort Form und Unterschied
+          const mitFlaeche = k === 1 && (z.flaeche || z.id === "tempo");
+          const { p, fl } = pfad(w, mitFlaeche ? y + h : undefined);
+          if (fl) {
+            c.fillStyle = mitAlpha(d.farben[1], 0.12);
+            c.fill(fl);
+          }
+          c.strokeStyle = d.farben[k];
+          c.lineWidth = k === 0 ? 1.5 : 1.9;
+          c.stroke(p);
+        });
+      }
       c.restore();
-      // Titel: in hohen Zeilen oben links, in flachen (Handy) klein in der Mitte der Zeile – Werte daneben (siehe zeichnen)
-      c.fillStyle = "rgba(200,208,220,0.75)";
-      c.textAlign = "left";
-      const flach = h < 30;
-      c.font = `700 ${flach ? 9 : 10}px system-ui, sans-serif`;
-      c.fillText((flach ? z.kurz ?? z.titel : z.titel).toUpperCase(), flach ? 4 : 8, flach ? y + Math.min(h - 3, h / 2 + 4) : y + 11);
-      y += h;
     }
     // Zeitachse unten (Zeit deiner Runde): Marken so fein, wie der Ausschnitt es zulässt – bis auf 0,01 s
     const yAchse = H - 3;
-    const t0 = wertBei(d.fx.t, von * f), t1 = wertBei(d.fx.t, bis * f);
-    const schrittS = zeitSchritt(t1 - t0, breite);
-    c.font = "600 9.5px system-ui, sans-serif";
+    c.font = `600 9.5px ${SCHRIFT}`;
     c.textAlign = "center";
     let letzteMarke = -Infinity;
-    for (let k = Math.ceil(t0 / schrittS - 1e-9); k * schrittS <= t1 + 1e-9 && k - Math.ceil(t0 / schrittS) < 400; k++) {
-      const x = XF(stelleBeiZeit(d.fx, k * schrittS));
-      const text = zeitMarke(k * schrittS, schrittS), w = c.measureText(text).width;
-      c.strokeStyle = "rgba(255,255,255,0.18)";
-      c.beginPath();
-      c.moveTo(x, H - ACHSE - 4);
-      c.lineTo(x, H - ACHSE + 1);
-      c.stroke();
-      if (x - w / 2 < letzteMarke + 6 || x - w / 2 < links || x + w / 2 > W - 2) continue;
-      c.fillStyle = "rgba(200,208,220,0.7)";
-      c.fillText(text, x, yAchse);
-      letzteMarke = x + w / 2;
+    for (const m of marken) {
+      const w = c.measureText(m.text).width;
+      if (m.x - w / 2 < letzteMarke + 8 || m.x - w / 2 < links || m.x + w / 2 > W - 2) continue;
+      c.fillStyle = "rgba(200,208,220,0.72)";
+      c.fillText(m.text, m.x, yAchse);
+      letzteMarke = m.x + w / 2;
     }
     // links neben der Achse: Zoom-Stufe (gelb) bzw. was die Achse zeigt
     c.textAlign = "left";
-    c.font = "700 9px system-ui, sans-serif";
+    c.font = `700 9px ${SCHRIFT}`;
     if (this.ausschnitt) {
-      c.fillStyle = "rgba(255,204,0,0.9)";
-      c.fillText(`ZOOM ${Math.round(((d.sr.t.length - 1) / (bis - von)) * 10) / 10}×`.replace(".", ","), 8, yAchse);
+      c.fillStyle = "rgba(255,204,0,0.95)";
+      c.fillText(`ZOOM ${Math.round(((d.sr.t.length - 1) / (bis - von)) * 10) / 10}×`.replace(".", ","), 10, yAchse);
     } else {
-      c.fillStyle = "rgba(200,208,220,0.55)";
-      c.fillText("ZEIT (DU)", 8, yAchse);
+      c.fillStyle = "rgba(200,208,220,0.6)";
+      c.fillText(W < 520 ? "ZEIT" : "ZEIT (DU)", 10, yAchse);
     }
     this.vorlage = v;
     this.vorlageFuer = schluessel;
     return v;
   }
 
+  /** gewünschte Höhe an den Kasten geben (CSS-Variable --spur-h): so viele Werte, so hoch – CSS deckelt sie */
+  private hoeheMelden(W: number) {
+    const box = this.c.parentElement;
+    if (!box) return;
+    // immer die Höhe aller gewählten Zeilen: die Großansicht nimmt 3D und Tipps keinen Platz weg (Wunsch 07.12.)
+    const ids = this.alleZeilen().map((z) => z.id);
+    const wert = `${wunschHoehe(ids, istSchmal(W))}px`;
+    if (wert === this.hoeheGesetzt) return;
+    this.hoeheGesetzt = wert;
+    box.style.setProperty("--spur-h", wert);
+  }
+
   /** Neu zeichnen mit dem Strich an der Stelle (Raster mit Bruchteil) */
   zeichnen(stelle: number) {
     const d = this.daten;
-    const W = this.c.clientWidth, H = this.c.clientHeight;
+    const rahmen = this.c.getBoundingClientRect();
+    const W = rahmen.width, H = rahmen.height;
+    if (W >= 50) this.hoeheMelden(W);
     if (!d || W < 50 || H < 40) return;
     this.stelle = stelle;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (this.c.width !== Math.round(W * dpr) || this.c.height !== Math.round(H * dpr)) {
-      this.c.width = Math.round(W * dpr);
-      this.c.height = Math.round(H * dpr);
+    const { w: pw, h: ph } = bildpunkte(W, H, window.devicePixelRatio || 1, this.pixel);
+    if (this.c.width !== pw || this.c.height !== ph) {
+      this.c.width = pw;
+      this.c.height = ph;
     }
     const c = this.c.getContext("2d");
-    const v = this.vorzeichnen(W, H, dpr);
+    const v = this.vorzeichnen(W, H, pw, ph);
     if (!c || !v) return;
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, this.c.width, this.c.height);
+    c.clearRect(0, 0, pw, ph);
     c.drawImage(v, 0, 0);
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const n = d.sr.t.length - 1, links = this.links(W), breite = W - links - 8;
+    const sx = pw / W, sy = ph / H;
+    c.setTransform(sx, 0, 0, sy, 0, 0);
+    const snapX = (x: number) => (Math.floor(x * sx) + 0.5) / sx;
+    const n = d.sr.t.length - 1, links = plotLinks(W), breite = plotBreite(W);
     const { von, bis } = this.bereich();
-    if (stelle >= von && stelle <= bis) {
-      const x = links + ((stelle - von) / (bis - von)) * breite;
-      c.strokeStyle = "#ffffff";
-      c.lineWidth = 1.5;
+    const xVon = (i: number) => links + ((i - von) / (bis - von)) * breite;
+    const unten = H - ACHSE - 2;
+    const plaetze = this.plaetze(H);
+    // Zeilen der Großansicht abgewählt („Werte“): nur die übrigen behalten, sonst wieder alle
+    if (this.einzeln.length && this.einzeln.some((id) => !plaetze.some((q) => q.z.id === id))) {
+      this.einzelnSetzen(this.einzeln.filter((id) => plaetze.some((q) => q.z.id === id)));
+      return;
+    }
+    this.letzte = { plaetze, W, H };
+    this.namenSetzen(plaetze, W);
+    const zeiger = this.zeiger && this.zeiger.i >= von && this.zeiger.i <= bis ? this.zeiger : null;
+    // Zeile unter der Maus (im Diagramm oder auf dem Namen): Rand in GSRA-Gelb
+    const unterMaus = this.hervor ? plaetze.find((q) => q.z.id === this.hervor)
+      : this.zeiger ? plaetze.find((q) => this.zeiger!.y >= q.y && this.zeiger!.y < q.y + q.h) : undefined;
+    if (unterMaus) {
+      c.strokeStyle = "rgba(255,204,0,0.55)";
+      c.lineWidth = 1;
       c.beginPath();
-      c.moveTo(x, 12);
-      c.lineTo(x, H - ACHSE - 2);
+      c.roundRect(0.5, unterMaus.y + 0.5, W - 1, unterMaus.h - 1, 8);
       c.stroke();
     }
-    // Werte an der Stelle: Referenz (blau) und du (gelb) – in flachen Zeilen neben dem Titel, sonst darunter
-    const zeilen = this.zeilen();
-    const summe = zeilen.reduce((s, z) => s + z.gewicht, 0);
-    let y = 14;
-    for (const z of zeilen) {
-      const h = ((H - 18 - ACHSE) * z.gewicht) / summe;
-      const flach = h < 30;
+    if (stelle >= von && stelle <= bis) {
+      // Stelle der Autos: weißer Strich, oben eine gelbe Marke
+      const x = snapX(xVon(stelle));
+      c.fillStyle = "rgba(255,255,255,0.92)";
+      c.fillRect(x - 0.75, OBEN, 1.5, unten - OBEN);
+      c.fillStyle = "#ffcc00";
+      c.beginPath();
+      c.moveTo(x - 5, OBEN - 4);
+      c.lineTo(x + 5, OBEN - 4);
+      c.lineTo(x, OBEN + 2);
+      c.closePath();
+      c.fill();
+    }
+    if (zeiger) {
+      // Fadenkreuz: gestrichelt, mit der Zeit an dieser Stelle unten an der Achse
+      const x = snapX(xVon(zeiger.i));
+      c.save();
+      c.setLineDash([3, 3]);
+      c.strokeStyle = "rgba(255,255,255,0.5)";
+      c.lineWidth = 1 / sx;
+      c.beginPath();
+      c.moveTo(x, OBEN);
+      c.lineTo(x, unten);
+      c.stroke();
+      c.restore();
+      const t = wertBei(d.fx.t, zeiger.i * d.f);
+      const text = zeitMarke(t, 0.01);
+      c.font = `700 10px ${SCHRIFT}`;
+      const w = c.measureText(text).width + 12;
+      const bx = Math.max(links, Math.min(W - 4 - w, x - w / 2));
+      c.fillStyle = "#ffcc00";
+      c.beginPath();
+      c.roundRect(bx, H - ACHSE, w, ACHSE - 1, 6.5);
+      c.fill();
+      c.fillStyle = "#000";
+      c.textAlign = "center";
+      c.fillText(text, bx + w / 2, H - 3.5);
+    }
+    // Werte in der Namensspalte (Referenz blau, du gelb) – an der Maus, sonst an der Stelle der Autos
+    const ort = (zeiger ? zeiger.i : stelle) * d.f;
+    for (const { z } of plaetze) {
+      const feld = this.namenEl.get(z.id);
+      if (!feld) continue;
       const [a, b] = this.reihen(z);
-      const text = (w: ArrayLike<number>) => {
-        if (z.stufen) {
-          const g = gangBei(w, stelle * d.f);
-          return g === 0 ? "N" : g < 0 ? "R" : String(g);
-        }
-        const wert = wertBei(w, stelle * d.f) * z.faktor;
-        if (!Number.isFinite(wert)) return "–";
-        return z.stellen ? `${z.vorzeichen && wert > 0 ? "+" : ""}${wert.toFixed(z.stellen).replace(".", ",")}` : `${Math.round(wert)}`;
-      };
-      c.font = `700 ${flach ? 10 : 11}px system-ui, sans-serif`;
-      c.textAlign = "left";
-      const yText = flach ? y + Math.min(h - 3, h / 2 + 4) : y + 25;
       if (z.paar) {
-        c.fillStyle = "#ffcc00";
-        c.fillText(text(b), flach ? FLACH_WERT1 : 8, yText);
+        const wert = wertBei(b, ort);
+        textSetzen(feld.du, wertText(z, b, ort)); // Einheit (s) nur in der Erklärung, wie bei allen Zeilen
+        const art = !Number.isFinite(wert) || Math.abs(wert) < 0.005 ? "du" : wert > 0 ? "du hinten" : "du vorn";
+        if (feld.du.className !== art) feld.du.className = art;
       } else {
-        c.fillStyle = d.farben[0];
-        c.fillText(text(a), flach ? FLACH_WERT1 : 8, yText);
-        c.fillStyle = d.farben[1];
-        c.fillText(text(b), flach ? FLACH_WERT2 : 48, yText);
+        textSetzen(feld.ref, wertText(z, a, ort));
+        textSetzen(feld.du, wertText(z, b, ort));
       }
-      y += h;
     }
     this.c.setAttribute("aria-valuenow", String(Math.round((stelle / n) * 100)));
     this.c.setAttribute("aria-valuetext", `${Math.round((stelle / n) * 100)} % der Runde`);

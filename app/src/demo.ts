@@ -334,6 +334,10 @@ export class DemoFahrt {
       besteRunde: this.besteRunde,
       aufStrecke: true,
       inBox: this.p.boxe[Math.round(meter)] === 1,
+      // Wetter wie an einem Sommertag: die Strecke heizt sich langsam auf (1 °C je 4 Minuten, höchstens +8 °C) –
+      // so zeigt auch die Demo die Bedingungen im Setup-Vergleich (Wunsch 07.12.: faire Vergleiche)
+      luftTemp: 21,
+      streckeTemp: 30 + Math.min(8, this.zeit / 240),
       richtung: w(this.p.h),
       seite: this.seite(),
     };

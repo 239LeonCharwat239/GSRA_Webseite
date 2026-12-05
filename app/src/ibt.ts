@@ -8,10 +8,10 @@
 // Die Datei kommt von außen: jede Position und Länge wird geprüft, nichts wird ausgeführt, Texte werden bereinigt.
 import { RASTER } from "./analyse.ts";
 import { AusflugErkennung } from "./ausflug.ts";
-import { flaechenArt, type Flaeche, type Punkt } from "./runden.ts";
+import { bedingungenPruefen, flaechenArt, type Bedingungen, type Flaeche, type Punkt } from "./runden.ts";
 
 /** Eine laufende Runde; der Ausflug gehört der Runde, in der er begann – auch wenn das X erst nach der Linie kommt */
-type Lauf = { start: number; roh: Roh[]; kaputt: boolean; grund: string | null; runde: IbtRunde | null };
+type Lauf = { start: number; roh: Roh[]; kaputt: boolean; grund: string | null; runde: IbtRunde | null; bedingungen?: Bedingungen };
 
 const KOPF = 112;
 const UNTERKOPF = 32;
@@ -37,6 +37,8 @@ export type IbtRunde = {
   flaechen: Flaeche[];
   /** Fahrlinie auf dem Raster (RASTER+1 Punkte); null, wenn GPS fehlt */
   geo: GeoLinie | null;
+  /** Sprit, Temperaturen, Runden seit der Box zu Rundenbeginn (Wunsch 07.12.: faire Vergleiche) */
+  bedingungen?: Bedingungen;
 };
 export type IbtDatei = {
   strecke: string | null;
@@ -156,7 +158,10 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   const V = (n: string) => vars.get(n);
   const vt = V("SessionTime"), va = V("LapDistPct"), vd = V("LapDist"), vv = V("Speed"), vg = V("Throttle"), vb = V("Brake"), vgang = V("Gear"),
     vl = V("SteeringWheelAngle"), vr = V("YawNorth"), vlat = V("Lat"), vlon = V("Lon"), valt = V("Alt"), vmat = V("PlayerTrackSurfaceMaterial"),
-    vlage = V("PlayerTrackSurface"), vbox = V("OnPitRoad"), vx = V("PlayerCarMyIncidentCount"), vlap = V("Lap");
+    vlage = V("PlayerTrackSurface"), vbox = V("OnPitRoad"), vx = V("PlayerCarMyIncidentCount"), vlap = V("Lap"),
+    vsprit = V("FuelLevel"), vstrecke = V("TrackTempCrew") ?? V("TrackTemp"), vluft = V("AirTemp");
+  // Runden seit der Boxengasse (≈ Reifenalter), null = unbekannt
+  let seitBox: number | null = null;
 
   const runden: IbtRunde[] = [];
   const mitten: number[] = []; // LapDist / LapDistPct → Länge der Streckenmitte
@@ -184,6 +189,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
     if (t == null || a == null || v == null || a < 0 || a > 1.0001 || lage === -1) {
       laufend = null; // nicht im Auto / ungültig: angefangene Runde verwerfen
       vorher = null;
+      seitBox = null;
       ausflug.abbrechen();
       continue;
     }
@@ -194,9 +200,11 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
       mat: lesen(vmat, basis), lage, box: (lesen(vbox, basis) ?? 0) !== 0, x: lesen(vx, basis), lap: lesen(vlap, basis),
     };
     if (s.dist != null && s.a > 0.2 && s.a < 0.8) mitten.push(s.dist / s.a);
+    if (s.box) seitBox = 0;
     if (vorher && t < vorher.t) {
       // Zeit springt zurück (Wiederholung / neue Sitzung in derselben Datei)
       laufend = null;
+      seitBox = null;
       ausflug.zuruecksetzen();
     } else if (vorher && vorher.a > 0.9 && s.a < 0.1) {
       // Start/Ziel überquert: Zeitpunkt zwischen den beiden Messpunkten
@@ -205,10 +213,15 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
       if (laufend && !laufend.kaputt) {
         laufend.roh.push(ende);
         const r = rundeAbschliessen(laufend.roh, laufend.start, ende.t, datumBei(laufend.start), laufend.grund, runden.length < VIELE_RUNDEN ? MAX_PUNKTE : MAX_PUNKTE_VIELE);
-        if (r) runden.push(r);
+        if (r) {
+          if (laufend.bedingungen) r.bedingungen = laufend.bedingungen;
+          runden.push(r);
+        }
         laufend.runde = r;
       }
-      laufend = { start: ende.t, roh: [{ ...ende, a: 0 }], kaputt: false, grund: null, runde: null };
+      if (seitBox != null && !s.box) seitBox++;
+      const bedingungen = bedingungenPruefen({ sprit: lesen(vsprit, basis), streckeTemp: lesen(vstrecke, basis), luftTemp: lesen(vluft, basis), reifenRunden: seitBox });
+      laufend = { start: ende.t, roh: [{ ...ende, a: 0 }], kaputt: false, grund: null, runde: null, bedingungen };
     } else if (vorher && laufend && (s.a - vorher.a < -0.02 || s.a - vorher.a > 0.05)) {
       laufend.kaputt = true; // Sprung (zurückgesetzt, abgeschleppt): keine vollständige Runde
     }

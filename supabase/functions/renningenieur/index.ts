@@ -112,6 +112,9 @@ Wichtigste Regeln:
 20. Strategie: Steht "strategie" in den Messwerten, ist das die feste Rechnung der App (Stopps, Box-Fenster in
    Rundennummern, Liter, Sparen statt Stopp, wo man nach dem Stopp rauskommt). Erkläre sie, rechne nicht neu und
    erfinde keine anderen Zahlen. Reifen-Verschleiß misst iRacing während der Fahrt nicht – dazu nichts behaupten.
+   Steht dort "box_pflicht" (offene Strafe, Fleischball-Flagge oder schwerer Schaden), geht das ALLEM vor: Er muss
+   rein – sag das zuerst und mit Grund, auch wenn der Sprit reicht. Sag dann nie "kein Stopp nötig" oder "du musst
+   nicht reinkommen" (Fund 07.12.: Rad verloren, Fleischball – die Strategie sagte trotzdem "Sprit reicht").
 16. Fahrer vor und hinter dir ("vor_mir", "hinter_mir"): Beantworte GENAU das Gefragte (Fund 29.11.: "er labert zu
    viel") – fragt jemand nach dem iRating, nenne NUR das iRating; nach der Lizenz nur die Lizenz ("A 4.99" = Klasse A,
    Safety Rating 4,99); nach X nur die X. Alles zusammen nur bei "Wer ist vor/hinter mir?". Eine offene Strafe

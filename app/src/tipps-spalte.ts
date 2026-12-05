@@ -6,6 +6,7 @@
 import { kurveKurz, kurveText, zahl, type Befund, type Kurve } from "./analyse.ts";
 import { BLICK_NULL, gestenEinrichten, type Blick } from "./blick-steuerung.ts";
 import type { Verhalten } from "./fahrverhalten.ts";
+import { poleKasten } from "./abo.ts";
 import { begriffFuer, verhaltenMerkmale, verhaltenTitel, verhaltenWas, verhindern } from "./fahrverhalten-erklaert.ts";
 
 const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: string) => {
@@ -119,6 +120,14 @@ export class TippSpalte {
   massstab = 0.1;
   /** Begriff im Nachschlagewerk aufschlagen (Kennung) */
   onBegriff: ((id: string) => void) | null = null;
+  /** Pole-Abo (Wunsch 07.12.): ohne nur Zeiten je Kurve – Rat, Werte und Unter-/Übersteuern gibt es im Pole-Abo */
+  pole: () => boolean = () => true;
+  /** Weg zur Mitgliedschaft */
+  onAbo: (() => void) | null = null;
+  /** beim nächsten Zeigen neu aufbauen (z. B. Abo geändert) */
+  neuZeigen() {
+    this.schluessel = "";
+  }
   constructor(el: HTMLElement, waehlen: (k: Kurve) => void) {
     this.el = el;
     this.waehlen = waehlen;
@@ -174,7 +183,7 @@ export class TippSpalte {
     zeiten: { ref: number; du: number } | null = null, verhalten: Verhalten[] = []) {
     const fest = gewaehlt && alle.some((b) => b.kurve.nr === gewaehlt.nr) ? alle.find((b) => b.kurve.nr === gewaehlt.nr)!.kurve : null;
     const lage = fest ? { kurve: fest, drin: stelle >= fest.start && stelle <= fest.ende } : kurveBei(alle.map((b) => b.kurve), stelle);
-    const schluessel = `${paar}|${lage?.kurve.nr ?? "-"}|${fest ? "f" : lage?.drin ? 1 : 0}|${zeiten?.ref ?? ""}|${zeiten?.du ?? ""}|${zusammenfassung.length}|${verhalten.length}`;
+    const schluessel = `${paar}|${lage?.kurve.nr ?? "-"}|${fest ? "f" : lage?.drin ? 1 : 0}|${zeiten?.ref ?? ""}|${zeiten?.du ?? ""}|${zusammenfassung.length}|${verhalten.length}|${this.pole() ? "p" : "-"}`;
     if ((lage?.kurve.nr ?? null) !== (this.kurve?.nr ?? null)) this.blick = BLICK_NULL; // neue Kurve: Blick wieder gerade
     this.kurve = lage?.kurve ?? null;
     if (schluessel === this.schluessel) return;
@@ -186,7 +195,7 @@ export class TippSpalte {
       // Unter-/Übersteuern in dieser Kurve (Wunsch 06.12.: „nur auf der Startseite“ – jetzt auch hier, ohne zu scrollen):
       // was passiert ist, die zwei wichtigsten Schritte dagegen und der Begriff im Nachschlagewerk
       const vh = verhalten.find((v) => v.kurve.nr === lage.kurve.nr);
-      if (vh) karte.append(this.verhaltenBlock(vh, alle.find((x) => x.kurve === lage.kurve)));
+      if (vh && this.pole()) karte.append(this.verhaltenBlock(vh, alle.find((x) => x.kurve === lage.kurve)));
       teile.push(karte);
     }
     if (alle.length) teile.push(this.liste(sortiert, lage?.kurve ?? null, verhalten));
@@ -251,6 +260,10 @@ export class TippSpalte {
       teile.append(zelle);
     }
     karte.append(teile);
+    if (!this.pole()) {
+      karte.append(poleKasten("Was du hier anders machst (Bremspunkt, Scheiteltempo, Gas) und ob das Auto schiebt oder das Heck kommt.", () => this.onAbo?.(), true));
+      return karte;
+    }
     const dl = neu("dl", "tipp-werte");
     for (const w of werte(b)) {
       const zeile = neu("div", w.art);

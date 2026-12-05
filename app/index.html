@@ -367,7 +367,11 @@
         <button type="button" class="knopf" id="vKi" title="Dein Renningenieur erklärt den Vergleich im Chat – danach kannst du nachfragen">Renningenieur erklärt</button>
         <div class="umschalter" role="tablist" aria-label="Ansicht">
           <button type="button" role="tab" data-ebene="kurz" aria-selected="true" title="Das Wichtigste in Sätzen: wo du Zeit verlierst und was hilft">Kurz gesagt</button>
-          <button type="button" role="tab" data-ebene="genau" aria-selected="false" title="Kurve für Kurve: alle Messwerte im Vergleich und die Diagramme genau dieser Kurve">Genau hinsehen</button>
+          <button type="button" role="tab" data-ebene="genau" aria-selected="false" title="Kurve für Kurve: alle Messwerte im Vergleich und die Diagramme genau dieser Kurve">Kurve für Kurve</button>
+          <!-- Wunsch 07.12. („Konstanz und Übungsplan habe ich noch nicht gesehen“): eigener Reiter statt ganz unten -->
+          <button type="button" role="tab" data-ebene="training" aria-selected="false" title="Aus all deinen Runden: Konstanz je Kurve, Übungsplan mit Abzeichen, optimale Runde und Fahrverhalten">Training</button>
+          <!-- Wunsch 07.12.: Setup-Vergleich und faire Vergleiche (Sprit, Temperaturen, Reifenalter) -->
+          <button type="button" role="tab" data-ebene="setup" aria-selected="false" title="Wie sich das Auto in beiden Runden verhält (Höchsttempo, Kurventempo, Traktion, Bremsen, Lenkung) – und ob die Bedingungen gleich waren: Sprit, Temperaturen, Reifenalter">Setup</button>
         </div>
       </div>
       <p class="leer" id="vLeer">Für einen Vergleich brauchst du zwei Runden: aus dieser Sitzung oder gespeicherte von einer Strecke oben. Fahr los – oder starte die Demo.</p>
@@ -383,15 +387,25 @@
             <p class="zusammenfassung" id="vZusammen"></p>
             <div class="befunde" id="vBefunde"></div>
             <div class="staerken" id="vStaerken"></div>
-            <!-- Training aus deinen Runden (Wunsch 05.12.): optimale Runde als Geist, Konstanz je Kurve, Unter-/Übersteuern,
-                 Übungsplan mit Abzeichen – vier kleine Kacheln statt langer Abschnitte -->
-            <section class="training" id="vTraining" aria-label="Training aus deinen Runden" hidden>
-              <article class="training-kachel" id="tOptimal"></article>
-              <article class="training-kachel" id="tKonstanz"></article>
-              <article class="training-kachel" id="tVerhalten"></article>
-              <article class="training-kachel" id="tPlan"></article>
-            </section>
             <p class="hinweis">Kurvennummern wie auf dem Streckenplan: aus der Fahrtrichtung bestimmt (jede Richtungsänderung eine Kurve), die Anzahl kommt von iRacing.</p>
+          </div>
+          <!-- Training aus deinen Runden (Wunsch 05.12.): optimale Runde als Geist, Konstanz je Kurve, Unter-/Übersteuern,
+               Übungsplan mit Abzeichen – seit 07.12. als eigener Reiter „Training“ -->
+          <div id="vTrainingSeite" hidden>
+            <p class="training-einleitung">Aus all deinen gültigen Runden mit diesem Auto auf dieser Strecke – nicht nur aus den zwei Runden oben.</p>
+            <section class="training" id="vTraining" aria-label="Training aus deinen Runden" hidden>
+              <article class="training-kachel" id="tPlan"></article>
+              <article class="training-kachel" id="tKonstanz"></article>
+              <article class="training-kachel" id="tOptimal"></article>
+              <article class="training-kachel" id="tVerhalten"></article>
+            </section>
+          </div>
+          <div id="vSetupSeite" hidden>
+            <p class="training-einleitung">Setup-Werte gibt iRacing während der Fahrt nicht heraus – darum zeigt die App, wie sich das Auto in beiden Runden verhält, und welche Setup-Richtung dazu passt. Am aussagekräftigsten mit zwei ähnlich sauber gefahrenen Runden.</p>
+            <section class="training setup-vergleich" aria-label="Setup-Vergleich und Bedingungen">
+              <article class="training-kachel" id="sAuto"></article>
+              <article class="training-kachel" id="sBedingungen"></article>
+            </section>
           </div>
           <div id="vGenau" hidden>
             <!-- Kurve für Kurve (Wunsch 06.12.: klar getrennt vom Zoom in den Diagrammen unter der 3D-Ansicht) -->
@@ -481,7 +495,13 @@
           </div>
           <!-- groß: Kopf der Diagramme mit „größer/kleiner“ (Wunsch 05.12.: nicht mehr unbeschriftet oben neben 3D) -->
           <div class="spur-kopf" id="vSpurKopf" hidden>
-            <span><strong>Mitlaufende Diagramme</strong> <span class="spur-hilfe" title="Diese Diagramme zeigen die Stelle, an der die Autos gerade fahren. Eine Kurve mit allen Zahlen im Vergleich: „Genau hinsehen“ (unter dem Vergleich).">ziehen = Stelle wählen · Mausrad oder zwei Finger = Ausschnitt · Doppelklick = ganze Runde</span></span>
+            <!-- Wunsch 07.12.: Höhe der Diagramme selbst wählen – 3D bekommt den Rest -->
+            <div class="spur-griff" id="vSpurGriff" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Höhe der Diagramme" title="Ziehen: Diagramme höher oder niedriger (Pfeiltasten auch) · Doppelklick: automatisch"></div>
+            <span><strong><span class="nur-breit">Mitlaufende </span>Diagramme</strong> <span class="spur-hilfe" title="Diese Diagramme zeigen die Stelle, an der die Autos gerade fahren. Auf den Namen einer Zeile zeigen oder tippen erklärt sie. Eine Kurve mit allen Zahlen im Vergleich: „Kurve für Kurve“ (unter dem Vergleich).">ziehen = Stelle · Mausrad oder zwei Finger = Ausschnitt · Doppelklick = ganze Runde · Name anklicken = nur diese Zeile</span></span>
+            <!-- Wunsch 07.12.: ein Diagramm anklicken = nur dieses groß (3D bleibt oben); hier dazunehmen oder zurück zu allen -->
+            <div class="spur-einzeln-wahl" id="vSpurEinzeln" role="toolbar" aria-label="Diagramme in der Großansicht" hidden></div>
+            <!-- Wunsch 07.12.: auf einen Blick, welche Farbe wer ist (die Linien sind immer blau = Referenz, gelb = du) -->
+            <span class="spur-legende" aria-hidden="true"><i class="blau"></i>Referenz<i class="gelb"></i>Du</span>
             <!-- Wunsch 06.12.: Gang und alle sinnvollen Messwerte – hier an- und abwählen -->
             <span class="spur-werte">
               <button type="button" class="text-knopf" id="vWerteKnopf" aria-expanded="false" aria-controls="vWerteMenue" title="Welche Messwerte in den Diagrammen stehen: Tempo, Gas, Bremse, Gang, Lenkung, Längs-G, Quer-G, Abstand">Werte</button>

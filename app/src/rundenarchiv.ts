@@ -4,7 +4,7 @@
 //  * gespeichert werden die Messpunkte als 32-Bit-Zahlen, daraus entstehen Vergleich, Diagramme und Streckenkarte genau
 //    wie bei Runden der laufenden Sitzung. Seit 05.12. (Wunsch: Hundertstel) alle 60 Messungen je Sekunde bis 200 s
 //    Rundenzeit (höchstens 12.000 Punkte, etwa 380 KB je Runde) – vorher nur 2.000 Punkte, also etwa 15 je Sekunde.
-import type { Flaeche, Punkt, Runde } from "./runden.ts";
+import { bedingungenPruefen, type Bedingungen, type Flaeche, type Punkt, type Runde } from "./runden.ts";
 import type { Streckenprofil } from "./profil.ts";
 import { RASTER } from "./analyse.ts";
 
@@ -25,6 +25,8 @@ export type ArchivRunde = {
   flaechen?: Flaeche[];
   /** echte Fahrlinie aus einer .ibt-Datei (Wunsch 04.12.): x, y, z abwechselnd auf dem Raster, im Maß des Streckenprofils */
   linie?: Float32Array;
+  /** Sprit, Temperaturen, Reifenalter zu Rundenbeginn (seit 07.12.); fehlt bei älteren Runden */
+  bedingungen?: Bedingungen;
 };
 export type StreckenKarte = { strecke: string; runden: number; beste: number | null; besteAuto: string | null; zuletzt: string; autos: string[] };
 
@@ -49,7 +51,7 @@ export function entpacken(d: Float32Array): Punkt[] {
 }
 export function alsRunde(a: ArchivRunde): Runde {
   return { nr: a.nr, zeit: a.zeit, gueltig: a.gueltig, grund: a.grund, sprit: null, spritEnde: null, inBox: false, punkte: entpacken(a.daten),
-    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined };
+    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined, bedingungen: bedingungenPruefen(a.bedingungen) };
 }
 /** Linie nur, wenn sie genau auf das Raster passt und nur endliche Zahlen enthält */
 export function linieOk(l: unknown): l is Float32Array {
@@ -122,6 +124,7 @@ export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug
     datum: info.datum && !Number.isNaN(Date.parse(info.datum)) ? new Date(info.datum).toISOString() : new Date().toISOString(),
     nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund?.slice(0, 80) ?? null, daten: packen(r.punkte),
     flaechen: (r.flaechen ?? []).slice(0, 200), ...(linieOk(r.linie) ? { linie: r.linie } : {}),
+    ...(bedingungenPruefen(r.bedingungen) ? { bedingungen: bedingungenPruefen(r.bedingungen) } : {}),
   };
   const db = await oeffnen();
   await anfrage(db.transaction(SPEICHER, "readwrite").objectStore(SPEICHER).add(eintrag));

@@ -123,6 +123,46 @@ export function wiedereinstiegSatz(w: NonNullable<ReturnType<typeof wiedereinsti
   return en ? `If you stop now, you come out around P${w.platz}${vor}${nach}.` : `Kommst du jetzt rein, kommst du etwa auf Platz ${w.platz} raus${vor}${nach}.`;
 }
 
+// ---------------------------------------------------------------- Box-Pflicht (Fund 07.12.)
+// Rad verloren, Fleischball-Flagge: „Muss ich rein?“ → „Ja“, aber „Gib mir eine Strategie“ → „Sprit reicht, kein Stopp
+// nötig“. Eine offene Strafe (schwarze Flagge), die Pflicht-Reparatur (Fleischball) und schwerer Schaden gehen jeder
+// Sprit-Rechnung vor – die Strategie sagt dann zuerst „rein“ und nur noch, was beim Stopp mit dem Sprit zu tun ist.
+const SCHWARZ = 0x0001_0000; // Strafe offen (Durchfahrt, Stop-and-Go …)
+const FLEISCHBALL = 0x0010_0000; // schwarze Flagge mit orangem Punkt = Pflicht-Reparatur
+export type BoxPflicht = { grund: "strafe" | "reparatur" | "schaden"; schaden?: { de: string; en: string } };
+
+/** Muss das Auto unabhängig vom Sprit an die Box? flaggen = SessionFlags des eigenen Autos; schaden = schwerer Schaden
+ *  (crash.ts: schwererSchaden). Reihenfolge: Strafe, Fleischball, Schaden. */
+export function boxPflicht(l: { flaggen?: number | null; schaden?: { de: string; en: string } | null }): BoxPflicht | null {
+  const f = l.flaggen;
+  if (f != null && Number.isFinite(f) && f > 0) {
+    if (f & SCHWARZ) return { grund: "strafe" };
+    if (f & FLEISCHBALL) return { grund: "reparatur" };
+  }
+  return l.schaden ? { grund: "schaden", schaden: l.schaden } : null;
+}
+
+/** „Rein!“ mit Grund – und was beim Stopp mit dem Sprit zu tun ist (bei einer Strafe wird nicht getankt) */
+export function pflichtSatz(b: BoxPflicht, p: Plan | null, en: boolean): string {
+  const grund = b.grund === "strafe"
+    ? (en ? "Box as soon as you can: you have a penalty to serve – details in the black box. If you don't serve it, you'll be disqualified."
+      : "Komm so bald wie möglich rein: Du hast eine Strafe offen – Details in der Black Box. Absitzen musst du sie, sonst wirst du disqualifiziert.")
+    : b.grund === "reparatur"
+      ? (en ? "Box now: meatball flag – mandatory repair. You have to come in, no matter how much fuel you have."
+        : "Sofort an die Box: Fleischball-Flagge, Pflicht-Reparatur. Du musst rein, egal wie viel Sprit du hast.")
+      : (en ? `Box this lap: ${b.schaden?.en ?? "the car is badly damaged"}. The repair costs less than driving on like this.`
+        : `Komm diese Runde rein: ${b.schaden?.de ?? "das Auto ist schwer beschädigt"}. Die Reparatur kostet weniger, als so weiterzufahren.`);
+  if (b.grund === "strafe" || !p || p.zuSpaet) return grund;
+  const sprit = p.stopps === 0
+    ? (en ? " Fuel-wise you don't need any – it lasts to the flag." : " Tanken musst du dabei nicht, der Sprit reicht bis ins Ziel.")
+    : p.liter != null
+      ? p.stopps === 1
+        ? (en ? ` Take about ${p.liter} litres of fuel while you're in – then you won't need to stop again.` : ` Nimm dabei gleich etwa ${p.liter} Liter Sprit mit – dann musst du später nicht noch einmal rein.`)
+        : (en ? ` Take about ${p.liter} litres of fuel while you're in – that saves time later.` : ` Nimm dabei gleich etwa ${p.liter} Liter Sprit mit – das spart später Zeit.`)
+      : "";
+  return `${grund}${sprit}`;
+}
+
 /** Meldet sich von selbst: Plan (einmal und wenn er sich ändert), Box-Fenster offen, letzte Runde zum Reinkommen */
 export class StrategieWaechter {
   private planKennung = "";
@@ -133,10 +173,20 @@ export class StrategieWaechter {
     this.gemeldet.clear();
   }
 
-  /** nach jeder Runde; gibt die Ansagen zurück (meist keine) – wichtig = „diese Runde rein“ */
-  pruefen(p: Plan | null, runde: number | null, en: boolean): Array<{ text: string; wichtig: boolean }> {
-    if (!p || runde == null) return [];
+  /** nach jeder Runde; gibt die Ansagen zurück (meist keine) – wichtig = „diese Runde rein“. pflicht = Box-Pflicht
+   *  (Strafe, Fleischball, schwerer Schaden): dann keine Sprit-Ansagen („kein Stopp nötig“ wäre falsch) */
+  pruefen(p: Plan | null, runde: number | null, en: boolean, pflicht: BoxPflicht | null = null): Array<{ text: string; wichtig: boolean }> {
+    if (runde == null) return [];
     const raus: Array<{ text: string; wichtig: boolean }> = [];
+    if (pflicht) {
+      // Strafe und Fleischball sagt der Strafen-Wächter schon sofort an; gemessenen schweren Schaden einmal hier
+      if (pflicht.grund === "schaden" && !this.gemeldet.has("pflicht-schaden")) {
+        this.gemeldet.add("pflicht-schaden");
+        raus.push({ text: pflichtSatz(pflicht, p, en), wichtig: true });
+      }
+      return raus;
+    }
+    if (!p) return raus;
     // letzte Runde und Sprit zu knapp: einmal ehrlich sagen, was noch geht (kein „rein“ mehr)
     if (p.zuSpaet) {
       if (!this.gemeldet.has("zuspaet")) {

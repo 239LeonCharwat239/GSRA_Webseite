@@ -49,6 +49,14 @@ import { IBT_VARS, ibtSchreiben } from "../werkzeuge/ibt-schreiben.ts";
 import { BLICK_NULL, blickAnwenden, blickBegrenzen, blickVeraendert, massstabFuer } from "../src/blick-steuerung.ts";
 import { koerperFuer, modellFuer, vorderradFuer, RUECKLICHTER, VORDERRAD } from "../src/automodelle.ts";
 import { checkZeilen, kurveImBereich, kurvenWerte } from "../src/kurven-check.ts";
+import { bildpunkte, skalaMarken, wunschHoehe, zeilenAufteilen, ZEILEN_STANDARD } from "../src/spur-leiste.ts";
+import { boxPflicht, pflichtSatz, type Plan } from "../src/strategie.ts";
+import { schwererSchaden, type Auswirkung } from "../src/crash.ts";
+import { deuten, fairness, setupVergleich } from "../src/setup-vergleich.ts";
+import { bedingungenPruefen } from "../src/runden.ts";
+import { alsRunde } from "../src/rundenarchiv.ts";
+import type { Kurve, Spur } from "../src/analyse.ts";
+import type { IbtVar } from "../werkzeuge/ibt-schreiben.ts";
 
 function fahren(fahrt: DemoFahrt, runden: number, z = new Rundenzaehler()) {
   const fertige = [];
@@ -1425,7 +1433,7 @@ function ovalAbstand(s: number) {
   const inKurve = s >= 400 && s < 400 + bogen ? (s - 400) / bogen : s >= 800 + bogen ? (s - 800 - bogen) / bogen : -1;
   return inKurve < 0 ? -4 : -4 + 8.5 * Math.sin(Math.PI * inKurve);
 }
-function ovalIbt(runden = 3, aendern?: (zeilen: Array<Record<string, number>>, L: number) => void) {
+function ovalIbt(runden = 3, aendern?: (zeilen: Array<Record<string, number>>, L: number) => void, mehrVars: IbtVar[] = []) {
   const L = 800 + 200 * Math.PI, k = (Math.PI / 180) * 6378137, c = Math.cos((50 * Math.PI) / 180);
   const zeilen: Array<Record<string, number>> = [];
   let t = 100, vorher: { x: number; y: number } | null = null;
@@ -1443,7 +1451,7 @@ function ovalIbt(runden = 3, aendern?: (zeilen: Array<Record<string, number>>, L
   }
   aendern?.(zeilen, L);
   const yaml = "---\nWeekendInfo:\n TrackDisplayName: GSRA Testoval\n TrackLength: 1.43 km\n TrackNumTurns: 2\nDriverInfo:\n DriverCarIdx: 3\n Drivers:\n - CarIdx: 3\n   UserName: Test\n   CarScreenName: Testwagen GT3\n...\n";
-  return { L, datei: ibtSchreiben({ yaml, vars: IBT_VARS, zeilen, startSek: 1_764_700_000, startZeit: 100 }) };
+  return { L, datei: ibtSchreiben({ yaml, vars: [...IBT_VARS, ...mehrVars], zeilen, startSek: 1_764_700_000, startZeit: 100 }) };
 }
 
 test(".ibt: Gültigkeit wie live – Ausflug gehört der Runde, in der er begann, X darf nach der Linie kommen; doppelte Zeilen stören nicht (Fund 04.12.)", () => {
@@ -1605,9 +1613,9 @@ test("3D: jedes Auto auf eigener Linie, Cockpit-Werte, Innenraum und Lenkrad (Wu
   const s = streckeAusProfil(p);
   // geschätzte Ideallinie: im Bogen innen (rechts, Kurven im Uhrzeigersinn), nie über den Rand, nur endliche Werte
   const o = ideallinie(s);
-  const randBei = (i: number) => Math.max(0.4, s.halb[i] - 1.4);
+  const randBei = (i: number) => Math.max(0.4, s.halbR[i] - 1.4), randL = (i: number) => Math.max(0.4, s.halbL[i] - 1.4);
   assert.equal(o.length, s.n + 1);
-  assert.ok(o.every((v, i) => Number.isFinite(v) && Math.abs(v) <= randBei(Math.min(i, s.n)) + 1e-9), "innerhalb der Strecke (Breite je Stelle)");
+  assert.ok(o.every((v, i) => Number.isFinite(v) && v <= randBei(Math.min(i, s.n)) + 1e-9 && -v <= randL(Math.min(i, s.n)) + 1e-9), "innerhalb der Strecke (Breite je Stelle und Seite)");
   const iScheitel = Math.round(((400 + 50 * Math.PI) / L) * s.n);
   const scheitel = o[iScheitel];
   assert.ok(scheitel > randBei(iScheitel) * 0.5, `Scheitel innen (${scheitel.toFixed(2)} m, Rand ${randBei(iScheitel).toFixed(2)})`);
@@ -1681,12 +1689,14 @@ test("Streckenbreite je Stelle aus Fahrlinie und Belag – wer auf Asphalt war, 
   assert.equal(mitBreiten(mit, []), mit, "nichts Neues: dasselbe Profil (kein Neuaufbau der 3D-Strecke)");
   // 3D: Breite folgt der Stelle; die geschätzte Ideallinie bleibt auf dem Asphalt der jeweiligen Stelle
   const s = streckeAusProfil(mit);
-  assert.ok(s.halb[150 * 4] >= 6.9 && s.halb[900 * 4] < 6.1, `${s.halb[150 * 4]} / ${s.halb[900 * 4]}`);
+  // außen gefahren = links (im Uhrzeigersinn ist rechts innen): nur die linke Seite wird breiter (Fund 07.12.)
+  assert.ok(mit.seiten && s.halbL[150 * 4] >= 6.9 && s.halbL[900 * 4] < 6.1, `${s.halbL[150 * 4]} / ${s.halbL[900 * 4]}`);
+  assert.ok(s.halbR[150 * 4] < 6.1, `innen bleibt es schmal (${s.halbR[150 * 4]})`);
   const o = ideallinie(s);
-  assert.ok(o.every((v, i) => Math.abs(v) <= Math.max(0.4, s.halb[Math.min(i, s.n)] - 1.4) + 1e-9));
+  assert.ok(o.every((v, i) => v <= Math.max(0.4, s.halbR[Math.min(i, s.n)] - 1.4) + 1e-9 && -v <= Math.max(0.4, s.halbL[Math.min(i, s.n)] - 1.4) + 1e-9));
   // ohne Breiten: überall gleich wie bisher
   const gleich = streckeAusProfil(profil);
-  assert.ok(gleich.halb.every((v) => v === gleich.halb[0]) && gleich.breite === 12);
+  assert.ok(gleich.halbR.every((v, i) => v === gleich.halbR[0] && gleich.halbL[i] === v) && gleich.breite === 12);
   // vom Server: nur genau 1001 endliche Werte zwischen 2 und 25 m
   const ok = Array.from({ length: n + 1 }, () => 6);
   assert.ok(breitenPruefen(ok) instanceof Float32Array);
@@ -2570,4 +2580,244 @@ test("Genau hinsehen = Kurve für Kurve: Messwerte je Kurve (Wunsch 06.12.)", ()
   assert.equal(kurveImBereich(kurven, 90, 230, n)?.nr, 3);
   assert.equal(kurveImBereich(kurven, 290, 430, n)?.nr, 4);
   assert.equal(kurveImBereich(kurven, 0, n, n), null);
+});
+
+test("Streckenbreite je Seite: Randstein begrenzt den Rand, auch gegen alte zu breite Werte (Fund 07.12., Lime Rock)", async () => {
+  const { seitenBreiten, HALB_MIN, HALB_MAX } = await import("../src/profil.ts");
+  const R = 500, n = RASTER;
+  const kreis = (d: (i: number) => number) => {
+    const x = new Float64Array(n + 1), y = new Float64Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      const w = (2 * Math.PI * (i % n)) / n, r = R + d(i % n);
+      x[i] = r * Math.sin(w);
+      y[i] = r * Math.cos(w);
+    }
+    return { x, y };
+  };
+  const mitte = { ...kreis(() => 0), breite: 12 };
+  // alte Breite: überall 10 m je Seite (zu breit, weil einmal außen breit gefahren wurde)
+  const alt = new Float32Array(n + 1).fill(10);
+  // im Uhrzeigersinn ist rechts innen: bei 400–440 auf dem Randstein innen 4 m neben der Mitte, sonst 1 m innen auf Asphalt
+  const runde = { ...kreis((i) => (i >= 400 && i <= 440 ? -4 : -1)), flaechen: [{ art: "randstein" as const, von: 0.4, bis: 0.44 }] };
+  const s = seitenBreiten(mitte, [runde], alt)!;
+  assert.ok(s && s.r.length === n + 1 && s.l.length === n + 1);
+  assert.ok([...s.r, ...s.l].every((v) => v >= HALB_MIN && v <= HALB_MAX), "immer im erlaubten Bereich");
+  assert.ok(s.r[420] <= 5.4 && s.r[420] >= 3.6, `innen am Randstein endet die Strecke (${s.r[420].toFixed(2)} m statt 10)`);
+  assert.ok(s.l[420] > 9.5, `außen (keine Hinweise) bleibt die bekannte Breite (${s.l[420].toFixed(2)})`);
+  assert.ok(s.r[800] > 9.5, `ohne Randstein bleibt es bei der bekannten Breite (${s.r[800].toFixed(2)})`);
+  assert.equal(s.r[n], s.r[0]);
+  // Asphalt gewinnt immer: wer 8 m außen auf Asphalt fuhr, bekommt dort mindestens 9 m – auch neben einem Randstein-Fund
+  const breit = { ...kreis((i) => (i >= 200 && i <= 260 ? 8 : 1)), flaechen: [] };
+  const b = seitenBreiten(mitte, [breit], null)!;
+  assert.ok(b.l[230] >= 9 - 1e-6, `außen auf Asphalt (${b.l[230].toFixed(2)})`);
+  assert.ok(b.r[230] < 6.1, `innen davon unberührt (${b.r[230].toFixed(2)})`);
+  // ohne Fahrlinien: keine Seitenbreiten
+  assert.equal(seitenBreiten(mitte, [], alt), null);
+});
+
+// ---------------------------------------------------------------- 07.12.: Diagramme scharf, Box-Pflicht, Setup-Vergleich, faire Bedingungen
+
+test("Diagramme: Bildpunkte genau wie der Bildschirm (Fund 07.12.: „extrem unscharf“), Höhe passt zu den Zeilen", () => {
+  // ohne Messung: CSS-Größe × Pixeldichte, gerundet
+  assert.deepEqual(bildpunkte(801, 200, 1.25), { w: 1001, h: 250 });
+  // gemessene Gerätepixel haben Vorrang, wenn sie zur Größe passen (sonst wird das Bild minimal gestreckt = unscharf)
+  assert.deepEqual(bildpunkte(801, 200, 1.25, { w: 1002, h: 250 }), { w: 1002, h: 250 });
+  // veraltete Messung (Fenster schon anders groß): nicht übernehmen
+  assert.deepEqual(bildpunkte(801, 200, 1.25, { w: 1400, h: 250 }), { w: 1001, h: 250 });
+  assert.deepEqual(bildpunkte(0, 0, 2), { w: 1, h: 1 });
+  // Wunschhöhe wächst mit den Zeilen; schmal ist niedriger; die Aufteilung füllt genau die verfügbare Höhe
+  const breit = wunschHoehe(ZEILEN_STANDARD, false), schmal = wunschHoehe(ZEILEN_STANDARD, true);
+  assert.ok(breit > schmal && schmal > 80, `${breit} / ${schmal}`);
+  assert.ok(wunschHoehe(["tempo"], false) < breit);
+  const zeilen = ZEILEN_STANDARD.map((id) => ({ id, gewicht: id === "tempo" ? 1.4 : 1, gruppe: id === "tempo" ? "tempo" : id === "gas" || id === "bremse" ? "pedale" : "auto" } as const));
+  const plaetze = zeilenAufteilen(zeilen, 17, 200);
+  assert.equal(plaetze.length, ZEILEN_STANDARD.length);
+  for (let i = 1; i < plaetze.length; i++) assert.ok(plaetze[i].y >= plaetze[i - 1].y + plaetze[i - 1].h - 0.01, "Zeilen überlappen nicht");
+  assert.ok(plaetze[0].h > plaetze[1].h, "Tempo bekommt mehr Platz");
+  const unten = plaetze.at(-1)!;
+  assert.ok(Math.abs(unten.y + unten.h - (17 + 200)) < 1, `füllt die Höhe: ${unten.y + unten.h}`);
+});
+
+test("Box-Pflicht (Fund 07.12.: Rad ab, Fleischball – „Sprit reicht, du musst nicht reinkommen“): Strafe, Reparatur und schwerer Schaden schicken immer rein", () => {
+  const SCHWARZ = 0x00010000, FLEISCHBALL = 0x00100000;
+  assert.equal(boxPflicht({ flaggen: 0 }), null);
+  assert.equal(boxPflicht({ flaggen: null, schaden: null }), null);
+  assert.deepEqual(boxPflicht({ flaggen: SCHWARZ | FLEISCHBALL }), { grund: "strafe" }, "Strafe geht vor");
+  assert.deepEqual(boxPflicht({ flaggen: FLEISCHBALL }), { grund: "reparatur" });
+  const schaden = { de: "Rad ab", en: "wheel off" };
+  assert.deepEqual(boxPflicht({ flaggen: 0, schaden }), { grund: "schaden", schaden });
+  // Sprit reicht bis ins Ziel: trotzdem rein – nur „tanken musst du nicht“
+  const ohneStopp = { runden: 5, fehlt: 0, stopps: 0, fensterVon: null, fensterBis: null, liter: null, sparenL: null } as unknown as Plan;
+  const satz = pflichtSatz({ grund: "reparatur" }, ohneStopp, false);
+  assert.match(satz, /Sofort an die Box/);
+  assert.match(satz, /Tanken musst du dabei nicht/);
+  assert.doesNotMatch(satz, /nicht reinkommen|kein Stopp/i);
+  const einStopp = { ...ohneStopp, stopps: 1, liter: 18 } as Plan;
+  assert.match(pflichtSatz({ grund: "schaden", schaden }, einStopp, false), /Komm diese Runde rein: Rad ab\..*etwa 18 Liter/);
+  assert.match(pflichtSatz({ grund: "strafe" }, einStopp, true), /penalty/);
+  assert.doesNotMatch(pflichtSatz({ grund: "strafe" }, einStopp, false), /Liter/, "bei einer Strafe kein Tank-Rat (Durchfahrt)");
+  // Wächter: bei Box-Pflicht keine Sprit-Ansagen, schwerer Schaden einmal
+  const w = new StrategieWaechter();
+  const a = w.pruefen(ohneStopp, 4, false, { grund: "schaden", schaden });
+  assert.equal(a.length, 1);
+  assert.ok(a[0].wichtig);
+  assert.deepEqual(w.pruefen(ohneStopp, 5, false, { grund: "schaden", schaden }), [], "nur einmal");
+  assert.deepEqual(w.pruefen(ohneStopp, 5, false, { grund: "reparatur" }), [], "Fleischball sagt der Strafen-Wächter an");
+});
+
+test("Schwerer Schaden: Fahrhöhe, lange Reparatur, schiefe Lenkung, Tempoverlust – kleine Kratzer nicht", () => {
+  const basis: Auswirkung = { lenkungSchiefGrad: null, topspeedVorherKmh: null, topspeedJetztKmh: null, ausfluege: 0, fahrhoeheMm: null, messung: null };
+  assert.equal(schwererSchaden(null, null), null);
+  assert.equal(schwererSchaden(basis, 5), null, "5 s Reparatur ist kein schwerer Schaden");
+  assert.equal(schwererSchaden({ ...basis, fahrhoeheMm: [4, null, -6, 2] }, null), null);
+  const rad = schwererSchaden({ ...basis, fahrhoeheMm: [3, -42, null, 1] }, null);
+  assert.ok(rad && /42 Millimeter tiefer/.test(rad.de) && /kaputt/.test(rad.de), rad?.de);
+  assert.ok(schwererSchaden(basis, 45));
+  assert.ok(schwererSchaden({ ...basis, lenkungSchiefGrad: -7 }, null));
+  assert.ok(schwererSchaden({ ...basis, topspeedVorherKmh: 250, topspeedJetztKmh: 228 }, null));
+  assert.equal(schwererSchaden({ ...basis, lenkungSchiefGrad: 2, topspeedVorherKmh: 250, topspeedJetztKmh: 246 }, 10), null);
+});
+
+/** Kunstrunde für den Setup-Vergleich: 2.000 m, langsame Kurve bei 600 m, schnelle bei 1.400 m (2 m je Rasterpunkt) */
+function setupSpur(o: { max: number; scheitel: [number, number]; gasNach: number; lenk?: number }): Spur {
+  const n = RASTER;
+  const neuFeld = () => new Float64Array(n + 1);
+  const s: Spur = { t: neuFeld(), v: neuFeld(), g: neuFeld(), b: neuFeld(), gang: neuFeld(), l: neuFeld() };
+  const ecken = [{ c: 300, v: o.scheitel[0] }, { c: 700, v: o.scheitel[1] }];
+  for (let i = 0; i <= n; i++) {
+    let v = o.max;
+    s.g[i] = 1;
+    for (const e of ecken) {
+      const d = Math.abs(i - e.c);
+      if (d < 80) v = Math.min(v, e.v + (o.max - e.v) * (d / 80) ** 2);
+      if (i >= e.c - 60 && i < e.c) { s.b[i] = 0.8; s.g[i] = 0; }
+      if (i >= e.c && i < e.c + o.gasNach) s.g[i] = 0.5;
+      if (d <= 10) s.l[i] = o.lenk ?? 0.15;
+    }
+    s.v[i] = v;
+    s.gang[i] = 4;
+  }
+  for (let i = 1; i <= n; i++) s.t[i] = s.t[i - 1] + 2 / ((s.v[i] + s.v[i - 1]) / 2);
+  return s;
+}
+const SETUP_KURVEN: Kurve[] = [{ nr: 1, start: 200, scheitel: 300, ende: 450 }, { nr: 2, start: 550, scheitel: 700, ende: 850 }];
+
+test("Setup-Vergleich (Wunsch 07.12.): Verhalten des Autos messen und die passende Setup-Richtung nennen", () => {
+  const ref = setupSpur({ max: 70, scheitel: [25, 45], gasNach: 20 });
+  // mehr Höchsttempo, aber langsamer in der schnellen Kurve → weniger Abtrieb
+  const flach = setupVergleich(ref, setupSpur({ max: 71.5, scheitel: [25, 43], gasNach: 20 }), SETUP_KURVEN, 2000);
+  assert.deepEqual(flach.merkmale.map((m) => m.id), ["endtempo", "langsam", "schnell", "traktion", "bremsen"], "Lenkwinkel erst ab zwei ähnlich schnellen Kurven");
+  const end = flach.merkmale.find((m) => m.id === "endtempo")!;
+  assert.ok(Math.abs(end.ref - 252) < 0.01 && Math.abs(end.diff - 5.4) < 0.01 && end.deutlich);
+  assert.ok(!flach.merkmale.find((m) => m.id === "langsam")!.deutlich, "langsame Kurve gleich");
+  assert.equal(flach.merkmale.find((m) => m.id === "traktion")!.ref, 40, "20 Rasterpunkte à 2 m bis Vollgas");
+  assert.ok(flach.deutung.some((s) => /weniger Abtrieb/.test(s)), flach.deutung.join(" | "));
+  // schneller in der langsamen Kurve und früher am Gas → mechanischer Grip
+  const grip = setupVergleich(ref, setupSpur({ max: 70, scheitel: [27, 45], gasNach: 10 }), SETUP_KURVEN, 2000);
+  const trak = grip.merkmale.find((m) => m.id === "traktion")!;
+  assert.ok(trak.deutlich && trak.diff === -20 && trak.hoeherBesser === false);
+  assert.ok(grip.deutung.some((s) => /mehr mechanischer Grip/.test(s)), grip.deutung.join(" | "));
+  // Lenkwinkel bei gleichem Tempo: mehr Lenkung = Untersteuern
+  const schiebt = setupVergleich(ref, setupSpur({ max: 70, scheitel: [25, 45], gasNach: 20, lenk: 0.25 }), SETUP_KURVEN, 2000);
+  const lenk = schiebt.merkmale.find((m) => m.id === "lenkung")!;
+  assert.ok(lenk && lenk.deutlich && lenk.diff > 5, JSON.stringify(lenk));
+  assert.ok(schiebt.deutung.some((s) => /Untersteuern/.test(s)));
+  // gleiche Runde: nichts Deutliches, ein ehrlicher Satz
+  const gleich = setupVergleich(ref, ref, SETUP_KURVEN, 2000);
+  assert.ok(gleich.merkmale.every((m) => !m.deutlich));
+  assert.deepEqual(gleich.deutung, deuten([]));
+  assert.match(gleich.deutung[0], /Keine deutlichen Unterschiede/);
+  // unpassende Daten: leer statt Unsinn
+  assert.deepEqual(setupVergleich(ref, abtasten([], 10), SETUP_KURVEN, 2000), { merkmale: [], deutung: [] });
+  assert.deepEqual(setupVergleich(ref, ref, SETUP_KURVEN, 0), { merkmale: [], deutung: [] });
+});
+
+test("Faire Vergleiche (Wunsch 07.12.): Sprit, Strecken- und Lufttemperatur, Reifenalter nebeneinander, mit ehrlichen Hinweisen", () => {
+  assert.deepEqual(fairness(undefined, undefined), { zeilen: [], hinweise: [], fair: null });
+  const ref = { sprit: 20, streckeTemp: 30, luftTemp: 20, reifenRunden: 3 };
+  const f = fairness(ref, { sprit: 40, streckeTemp: 36, luftTemp: 21, reifenRunden: 12 });
+  assert.equal(f.fair, false);
+  assert.deepEqual(f.zeilen.map((z) => [z.id, z.ref, z.du, z.diff, z.auffaellig]), [
+    ["sprit", "20 L", "40 L", "+20", true], ["strecke", "30 °C", "36 °C", "+6", true], ["luft", "20 °C", "21 °C", "+1", false], ["reifen", "3 Runden", "12 Runden", "+9", true],
+  ]);
+  const alle = f.hinweise.join(" | ");
+  assert.match(alle, /20 L mehr Sprit an Bord \(etwa 15 kg schwerer\)/);
+  assert.match(alle, /6 °C wärmer/);
+  assert.match(alle, /9 Runden mehr hinter sich/);
+  assert.doesNotMatch(alle, /Luft/, "1 °C Luft ist kein Hinweis wert");
+  // gerundet gleich: kein „+1“ und kein Hinweis
+  const fast = fairness({ ...ref, sprit: 41.6 }, { ...ref, sprit: 42.4 });
+  assert.equal(fast.fair, true);
+  assert.equal(fast.zeilen.find((z) => z.id === "sprit")!.diff, null);
+  assert.deepEqual(fast.hinweise, []);
+  // erste Runde nach der Box: Reifen kalt
+  const kalt = fairness(ref, { ...ref, reifenRunden: 1 });
+  assert.equal(kalt.fair, false);
+  assert.ok(kalt.hinweise.some((h) => /Deine Runde war gleich nach der Boxengasse/.test(h)));
+  // eine Seite ohne Angaben (ältere Runde): „–“, kein Unterschied
+  const halb = fairness(undefined, ref);
+  assert.deepEqual(halb.zeilen.map((z) => [z.ref, z.diff]), [["–", null], ["–", null], ["–", null], ["–", null]]);
+  assert.equal(halb.fair, true);
+});
+
+test("Bedingungen je Runde: nur plausible Zahlen (Speicher, Konto-Datei), live mitgeschrieben, Reifenalter ab der Boxengasse", async () => {
+  assert.equal(bedingungenPruefen(null), undefined);
+  assert.equal(bedingungenPruefen("<img src=x onerror=alert(1)>"), undefined);
+  assert.equal(bedingungenPruefen({ sprit: Number.NaN, streckeTemp: "30", luftTemp: 999, reifenRunden: -1 }), undefined);
+  assert.deepEqual(bedingungenPruefen({ sprit: 42.5, streckeTemp: 31.2, luftTemp: null, reifenRunden: 2.6, boese: "<b>" }), { sprit: 42.5, streckeTemp: 31.2, luftTemp: null, reifenRunden: 3 });
+  // Archiv: unsinnige gespeicherte Werte fallen weg
+  const daten = new Float32Array(8 * 60).map((_, i) => (i % 8 === 0 ? (i / 8) / 59 : i % 8 === 1 ? i / 8 : 1));
+  const a = { strecke: "Test", fahrzeug: null, laengeM: 1000, sitzung: null, datum: new Date().toISOString(), nr: 1, zeit: 60, gueltig: true, grund: null, daten } as ArchivRunde;
+  assert.equal(alsRunde({ ...a, bedingungen: { sprit: Infinity } as never }).bedingungen, undefined);
+  assert.deepEqual(alsRunde({ ...a, bedingungen: { sprit: 30, streckeTemp: null, luftTemp: null, reifenRunden: 4 } }).bedingungen, { sprit: 30, streckeTemp: null, luftTemp: null, reifenRunden: 4 });
+  // Konto-Datei: Bedingungen reisen mit; ältere Dateien ohne sie bleiben lesbar
+  const { rundeKodieren, rundeDekodieren } = await import("../src/konto-runden.ts");
+  const mit = await rundeDekodieren(await rundeKodieren({ daten, flaechen: [], grund: null, bedingungen: { sprit: 30, streckeTemp: 28, luftTemp: 19, reifenRunden: 4 } }));
+  assert.deepEqual(mit.bedingungen, { sprit: 30, streckeTemp: 28, luftTemp: 19, reifenRunden: 4 });
+  assert.equal((await rundeDekodieren(await rundeKodieren({ daten, flaechen: [], grund: null }))).bedingungen, undefined);
+
+  // live: Demo fährt mit Boxenstopps – Reifenalter zählt ab der Boxengasse, Sprit sinkt, die Strecke wird wärmer
+  const { fertige } = fahren(new DemoFahrt(7), DEMO_BOXENSTOPP_ALLE + 3);
+  const mitReifen = fertige.filter((r) => r.bedingungen?.reifenRunden != null);
+  assert.ok(mitReifen.length >= 3, `Runden mit Reifenalter: ${mitReifen.length}`);
+  const ausBox = fertige.findIndex((r) => r.bedingungen?.reifenRunden === 0);
+  assert.ok(ausBox >= 0, fertige.map((r) => r.bedingungen?.reifenRunden).join(","));
+  for (let i = ausBox + 1; i < fertige.length; i++) assert.equal(fertige[i].bedingungen?.reifenRunden, i - ausBox, `Runde ${fertige[i].nr}`);
+  for (const r of fertige) {
+    assert.equal(r.bedingungen?.luftTemp, 21);
+    assert.ok(r.bedingungen?.sprit != null && r.bedingungen.sprit > 0);
+  }
+  assert.ok(fertige.at(-1)!.bedingungen!.streckeTemp! > fertige[0].bedingungen!.streckeTemp!, "Strecke heizt sich auf");
+});
+
+test(".ibt: Bedingungen zu Rundenbeginn aus der Datei (Sprit, Temperaturen, Runden seit der Box)", () => {
+  const { datei } = ovalIbt(3, (zeilen) => {
+    for (const z of zeilen) {
+      if (z.Lap === 0) z.OnPitRoad = 1; // aus der Box raus
+      z.FuelLevel = 40 - (z.SessionTime - 100) * 0.02;
+      z.TrackTempCrew = 33.4;
+      z.AirTemp = 19;
+    }
+  }, [{ name: "FuelLevel", typ: 4 }, { name: "TrackTempCrew", typ: 4 }, { name: "AirTemp", typ: 4 }]);
+  const d = ibtLesen(datei);
+  assert.ok(d.runden.length >= 3);
+  d.runden.forEach((r, i) => {
+    assert.equal(r.bedingungen?.reifenRunden, i + 1, `Runde ${r.nr}`);
+    assert.ok(Math.abs(r.bedingungen!.streckeTemp! - 33.4) < 0.01);
+    assert.equal(r.bedingungen?.luftTemp, 19);
+  });
+  assert.ok(d.runden[0].bedingungen!.sprit! > d.runden[1].bedingungen!.sprit!, "Sprit sinkt von Runde zu Runde");
+  // ohne diese Variablen (ältere Dateien): Reifenalter ja, Temperaturen unbekannt
+  const alt = ibtLesen(ovalIbt(3).datei);
+  assert.ok(alt.runden.every((r) => r.bedingungen === undefined || (r.bedingungen.streckeTemp == null && r.bedingungen.sprit == null)));
+});
+
+test("Einzelansicht eines Diagramms (Wunsch 07.12.): Werte-Skala mit runden Schritten", () => {
+  assert.deepEqual(skalaMarken(0, 100, 200), [0, 25, 50, 75, 100], "Pedale: alle 25 %");
+  assert.deepEqual(skalaMarken(82, 261, 260), [100, 150, 200, 250], "Tempo: runde 50er");
+  assert.deepEqual(skalaMarken(-0.4, 1.3, 200), [-0.5, 0, 0.5, 1].filter((m) => m >= -0.4), "Abstand in Sekunden");
+  assert.deepEqual(skalaMarken(1, 6, 200, 22).filter(Number.isInteger), [1, 2, 3, 4, 5, 6], "Gang: ganze Stufen");
+  assert.deepEqual(skalaMarken(5, 5, 200), [], "keine Spanne");
+  assert.deepEqual(skalaMarken(Number.NaN, 3, 200), []);
+  assert.ok(skalaMarken(0, 1e6, 10_000).length <= 40, "höchstens 40 Linien");
 });

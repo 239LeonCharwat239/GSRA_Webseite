@@ -95,6 +95,13 @@ export function gestenEinrichten(el: HTMLElement, g: Gesten): void {
   el.addEventListener("pointermove", (e) => {
     const alt = finger.get(e.pointerId);
     if (!alt) return;
+    // Maus ohne gedrückte Taste, obwohl wir noch „ziehen“: das Loslassen ging verloren (Fenster/Vollbild, Kontextmenü,
+    // anderes Programm). Fehler 07.12. am PC: danach drehte jede Mausbewegung das Bild („zittert“) und nichts war mehr
+    // anklickbar – jetzt sofort beenden.
+    if (e.pointerType === "mouse" && e.buttons === 0) {
+      los(e, false);
+      return;
+    }
     const neu = { x: e.clientX, y: e.clientY };
     finger.set(e.pointerId, neu);
     if (finger.size === 1 && start) {
@@ -125,10 +132,12 @@ export function gestenEinrichten(el: HTMLElement, g: Gesten): void {
       zwei = jetzt;
     }
   });
-  const los = (e: PointerEvent, tipp: boolean) => {
+  function los(e: PointerEvent, tipp: boolean) {
     const s = start;
     const warZiehen = modus != null;
+    if (!finger.has(e.pointerId)) return;
     finger.delete(e.pointerId);
+    try { if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); } catch { /* schon frei */ }
     if (finger.size < 2) zwei = null;
     if (finger.size === 0) {
       start = null;
@@ -139,9 +148,18 @@ export function gestenEinrichten(el: HTMLElement, g: Gesten): void {
       const r = el.getBoundingClientRect();
       g.tippen?.(e.clientX - r.left, e.clientY - r.top);
     }
-  };
+  }
   el.addEventListener("pointerup", (e) => los(e, e.button === 0 || e.pointerType !== "mouse"));
   el.addEventListener("pointercancel", (e) => los(e, false));
+  // Fang verloren (z. B. Fenster wechselt in den Vollbildmodus) oder Fenster verliert den Fokus: alles loslassen
+  el.addEventListener("lostpointercapture", (e) => los(e, false));
+  window.addEventListener("blur", () => {
+    finger.clear();
+    start = null;
+    modus = null;
+    zwei = null;
+    el.classList.remove("zieht");
+  });
   // Rechts-Ziehen = verschieben: kein Kontextmenü über dem Bild
   el.addEventListener("contextmenu", (e) => { if (darf()) e.preventDefault(); });
 }

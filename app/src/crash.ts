@@ -355,6 +355,32 @@ export class Fahrverhalten {
   }
 }
 
+/** Schaden, mit dem man nicht weiterfahren sollte (Fund 07.12.: Rad verloren – die Strategie sagte trotzdem „kein Stopp
+ *  nötig“). Für die Box-Pflicht (strategie.ts); Grenzen bewusst höher als bei der Schaden-Ansage: Fahrhöhe einer Ecke
+ *  ≥ 15 mm anders, iRacing meldet ≥ 30 s Pflicht-Reparatur, Lenkrad ≥ 5° schief oder ≥ 15 km/h Topspeed weniger. */
+export function schwererSchaden(a: Auswirkung | null, pflichtReparaturS: number | null | undefined): { de: string; en: string } | null {
+  const ecken = (a?.fahrhoeheMm ?? []).map((x, i) => ({ x, i })).filter((q): q is { x: number; i: number } => q.x != null && Math.abs(q.x) >= 15);
+  if (ecken.length) {
+    const e = ecken.reduce((m, q) => (Math.abs(q.x) > Math.abs(m.x) ? q : m));
+    const mm = Math.abs(e.x);
+    return {
+      de: `Die Fahrhöhe ${ECKEN_NAMEN.de[e.i]} ist ${mm} Millimeter ${e.x < 0 ? "tiefer" : "höher"} als vorher, Rad oder Aufhängung sind kaputt`,
+      en: `ride height ${ECKEN_NAMEN.en[e.i]} is ${mm} mm ${e.x < 0 ? "lower" : "higher"} than before, wheel or suspension is broken`,
+    };
+  }
+  const reparatur = Math.round(pflichtReparaturS ?? 0);
+  if (reparatur >= 30) return { de: `iRacing meldet ${reparatur} Sekunden Pflicht-Reparatur`, en: `iRacing shows ${reparatur} seconds of mandatory repairs` };
+  if (a?.lenkungSchiefGrad != null && Math.abs(a.lenkungSchiefGrad) >= 5) {
+    const g = Math.abs(a.lenkungSchiefGrad);
+    return { de: `Dein Lenkrad steht auf den Geraden ${String(g).replace(".", ",")} Grad schief, die Aufhängung ist verbogen`, en: `your steering is ${g} degrees off centre on the straights, the suspension is bent` };
+  }
+  if (a?.topspeedVorherKmh != null && a.topspeedJetztKmh != null && a.topspeedVorherKmh - a.topspeedJetztKmh >= 15) {
+    const d = a.topspeedVorherKmh - a.topspeedJetztKmh;
+    return { de: `Dir fehlen ${d} km/h Topspeed`, en: `you've lost ${d} km/h of top speed` };
+  }
+  return null;
+}
+
 /** Fahrhöhen-Abweichung für die KI: { vorne_links: -14, … } */
 export function fahrhoeheText(mm: Array<number | null> | null | undefined): Record<string, number> | null {
   if (!mm) return null;

@@ -17,6 +17,7 @@
 import { RASTER } from "./analyse.ts";
 import { bandBauen, seiteFuer } from "./ansicht3d.ts";
 import { blickAnwenden, blickVeraendert, massstabFuer, type Blick } from "./blick-steuerung.ts";
+import { aufbau } from "./fahrzeug-bewegung.ts";
 import { COCKPIT, HALBE_LAENGE, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, VORDERRAD, innenraumFuer, koerperFuer, lenkradFuer, vorderradFuer, type AutoTyp } from "./automodelle.ts";
 import type { Streckenprofil } from "./profil.ts";
 import type { Flaeche } from "./runden.ts";
@@ -31,8 +32,9 @@ export type Strecke3d = {
   /** Mitte fein (n+1 Punkte, letzter = erster), Richtung (0 = Norden, im Uhrzeigersinn), Krümmung 1/m (> 0 rechts) */
   x: Float64Array; y: Float64Array; z: Float64Array; h: Float64Array; kr: Float64Array; s: Float64Array;
   n: number; laenge: number;
-  /** typische Breite (Meter) und halbe Breite je feinem Punkt – aus echten Fahrlinien, wo vorhanden (Fund 04.12.) */
-  breite: number; halb: Float64Array;
+  /** typische Breite (Meter) und halbe Breite je feinem Punkt – aus echten Fahrlinien, wo vorhanden (Fund 04.12.);
+   *  je Seite (Fund 07.12.): halbR rechts (+), halbL links (−) */
+  breite: number; halbR: Float64Array; halbL: Float64Array;
   randsteine: Abschnitt[]; neben: Abschnitt[];
   /** echte Höhen/Seiten aus einer Telemetrie-Datei */
   mitHoehe: boolean;
@@ -54,16 +56,16 @@ function fein(w: ArrayLike<number>, m: number): Float64Array {
   return out;
 }
 
-function fertigstellen(x: Float64Array, y: Float64Array, z: Float64Array, halb: Float64Array, mitHoehe: boolean): Omit<Strecke3d, "randsteine" | "neben"> {
+function fertigstellen(x: Float64Array, y: Float64Array, z: Float64Array, halbR: Float64Array, halbL: Float64Array, mitHoehe: boolean): Omit<Strecke3d, "randsteine" | "neben"> {
   const n = x.length - 1;
-  const sortiert = Array.from(halb.subarray(0, n)).sort((a, b) => a - b);
-  const breite = 2 * (sortiert[Math.floor(n / 2)] ?? 6);
+  const sortiert = Array.from(halbR.subarray(0, n), (v, i) => v + halbL[i]).sort((a, b) => a - b);
+  const breite = sortiert[Math.floor(n / 2)] ?? 12;
   const h = new Float64Array(n + 1), s = new Float64Array(n + 1), kr = new Float64Array(n + 1);
   for (let i = 0; i <= n; i++) h[i] = Math.atan2(x[wrap(i + 1, n)] - x[wrap(i - 1, n)], y[wrap(i + 1, n)] - y[wrap(i - 1, n)]);
   for (let i = 1; i <= n; i++) s[i] = s[i - 1] + Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
   const laenge = s[n] || 1, ds = laenge / n, w = Math.max(2, Math.round(6 / ds));
   for (let i = 0; i <= n; i++) kr[i] = winkelDiff(h[wrap(i - w, n)], h[wrap(i + w, n)]) / (2 * w * ds);
-  return { x, y, z, h, kr, s, n, laenge, breite, halb, mitHoehe };
+  return { x, y, z, h, kr, s, n, laenge, breite, halbR, halbL, mitHoehe };
 }
 
 /** Strecke aus dem Profil einer Telemetrie-Datei: echte Höhen, Breite je Stelle und Randstein-Seiten */
@@ -71,8 +73,11 @@ export function streckeAusProfil(p: Streckenprofil): Strecke3d {
   const m = p.x.length - 1;
   const z = fein(p.z, m);
   const halbRoh = p.halbe?.length === m + 1 ? p.halbe : new Float32Array(m + 1).fill(Math.max(7, Math.min(18, p.breite)) / 2);
-  const halb = fein(halbRoh, m).map((v) => Math.max(3, Math.min(16, v)));
-  const basis = fertigstellen(fein(p.x, m), fein(p.y, m), z, halb, true);
+  const grenzen = (w: ArrayLike<number>) => fein(w, m).map((v) => Math.max(3, Math.min(16, v)));
+  const halb = grenzen(halbRoh);
+  // je Seite, wenn aus eigenen Fahrlinien bekannt (profil.ts: seitenBreiten) – sonst beide Seiten gleich
+  const seiten = p.seiten && p.seiten.r.length === m + 1 && p.seiten.l.length === m + 1 ? p.seiten : null;
+  const basis = fertigstellen(fein(p.x, m), fein(p.y, m), z, seiten ? grenzen(seiten.r) : halb, seiten ? grenzen(seiten.l) : halb, true);
   const ab = (f: { von: number; bis: number; seite: 1 | -1 }): Abschnitt => ({ von: Math.floor(f.von * basis.n), bis: Math.ceil(f.bis * basis.n), seite: f.seite });
   return {
     ...basis,
@@ -86,7 +91,8 @@ export function streckeAusKarte(k: Karte, flaechen: Flaeche[], spiegeln: boolean
   const m = k.x.length - 1;
   const sp = spiegeln ? -1 : 1;
   const x = fein(k.x, m).map((v) => v * sp);
-  const basis = fertigstellen(x, fein(k.y, m), new Float64Array(m * FEIN + 1), new Float64Array(m * FEIN + 1).fill(6), false);
+  const sechs = new Float64Array(m * FEIN + 1).fill(6);
+  const basis = fertigstellen(x, fein(k.y, m), new Float64Array(m * FEIN + 1), sechs, sechs, false);
   const band = bandBauen(k);
   const randsteine: Abschnitt[] = [], neben: Abschnitt[] = [];
   for (const f of flaechen) {
@@ -116,7 +122,7 @@ export function pfadAusLinie(linie: Float32Array, s: Strecke3d): Pfad | null {
  */
 export function ideallinie(s: Strecke3d): Float64Array {
   const n = s.n, ds = s.laenge / n;
-  const randBei = (i: number) => Math.max(0.4, s.halb[i] - 1.4);
+  const randR = (i: number) => Math.max(0.4, s.halbR[i] - 1.4), randL = (i: number) => Math.max(0.4, s.halbL[i] - 1.4);
   const nx = new Float64Array(n), ny = new Float64Array(n);
   for (let i = 0; i < n; i++) { nx[i] = Math.cos(s.h[i]); ny[i] = -Math.sin(s.h[i]); }
   const o = new Float64Array(n + 1);
@@ -127,8 +133,7 @@ export function ideallinie(s: Strecke3d): Float64Array {
         const a = wrap(i - k, n), b = wrap(i + k, n);
         const mx = (s.x[a] + nx[a] * o[a] + s.x[b] + nx[b] * o[b]) / 2, my = (s.y[a] + ny[a] * o[a] + s.y[b] + ny[b] * o[b]) / 2;
         const d = (mx - s.x[i] - nx[i] * o[i]) * nx[i] + (my - s.y[i] - ny[i] * o[i]) * ny[i];
-        const rand = randBei(i);
-        o[i] = Math.max(-rand, Math.min(rand, o[i] + 0.6 * d));
+        o[i] = Math.max(-randL(i), Math.min(randR(i), o[i] + 0.6 * d));
       }
     }
   }
@@ -207,8 +212,10 @@ function streckenGeometrie(s: Strecke3d): { boden: Float32Array; auflage: Float3
   const P = (i: number, q: number, dz: number) => [s.x[i] + Math.cos(s.h[i]) * q, s.y[i] - Math.sin(s.h[i]) * q, s.z[i] + dz];
   // Streifen längs der Strecke; Abstände zur Mitte je Punkt (die Breite ändert sich entlang der Strecke):
   // q(j, halb) = seitlicher Abstand am Punkt j, dz(j, halb) = Höhe darüber
-  const streifen = (g: Gitter, i: number, q0: (h: number) => number, q1: (h: number) => number, dz0: (h: number) => number, dz1: (h: number) => number, f: number[], m = 0) => {
-    const j = wrap(i + 1, s.n), ha = s.halb[i], hb = s.halb[j];
+  // seite: welche Hälfte (rechts +1, links −1) – die Breite kann je Seite anders sein
+  const streifen = (g: Gitter, i: number, seite: number, q0: (h: number) => number, q1: (h: number) => number, dz0: (h: number) => number, dz1: (h: number) => number, f: number[], m = 0) => {
+    const halb = seite > 0 ? s.halbR : s.halbL;
+    const j = wrap(i + 1, s.n), ha = halb[i], hb = halb[j];
     g.viereck(P(i, q0(ha), dz0(ha)), P(i, q1(ha), dz1(ha)), P(i + 1, q1(hb), dz1(hb)), P(i + 1, q0(hb), dz0(hb)), f, m);
   };
   const k = (v: number) => () => v;
@@ -219,14 +226,14 @@ function streckenGeometrie(s: Strecke3d): { boden: Float32Array; auflage: Float3
     const takt = Math.floor(s.s[i] / 12) % 2 === 0;
     // Asphalt; Körnung, Ränder und Flicken macht der Shader – die Farbe trägt dafür quer/längs (siehe FS)
     {
-      const j = wrap(i + 1, s.n), ha = s.halb[i], hb = s.halb[j];
+      const j = wrap(i + 1, s.n), ra = s.halbR[i], rb = s.halbR[j], la = s.halbL[i], lb = s.halbL[j];
       const sa = s.s[i] / 1000, sb = (i + 1 < s.n ? s.s[i + 1] : s.s[i] + s.laenge / s.n) / 1000;
-      boden.viereckF(P(i, -ha, 0), [0, sa, 0], P(i, ha, 0), [1, sa, 0], P(i + 1, hb, 0), [1, sb, 0], P(i + 1, -hb, 0), [0, sb, 0], M.asphalt);
+      boden.viereckF(P(i, -la, 0), [0, sa, 0], P(i, ra, 0), [1, sa, 0], P(i + 1, rb, 0), [1, sb, 0], P(i + 1, -lb, 0), [0, sb, 0], M.asphalt);
     }
     for (const seite of [1, -1]) {
-      streifen(boden, i, (h) => seite * h, (h) => seite * (h + RAND_GRAS), k(0), (h) => gelaende(h + RAND_GRAS, h), takt ? GRAS : GRAS2, M.gras);
-      streifen(boden, i, (h) => seite * (h + RAND_GRAS), (h) => seite * (h + RAND_LAND), (h) => gelaende(h + RAND_GRAS, h), (h) => gelaende(h + RAND_LAND, h), LAND, M.gras);
-      streifen(auflage, i, (h) => seite * (h - 0.36), (h) => seite * (h - 0.2), k(0.012), k(0.012), LINIE);
+      streifen(boden, i, seite, (h) => seite * h, (h) => seite * (h + RAND_GRAS), k(0), (h) => gelaende(h + RAND_GRAS, h), takt ? GRAS : GRAS2, M.gras);
+      streifen(boden, i, seite, (h) => seite * (h + RAND_GRAS), (h) => seite * (h + RAND_LAND), (h) => gelaende(h + RAND_GRAS, h), (h) => gelaende(h + RAND_LAND, h), LAND, M.gras);
+      streifen(auflage, i, seite, (h) => seite * (h - 0.36), (h) => seite * (h - 0.2), k(0.012), k(0.012), LINIE);
     }
   }
   // Randsteine: rot-weiß im 2-m-Takt, leicht erhöht mit Kante, vom Asphalt bis etwas ins Gras
@@ -234,25 +241,25 @@ function streckenGeometrie(s: Strecke3d): { boden: Float32Array; auflage: Float3
     for (let i = r.von; i < r.bis; i++) {
       const j = wrap(i, s.n);
       const f = Math.floor(s.s[j] / 2) % 2 === 0 ? ROT : WEISS;
-      streifen(auflage, j, (h) => r.seite * (h - 1.0), (h) => r.seite * (h - 0.85), k(0.015), k(0.06), mix(f, [0, 0, 0], 0.15), M.randstein);
-      streifen(auflage, j, (h) => r.seite * (h - 0.85), (h) => r.seite * (h + 0.7), k(0.06), (h) => gelaende(h + 0.7, h) + 0.05, f, M.randstein);
+      streifen(auflage, j, r.seite, (h) => r.seite * (h - 1.0), (h) => r.seite * (h - 0.85), k(0.015), k(0.06), mix(f, [0, 0, 0], 0.15), M.randstein);
+      streifen(auflage, j, r.seite, (h) => r.seite * (h - 0.85), (h) => r.seite * (h + 0.7), k(0.06), (h) => gelaende(h + 0.7, h) + 0.05, f, M.randstein);
     }
   }
   // Stellen neben der Strecke (dort waren Autos neben dem Asphalt): Kies/Sand
   for (const r of s.neben) {
     for (let i = r.von; i < r.bis; i++) {
       const j = wrap(i, s.n);
-      streifen(auflage, j, (h) => r.seite * (h + 0.4), (h) => r.seite * (h + 5), k(0.015), (h) => gelaende(h + 5, h) + 0.015, SAND, M.gras);
+      streifen(auflage, j, r.seite, (h) => r.seite * (h + 0.4), (h) => r.seite * (h + 5), k(0.015), (h) => gelaende(h + 5, h) + 0.015, SAND, M.gras);
     }
   }
   // Start/Ziel: Schachbrett quer über die Strecke (bei 0 % der Runde)
-  const halb = s.halb[0];
-  const felder = Math.max(6, Math.round((2 * halb) / 1.2)), b = (2 * halb) / felder;
+  const halbL0 = s.halbL[0], quer0 = s.halbR[0] + halbL0;
+  const felder = Math.max(6, Math.round(quer0 / 1.2)), b = quer0 / felder;
   const vx = Math.sin(s.h[0]), vy = Math.cos(s.h[0]), rx = Math.cos(s.h[0]), ry = -Math.sin(s.h[0]);
   const Q = (a: number, q: number) => [s.x[0] + vx * a + rx * q, s.y[0] + vy * a + ry * q, s.z[0] + 0.045];
   for (let k = 0; k < felder; k++) {
     for (let r = 0; r < 2; r++) {
-      const q0 = -halb + k * b, a0 = (r - 1) * b;
+      const q0 = -halbL0 + k * b, a0 = (r - 1) * b;
       auflage.viereck(Q(a0, q0), Q(a0, q0 + b), Q(a0 + b, q0 + b), Q(a0 + b, q0), (k + r) % 2 ? WEISS : [0.08, 0.08, 0.09]);
     }
   }
@@ -410,6 +417,8 @@ export type Auto3d = {
   versatz?: number;
   /** im Cockpit: Lenkwinkel (Bogenmaß, + = links wie bei iRacing), Tempo km/h, Gang */
   lenkung?: number; tempo?: number; gang?: number;
+  /** Schwimmwinkel (Bogenmaß, + = Nase rechts der Fahrtrichtung) aus Gierwinkel und echter Linie – fahrzeug-bewegung.ts */
+  schwimm?: number;
 };
 export type Bild3d = {
   kamera: Kamera3d;
@@ -722,6 +731,21 @@ export class Szene3d {
     };
   }
 
+  /** Lage des Wagens als Matrix (Wunsch 07.12.: die echte Bewegung): Richtung der Linie plus Schwimmwinkel (Heck kommt),
+   *  dazu Rollen in der Kurve (aus Krümmung der Linie und Tempo) und Nicken beim Bremsen/Gasgeben – nur fürs Auge */
+  private autoLage(a: Auto3d, l: { x: number; y: number; z: number; h: number; steigung: number }): M4 {
+    const s = this.strecke!, ds = s.laenge / s.n;
+    const vor = this.lage({ ...a, stelle: a.stelle + (4 / ds) / FEIN }), zurueck = this.lage({ ...a, stelle: a.stelle - (4 / ds) / FEIN });
+    const kruemmung = winkelDiff(zurueck.h, vor.h) / 8;
+    const v = Number.isFinite(a.tempo) ? a.tempo! / 3.6 : 0;
+    const i = Math.max(0, Math.round(a.stelle));
+    const wert = (w: ArrayLike<number> | undefined) => (w && w.length ? w[Math.min(w.length - 1, i)] : 0);
+    const { rollen, nicken } = aufbau((v * v * kruemmung) / 9.81, wert(a.pedale?.b), wert(a.pedale?.g));
+    const schwimm = Number.isFinite(a.schwimm) ? a.schwimm! : 0;
+    // drehZ: + = nach links; Schwimmwinkel + = Nase nach rechts (im Uhrzeigersinn) → negativ drehen
+    return mal(autoMatrix(l.x, l.y, l.z, l.h, l.steigung), mal(drehZ(-schwimm), mal(drehY(rollen), drehX(nicken))));
+  }
+
   /** Kamera für ein Auto: geglättete Blickrichtung, je nach Art */
   private kamera(a: Auto3d, art: Kamera3d, zoom = 1): { auge: V3; ziel: V3; oben: V3; fov: number; dichte: number } {
     const s = this.strecke!, l = this.lage(a), ds = s.laenge / s.n;
@@ -903,7 +927,7 @@ export class Szene3d {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const folgen = Math.min(autos.length - 1, Math.max(0, o.folgen));
     const lagen = autos.map((a) => this.lage(a));
-    const matrizen = lagen.map((l) => autoMatrix(l.x, l.y, l.z, l.h, l.steigung));
+    const matrizen = lagen.map((l, i) => this.autoLage(autos[i], l));
     const proM = RASTER / s.laenge;
     const mitte = (st: number) => this.lage({ ...autos[folgen], pfad: null, versatz: 0, stelle: st });
     const scheitel = mitte(o.scheitel);
@@ -1085,7 +1109,7 @@ export class Szene3d {
     } else bereiche.push({ x: 0, y: 0, w: rw, h: rh, folgen: Math.min(autos.length - 1, Math.max(0, o.folgen)) });
 
     const lagen = autos.map((a) => this.lage(a));
-    const matrizen = lagen.map((l) => autoMatrix(l.x, l.y, l.z, l.h, l.steigung));
+    const matrizen = lagen.map((l, i) => this.autoLage(autos[i], l));
     const projektionen: Array<{ vp: M4; b: (typeof bereiche)[number]; lenkrad: V3 | null; fov: number; auge: V3 }> = [];
     for (const b of bereiche) {
       const gy = rh - b.y - b.h; // WebGL zählt von unten

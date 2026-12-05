@@ -24,6 +24,9 @@ export type Streckenprofil = {
   /** halbe Streckenbreite je Rasterpunkt (RASTER+1, Meter) – aus echten Fahrlinien und dem Belag darunter; fehlt bei
    *  älteren Profilen (dann gilt überall breite/2) */
   halbe?: Float32Array;
+  /** nur für die Anzeige (nicht gespeichert, nicht geteilt): halbe Breite je Seite aus den eigenen Fahrlinien –
+   *  r = rechts (+), l = links (−); siehe seitenBreiten */
+  seiten?: Seitenbreiten;
   flaechen: Randstein3d[];
   /** wie viele Runden eingeflossen sind */
   runden: number;
@@ -351,6 +354,81 @@ export function halbeBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number>
   return out;
 }
 
+// ---------------------------------------------------------------- Breite je Seite (Fund 07.12., Lime Rock: „über die
+// Curbs gefahren, aber die Straßen sind extrem breit – als hätte ich die Strecke nicht ausgenutzt“). Bisher galt die
+// Breite auf beiden Seiten gleich und wuchs nur: Wer am Ausgang außen breit fuhr, machte die Strecke auch innen am
+// Scheitel breiter. Jetzt je Seite: Asphalt unter dem Auto schiebt den Rand nach außen (das Auto ist gut 2 m breit),
+// ein Randstein oder „neben der Strecke“ begrenzt ihn auf seiner Seite – auch gegen ältere, zu breite Werte.
+export type Seitenbreiten = { r: Float32Array; l: Float32Array };
+
+export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number>; breite: number },
+  laeufe: ReadonlyArray<{ x: ArrayLike<number>; y: ArrayLike<number>; flaechen: readonly Flaeche[] }>, alt?: ArrayLike<number> | null): Seitenbreiten | null {
+  const n = mitte.x.length - 1;
+  const h = richtungen(mitte.x, mitte.y, n);
+  const basis = Math.min(9, Math.max(4, mitte.breite / 2));
+  // [0] = rechts (+), [1] = links (−)
+  const unten = [new Float64Array(n + 1), new Float64Array(n + 1)];
+  const oben = [new Float64Array(n + 1).fill(Infinity), new Float64Array(n + 1).fill(Infinity)];
+  let daten = false;
+  for (const l of laeufe) {
+    if (l.x.length !== n + 1 || l.y.length !== n + 1) continue;
+    const belag = belagJePunkt(l.flaechen, n);
+    let vorher = NaN;
+    for (let i = 0; i <= n; i++) {
+      const o = (l.x[i] - mitte.x[i]) * Math.cos(h[i]) - (l.y[i] - mitte.y[i]) * Math.sin(h[i]);
+      const sprung = Number.isFinite(vorher) && Math.abs(o - vorher) > 4; // GPS-Ausreißer: nicht verwenden
+      vorher = o;
+      if (!Number.isFinite(o) || Math.abs(o) > 25 || sprung) continue;
+      daten = true;
+      const s = o >= 0 ? 0 : 1, a = Math.abs(o);
+      if (belag[i] === 0) {
+        // Auto ganz auf Asphalt: beide Ränder liegen mindestens eine halbe Autobreite neben der Mitte des Autos
+        unten[0][i] = Math.max(unten[0][i], o + 1);
+        unten[1][i] = Math.max(unten[1][i], 1 - o);
+      } else if (belag[i] === 1) {
+        // auf dem Randstein: hier ist der Rand – nicht weit drinnen, nicht weit draußen
+        unten[s][i] = Math.max(unten[s][i], a - 0.3);
+        oben[s][i] = Math.min(oben[s][i], a + 1.2);
+      } else oben[s][i] = Math.min(oben[s][i], Math.max(0, a - 0.8));
+    }
+  }
+  if (!daten) return null;
+  const schritt = Math.max(0.5, laengeVon(mitte.x, mitte.y) / n);
+  const w1 = Math.max(1, Math.round(12 / schritt)), w2 = Math.max(1, Math.round(16 / schritt));
+  const wk = Math.max(1, Math.round(8 / schritt)), w3 = Math.max(1, Math.round(5 / schritt));
+  const seite = (k: 0 | 1): Float32Array => {
+    const lo = unten[k], hi = oben[k];
+    // untere Grenze: das Breiteste in der Nähe (±12 m), gemittelt (±16 m)
+    const maxi = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      let m = 0;
+      for (let j = -w1; j <= w1; j++) m = Math.max(m, lo[wrap(i + j, n)]);
+      maxi[i] = m;
+    }
+    // obere Grenze aus Randsteinen und „neben der Strecke“: das Engste in der Nähe (±8 m)
+    const roh = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let j = -w2; j <= w2; j++) s += maxi[wrap(i + j, n)];
+      let deckel = Infinity;
+      for (let j = -wk; j <= wk; j++) deckel = Math.min(deckel, hi[wrap(i + j, n)]);
+      const sonst = alt && Number.isFinite(alt[i]) ? Math.max(alt[i], basis * 0.8) : basis;
+      // wo wirklich Asphalt war, gewinnt das immer; sonst die bekannte Breite, begrenzt durch Randstein/Wiese
+      roh[i] = Math.max(s / (2 * w2 + 1), Math.min(sonst, deckel), lo[i]);
+    }
+    // leicht glätten (±5 m), damit der Rand an Randsteinen nicht springt
+    const out = new Float32Array(n + 1);
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let j = -w3; j <= w3; j++) s += roh[wrap(i + j, n)];
+      out[i] = Math.min(HALB_MAX, Math.max(HALB_MIN, s / (2 * w3 + 1)));
+    }
+    out[n] = out[0];
+    return out;
+  };
+  return { r: seite(0), l: seite(1) };
+}
+
 function laengeVon(x: ArrayLike<number>, y: ArrayLike<number>): number {
   let s = 0;
   for (let i = 1; i < x.length; i++) s += Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
@@ -373,7 +451,8 @@ export function mitBreiten(p: Streckenprofil, runden: ReadonlyArray<{ linie?: Fl
     return l ? [{ ...l, flaechen: r.flaechen ?? [] }] : [];
   });
   if (!laeufe.length && p.halbe) return p;
-  return { ...p, halbe: halbeBreiten(p, laeufe, p.halbe) };
+  const seiten = seitenBreiten(p, laeufe, p.halbe) ?? undefined;
+  return { ...p, halbe: halbeBreiten(p, laeufe, p.halbe), ...(seiten ? { seiten } : {}) };
 }
 
 /** Halbe Breite an einer Rasterstelle (älteres Profil ohne Breiten: überall gleich) */

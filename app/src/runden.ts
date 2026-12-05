@@ -35,10 +35,29 @@ export type Runde = {
   flaechen?: Flaeche[];
   /** echte Fahrlinie aus einer .ibt-Datei: x, y, z abwechselnd auf dem Raster (Wunsch 04.12.) */
   linie?: Float32Array;
+  /** Bedingungen zu Rundenbeginn (Wunsch 07.12.: faire Vergleiche); fehlt bei älteren Runden */
+  bedingungen?: Bedingungen;
 };
 
 /** Abschnitt einer Runde auf besonderem Untergrund: Streckenanteil von–bis */
 export type Flaeche = { art: "randstein" | "neben"; von: number; bis: number };
+
+/** Bedingungen zu Rundenbeginn: Sprit an Bord (Liter), Strecken- und Lufttemperatur (°C), Runden seit der Boxengasse
+ *  (≈ Reifenalter; 0 = die Runde aus der Box). null = unbekannt. */
+export type Bedingungen = { sprit: number | null; streckeTemp: number | null; luftTemp: number | null; reifenRunden: number | null };
+
+const wertIn = (x: unknown, min: number, max: number): number | null => (typeof x === "number" && Number.isFinite(x) && x >= min && x <= max ? x : null);
+/** Bedingungen aus Speicher oder Datei: nur plausible Zahlen; ganz ohne Angaben → undefined */
+export function bedingungenPruefen(b: unknown): Bedingungen | undefined {
+  if (!b || typeof b !== "object") return undefined;
+  const o = b as Record<string, unknown>;
+  const reifen = wertIn(o.reifenRunden, 0, 1000);
+  const e: Bedingungen = {
+    sprit: wertIn(o.sprit, 0, 500), streckeTemp: wertIn(o.streckeTemp, -40, 90), luftTemp: wertIn(o.luftTemp, -50, 60),
+    reifenRunden: reifen == null ? null : Math.round(reifen),
+  };
+  return e.sprit == null && e.streckeTemp == null && e.luftTemp == null && e.reifenRunden == null ? undefined : e;
+}
 
 /** Untergrund laut iRacing (PlayerTrackSurfaceMaterial): 11–14 Randstein, 15–27 Gras, Erde, Sand, Kies, Kunstrasen */
 export function flaechenArt(untergrund: number | null | undefined): Flaeche["art"] | null {
@@ -61,6 +80,7 @@ type Laufend = {
   abseitsBei: number | null;
   xNeu: number;
   flaechen: Flaeche[];
+  bedingungen?: Bedingungen;
   /** die fertige Runde (für Wertungen, die erst nach der Ziellinie ankommen) */
   fertig?: Runde;
 };
@@ -98,6 +118,8 @@ export class Rundenzaehler {
   private readonly ausflug = new AusflugErkennung<Laufend | null>();
   /** seit dem letzten Rundenabbruch in der Box gewesen (Outlap: die erste Linie danach beginnt die erste Runde) */
   private boxOhneRunde = false;
+  /** Runden seit der Boxengasse (≈ Reifenalter); null = unbekannt (App erst unterwegs gestartet) */
+  private seitBox: number | null = null;
   /** Eine schon gemeldete Runde wurde nachträglich ungültig (X kam erst nach der Ziellinie) */
   nachtraeglich: ((r: Runde) => void) | null = null;
   /** Über die Linie, ohne dass eine Runde lief (Sitzungsbeginn, nach der Garage): ausBox = es war die Outlap */
@@ -113,6 +135,7 @@ export class Rundenzaehler {
     this.vorher = null;
     this.letzte = null;
     this.boxOhneRunde = false;
+    this.seitBox = null;
     this.ausflug.zuruecksetzen();
   }
 
@@ -170,6 +193,7 @@ export class Rundenzaehler {
     if (dt < -0.001) {
       // Zeit läuft rückwärts (Wiederholung, neue Sitzung): laufende Runde verwerfen
       this.aktuell = null;
+      this.seitBox = null;
       this.ausflug.zuruecksetzen();
       return null;
     }
@@ -178,9 +202,11 @@ export class Rundenzaehler {
     // ohne gemeldet zu werden – sonst wird die nächste Outlap als „Runde zählt nicht“ angesagt (Fund 29.11.)
     if (p.lage === -1) {
       this.aktuell = null;
+      this.seitBox = null;
       this.ausflug.abbrechen();
       return null;
     }
+    if (p.inBox) this.seitBox = 0;
     const l = this.aktuell;
     if (!l && p.inBox) this.boxOhneRunde = true;
     if (l && dt > MAX_LUECKE) l.grund ??= "Datenlücke";
@@ -230,7 +256,8 @@ export class Rundenzaehler {
       const gueltig = l.grund == null && zeit >= MIN_RUNDE && !sperrGrund;
       const sprit = !l.nachgetankt && l.spritStart != null && spritLinie != null && l.spritStart - spritLinie >= 0 ? l.spritStart - spritLinie : null;
       fertig = { nr: l.nr, zeit, gueltig, grund: l.grund ?? (zeit < MIN_RUNDE ? "Zu kurz" : sperrGrund), sprit, spritEnde: spritLinie, inBox: l.inBox, punkte: l.punkte,
-        sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig"), abseitsBei: l.abseitsBei, xNeu: l.xNeu, ausBox: l.ausBox, flaechen: l.flaechen };
+        sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig"), abseitsBei: l.abseitsBei, xNeu: l.xNeu, ausBox: l.ausBox, flaechen: l.flaechen,
+        ...(l.bedingungen ? { bedingungen: l.bedingungen } : {}) };
       l.fertig = fertig;
       this.runden.push(fertig);
       // Speicher begrenzen: alte Runden verlieren ihre Punkte (Zeit und Sprit bleiben), die beste behält sie
@@ -243,6 +270,9 @@ export class Rundenzaehler {
     const nr = p.runde != null && (!l || p.runde > l.nr) ? p.runde : l ? l.nr + 1 : (p.runde ?? 1);
     // Outlap: Linie in der Boxengasse, oder erste Linie, nachdem das Auto ohne laufende Runde in der Box stand
     const ausBox = !!p.inBox || (!l && this.boxOhneRunde);
+    // Reifenalter: jede Linie außerhalb der Boxengasse ist eine Runde mehr auf diesen Reifen (Wunsch 07.12.: faire Vergleiche)
+    if (this.seitBox != null && !p.inBox) this.seitBox++;
+    const bedingungen = bedingungenPruefen({ sprit: spritLinie, streckeTemp: p.streckeTemp, luftTemp: p.luftTemp, reifenRunden: this.seitBox });
     this.aktuell = {
       nr,
       start: tLinie,
@@ -256,6 +286,7 @@ export class Rundenzaehler {
       abseitsBei: null,
       xNeu: 0,
       flaechen: [],
+      bedingungen,
     };
     if (!l) this.ersteLinie?.(ausBox);
     this.boxOhneRunde = false;

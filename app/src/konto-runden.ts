@@ -6,7 +6,7 @@
 // jede geholte Datei streng geprüft (Größe, Aufbau, nur endliche Zahlen), bevor sie ins Archiv kommt.
 import { sb } from "./konto.ts";
 import { linieOk, type ArchivRunde } from "./rundenarchiv.ts";
-import type { Flaeche } from "./runden.ts";
+import { bedingungenPruefen, type Bedingungen, type Flaeche } from "./runden.ts";
 
 const SPEICHER = "runden";
 const MAGIC = 0x31525347; // „GSR1“ (little endian)
@@ -83,11 +83,11 @@ const flaechenPruefen = (f: unknown): Flaeche[] =>
     : [];
 
 /** Runde → gepackte Datei: Kopf (Kennung, Anzahl Werte, Linie, Zusatz), Messpunkte, Linie, Zusatz (JSON) */
-export async function rundeKodieren(a: Pick<ArchivRunde, "daten" | "linie" | "flaechen" | "grund">): Promise<Uint8Array> {
+export async function rundeKodieren(a: Pick<ArchivRunde, "daten" | "linie" | "flaechen" | "grund" | "bedingungen">): Promise<Uint8Array> {
   const n = Math.floor(a.daten.length / 8) * 8;
   if (n / 8 < 50 || n / 8 > MAX_KONTO_PUNKTE) throw new Error("Die Runde hat zu wenige oder zu viele Messpunkte.");
   const linie = linieOk(a.linie) ? a.linie : null;
-  const zusatz = new TextEncoder().encode(JSON.stringify({ flaechen: flaechenPruefen(a.flaechen ?? []), grund: (a.grund ?? "").slice(0, 80) || null }));
+  const zusatz = new TextEncoder().encode(JSON.stringify({ flaechen: flaechenPruefen(a.flaechen ?? []), grund: (a.grund ?? "").slice(0, 80) || null, bedingungen: bedingungenPruefen(a.bedingungen) ?? null }));
   const roh = new Uint8Array(KOPF + n * 4 + (linie?.length ?? 0) * 4 + zusatz.length);
   const kopf = new DataView(roh.buffer);
   kopf.setUint32(0, MAGIC, true);
@@ -102,7 +102,7 @@ export async function rundeKodieren(a: Pick<ArchivRunde, "daten" | "linie" | "fl
 }
 
 /** Gepackte Datei → Messpunkte, Linie, Randsteine. Wirft bei allem, was nicht genau passt. */
-export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float32Array; linie?: Float32Array; flaechen: Flaeche[]; grund: string | null }> {
+export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float32Array; linie?: Float32Array; flaechen: Flaeche[]; grund: string | null; bedingungen?: Bedingungen }> {
   if (datei.length > MAX_DATEI) throw new Error("Die Rundendatei ist zu groß.");
   const roh = await strom(datei, new DecompressionStream("gzip"), MAX_ENTPACKT);
   if (roh.length < KOPF) throw new Error("Die Rundendatei ist beschädigt.");
@@ -124,7 +124,7 @@ export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float
     else throw new Error("Die Rundendatei enthält ungültige Werte.");
   }
   const linie = nl ? new Float32Array(kopie.buffer, n * 4, nl).slice() : undefined;
-  let zusatz: { flaechen?: unknown; grund?: unknown } = {};
+  let zusatz: { flaechen?: unknown; grund?: unknown; bedingungen?: unknown } = {};
   try {
     zusatz = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(roh.subarray(KOPF + n * 4 + nl * 4))) as typeof zusatz;
   } catch {
@@ -135,6 +135,7 @@ export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float
     ...(linie && linieOk(linie) ? { linie } : {}),
     flaechen: flaechenPruefen(zusatz?.flaechen),
     grund: typeof zusatz?.grund === "string" ? zusatz.grund.slice(0, 80) : null,
+    ...(bedingungenPruefen(zusatz?.bedingungen) ? { bedingungen: bedingungenPruefen(zusatz?.bedingungen) } : {}),
   };
 }
 
@@ -197,7 +198,7 @@ export async function kontoRundeHolen(r: KontoRunde): Promise<ArchivRunde> {
   const d = await rundeDekodieren(new Uint8Array(await data.arrayBuffer()));
   return {
     strecke: r.strecke, fahrzeug: r.fahrzeug, laengeM: r.laengeM, sitzung: "Konto", datum: new Date(r.datum).toISOString(), nr: r.nr, zeit: r.zeit,
-    gueltig: r.gueltig, grund: d.grund, daten: d.daten, flaechen: d.flaechen, ...(d.linie ? { linie: d.linie } : {}),
+    gueltig: r.gueltig, grund: d.grund, daten: d.daten, flaechen: d.flaechen, ...(d.linie ? { linie: d.linie } : {}), ...(d.bedingungen ? { bedingungen: d.bedingungen } : {}),
   };
 }
 

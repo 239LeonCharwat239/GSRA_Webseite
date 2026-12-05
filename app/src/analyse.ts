@@ -229,7 +229,7 @@ export function vergleichen(ref: Spur, x: Spur, laengeM: number): Vergleich {
     const gasDiffM = gR != null && gX != null ? (gX - gR) * sch : null;
 
     const ursachen: string[] = [];
-    let tipp = "Der Unterschied verteilt sich über die ganze Kurve – unter „Genau hinsehen“ siehst du Tempo und Pedale im Detail.";
+    let tipp = "Der Unterschied verteilt sich über die ganze Kurve – unter „Kurve für Kurve“ siehst du alle Messwerte im Detail.";
     // Schwellen so, dass die gerundete Zahl im Satz nie unter der Schwelle liegt (kein „1 km/h langsamer“)
     const frueh = bremsDiffM != null && bremsDiffM >= 4.5;
     const ueberbremst = bremsDiffM != null && bremsDiffM <= -4.5 && scheitelDiffKmh <= -2.5;

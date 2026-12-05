@@ -104,6 +104,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
     const runde: Runde = {
       nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund, sprit: null, spritEnde: null, inBox: false, punkte: r.punkte, flaechen: r.flaechen,
       linie: r.geo && profil ? linieFuer(r.geo, profil.ursprung) : undefined,
+      ...(r.bedingungen ? { bedingungen: r.bedingungen } : {}),
     };
     if (await ablegen(runde, { strecke, fahrzeug: d.fahrzeug, laengeM: d.laengeM, sitzung: "Telemetrie-Datei", datum: r.datum })) neu++;
   }
