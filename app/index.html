@@ -112,6 +112,8 @@
         <button type="button" class="symbol-knopf" id="webNeu" title="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
         <span class="web-ort" id="webOrt" title="Diese Seite wird gerade angezeigt"></span>
       </div>
+      <!-- Anzeige (Wunsch 07.12.): Einheiten, Lackierung, Grafik – nur in dieser App gespeichert -->
+      <button type="button" class="symbol-knopf anzeige-knopf" id="anzeigeKnopf" title="Anzeige: Einheiten, Lackierung, Grafik" aria-label="Anzeige einstellen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
     </header>
 
   <!-- Zwei-Faktor-Code (nur für Konten, die ihn eingerichtet haben) -->
@@ -163,8 +165,35 @@
     <p class="hinweis">Ausführlich: Datenschutzerklärung auf der GSRA-Webseite.</p>
     <div class="dialog-knoepfe"><button type="button" class="knopf" id="dsZu">Verstanden</button></div>
   </dialog>
+  <!-- Anzeige: Einheiten, Lackierung, Grafik (Wunsch 07.12.) – nur in dieser App gespeichert, nichts wird gesendet -->
+  <dialog id="anzeigeDialog" class="dialog anzeige-dialog" aria-labelledby="anzeigeTitel">
+    <form method="dialog" id="anzeigeForm">
+      <h2 id="anzeigeTitel">Anzeige</h2>
+      <fieldset class="anz-gruppe">
+        <legend>Einheiten</legend>
+        <label class="anz-feld"><span>Land</span><select id="anzEinheiten"></select></label>
+        <div class="anz-raster">
+          <label class="anz-feld"><span>Tempo</span><select id="anzTempo"><option value="kmh">km/h</option><option value="mph">mph</option></select></label>
+          <label class="anz-feld"><span>Temperatur</span><select id="anzTemp"><option value="c">°C</option><option value="f">°F</option></select></label>
+          <label class="anz-feld"><span>Sprit</span><select id="anzMenge"><option value="l">Liter</option><option value="gal">Gallonen (US)</option></select></label>
+          <label class="anz-feld"><span>Wege</span><select id="anzWeg"><option value="m">Meter</option><option value="ft">Fuß</option></select></label>
+        </div>
+        <p class="hinweis">Gilt für Live, Vergleich, Diagramme, Tipps, Setup, Sprit &amp; Stint und die Ansagen beim Mitfahren. Der KI-Renningenieur und die Boxenansagen sprechen noch in km/h und Litern.</p>
+      </fieldset>
+      <fieldset class="anz-gruppe">
+        <legend>Lackierung in 3D</legend>
+        <div class="anz-raster">
+          <label class="anz-feld"><span>Dein Auto</span><select id="anzLackEigen"><option value="iracing">Wie in iRacing</option><option value="farbe">Eigene Farbe</option></select></label>
+          <label class="anz-feld" id="anzLackFarbeFeld"><span>Eigene Farbe</span><input type="color" id="anzLackFarbe" value="#ffcc00"></label>
+          <label class="anz-feld"><span>Referenz</span><select id="anzLackRef"><option value="blau">Blau – zum Unterscheiden</option><option value="lack">Lackierung ihrer Runde</option></select></label>
+          <label class="anz-haken"><input type="checkbox" id="anzLackNummer" checked> Startnummer zeigen</label>
+        </div>
+        <p class="hinweis">Farben, Muster-Nummer und Startnummer kommen aus iRacing – live und aus Telemetrie-Dateien. Die Muster selbst sind eigene, vereinfachte Stile in deinen Farben. Ältere Runden ohne Lackierung fahren gelb (du) und blau (Referenz).</p>
+      </fieldset>
+      <div class="dialog-knoepfe"><button type="submit" class="knopf">Fertig</button></div>
+    </form>
+  </dialog>
   <div class="toast" id="hinweis" role="status" aria-live="polite"></div>
-
   <main>
     <!-- LIVE -->
     <section class="seite aktiv" data-seite="live" aria-label="Live">
@@ -196,7 +225,7 @@
         <div class="cockpit-tempo">
           <span class="titel">Tempo</span>
           <strong id="lTempo">–</strong>
-          <small>km/h</small>
+          <small id="lTempoEinheit">km/h</small>
         </div>
         <div class="cockpit-gang">
           <span class="titel">Gang</span>
@@ -738,7 +767,7 @@
     <!-- SPRIT & STINT -->
     <section class="seite" data-seite="sprit" aria-label="Sprit und Stint">
       <div class="raster">
-        <div class="kachel"><span class="titel">Im Tank</span><strong id="sTank">–</strong><small>Liter</small></div>
+        <div class="kachel"><span class="titel">Im Tank</span><strong id="sTank">–</strong><small id="sTankEinheit">Liter</small></div>
         <div class="kachel"><span class="titel">Verbrauch pro Runde</span><strong id="sVerbrauch">–</strong><small id="sVerbrauchInfo">Schnitt der letzten 5 sauberen Runden</small></div>
         <div class="kachel"><span class="titel">Reicht für</span><strong id="sReicht">–</strong><small>Runden</small></div>
         <div class="kachel"><span class="titel">Rundenzeit im Schnitt</span><strong id="sSchnitt">–</strong><small>letzte 5 gültigen Runden</small></div>

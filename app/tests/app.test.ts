@@ -48,7 +48,9 @@ import { gleicheRunde } from "../src/ibt-import.ts";
 import { IBT_VARS, ibtSchreiben } from "../werkzeuge/ibt-schreiben.ts";
 import { BLICK_NULL, blickAnwenden, blickBegrenzen, blickVeraendert, massstabFuer } from "../src/blick-steuerung.ts";
 import { koerperFuer, modellFuer, vorderradFuer, RUECKLICHTER, VORDERRAD } from "../src/automodelle.ts";
-import { checkZeilen, kurveImBereich, kurvenWerte } from "../src/kurven-check.ts";
+import { checkZeilen, kurveImBereich, kurvenWerte, type KurvenWerte } from "../src/kurven-check.ts";
+import { einheitenFuerTest, einheitenPruefen, mengeText, nachSprache, streckeText, tempDiffText, tempoAnsage, tempoText, tempText, VORGABEN, wegAnsage, wegText } from "../src/einheiten.ts";
+import { bremsAnsage } from "../src/mitfahren.ts";
 import { bildpunkte, skalaMarken, wunschHoehe, zeilenAufteilen, ZEILEN_STANDARD } from "../src/spur-leiste.ts";
 import { boxPflicht, pflichtSatz, type Plan } from "../src/strategie.ts";
 import { schwererSchaden, type Auswirkung } from "../src/crash.ts";
@@ -1604,25 +1606,22 @@ test("3D mit WebGL: Strecke aus dem Profil, echte Fahrlinie, Pedal-Farben, Autom
 });
 
 test("3D: jedes Auto auf eigener Linie, Cockpit-Werte, Innenraum und Lenkrad (Wunsch 04.12.)", async () => {
-  const { streckeAusProfil, ideallinie, ersatzlinie } = await import("../src/szene3d.ts");
+  const { streckeAusProfil, ersatzlinie } = await import("../src/szene3d.ts");
   const { innenraumFuer, lenkradFuer, LENKRAD, COCKPIT } = await import("../src/automodelle.ts");
   const { wertBei, gangBei, bereichFuer } = await import("../src/spur-leiste.ts");
   const { L, datei } = ovalIbt(3);
   const d = ibtLesen(datei);
   const p = profilBauen("GSRA Testoval", d.runden.filter((r) => r.geo).map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig })), d.laengeM, null)!;
   const s = streckeAusProfil(p);
-  // geschätzte Ideallinie: im Bogen innen (rechts, Kurven im Uhrzeigersinn), nie über den Rand, nur endliche Werte
-  const o = ideallinie(s);
-  const randBei = (i: number) => Math.max(0.4, s.halbR[i] - 1.4), randL = (i: number) => Math.max(0.4, s.halbL[i] - 1.4);
-  assert.equal(o.length, s.n + 1);
-  assert.ok(o.every((v, i) => Number.isFinite(v) && v <= randBei(Math.min(i, s.n)) + 1e-9 && -v <= randL(Math.min(i, s.n)) + 1e-9), "innerhalb der Strecke (Breite je Stelle und Seite)");
-  const iScheitel = Math.round(((400 + 50 * Math.PI) / L) * s.n);
-  const scheitel = o[iScheitel];
-  assert.ok(scheitel > randBei(iScheitel) * 0.5, `Scheitel innen (${scheitel.toFixed(2)} m, Rand ${randBei(iScheitel).toFixed(2)})`);
-  // zwei Autos ohne GPS-Linie: Referenz links, du rechts – 1,5 m auseinander, nie dieselbe Linie; gemerkt je Strecke
-  const pr = ersatzlinie(s, -0.75), px = ersatzlinie(s, 0.75);
+  void L;
+  // letzter Ausweg ohne Richtungsdaten: die Mitte, Referenz links, du rechts – 1,5 m auseinander; gemerkt je Strecke
+  // (eine geschätzte Ideallinie gibt es nicht mehr – Fund 07.12.)
+  const pr = ersatzlinie(s, -0.75), px = ersatzlinie(s, 0.75), m0 = ersatzlinie(s, 0);
   assert.equal(ersatzlinie(s, 0.75), px, "gemerkt");
-  for (const i of [0, 777, 2500, s.n]) assert.ok(Math.abs(Math.hypot(px.x[i] - pr.x[i], px.y[i] - pr.y[i]) - 1.5) < 1e-6, `Abstand bei ${i}`);
+  for (const i of [0, 777, 2500, s.n]) {
+    assert.ok(Math.abs(Math.hypot(px.x[i] - pr.x[i], px.y[i] - pr.y[i]) - 1.5) < 1e-6, `Abstand bei ${i}`);
+    assert.ok(Math.abs(m0.x[i] - s.x[i]) < 1e-9 && Math.abs(m0.y[i] - s.y[i]) < 1e-9, "Versatz 0 = Mitte");
+  }
   // Cockpit: Werte zwischen zwei Rasterpunkten; der Gang wird nicht gemittelt (0 = Schalten → Gang davor)
   assert.equal(wertBei([0, 10, 20], 1.5), 15);
   assert.equal(wertBei([0, 10, 20], -1), 0);
@@ -1651,7 +1650,7 @@ test("3D: jedes Auto auf eigener Linie, Cockpit-Werte, Innenraum und Lenkrad (Wu
 
 test("Streckenbreite je Stelle aus Fahrlinie und Belag – wer auf Asphalt war, fährt in 3D nicht auf der Wiese (Fund 04.12.)", async () => {
   const { halbeBreiten, mitBreiten, HALB_MIN, HALB_MAX } = await import("../src/profil.ts");
-  const { streckeAusProfil, ideallinie } = await import("../src/szene3d.ts");
+  const { streckeAusProfil } = await import("../src/szene3d.ts");
   const { breitenPruefen } = await import("../src/strecken-gemeinsam.ts");
   // Kreis mit 600 m Radius; Mitte und zwei Runden mit seitlichem Abstand (nach außen) je Stelle
   const R = 600, n = RASTER;
@@ -1687,13 +1686,11 @@ test("Streckenbreite je Stelle aus Fahrlinie und Belag – wer auf Asphalt war, 
   const mit = mitBreiten(profil, [{ linie, flaechen: [] }, { flaechen: [] }]);
   assert.ok(mit.halbe && mit.halbe[150] >= 7 - 1e-6 && mit !== profil && !("halbe" in profil));
   assert.equal(mitBreiten(mit, []), mit, "nichts Neues: dasselbe Profil (kein Neuaufbau der 3D-Strecke)");
-  // 3D: Breite folgt der Stelle; die geschätzte Ideallinie bleibt auf dem Asphalt der jeweiligen Stelle
+  // 3D: Breite folgt der Stelle
   const s = streckeAusProfil(mit);
   // außen gefahren = links (im Uhrzeigersinn ist rechts innen): nur die linke Seite wird breiter (Fund 07.12.)
   assert.ok(mit.seiten && s.halbL[150 * 4] >= 6.9 && s.halbL[900 * 4] < 6.1, `${s.halbL[150 * 4]} / ${s.halbL[900 * 4]}`);
   assert.ok(s.halbR[150 * 4] < 6.1, `innen bleibt es schmal (${s.halbR[150 * 4]})`);
-  const o = ideallinie(s);
-  assert.ok(o.every((v, i) => v <= Math.max(0.4, s.halbR[Math.min(i, s.n)] - 1.4) + 1e-9 && -v <= Math.max(0.4, s.halbL[Math.min(i, s.n)] - 1.4) + 1e-9));
   // ohne Breiten: überall gleich wie bisher
   const gleich = streckeAusProfil(profil);
   assert.ok(gleich.halbR.every((v, i) => v === gleich.halbR[0] && gleich.halbL[i] === v) && gleich.breite === 12);
@@ -2820,4 +2817,205 @@ test("Einzelansicht eines Diagramms (Wunsch 07.12.): Werte-Skala mit runden Schr
   assert.deepEqual(skalaMarken(5, 5, 200), [], "keine Spanne");
   assert.deepEqual(skalaMarken(Number.NaN, 3, 200), []);
   assert.ok(skalaMarken(0, 1e6, 10_000).length <= 40, "höchstens 40 Linien");
+});
+test("Einheiten (Wunsch 07.12.): km/h oder mph, °C oder °F, Liter oder Gallonen, Meter oder Fuß – gerechnet wird weiter metrisch", () => {
+  try {
+    // Speicher streng geprüft: Unbekanntes und Schadcode werden zu „automatisch“ bzw. metrisch
+    assert.deepEqual(einheitenPruefen({ wahl: "<img src=x onerror=alert(1)>", eigen: { tempo: "lichtjahre", temp: "f" } }),
+      { wahl: "auto", eigen: { tempo: "kmh", temp: "f", menge: "l", weg: "m" } });
+    assert.equal(einheitenPruefen("kaputt").wahl, "auto");
+    assert.equal(einheitenPruefen({ wahl: "usa" }).wahl, "usa");
+    assert.deepEqual(nachSprache(["en-US"]), VORGABEN.usa);
+    assert.deepEqual(nachSprache(["en-GB"]), VORGABEN.uk);
+    assert.deepEqual(nachSprache(["de-DE"]), VORGABEN.metrisch);
+    assert.deepEqual(nachSprache([]), VORGABEN.metrisch);
+
+    einheitenFuerTest(VORGABEN.metrisch);
+    assert.equal(tempoText(120.4), "120 km/h");
+    assert.equal(tempText(30), "30 °C");
+    assert.equal(mengeText(37), "37 L");
+    assert.equal(wegText(5), "5 m");
+    assert.equal(streckeText(5793), "5,79 km");
+    assert.deepEqual(wegAnsage(10), { de: "10 Meter", en: "10 metres" }, "metrisch: Ansagen wie bisher");
+    assert.deepEqual(tempoAnsage(4), { de: "4 km/h", en: "4 km/h" });
+
+    einheitenFuerTest(VORGABEN.usa);
+    assert.equal(tempoText(160.934), "100 mph");
+    assert.equal(tempText(30), "86 °F");
+    assert.equal(tempDiffText(5), "9 °F", "Unterschiede ohne +32");
+    assert.equal(mengeText(37.854), "10,0 gal");
+    assert.equal(wegText(10), "33 ft");
+    assert.equal(streckeText(1609.344 * 2.5), "2,50 mi");
+    assert.deepEqual(wegAnsage(10), { de: "35 Fuß", en: "35 feet" }, "Fuß auf 5 gerundet");
+    assert.deepEqual(tempoAnsage(4), { de: "2 Meilen pro Stunde", en: "2 mph" });
+    const ansage = bremsAnsage(0, -10, { de: "Kurve 1", en: "Turn 1", vorKurveM: null }, "alle", new Set());
+    assert.deepEqual(ansage, { de: "Kurve 1: 35 Fuß später bremsen.", en: "Turn 1: brake 35 feet later." });
+
+    // Kurve für Kurve: Unterschied aus den angezeigten (umgerechneten) Zahlen
+    const w = (minKmh: number, bremsVorM: number): KurvenWerte => ({ bremsVorM, bremsMax: 0.9, minKmh, gang: 3, vollgasNachM: 20, lenkGrad: 40, ausgangKmh: 150, zeitS: 4 });
+    const z = checkZeilen(w(100, 80), w(110, 70));
+    const tempo = z.find((r) => r.name === "Langsamster Punkt")!;
+    assert.equal(tempo.ref, "62 mph");
+    assert.equal(tempo.du, "68 mph");
+    assert.equal(tempo.unterschied, "6 mph schneller");
+    const brems = z.find((r) => r.name.startsWith("Bremsbeginn"))!;
+    assert.equal(brems.ref, "262 ft");
+    assert.equal(brems.unterschied, "32 ft später");
+
+    // faire Vergleiche in °F und Gallonen
+    const f = fairness({ sprit: 40, streckeTemp: 30, luftTemp: 20, reifenRunden: 5 }, { sprit: 50, streckeTemp: 36, luftTemp: 20, reifenRunden: 5 });
+    assert.equal(f.zeilen.find((r) => r.id === "strecke")?.ref, "86 °F");
+    assert.ok(f.hinweise.some((h) => h.includes("11 °F wärmer")), f.hinweise.join(" | "));
+    assert.ok(f.hinweise.some((h) => h.includes("2,6 gal mehr") && h.includes("lb")), f.hinweise.join(" | "));
+  } finally {
+    einheitenFuerTest(null);
+  }
+});
+test("Gefahrene Linie ohne GPS: aus Lenkrichtung und Randsteinen nachgerechnet, ohne Schlangenlinien (Fund 07.12.)", async () => {
+  const { streckeAusProfil, pfadAusLinie, streckeAusKarte } = await import("../src/szene3d.ts");
+  const { gefahreneLinie, zyklischLoesen } = await import("../src/gefahrene-linie.ts");
+  // Löser: zyklisches System gegen direkte Probe
+  const b = Float64Array.from([3, 2.5, 4, 3.2, 2.2]), dd = Float64Array.from([1, -2, 0.5, 3, -1]);
+  const xl = zyklischLoesen(b, dd);
+  for (let i = 0; i < 5; i++) assert.ok(Math.abs(b[i] * xl[i] - xl[(i + 4) % 5] - xl[(i + 1) % 5] - dd[i]) < 1e-9, `Zeile ${i}`);
+  // Oval: die Nase zeigt in die echte Fahrtrichtung (aus den GPS-Punkten), wie live bei iRacing
+  const { datei } = ovalIbt(3, (zeilen) => {
+    const k = (Math.PI / 180) * 6378137, c = Math.cos((50 * Math.PI) / 180);
+    const xy = zeilen.map((z) => ({ x: (z.Lon - 6) * k * c, y: (z.Lat - 50) * k }));
+    for (let i = 0; i < zeilen.length; i++) {
+      const a = xy[Math.max(0, i - 2)], e = xy[Math.min(zeilen.length - 1, i + 2)];
+      zeilen[i].YawNorth = Math.atan2(e.x - a.x, e.y - a.y);
+    }
+  });
+  const d = ibtLesen(datei);
+  const mitGeo = d.runden.filter((r) => r.geo);
+  const p = profilBauen("GSRA Testoval", mitGeo.map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig })), d.laengeM, null)!;
+  const s = streckeAusProfil(p);
+  const r = mitGeo[1];
+  const echt = pfadAusLinie(linieFuer(r.geo!, p.ursprung), s)!;
+  const echtAbstand = (i: number) => (echt.x[i] - s.x[i]) * Math.cos(s.h[i]) - (echt.y[i] - s.y[i]) * Math.sin(s.h[i]);
+  const e = gefahreneLinie(r.punkte, r.flaechen, s)!;
+  assert.ok(e, "Linie nachgerechnet");
+  assert.equal(e.abstand.length, s.n + 1);
+  assert.ok(e.abstand.every(Number.isFinite) && e.pfad.x.every(Number.isFinite) && e.pfad.y.every(Number.isFinite), "nur endliche Werte");
+  let q = 0, q0 = 0;
+  for (let i = 0; i < s.n; i++) { q += (e.abstand[i] - echtAbstand(i)) ** 2; q0 += echtAbstand(i) ** 2; }
+  const rms = Math.sqrt(q / s.n), rmsMitte = Math.sqrt(q0 / s.n);
+  // deutlich näher als die Mitte. Grenze der Rechnung: auf langen Geraden fährt das Auto parallel zur Mitte – wie weit
+  // daneben, verrät die Richtung nicht; dort zieht die Rechnung leicht zur Mitte (echte Runden Monza: ~1,9 m im Mittel)
+  assert.ok(rms < rmsMitte * 0.75, `näher an der echten Linie als die Mitte (${rms.toFixed(2)} m, Mitte ${rmsMitte.toFixed(2)} m)`);
+  // Kurve: Scheitel innen am Randstein, wie gefahren (±1 m); außen – innen – außen deutlich zu sehen
+  const L = d.laengeM ?? p.laengeM, iScheitel = Math.round(((400 + 50 * Math.PI) / L) * s.n), iGerade = Math.round((200 / L) * s.n);
+  assert.ok(Math.abs(e.abstand[iScheitel] - echtAbstand(iScheitel)) < 1, `Scheitel (${e.abstand[iScheitel].toFixed(1)} / echt ${echtAbstand(iScheitel).toFixed(1)} m)`);
+  assert.ok(e.abstand[iScheitel] - e.abstand[iGerade] > 4, `Schwung in der Kurve (${(e.abstand[iScheitel] - e.abstand[iGerade]).toFixed(1)} m)`);
+  // keine Schlangenlinie: die Richtung ändert sich von Punkt zu Punkt nie sprunghaft
+  let knick = 0;
+  for (let i = 2; i < s.n; i++) {
+    const h1 = Math.atan2(e.pfad.x[i] - e.pfad.x[i - 1], e.pfad.y[i] - e.pfad.y[i - 1]), h0 = Math.atan2(e.pfad.x[i - 1] - e.pfad.x[i - 2], e.pfad.y[i - 1] - e.pfad.y[i - 2]);
+    if (Math.abs(Math.atan2(Math.sin(h1 - h0), Math.cos(h1 - h0))) > 0.05) knick++;
+  }
+  assert.equal(knick, 0, "keine Knicke");
+  // Strecke aus der Karte (die Mitte ist selbst eine gefahrene Runde): diese Runde liegt auf sich selbst
+  const k = karteBauen(r.punkte)!;
+  const sk = streckeAusKarte(k, r.flaechen ?? [], false);
+  const ek = gefahreneLinie(r.punkte, r.flaechen, sk)!;
+  let qk = 0;
+  for (let i = 0; i < sk.n; i++) qk += ek.abstand[i] ** 2;
+  assert.ok(Math.sqrt(qk / sk.n) < 0.6, `Karten-Runde auf ihrer eigenen Linie (${Math.sqrt(qk / sk.n).toFixed(2)} m)`);
+  // gespiegelte Karte: Vorzeichen erkannt
+  assert.equal(gefahreneLinie(r.punkte, r.flaechen, streckeAusKarte(k, [], true))?.vorzeichen, -1);
+  // kaputte oder fremde Daten: lieber keine Linie als eine falsche
+  assert.equal(gefahreneLinie([], [], s), null);
+  assert.equal(gefahreneLinie(r.punkte.map((x) => ({ ...x, r: Number.NaN })), r.flaechen, s), null, "ohne Richtung");
+  let saat = 7;
+  const zufall = () => ((saat = (saat * 16807) % 2147483647) / 2147483647) * 2 * Math.PI;
+  assert.equal(gefahreneLinie(r.punkte.map((x) => ({ ...x, r: zufall() })), r.flaechen, s), null, "Richtung passt nicht zur Strecke");
+  const schad = [{ art: "randstein" as const, von: Number.NaN, bis: 0.2 }, { art: "neben" as const, von: -5, bis: 1e9 }, { art: "randstein" as const, von: 0.3, bis: 0.1 }];
+  const mitSchad = gefahreneLinie(r.punkte, schad, s);
+  assert.ok(mitSchad && mitSchad.abstand.every(Number.isFinite) && mitSchad.anker === 0, "unsinnige Flächen werden übergangen");
+});
+
+test("Rutschen ohne GPS: Heck kommt beim Gegenlenken, Schieben bei viel zu viel Lenkung (Fund 07.12.)", async () => {
+  const { rutschen } = await import("../src/fahrverhalten.ts");
+  // Runde im Kreis: ruhig (wenig Querkraft), am Limit normal, dann 2 s Gegenlenken, dann 2 s viel zu viel Lenkung
+  const punkte: Punkt[] = [];
+  const abschnitte = [
+    { dauer: 40, v: 20, k: 0.01, l: 0.1 },
+    { dauer: 40, v: 30, k: 0.02, l: 0.2 },
+    { dauer: 2, v: 30, k: 0.02, l: -0.05 },
+    { dauer: 4, v: 30, k: 0.02, l: 0.2 },
+    { dauer: 2, v: 30, k: 0.02, l: 0.5 },
+    { dauer: 4, v: 30, k: 0.02, l: 0.2 },
+  ];
+  const T = abschnitte.reduce((s, a) => s + a.dauer, 0);
+  let t = 0, r = 0;
+  const grenzen: number[] = [];
+  for (const a of abschnitte) {
+    grenzen.push(t / T);
+    for (let j = 0; j < a.dauer * 60; j++) {
+      punkte.push({ a: t / T, t, v: a.v, g: 0.5, b: 0, gang: 4, l: a.l, r: Math.atan2(Math.sin(r), Math.cos(r)) });
+      t += 1 / 60;
+      r += (a.k * a.v) / 60;
+    }
+  }
+  const ru = rutschen(punkte, RASTER)!;
+  assert.ok(ru, "Lenkmodell gelernt");
+  const bei = (w: Float32Array, a: number) => w[Math.round(a * RASTER)];
+  const mitteVon = (k: number) => (grenzen[k] + (grenzen[k + 1] ?? 1)) / 2;
+  assert.ok(bei(ru.heck, mitteVon(2)) > 0.08, `Gegenlenken: Heck kommt (${bei(ru.heck, mitteVon(2)).toFixed(3)})`);
+  assert.ok(Math.abs(bei(ru.heck, mitteVon(1))) < 0.02, "normal am Limit: kein Heck");
+  assert.ok(bei(ru.schieben, mitteVon(4)) > 0.5, `viel zu viel Lenkung: schiebt (${bei(ru.schieben, mitteVon(4)).toFixed(2)})`);
+  assert.ok(bei(ru.schieben, mitteVon(1)) < 0.05, "normal am Limit: schiebt nicht");
+  assert.ok(ru.heck.every(Number.isFinite) && ru.schieben.every((x) => x >= 0 && x <= 1));
+  // ohne Lenkung (ältere Runden) oder ohne Richtung: nichts
+  assert.equal(rutschen(punkte.map((p) => ({ ...p, l: 0 })), RASTER), null);
+  assert.equal(rutschen(punkte.map((p) => ({ ...p, r: Number.NaN })), RASTER), null);
+});
+test("Lackierung (Wunsch 07.12.): Farben und Muster aus iRacing streng geprüft, eigene Farbe, Referenz blau, Nummer", async () => {
+  const { lackLesen, lackNormal, nummerLesen, lackWahlPruefen, autoLack, hexRgb, STILE } = await import("../src/lackierung.ts");
+  const { sitzungAusYaml } = await import("../src/ibt.ts");
+  const { lackFelder } = await import("../src/rundenarchiv.ts");
+  // Lesen: Musternummer und 1–4 Hex-Farben; alles andere fällt weg
+  assert.deepEqual(lackLesen("22,FF0000,ffffff,000000"), { muster: 22, farben: ["#ff0000", "#ffffff", "#000000"] });
+  assert.equal(lackNormal(" 3,0A0A0A "), "3,0a0a0a");
+  for (const boese of ["<img src=x onerror=alert(1)>", "1,ff00zz", "1234,ff0000", "7", "", "1,ff0000,ff0000,ff0000,ff0000,ff0000", "1;ff0000", null, 42, { muster: 1 }, "1,ff0000".padEnd(60, " ")]) {
+    assert.equal(lackLesen(boese), null, String(boese).slice(0, 30));
+  }
+  assert.equal(nummerLesen("\"42\""), "42");
+  assert.equal(nummerLesen("<b>7</b>"), "b7b", "nur Ziffern und Buchstaben, höchstens 3");
+  assert.equal(nummerLesen("###"), null);
+  assert.equal(hexRgb("javascript:alert(1)"), null);
+  // Einstellungen: unsinnige gespeicherte Werte → Standard
+  assert.deepEqual(lackWahlPruefen({ eigen: "<script>", farbe: "red; background:url(x)", referenz: 5, nummer: "nein" }), { eigen: "iracing", farbe: "#ffcc00", referenz: "blau", nummer: true });
+  assert.deepEqual(lackWahlPruefen({ eigen: "farbe", farbe: "#00AAFF", referenz: "lack", nummer: false }), { eigen: "farbe", farbe: "#00aaff", referenz: "lack", nummer: false });
+  // Was gezeigt wird
+  const wahl = lackWahlPruefen({});
+  const du = autoLack("du", "12,1e90ff,ffffff,ff4500", "42", wahl);
+  assert.equal(du.stil, 12 % STILE);
+  assert.deepEqual(du.farben[0], [0x1e / 255, 0x90 / 255, 1]);
+  assert.equal(du.nummer, "42");
+  assert.equal(autoLack("referenz", "12,1e90ff", "42", wahl).stil, -1, "Referenz standardmäßig blau (oft fährst du gegen dich selbst)");
+  assert.equal(autoLack("referenz", "12,1e90ff", "42", { ...wahl, referenz: "lack" }).stil, 12 % STILE);
+  const eigen = autoLack("du", "12,1e90ff", "42", { ...wahl, eigen: "farbe", farbe: "#ff0000" });
+  assert.deepEqual([eigen.stil, eigen.farben[0]], [-1, [1, 0, 0]]);
+  assert.equal(autoLack("du", "kaputt", null, wahl).stil, -1, "ohne Lackierung: einfarbig gelb");
+  assert.equal(autoLack("du", "5,ffffff", "9", { ...wahl, nummer: false }).nummer, null);
+  // eine Farbe: zweite und dritte als Kontrast
+  const eine = autoLack("du", "5,ffffff", null, wahl);
+  assert.ok(eine.farben[1][0] < 0.2 && eine.farben.flat().every((x) => x >= 0 && x <= 1));
+  // .ibt: eigener Fahrerblock – Lackierung kommt nach dem Autonamen; fremde Blöcke zählen nicht, Schadcode fällt weg
+  const yaml = "WeekendInfo:\n TrackDisplayName: Test\nDriverInfo:\n DriverCarIdx: 3\n Drivers:\n - CarIdx: 1\n   CarScreenName: Fremd\n   CarDesignStr: 9,000000\n   CarNumber: \"1\"\n - CarIdx: 3\n   UserName: Ich\n   CarNumber: \"42\"\n   CarScreenName: Testwagen GT3\n   CarDesignStr: 12,1E90FF,ffffff,ff4500\n - CarIdx: 5\n   CarDesignStr: 1,ffffff\n";
+  const s = sitzungAusYaml(yaml);
+  assert.deepEqual([s.fahrzeug, s.lack, s.nummer], ["Testwagen GT3", "12,1e90ff,ffffff,ff4500", "42"]);
+  const s2 = sitzungAusYaml(yaml.replace("12,1E90FF,ffffff,ff4500", "<img src=x onerror=alert(1)>"));
+  assert.deepEqual([s2.fahrzeug, s2.lack], ["Testwagen GT3", null]);
+  // Archiv und Konto-Datei: nur Geprüftes reist mit
+  assert.deepEqual(lackFelder({ lack: "12,1E90FF", nummer: "42" }), { lack: "12,1e90ff", nummer: "42" });
+  assert.deepEqual(lackFelder({ lack: "<b>", nummer: "" }), {});
+  const { rundeKodieren, rundeDekodieren } = await import("../src/konto-runden.ts");
+  const daten = new Float32Array(8 * 60).map((_, i) => (i % 8 === 0 ? (i / 8) / 59 : i % 8 === 1 ? i / 8 : 1));
+  const mit = await rundeDekodieren(await rundeKodieren({ daten, flaechen: [], grund: null, lack: "12,1e90ff,ffffff", nummer: "42" }));
+  assert.deepEqual([mit.lack, mit.nummer], ["12,1e90ff,ffffff", "42"]);
+  const boese = await rundeDekodieren(await rundeKodieren({ daten, flaechen: [], grund: null, lack: "<script>" as string, nummer: "\u0000" }));
+  assert.deepEqual([boese.lack, boese.nummer], [undefined, undefined]);
 });

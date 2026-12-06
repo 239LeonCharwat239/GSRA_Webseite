@@ -80,6 +80,8 @@ export type FahrerInfo = {
   irating?: number | null; lizenz?: string; vorfaelle?: number | null;
   /** Fahrzeugklasse (iRating wird je Klasse gewertet) und X laut Ergebnisliste der Sitzung */
   klasse?: number | null; vorfaelleErgebnis?: number | null;
+  /** Lackierung (iRacing CarDesignStr, geprüft: „Muster,rrggbb,…“) – leer/fehlt = unbekannt; siehe lackierung.ts */
+  lack?: string;
 };
 
 export type Sitzung = {
@@ -95,6 +97,9 @@ export type Sitzung = {
   kurvenAnzahl?: number | null;
   /** Reifenmischungen des Autos nach iRacing-Index, z. B. ["Hard", "Wet"] */
   reifenMischungen?: string[];
+  /** Lackierung und Startnummer des eigenen Autos (Wunsch 07.12.) – leer/fehlt = unbekannt */
+  lack?: string;
+  nummer?: string;
 };
 
 /** Stand aller Autos (Index = Auto im Feld der Simulation); viermal pro Sekunde */

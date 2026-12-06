@@ -8,6 +8,7 @@
 // Die Datei kommt von außen: jede Position und Länge wird geprüft, nichts wird ausgeführt, Texte werden bereinigt.
 import { RASTER } from "./analyse.ts";
 import { AusflugErkennung } from "./ausflug.ts";
+import { lackNormal, nummerLesen } from "./lackierung.ts";
 import { bedingungenPruefen, flaechenArt, type Bedingungen, type Flaeche, type Punkt } from "./runden.ts";
 
 /** Eine laufende Runde; der Ausflug gehört der Runde, in der er begann – auch wenn das X erst nach der Linie kommt */
@@ -46,6 +47,9 @@ export type IbtDatei = {
   /** Länge der Streckenmitte in Metern (aus LapDist, sonst TrackLength) */
   laengeM: number | null;
   kurvenAnzahl: number | null;
+  /** Lackierung (geprüft, „Muster,rrggbb,…“) und Startnummer des eigenen Autos – null = unbekannt */
+  lack: string | null;
+  nummer: string | null;
   datum: string | null;
   mitGps: boolean;
   proben: number;
@@ -77,7 +81,7 @@ function latin1(b: Uint8Array): string {
 }
 
 /** Strecke, Auto, Länge und Kurvenzahl aus der Sitzungsinfo – wie der Live-Leser (sitzung_lesen in Rust) */
-export function sitzungAusYaml(yaml: string): { strecke: string | null; fahrzeug: string | null; laengeM: number | null; kurvenAnzahl: number | null } {
+export function sitzungAusYaml(yaml: string): { strecke: string | null; fahrzeug: string | null; laengeM: number | null; kurvenAnzahl: number | null; lack: string | null; nummer: string | null } {
   const zeilen = yaml.split(/\r?\n/);
   const strecke = yamlWert(zeilen, "TrackDisplayName");
   let laengeM: number | null = null;
@@ -88,24 +92,26 @@ export function sitzungAusYaml(yaml: string): { strecke: string | null; fahrzeug
     const m = Number(zahl) * faktor;
     if (Number.isFinite(m) && m > 100 && m < 100_000) laengeM = m;
   }
-  let fahrzeug: string | null = null;
+  let fahrzeug: string | null = null, lack: string | null = null, nummer: string | null = null;
   const idx = yamlWert(zeilen, "DriverCarIdx");
   if (idx != null) {
+    // eigener Fahrerblock: Auto, Lackierung (CarDesignStr kommt nach CarScreenName) und Startnummer
     let drin = false;
     for (const z of zeilen) {
       const t = z.trimStart();
       if (t.startsWith("- CarIdx:")) {
+        if (drin) break;
         drin = t.slice(9).trim() === idx;
         continue;
       }
-      if (drin && t.startsWith("CarScreenName:")) {
-        fahrzeug = sauber(t.slice(14));
-        break;
-      }
+      if (!drin) continue;
+      if (t.startsWith("CarScreenName:")) fahrzeug = sauber(t.slice(14));
+      else if (t.startsWith("CarDesignStr:")) lack = lackNormal(sauber(t.slice(13)));
+      else if (t.startsWith("CarNumber:")) nummer = nummerLesen(sauber(t.slice(10)));
     }
   }
   const n = Number(yamlWert(zeilen, "TrackNumTurns"));
-  return { strecke, fahrzeug, laengeM, kurvenAnzahl: Number.isInteger(n) && n >= 1 && n <= 60 ? n : null };
+  return { strecke, fahrzeug, laengeM, kurvenAnzahl: Number.isInteger(n) && n >= 1 && n <= 60 ? n : null, lack, nummer };
 }
 
 type Roh = {

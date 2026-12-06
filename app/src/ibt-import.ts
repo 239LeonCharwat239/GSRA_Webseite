@@ -106,7 +106,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
       linie: r.geo && profil ? linieFuer(r.geo, profil.ursprung) : undefined,
       ...(r.bedingungen ? { bedingungen: r.bedingungen } : {}),
     };
-    if (await ablegen(runde, { strecke, fahrzeug: d.fahrzeug, laengeM: d.laengeM, sitzung: "Telemetrie-Datei", datum: r.datum })) neu++;
+    if (await ablegen(runde, { strecke, fahrzeug: d.fahrzeug, laengeM: d.laengeM, sitzung: "Telemetrie-Datei", datum: r.datum, lack: d.lack, nummer: d.nummer })) neu++;
   }
   return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu, angehaengt, profil: !!profil && d.mitGps, mitGps: d.mitGps, schonDa: false };
 }

@@ -227,6 +227,48 @@ export function fahrverhalten(punkte: Punkt[], kurven: Kurve[], n = RASTER, refe
   return { kalibriert: true, kurven: aus };
 }
 
+/**
+ * Für die 3D-Ansicht ohne GPS-Linie (Fund 07.12.: „man erkennt nicht, ob ich gerutscht bin“): je Rasterpunkt, wie weit
+ * das Heck herauskommt (Bogenmaß, + = Nase dreht weiter in Richtung wachsender Gierwinkel – das Vorzeichen zur Strecke
+ * kennt gefahreneLinie) und wie stark die Vorderräder schieben (0…1). Dieselbe Rechnung
+ * wie bei der Erkennung oben: dreht das Auto mehr, als gelenkt wird (bis zum Gegenlenken), kommt das Heck; braucht es
+ * deutlich mehr Lenkung als sonst am Limit, schiebt es. Nur fürs Auge – null ohne Lenk- oder Richtungsdaten.
+ */
+export function rutschen(punkte: Punkt[], n = RASTER): { heck: Float32Array; schieben: Float32Array } | null {
+  const pr = proben(punkte);
+  if (pr.length < punkte.length * 0.5) return null;
+  const m = lenkModell(pr);
+  if (!m) return null;
+  const amLimit = pr.filter((p) => p.v > 8 && p.quer > m.grenze * 0.55 && Math.abs(p.k) > 0.002);
+  const qs = amLimit.map((p) => verhaeltnis(p, m)).filter((x): x is number => x != null && x > 0);
+  const basis = qs.length >= 20 ? Math.max(0.8, Math.min(2, quantil(qs, 0.5))) : 1;
+  const heck = new Float32Array(n + 1), schieben = new Float32Array(n + 1), anz = new Uint16Array(n + 1);
+  for (const p of pr) {
+    if (!(p.a >= 0 && p.a <= 1) || p.v <= 8 || Math.abs(p.k) <= 0.002 || p.quer <= m.grenze * 0.45) continue;
+    const q = verhaeltnis(p, m);
+    if (q == null) continue;
+    const i = Math.round(p.a * n);
+    // Heck: Lenkung unter 85 % des Normalen (Gegenlenken = mehr als 100 % Mangel) → bis ~10° in die Kurve
+    const mangel = Math.max(0, Math.min(1.5, (basis * 0.85 - q) / basis));
+    heck[i] += mangel * 0.12 * Math.sign(p.k);
+    // Schieben: ab 25 % mehr Lenkung als normal, voll bei doppelt so viel
+    schieben[i] += Math.max(0, Math.min(1, (q / basis - 1.25) / 0.75));
+    anz[i]++;
+  }
+  for (let i = 0; i <= n; i++) if (anz[i]) { heck[i] /= anz[i]; schieben[i] /= anz[i]; }
+  // glätten (±3 Stellen): kein Zappeln von Punkt zu Punkt
+  const glatt = (w: Float32Array) => {
+    const aus = new Float32Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      let s = 0, k = 0;
+      for (let j = -3; j <= 3; j++) { const m2 = i + j; if (m2 >= 0 && m2 <= n) { s += w[m2]; k++; } }
+      aus[i] = s / k;
+    }
+    return aus;
+  };
+  return { heck: glatt(heck), schieben: glatt(schieben) };
+}
+
 /** kurze Form für den Renningenieur: „Kurve 3: Untersteuern beim Einlenken (Bremse, deutlich)“ */
 export function verhaltenKurz(v: Verhalten): string {
   const art = v.art === "untersteuern" ? "Untersteuern" : v.gegenlenken ? "Übersteuern mit Gegenlenken" : "Übersteuern";

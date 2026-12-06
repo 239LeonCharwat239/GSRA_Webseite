@@ -4,7 +4,9 @@
 import { Rundenzaehler, type Flaeche, type Runde } from "./runden.ts";
 import { abtasten, delta, feinVon, kurveKurz, kurvenBenennen, kurvenFinden, kurvenName, kurveText, meterText, sekunden, vergleichen, zahl, zeitBei, FEIN, RASTER, type Befund, type Kurve, type Spur, type Vergleich } from "./analyse.ts";
 import { abzeichenLesen, konstanzJeKurve, konstanzSatz, neueAbzeichen, optimaleRunde, planErstellen, planLesen, planPruefen, type KurvenKonstanz, type OptimaleRunde, type Plan as UebungsPlan, type TrainingsRunde } from "./training.ts";
-import { fahrverhalten as lenkverhaltenErkennen, type Fahrverhalten as Lenkverhalten, type Verhalten } from "./fahrverhalten.ts";
+import { fahrverhalten as lenkverhaltenErkennen, rutschen, type Fahrverhalten as Lenkverhalten, type Verhalten } from "./fahrverhalten.ts";
+import { gefahreneLinie, type GefahreneLinie } from "./gefahrene-linie.ts";
+import { autoLack, beiLack, type AutoLack } from "./lackierung.ts";
 import { BEGRIFFE, begriffFuer, VERHALTEN_FRAGE, verhaltenAntwort, verhaltenFuerKi, verhaltenMerkmale, verhaltenTitel, verhaltenWas, verhindern } from "./fahrverhalten-erklaert.ts";
 import { alsKurven, kurvenBezeichnung, offizielleKurvenFinden, type OffizielleKurve } from "./kurven-offiziell.ts";
 import { Abspieler, abstandBei, stelleBeiZeit, zeitBeiStelle } from "./abspielen.ts";
@@ -17,7 +19,9 @@ import type { Feld, Probe, Sitzung, Status } from "./typen.ts";
 import { angemeldet, anmeldeText, beiKontoWechsel, hinweis, kontoOffline, kontoStarten } from "./konto-ansicht.ts";
 import { istDemoRunde } from "./konto-runden.ts";
 import { aboLaden, beiAboAenderung, hatPole, poleKasten } from "./abo.ts";
-import { fairness, setupVergleich, type Merkmal } from "./setup-vergleich.ts";
+import { fairness, inAnzeige, setupVergleich, type Merkmal } from "./setup-vergleich.ts";
+import { beiEinheiten, mengeName, mengeWert, streckeText, tempoFaktor, tempoName, tempoText, wegText } from "./einheiten.ts";
+import { anzeigeEinrichten } from "./anzeige-einstellungen.ts";
 import { BLICK_NULL, blickVeraendert, gestenEinrichten, type Blick } from "./blick-steuerung.ts";
 import { checkZeilen, kurveImBereich, kurvenWerte } from "./kurven-check.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
@@ -103,7 +107,8 @@ export const zeitText = (s: number | null | undefined) => {
   const rest = s - m * 60;
   return `${m}:${rest.toFixed(3).padStart(6, "0").replace(".", ",")}`;
 };
-const liter = (l: number | null | undefined, stellen = 1) => (l == null || !Number.isFinite(l) ? "–" : `${zahl(l, stellen)} l`);
+/** Sprit in der gewählten Einheit (Liter oder Gallonen) */
+const liter = (l: number | null | undefined, stellen = 1) => (l == null || !Number.isFinite(l) ? "–" : `${zahl(mengeWert(l), stellen)} ${mengeName()}`);
 
 // ---------------------------------------------------------------- Zustand
 const zaehler = new Rundenzaehler();
@@ -908,7 +913,7 @@ function statusZeigen() {
   $("lWarten").hidden = !leer;
   document.querySelector<HTMLElement>('[data-seite="live"]')?.classList.toggle("wartet", leer);
   const s = sitzung;
-  $("sitzungText").textContent = s ? [s.strecke, s.streckenlaengeM ? meterText(s.streckenlaengeM) : null, s.fahrzeug, s.sitzungsart].filter(Boolean).join(" · ") : "";
+  $("sitzungText").textContent = s ? [s.strecke, s.streckenlaengeM ? streckeText(s.streckenlaengeM) : null, s.fahrzeug, s.sitzungsart].filter(Boolean).join(" · ") : "";
 }
 
 function allesZuruecksetzen() {
@@ -1371,6 +1376,7 @@ function rundeFertig(r: Runde) {
     void ablegen(r, {
       strecke: sitzung?.strecke ?? (demo.laeuft ? "Demo-Strecke" : null), fahrzeug: sitzung?.fahrzeug ?? (demo.laeuft ? "Demo-Auto" : null),
       laengeM: laenge(), sitzung: demo.laeuft ? "Demo" : sitzung?.sitzungsart ?? null, // Demo erkennbar (nie ins Konto)
+      lack: sitzung?.lack ?? null, nummer: sitzung?.nummer ?? null,
     }).then((a) => {
       if (a && aktiverReiter === "vergleich") void streckenZeigen();
       // Runden im Konto (SQL 068, Wunsch 05.12.): echte Runden von selbst hochladen (Schalter im Dialog „Runden im Konto“)
@@ -1746,7 +1752,7 @@ function sparStarten(): string | null {
   const ziel = `${Math.round(spar.ziel * 100)} %`;
   const erste = spar.punkte.length ? spar.punkte.reduce((m, x) => (x.tempoKmh > m.tempoKmh ? x : m)) : null;
   return `Spar-Modus an: Ziel ${ziel} weniger als deine ${zahl(basis.verbrauch, 2)} l pro Runde.` +
-    (erste ? ` Fang ${sparStelle(erste)} an – etwa ${erste.liftM} m vor dem Bremspunkt vom Gas und rollen lassen.` : "");
+    (erste ? ` Fang ${sparStelle(erste)} an – etwa ${wegText(erste.liftM)} vor dem Bremspunkt vom Gas und rollen lassen.` : "");
 }
 
 function sparBeenden() {
@@ -1788,7 +1794,7 @@ function sparZeigen() {
   if (spar.aktiv && spar.basis) {
     $("spStatus").textContent = `Ziel: ${Math.round(spar.ziel * 100)} % weniger als ${zahl(spar.basis.verbrauch, 2)} l pro Runde (Basis aus ${spar.basis.runden} ${spar.basis.runden === 1 ? "Runde" : "Runden"}).`;
     const ul = neu("ul");
-    for (const b of spar.punkte) ul.append(neu("li", "", `${sparStelle(b)} (${b.tempoKmh} km/h): etwa ${b.liftM} m vor dem Bremspunkt vom Gas, rollen lassen`));
+    for (const b of spar.punkte) ul.append(neu("li", "", `${sparStelle(b)} (${tempoText(b.tempoKmh)}): etwa ${wegText(b.liftM)} vor dem Bremspunkt vom Gas, rollen lassen`));
     tipps.replaceChildren(neu("strong", "", "Hier lohnt sich Lift & Coast am meisten:"), ul);
   }
   const tabelle = $("spTabelle");
@@ -1800,7 +1806,7 @@ function sparZeigen() {
       neu("td", "", liter(a.verbrauch, 2)),
       neu("td", a.erreicht ? "gut" : "warn", `${a.ersparnis >= 0 ? "−" : "+"}${zahl(Math.abs(a.ersparnis) * 100, 1)} %`),
       neu("td", "", a.zeitVerlust == null ? "–" : `${a.zeitVerlust >= 0 ? "+" : "−"}${zahl(Math.abs(a.zeitVerlust), 2)} s`),
-      neu("td", "", `${Math.round(a.rollM)} m`),
+      neu("td", "", wegText(a.rollM)),
     );
     return tr;
   }));
@@ -2168,7 +2174,7 @@ function live() {
   $("spotterRechts").classList.toggle("an", s === 3 || s === 4 || s === 6);
   $("spotterLinks").textContent = s === 5 ? "◀◀ Zwei links" : "◀ Auto links";
   $("spotterRechts").textContent = s === 6 ? "Zwei rechts ▶▶" : "Auto rechts ▶";
-  $("lTempo").textContent = p?.tempo != null ? String(Math.round(p.tempo * 3.6)) : "–";
+  $("lTempo").textContent = p?.tempo != null ? String(Math.round(p.tempo * tempoFaktor())) : "–";
   $("lGang").textContent = p?.gang == null ? "–" : p.gang === 0 ? "N" : p.gang < 0 ? "R" : String(p.gang);
   const rpm = p?.drehzahl ?? 0;
   $("lDrehzahl").style.width = `${Math.min(100, Math.max(0, (rpm / 8500) * 100))}%`;
@@ -2385,6 +2391,21 @@ beiAboAenderung(() => {
   if (aktiverReiter === "vergleich") vergleichZeigen();
   tipps.neuZeigen();
 });
+// Einheiten geändert (Menü „Anzeige“): alles Sichtbare neu schreiben
+function einheitenZeigen() {
+  $("lTempoEinheit").textContent = tempoName();
+  $("sTankEinheit").textContent = mengeName() === "gal" ? "Gallonen" : "Liter";
+}
+einheitenZeigen();
+beiEinheiten(() => {
+  einheitenZeigen();
+  tipps.neuZeigen();
+  statusZeigen();
+  if (aktiverReiter !== "web") reiterZeigen(aktiverReiter);
+});
+// Lackierung geändert (Menü „Anzeige“): 3D neu zeichnen
+beiLack(() => { if (aktiverReiter === "vergleich") vKarteZeichnen(); });
+anzeigeEinrichten();
 beiKontoWechsel(() => {
   gemeinsam.schluessel = null;
   gemeinsam.laenge = 0;
@@ -3304,8 +3325,10 @@ function setupZeigen(sr: Spur, sx: Spur, v: Vergleich, ref: Runde, x: Runde, lae
     a.append(neu("p", "t-text", "Für diesen Vergleich fehlen Messwerte – dafür braucht es zwei vollständige Runden."));
   } else {
     const tabelle = neu("div", "s-tabelle");
-    tabelle.append(setupKopf(), ...s.merkmale.map((m) => setupZeile(m.titel, m.einheit, m.hilfe, zahl(m.ref, m.stellen), zahl(m.du, m.stellen),
-      unterschiedText(m.ref, m.du, m.stellen), merkmalArt(m))));
+    tabelle.append(setupKopf(), ...s.merkmale.map((m) => {
+      const a = inAnzeige(m); // km/h oder mph, Meter oder Fuß
+      return setupZeile(m.titel, a.einheit, m.hilfe, zahl(a.ref, m.stellen), zahl(a.du, m.stellen), unterschiedText(a.ref, a.du, m.stellen), merkmalArt(m));
+    }));
     a.append(tabelle);
     if (pole()) {
       a.append(neu("h4", "s-unter", "Was das fürs Setup heißen kann"));
@@ -3385,7 +3408,7 @@ function trainingZeigen(v: Vergleich, x: Runde) {  const box = $("vTraining");
       i.style.width = `${Math.max(4, Math.round((kk.streuung / max) * 100))}%`;
       balken.append(i);
       z.append(neu("span", "t-name", kurveText(kk.kurve)), balken, neu("strong", "", `±${zahl(kk.streuung, 2)} s`),
-        neu("small", "", kk.bremsStreuungM != null && kk.bremsStreuungM >= 3 ? `Bremspunkt ±${Math.round(kk.bremsStreuungM)} m` : ""));
+        neu("small", "", kk.bremsStreuungM != null && kk.bremsStreuungM >= 3 ? `Bremspunkt ±${wegText(kk.bremsStreuungM)}` : ""));
       z.addEventListener("click", () => genauHinsehen(kk.kurve));
       liste.append(z);
     }
@@ -3535,6 +3558,28 @@ function pfadFuer(linie: Float32Array | undefined, s: Strecke3d): Pfad | null {
   let e = pfade.get(linie);
   if (!e || e.s !== s) pfade.set(linie, (e = { s, p: pfadAusLinie(linie, s) }));
   return e.p;
+}
+/** Runde ohne GPS-Linie: ihre gefahrene Linie, aus Lenkrichtung, Randsteinen und Rändern nachgerechnet (Fund 07.12.:
+ *  keine geschätzte Ideallinie mehr – nur, was wirklich gefahren wurde); einmal je Strecke und Runde */
+const gefahren = new WeakMap<Strecke3d, WeakMap<Runde, GefahreneLinie | null>>();
+function gefahrenFuer(r: Runde | null, s: Strecke3d): GefahreneLinie | null {
+  if (!r) return null;
+  let m = gefahren.get(s);
+  if (!m) gefahren.set(s, (m = new WeakMap()));
+  if (!m.has(r)) m.set(r, gefahreneLinie(r.punkte, r.flaechen, s));
+  return m.get(r) ?? null;
+}
+/** Lackierung einer Runde in 3D (Wunsch 07.12.): mit der Runde gespeichert, sonst die der laufenden Sitzung; was gezeigt
+ *  wird (iRacing, eigene Farbe, Referenz blau), steht unter „Anzeige“ */
+function lackFuer3d(rolle: "du" | "referenz", r: Runde | null): AutoLack {
+  const a = r ? archiv.info.get(r) : undefined;
+  return autoLack(rolle, a ? a.lack : sitzung?.lack, a ? a.nummer : sitzung?.nummer);
+}
+/** Heck und Schieben aus Lenkung gegen Drehung (fahrverhalten.ts) – für Runden ohne GPS-Linie */
+const rutschSpeicher = new WeakMap<Runde, ReturnType<typeof rutschen>>();
+function rutschenFuer(r: Runde): ReturnType<typeof rutschen> {
+  if (!rutschSpeicher.has(r)) rutschSpeicher.set(r, rutschen(r.punkte, RASTER));
+  return rutschSpeicher.get(r) ?? null;
 }
 const tipps = new TippSpalte($("vTipps"), (k) => kurveAbspielen(k));
 tipps.onZoom = () => vKarteZeichnen();
@@ -3732,32 +3777,38 @@ function vKarteZeichnen() {
     const s3 = sz ? strecke3dFuer(d) : null;
     if (sz && s3) {
       sz.streckeSetzen(s3);
-      // jedes Auto fährt auf seiner eigenen Linie (Wunsch 04.12.): echt aus der Telemetrie-Datei, sonst die geschätzte
-      // Ideallinie – Referenz leicht links, du leicht rechts davon
+      // jedes Auto fährt auf seiner eigenen, wirklich gefahrenen Linie (Wunsch 04.12., Fund 07.12.): echt aus der
+      // Telemetrie-Datei, sonst aus der Runde nachgerechnet; nur wenn das nicht geht, die Mitte (Referenz links, du rechts)
       const echtR = pfadFuer(d.linien?.[0], s3), echtX = pfadFuer(d.linien?.[1], s3);
-      const pr = echtR ?? ersatzlinie(s3, -0.75), px = echtX ?? ersatzlinie(s3, 0.75);
+      const nachR = echtR ? null : gefahrenFuer(auswahl.ref, s3), nachX = echtX ? null : gefahrenFuer(auswahl.x, s3);
+      const pr = echtR ?? nachR?.pfad ?? ersatzlinie(s3, -0.75), px = echtX ?? nachX?.pfad ?? ersatzlinie(s3, 0.75);
       const cockpit = (sp: Spur, i: number) => ({ lenkung: wertBei(sp.l, i), tempo: wertBei(sp.v, i) * 3.6, gang: gangBei(sp.gang, i) });
-      // Schwimmwinkel nur mit echter Fahrlinie (Wunsch 07.12.: „dass man sieht, dass man das Heck verliert“)
-      const schwimm = (r: Runde | null, p: Pfad | null, i: number) => {
-        const w = r && p ? schwimmFuer(r, p) : null;
-        return w ? wertBei(w, i) : 0;
+      // Schwimmwinkel (Wunsch 07.12.: „dass man sieht, dass man das Heck verliert“): mit echter Fahrlinie gemessen, sonst
+      // aus Lenkung gegen Drehung – dreht das Auto mehr, als gelenkt wird, kommt das Heck
+      const schwimm = (r: Runde | null, p: Pfad | null, nach: GefahreneLinie | null, i: number) => {
+        if (!r) return 0;
+        const w = p ? schwimmFuer(r, p) : null;
+        if (w) return wertBei(w, i);
+        const ru = nach ? rutschenFuer(r) : null;
+        return ru && nach ? wertBei(ru.heck, i) * nach.vorzeichen : 0;
       };
       const autos: Auto3d[] = [
-        { stelle: ir, farbe: "#4d8dff", name: refName(), typ: d.typen?.[0] ?? "gt", pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir), schwimm: schwimm(auswahl.ref, echtR, ir) },
-        { stelle: ix, farbe: "#ffcc00", name: "Du", typ: d.typen?.[1] ?? "gt", pfad: px, pedale: d.sx, ...cockpit(d.sx, ix), schwimm: schwimm(auswahl.x, echtX, ix) },
+        { stelle: ir, farbe: "#4d8dff", name: refName(), typ: d.typen?.[0] ?? "gt", pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir), schwimm: schwimm(auswahl.ref, echtR, nachR, ir), lack: lackFuer3d("referenz", auswahl.ref) },
+        { stelle: ix, farbe: "#ffcc00", name: "Du", typ: d.typen?.[1] ?? "gt", pfad: px, pedale: d.sx, ...cockpit(d.sx, ix), schwimm: schwimm(auswahl.x, echtX, nachX, ix), lack: lackFuer3d("du", auswahl.x) },
       ];
       const zoom = v3d.kamera === "cockpit" ? 1 : zoom3d[v3d.kamera];
       const blick = v3d.kamera === "cockpit" ? undefined : blick3d[v3d.kamera];
       blickKnopfZeigen();
       if (sz.zeichnen(c3, autos, { kamera: v3d.kamera, geteilt, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie, marken: d.marken, text, zoom, blick })) {
-        const linien = [echtR, echtX].filter(Boolean).length;
+        const linien = [echtR, echtX].filter(Boolean).length, nachgerechnet = [nachR, nachX].filter(Boolean).length;
+        const ohneGps = nachgerechnet ? " Linien ohne Telemetrie-Datei aus der Runde nachgerechnet (Lenkrichtung, Randsteine – auf etwa 2 m genau)." : " Fahrlinie ohne Telemetrie-Datei: Mitte der Strecke.";
         const g = d.gemeinsam;
         const quelle = g
           ? `Höhenmeter, Randsteine und Breite aus den gemeinsamen Streckendaten (${g.beitraege} Fahrer, ${g.runden} Runden${g.eigenesProfil ? ", plus deine eigenen Randsteine" : ""}).`
           : `Höhenmeter, Randsteine und Breite aus deiner Telemetrie-Datei (${d.profil?.runden ?? 0} Runden).`;
         h.textContent = s3.mitHoehe
-          ? `${quelle}${linien === 2 ? " Beide Fahrlinien echt." : linien === 1 ? " Echte Fahrlinie nur für eine der beiden Runden, die andere geschätzt." : " Fahrlinien geschätzt (echt nur für Runden aus der Datei)."}`
-          : "Ohne Telemetrie-Datei: Strecke flach, Randstein-Seite und Fahrlinien geschätzt. „Telemetrie-Datei übernehmen …“ (oben) holt Höhenmeter, Randsteine und die echte Fahrlinie.";
+          ? `${quelle}${linien === 2 ? " Beide Fahrlinien echt (GPS)." : linien === 1 ? ` Echte Fahrlinie (GPS) nur für eine der beiden Runden.${ohneGps}` : ohneGps}`
+          : `Ohne Telemetrie-Datei: Strecke flach und aus einer Runde nachgezeichnet, Randstein-Seite geschätzt.${nachgerechnet ? " Fahrlinien aus der Lenkrichtung nachgerechnet." : ""} „Telemetrie-Datei übernehmen …“ (oben) holt Höhenmeter, Randsteine und die echte Fahrlinie.`;
         if (kasten.classList.contains("mit-tipps") && d.alle) {
           tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "", vKurveAktiv, tippZeiten(), d.verhalten ?? []);
           // kleine 3D-Ansicht der Kurve in der Tipp-Karte (nur wenn sichtbar – auf dem Handy ausgeblendet)
@@ -4578,7 +4629,7 @@ function vergleichZeigen() {
   const GELB = "#ffcc00";
   const plots: Plot[] = [
     { titel: "Zeitunterschied (Delta)", hoehe: 120, nulllinie: true, deltaFlaeche: true, reihen: [{ name: "Delta", werte: ff > 1 ? delta(dr, dx) : v.delta, farbe: "#ffffff", einheit: "s", stellen: 3 }] },
-    { titel: "Tempo", hoehe: 190, reihen: [{ name: "Referenz", werte: dr.v, farbe: BLAU, einheit: "km/h", stellen: 0, faktor: 3.6 }, { name: "Du", werte: dx.v, farbe: GELB, einheit: "km/h", stellen: 0, faktor: 3.6 }] },
+    { titel: "Tempo", hoehe: 190, reihen: [{ name: "Referenz", werte: dr.v, farbe: BLAU, einheit: tempoName(), stellen: 0, faktor: tempoFaktor() }, { name: "Du", werte: dx.v, farbe: GELB, einheit: tempoName(), stellen: 0, faktor: tempoFaktor() }] },
     { titel: "Gas", hoehe: 90, min: 0, max: 100, reihen: [{ name: "Referenz", werte: dr.g, farbe: BLAU, einheit: "%", stellen: 0, faktor: 100 }, { name: "Du", werte: dx.g, farbe: GELB, einheit: "%", stellen: 0, faktor: 100 }] },
     { titel: "Bremse", hoehe: 90, min: 0, max: 100, reihen: [{ name: "Referenz", werte: dr.b, farbe: BLAU, einheit: "%", stellen: 0, faktor: 100 }, { name: "Du", werte: dx.b, farbe: GELB, einheit: "%", stellen: 0, faktor: 100 }] },
     { titel: "Gang", hoehe: 80, stufen: true, reihen: [{ name: "Referenz", werte: dr.gang, farbe: BLAU, einheit: "", stellen: 0 }, { name: "Du", werte: dx.gang, farbe: GELB, einheit: "", stellen: 0 }] },
@@ -4645,7 +4696,7 @@ function spritKacheln() {
   const p = zaehler.jetzt;
   const v = verbrauchProRunde(zaehler.runden);
   const schnitt = rundenzeitSchnitt(zaehler.runden);
-  $("sTank").textContent = p?.sprit != null ? zahl(p.sprit, 1) : "–";
+  $("sTank").textContent = p?.sprit != null ? zahl(mengeWert(p.sprit), 1) : "–";
   $("sVerbrauch").textContent = v ? liter(v, 2) : "–";
   $("sReicht").textContent = v && p?.sprit != null ? zahl(p.sprit / v, 1) : "–";
   $("sSchnitt").textContent = zeitText(schnitt);
@@ -4750,9 +4801,9 @@ window.setInterval(() => {
     ["Reparatur (Pflicht/optional)", p?.reparatur != null || p?.reparaturOptional != null ? `${Math.round(p?.reparatur ?? 0)} s / ${Math.round(p?.reparaturOptional ?? 0)} s` : "–"],
     ["Motor-Warnungen", p?.motorWarnung != null ? ([w & 1 ? "Wasser" : "", w & 2 ? "Benzindruck" : "", w & 4 ? "Öldruck" : "", w & 0x40 ? "Öltemperatur" : ""].filter(Boolean).join(", ") || "keine") : "–"],
     ["Beschleunigung", g != null ? `${zahl(g, 1)} g` : "–"],
-    ["Letzter Einschlag", e && p?.zeit != null ? `vor ${Math.round(p.zeit - e.zeit)} s, ${zahl(e.g, 1)} g, vorher ${e.tempoVorherKmh} km/h` : "keiner"],
+    ["Letzter Einschlag", e && p?.zeit != null ? `vor ${Math.round(p.zeit - e.zeit)} s, ${zahl(e.g, 1)} g, vorher ${tempoText(e.tempoVorherKmh)}` : "keiner"],
     ["Lenkrad auf Geraden", a.lenkungSchiefGrad != null ? `${zahl(a.lenkungSchiefGrad, 1)}° schief` : "gerade"],
-    ["Topspeed", a.topspeedJetztKmh != null ? `${a.topspeedJetztKmh} km/h (vorher ${a.topspeedVorherKmh})` : "unverändert"],
+    ["Topspeed", a.topspeedJetztKmh != null ? `${tempoText(a.topspeedJetztKmh)} (vorher ${tempoText(a.topspeedVorherKmh ?? a.topspeedJetztKmh)})` : "unverändert"],
     ["Letzte Runde", letzte ? (letzte.gueltig ? "gültig" : `ungültig – ${letzte.grund ?? ""}`) : "–"],
     ["Piepton", mitfahrer ? `an – ${mitfahrer.stellen.length} Bremspunkte` : "aus"],
     ["Live-Coaching", !coachAn ? "aus" : liveCoach.plan.length ? `an – ${liveCoach.plan.map((h) => kurveText(h.kurve)).join(", ")}` : "an – wartet auf eine saubere Runde mit Zeitverlust"],

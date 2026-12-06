@@ -3,6 +3,7 @@
 // Zeit) und der Vergleich Referenz ↔ Du als fertige Zeilen. Gleiche Schwellen wie vergleichen() in analyse.ts
 // (Bremse > 15 %, Gas > 90 %), damit die Zahlen zu den Sätzen der Tipps passen. Reine Rechnung, ohne Fenster prüfbar.
 import { feinVon, zahl, type Kurve, type Spur } from "./analyse.ts";
+import { tempoName, tempoWert, wegName, wegWert } from "./einheiten.ts";
 
 export type KurvenWerte = {
   /** Meter vor dem Scheitel, an denen die Bremse über 15 % geht (null = nicht gebremst) */
@@ -70,7 +71,14 @@ export type CheckZeile = {
   hilfe: string;
 };
 
-const m = (x: number) => `${Math.round(x)} m`;
+// Meter bzw. Fuß und km/h bzw. mph je nach Einstellung; Unterschiede aus den gerundeten angezeigten Zahlen
+const W = (x: number) => Math.round(wegWert(x));
+const m = (x: number) => `${W(x)} ${wegName()}`;
+const mz = (z: number) => `${z} ${wegName()}`;
+const T = (kmh: number) => Math.round(tempoWert(kmh));
+const kmhT = (kmh: number) => `${zahl(tempoWert(kmh), 0)} ${tempoName()}`;
+/** 3 m Toleranz in der gewählten Einheit */
+const TOL = () => wegWert(3);
 /** innerhalb der Toleranz: genau gleich oder „fast gleich“ (die gerundeten Zahlen unterscheiden sich) */
 const gleich = (d: number) => (d === 0 ? "gleich" : "fast gleich");
 const gangText = (g: number | null) => (g == null ? "–" : g === 0 ? "N" : g < 0 ? "R" : String(g));
@@ -80,13 +88,13 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
   const zeilen: CheckZeile[] = [];
   // Bremsbeginn: mehr Meter vor dem Scheitel = früher
   {
-    const d = r.bremsVorM != null && x.bremsVorM != null ? Math.round(x.bremsVorM) - Math.round(r.bremsVorM) : null;
+    const d = r.bremsVorM != null && x.bremsVorM != null ? W(x.bremsVorM) - W(r.bremsVorM) : null;
     zeilen.push({
       name: "Bremsbeginn vor dem Scheitel",
       ref: r.bremsVorM == null ? "ohne Bremse" : m(r.bremsVorM),
       du: x.bremsVorM == null ? "ohne Bremse" : m(x.bremsVorM),
-      unterschied: d == null || Math.abs(d) < 3 ? (d == null ? "" : gleich(d)) : `${m(Math.abs(d))} ${d > 0 ? "früher" : "später"}`,
-      art: d == null || Math.abs(d) < 3 ? "" : d > 0 ? "verlust" : "",
+      unterschied: d == null || Math.abs(d) < TOL() ? (d == null ? "" : gleich(d)) : `${mz(Math.abs(d))} ${d > 0 ? "früher" : "später"}`,
+      art: d == null || Math.abs(d) < TOL() ? "" : d > 0 ? "verlust" : "",
       hilfe: "Wo die Bremse über 15 % geht – gemessen bis zum Scheitel der Kurve",
     });
   }
@@ -102,12 +110,12 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
     });
   }
   {
-    const d = Math.round(x.minKmh) - Math.round(r.minKmh);
+    const d = T(x.minKmh) - T(r.minKmh);
     zeilen.push({
       name: "Langsamster Punkt",
-      ref: `${zahl(r.minKmh, 0)} km/h`,
-      du: `${zahl(x.minKmh, 0)} km/h`,
-      unterschied: Math.abs(d) < 1 ? "gleich" : `${zahl(Math.abs(d), 0)} km/h ${d > 0 ? "schneller" : "langsamer"}`,
+      ref: kmhT(r.minKmh),
+      du: kmhT(x.minKmh),
+      unterschied: Math.abs(d) < 1 ? "gleich" : `${Math.abs(d)} ${tempoName()} ${d > 0 ? "schneller" : "langsamer"}`,
       art: Math.abs(d) < 1 ? "" : d < 0 ? "verlust" : "gewinn",
       hilfe: "Mindesttempo in der Kurve – meist kurz vor oder am Scheitel",
     });
@@ -121,14 +129,14 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
     hilfe: "Eingelegter Gang im langsamsten Punkt",
   });
   {
-    const d = r.vollgasNachM != null && x.vollgasNachM != null ? Math.round(x.vollgasNachM) - Math.round(r.vollgasNachM) : null;
+    const d = r.vollgasNachM != null && x.vollgasNachM != null ? W(x.vollgasNachM) - W(r.vollgasNachM) : null;
     const text = (v: number | null) => (v == null ? "nicht in der Kurve" : v >= 0 ? `${m(v)} danach` : `${m(-v)} davor`);
     zeilen.push({
       name: "Vollgas ab Scheitel",
       ref: text(r.vollgasNachM),
       du: text(x.vollgasNachM),
-      unterschied: d == null || Math.abs(d) < 3 ? (d == null ? "" : gleich(d)) : `${m(Math.abs(d))} ${d > 0 ? "später" : "früher"}`,
-      art: d == null || Math.abs(d) < 3 ? "" : d > 0 ? "verlust" : "gewinn",
+      unterschied: d == null || Math.abs(d) < TOL() ? (d == null ? "" : gleich(d)) : `${mz(Math.abs(d))} ${d > 0 ? "später" : "früher"}`,
+      art: d == null || Math.abs(d) < TOL() ? "" : d > 0 ? "verlust" : "gewinn",
       hilfe: "Ab wo das Gas über 90 % steht – gemessen ab dem Scheitel",
     });
   }
@@ -144,12 +152,12 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
     });
   }
   {
-    const d = Math.round(x.ausgangKmh) - Math.round(r.ausgangKmh);
+    const d = T(x.ausgangKmh) - T(r.ausgangKmh);
     zeilen.push({
       name: "Tempo am Kurvenende",
-      ref: `${zahl(r.ausgangKmh, 0)} km/h`,
-      du: `${zahl(x.ausgangKmh, 0)} km/h`,
-      unterschied: Math.abs(d) < 1 ? "gleich" : `${zahl(Math.abs(d), 0)} km/h ${d > 0 ? "schneller" : "langsamer"}`,
+      ref: kmhT(r.ausgangKmh),
+      du: kmhT(x.ausgangKmh),
+      unterschied: Math.abs(d) < 1 ? "gleich" : `${Math.abs(d)} ${tempoName()} ${d > 0 ? "schneller" : "langsamer"}`,
       art: Math.abs(d) < 1 ? "" : d < 0 ? "verlust" : "gewinn",
       hilfe: "Wer hier schneller ist, gewinnt auf der ganzen folgenden Geraden",
     });

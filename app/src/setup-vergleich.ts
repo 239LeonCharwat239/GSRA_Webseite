@@ -7,6 +7,7 @@
 // schreibt die App seit 07.12. je Runde mit; ältere Runden haben sie nicht.
 import type { Kurve, Spur } from "./analyse.ts";
 import type { Bedingungen } from "./runden.ts";
+import { gewichtText, mengeName, mengeText, mengeWert, tempDiffText, tempName, tempoName, tempoText, tempoWert, tempWert, wegName, wegWert } from "./einheiten.ts";
 
 export type MerkmalId = "endtempo" | "langsam" | "schnell" | "traktion" | "bremsen" | "lenkung";
 export type Merkmal = {
@@ -102,11 +103,11 @@ export function setupVergleich(ref: Spur, du: Spur, kurven: Kurve[], laengeM: nu
   const schnell = paare.filter((p) => p.r.scheitelKmh >= SCHNELL_KMH);
   const anzahl = (k: number) => `${k} ${k === 1 ? "Kurve" : "Kurven"}`;
   if (langsam.length) {
-    merkmale.push(merkmal("langsam", "Langsame Kurven", `Tempo im Scheitel, unter ${LANGSAM_KMH} km/h (${anzahl(langsam.length)}) – mechanischer Grip`, "km/h", 0,
+    merkmale.push(merkmal("langsam", "Langsame Kurven", `Tempo im Scheitel, unter ${tempoText(LANGSAM_KMH)} (${anzahl(langsam.length)}) – mechanischer Grip`, "km/h", 0,
       mittel(langsam.map((p) => p.r.scheitelKmh)), mittel(langsam.map((p) => p.d.scheitelKmh)), true, SCHWELLE.tempo));
   }
   if (schnell.length) {
-    merkmale.push(merkmal("schnell", "Schnelle Kurven", `Tempo im Scheitel, ab ${SCHNELL_KMH} km/h (${anzahl(schnell.length)}) – Abtrieb`, "km/h", 0,
+    merkmale.push(merkmal("schnell", "Schnelle Kurven", `Tempo im Scheitel, ab ${tempoText(SCHNELL_KMH)} (${anzahl(schnell.length)}) – Abtrieb`, "km/h", 0,
       mittel(schnell.map((p) => p.r.scheitelKmh)), mittel(schnell.map((p) => p.d.scheitelKmh)), true, SCHWELLE.tempo));
   }
   const traktion = paare.filter((p) => p.r.traktionM != null && p.d.traktionM != null);
@@ -126,6 +127,13 @@ export function setupVergleich(ref: Spur, du: Spur, kurven: Kurve[], laengeM: nu
       mittel(lenk.map((p) => p.r.lenkGrad)), mittel(lenk.map((p) => p.d.lenkGrad)), null, SCHWELLE.lenkGrad, 0.1));
   }
   return { merkmale, deutung: deuten(merkmale) };
+}
+
+/** Merkmal in der gewählten Einheit (km/h → mph, m → ft); gerechnet und bewertet wird weiter in km/h und Metern */
+export function inAnzeige(m: Merkmal): { einheit: string; ref: number; du: number } {
+  if (m.einheit === "km/h") return { einheit: tempoName(), ref: tempoWert(m.ref), du: tempoWert(m.du) };
+  if (m.einheit === "m") return { einheit: wegName(), ref: wegWert(m.ref), du: wegWert(m.du) };
+  return { einheit: m.einheit, ref: m.ref, du: m.du };
 }
 
 /** Welche Setup-Richtung passt zu den Unterschieden? Nur deutliche Unterschiede, in Sätzen für Einsteiger */
@@ -187,34 +195,35 @@ export function fairness(ref: Bedingungen | undefined, du: Bedingungen | undefin
   const zeilen: BedingungZeile[] = [];
   const hinweise: string[] = [];
   if (!ref && !du) return { zeilen, hinweise, fair: null };
-  const zeile = (id: BedingungId, titel: string, hilfe: string, a: number | null | undefined, b: number | null | undefined, text: (x: number) => string, grenze: number) => {
+  // wert = angezeigte Zahl (Liter/Gallonen, °C/°F …); text bekommt den gerechneten Wert
+  const zeile = (id: BedingungId, titel: string, hilfe: string, a: number | null | undefined, b: number | null | undefined, text: (x: number) => string, grenze: number, wert: (x: number) => number = (x) => x) => {
     if (a == null && b == null) return null;
     const diff = a != null && b != null ? b - a : null;
     const z: BedingungZeile = { id, titel, hilfe, ref: a != null ? text(a) : "–", du: b != null ? text(b) : "–", diff: null, auffaellig: diff != null && Math.abs(diff) >= grenze };
     // Unterschied der angezeigten (ganzen) Zahlen – sonst stünde bei „42 L“ und „43 L“ ein „±0“
-    const gezeigt = a != null && b != null ? Math.round(b) - Math.round(a) : 0;
+    const gezeigt = a != null && b != null ? Math.round(wert(b)) - Math.round(wert(a)) : 0;
     if (gezeigt !== 0) z.diff = mitZeichen(gezeigt);
     zeilen.push(z);
     return diff;
   };
-  const sprit = zeile("sprit", "Sprit an Bord", "Zu Rundenbeginn – mehr Sprit heißt ein schwereres Auto", ref?.sprit, du?.sprit, (x) => `${ganz(x)} L`, GRENZE.spritL);
+  const sprit = zeile("sprit", "Sprit an Bord", "Zu Rundenbeginn – mehr Sprit heißt ein schwereres Auto", ref?.sprit, du?.sprit, (x) => `${ganz(mengeWert(x))} ${mengeName()}`, GRENZE.spritL, mengeWert);
   if (sprit != null && Math.abs(sprit) >= GRENZE.spritL) {
-    const l = ganz(Math.abs(sprit)), kg = ganz(Math.abs(sprit) * KG_JE_LITER);
+    const l = mengeText(Math.abs(sprit)), kg = gewichtText(Math.abs(sprit) * KG_JE_LITER);
     hinweise.push(sprit > 0
-      ? `Du hattest ${l} L mehr Sprit an Bord (etwa ${kg} kg schwerer) – ein Teil des Unterschieds kommt vom Gewicht.`
-      : `Du hattest ${l} L weniger Sprit an Bord (etwa ${kg} kg leichter) – das macht deine Runde etwas leichter.`);
+      ? `Du hattest ${l} mehr Sprit an Bord (etwa ${kg} schwerer) – ein Teil des Unterschieds kommt vom Gewicht.`
+      : `Du hattest ${l} weniger Sprit an Bord (etwa ${kg} leichter) – das macht deine Runde etwas leichter.`);
   }
-  const strecke = zeile("strecke", "Strecke", "Temperatur des Asphalts", ref?.streckeTemp, du?.streckeTemp, (x) => `${ganz(x)} °C`, GRENZE.tempC);
+  const strecke = zeile("strecke", "Strecke", "Temperatur des Asphalts", ref?.streckeTemp, du?.streckeTemp, (x) => `${ganz(tempWert(x))} ${tempName()}`, GRENZE.tempC, tempWert);
   if (strecke != null && Math.abs(strecke) >= GRENZE.tempC) {
     hinweise.push(strecke > 0
-      ? `Die Strecke war bei deiner Runde ${ganz(strecke)} °C wärmer – meist etwas weniger Grip.`
-      : `Die Strecke war bei deiner Runde ${ganz(-strecke)} °C kühler – meist etwas mehr Grip.`);
+      ? `Die Strecke war bei deiner Runde ${tempDiffText(strecke)} wärmer – meist etwas weniger Grip.`
+      : `Die Strecke war bei deiner Runde ${tempDiffText(-strecke)} kühler – meist etwas mehr Grip.`);
   }
-  const luft = zeile("luft", "Luft", "Wärmere Luft ist dünner: weniger Motorleistung und Abtrieb", ref?.luftTemp, du?.luftTemp, (x) => `${ganz(x)} °C`, GRENZE.tempC);
+  const luft = zeile("luft", "Luft", "Wärmere Luft ist dünner: weniger Motorleistung und Abtrieb", ref?.luftTemp, du?.luftTemp, (x) => `${ganz(tempWert(x))} ${tempName()}`, GRENZE.tempC, tempWert);
   if (luft != null && Math.abs(luft) >= GRENZE.tempC) {
     hinweise.push(luft > 0
-      ? `Die Luft war ${ganz(luft)} °C wärmer – etwas weniger Motorleistung und Abtrieb.`
-      : `Die Luft war ${ganz(-luft)} °C kühler – etwas mehr Motorleistung und Abtrieb.`);
+      ? `Die Luft war ${tempDiffText(luft)} wärmer – etwas weniger Motorleistung und Abtrieb.`
+      : `Die Luft war ${tempDiffText(-luft)} kühler – etwas mehr Motorleistung und Abtrieb.`);
   }
   const reifen = zeile("reifen", "Reifen", "Runden seit der Boxengasse zu Rundenbeginn (wurden beim Stopp keine Reifen gewechselt, sind sie älter)",
     ref?.reifenRunden, du?.reifenRunden, (x) => runden(x), GRENZE.reifenRunden);

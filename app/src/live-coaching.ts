@@ -5,6 +5,7 @@
 import { zahl, type Befund, type Kurve, type Spur } from "./analyse.ts";
 import type { Verhalten } from "./fahrverhalten.ts";
 import { AUS_WORT } from "./mitfahren.ts";
+import { tempoAnsage, wegAnsage } from "./einheiten.ts";
 
 export type CoachArt = "spaeter-bremsen" | "sauber-bremsen" | "tempo" | "gas" | "untersteuern" | "uebersteuern";
 export type CoachHinweis = {
@@ -45,11 +46,13 @@ function satzFuer(b: Befund, vh: Verhalten | undefined): { art: CoachArt; de: st
   if (bd != null && bd >= 4.5) {
     // in kleinen Schritten: die Hälfte des Unterschieds, auf 5 m gerundet, 5 bis 15 m
     const m = Math.min(15, Math.max(5, auf5(bd / 2)));
-    return { art: "spaeter-bremsen", de: `${K}: ${m} Meter später bremsen.`, en: `${T}: brake ${m} metres later.` };
+    const w = wegAnsage(m);
+    return { art: "spaeter-bremsen", de: `${K}: ${w.de} später bremsen.`, en: `${T}: brake ${w.en} later.` };
   }
   if (sd <= -2.5) {
     const kmh = Math.max(2, Math.round(-sd));
-    return { art: "tempo", de: `${K}: Bremse weich lösen, ${kmh} km/h mehr mitnehmen.`, en: `${T}: ease off the brake, carry ${kmh} km/h more.` };
+    const t = tempoAnsage(kmh);
+    return { art: "tempo", de: `${K}: Bremse weich lösen, ${t.de} mehr mitnehmen.`, en: `${T}: ease off the brake, carry ${t.en} more.` };
   }
   if (gd != null && gd >= 8.5) {
     return { art: "gas", de: `${K}: Lenkung öffnen, früher aufs Gas.`, en: `${T}: open the wheel, get on the throttle earlier.` };

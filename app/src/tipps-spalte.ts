@@ -7,6 +7,7 @@ import { kurveKurz, kurveText, zahl, type Befund, type Kurve } from "./analyse.t
 import { BLICK_NULL, gestenEinrichten, type Blick } from "./blick-steuerung.ts";
 import type { Verhalten } from "./fahrverhalten.ts";
 import { poleKasten } from "./abo.ts";
+import { tempoName, tempoText, tempoWert, wegName, wegText, wegWert } from "./einheiten.ts";
 import { begriffFuer, verhaltenMerkmale, verhaltenTitel, verhaltenWas, verhindern } from "./fahrverhalten-erklaert.ts";
 
 const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: string) => {
@@ -48,19 +49,20 @@ export function zeitText(verlust: number): { text: string; art: "verlust" | "gew
 export function kennzahlen(b: Befund): Array<{ text: string; schlecht: boolean }> {
   const out: Array<{ text: string; schlecht: boolean }> = [];
   if (b.bremsDiffM != null && Math.abs(b.bremsDiffM) >= 3) {
-    out.push({ text: `Bremsen ${Math.round(Math.abs(b.bremsDiffM))} m ${b.bremsDiffM > 0 ? "früher" : "später"}`, schlecht: b.bremsDiffM > 0 });
+    out.push({ text: `Bremsen ${wegText(Math.abs(b.bremsDiffM))} ${b.bremsDiffM > 0 ? "früher" : "später"}`, schlecht: b.bremsDiffM > 0 });
   }
   if (Math.abs(b.scheitelDiffKmh) >= 1) {
-    out.push({ text: `Scheitel ${Math.round(Math.abs(b.scheitelDiffKmh))} km/h ${b.scheitelDiffKmh < 0 ? "langsamer" : "schneller"}`, schlecht: b.scheitelDiffKmh < 0 });
+    out.push({ text: `Scheitel ${tempoText(Math.abs(b.scheitelDiffKmh))} ${b.scheitelDiffKmh < 0 ? "langsamer" : "schneller"}`, schlecht: b.scheitelDiffKmh < 0 });
   }
   if (b.gasDiffM != null && Math.abs(b.gasDiffM) >= 3) {
-    out.push({ text: `Vollgas ${Math.round(Math.abs(b.gasDiffM))} m ${b.gasDiffM > 0 ? "später" : "früher"}`, schlecht: b.gasDiffM > 0 });
+    out.push({ text: `Vollgas ${wegText(Math.abs(b.gasDiffM))} ${b.gasDiffM > 0 ? "später" : "früher"}`, schlecht: b.gasDiffM > 0 });
   }
   return out;
 }
 
-const meter = (x: number) => (x < 10 ? `${zahl(x, 1)} m` : `${Math.round(x)} m`);
-const kmh = (x: number) => (x < 10 ? `${zahl(x, 1)} km/h` : `${Math.round(x)} km/h`);
+// in der gewählten Einheit (Meter/Fuß, km/h/mph); kleine Werte mit einer Nachkommastelle
+const meter = (x: number) => { const w = wegWert(x); return w < 10 ? `${zahl(w, 1)} ${wegName()}` : wegText(x); };
+const kmh = (x: number) => { const w = tempoWert(x); return w < 10 ? `${zahl(w, 1)} ${tempoName()}` : tempoText(x); };
 
 /** Die drei festen Zeilen der Kurvenkarte (Wunsch 05.12.: „bessere Struktur“) – immer alle drei, damit nichts springt.
  *  art: schlecht = kostet Zeit, gut = bringt Zeit, "" = gleich/unbekannt */

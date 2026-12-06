@@ -7,6 +7,7 @@
 import { bedingungenPruefen, type Bedingungen, type Flaeche, type Punkt, type Runde } from "./runden.ts";
 import type { Streckenprofil } from "./profil.ts";
 import { RASTER } from "./analyse.ts";
+import { lackNormal, nummerLesen } from "./lackierung.ts";
 
 export type ArchivRunde = {
   id?: number;
@@ -27,6 +28,9 @@ export type ArchivRunde = {
   linie?: Float32Array;
   /** Sprit, Temperaturen, Reifenalter zu Rundenbeginn (seit 07.12.); fehlt bei älteren Runden */
   bedingungen?: Bedingungen;
+  /** Lackierung und Startnummer des eigenen Autos in dieser Runde (seit 07.12., geprüft) – fehlt = unbekannt */
+  lack?: string;
+  nummer?: string;
 };
 export type StreckenKarte = { strecke: string; runden: number; beste: number | null; besteAuto: string | null; zuletzt: string; autos: string[] };
 
@@ -52,6 +56,11 @@ export function entpacken(d: Float32Array): Punkt[] {
 export function alsRunde(a: ArchivRunde): Runde {
   return { nr: a.nr, zeit: a.zeit, gueltig: a.gueltig, grund: a.grund, sprit: null, spritEnde: null, inBox: false, punkte: entpacken(a.daten),
     flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined, bedingungen: bedingungenPruefen(a.bedingungen) };
+}
+/** Lackierung und Nummer nur geprüft übernehmen (aus Sitzung, Datei oder Konto) */
+export function lackFelder(o: { lack?: unknown; nummer?: unknown } | null | undefined): { lack?: string; nummer?: string } {
+  const lack = lackNormal(o?.lack), nummer = nummerLesen(o?.nummer);
+  return { ...(lack ? { lack } : {}), ...(nummer ? { nummer } : {}) };
 }
 /** Linie nur, wenn sie genau auf das Raster passt und nur endliche Zahlen enthält */
 export function linieOk(l: unknown): l is Float32Array {
@@ -116,7 +125,7 @@ export async function rundenDerStrecke(strecke: string): Promise<ArchivRunde[]> 
 
 /** Runde ablegen und die Strecke aufräumen. Nur echte Runden mit genug Messpunkten. Rückgabe: der gespeicherte Eintrag
  *  (z. B. fürs Hochladen ins Konto) oder null */
-export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug: string | null; laengeM: number | null; sitzung: string | null; datum?: string | null }): Promise<ArchivRunde | null> {
+export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug: string | null; laengeM: number | null; sitzung: string | null; datum?: string | null; lack?: string | null; nummer?: string | null }): Promise<ArchivRunde | null> {
   const strecke = info.strecke?.trim().slice(0, 120);
   if (!strecke || r.punkte.length < 50 || !(r.zeit > 0)) return null;
   const eintrag: ArchivRunde = {
@@ -125,6 +134,7 @@ export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug
     nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund?.slice(0, 80) ?? null, daten: packen(r.punkte),
     flaechen: (r.flaechen ?? []).slice(0, 200), ...(linieOk(r.linie) ? { linie: r.linie } : {}),
     ...(bedingungenPruefen(r.bedingungen) ? { bedingungen: bedingungenPruefen(r.bedingungen) } : {}),
+    ...lackFelder(info),
   };
   const db = await oeffnen();
   await anfrage(db.transaction(SPEICHER, "readwrite").objectStore(SPEICHER).add(eintrag));

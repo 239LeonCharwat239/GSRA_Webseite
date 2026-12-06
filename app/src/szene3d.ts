@@ -18,10 +18,12 @@ import { RASTER } from "./analyse.ts";
 import { bandBauen, seiteFuer } from "./ansicht3d.ts";
 import { blickAnwenden, blickVeraendert, massstabFuer, type Blick } from "./blick-steuerung.ts";
 import { aufbau } from "./fahrzeug-bewegung.ts";
+import { tempoText } from "./einheiten.ts";
 import { COCKPIT, HALBE_LAENGE, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, VORDERRAD, innenraumFuer, koerperFuer, lenkradFuer, vorderradFuer, type AutoTyp } from "./automodelle.ts";
 import type { Streckenprofil } from "./profil.ts";
 import type { Flaeche } from "./runden.ts";
 import type { Karte } from "./strecke.ts";
+import type { AutoLack } from "./lackierung.ts";
 
 const FEIN = 4; // Zwischenpunkte je Rasterpunkt
 const wrap = (i: number, n: number) => ((i % n) + n) % n;
@@ -115,51 +117,25 @@ export function pfadAusLinie(linie: Float32Array, s: Strecke3d): Pfad | null {
 }
 
 // ---------------------------------------------------------------- Fahrlinie ohne Telemetrie-Datei
-/**
- * Geschätzte Ideallinie (für Runden ohne GPS-Linie): die Mitte wird wie ein Gummiband geglättet, das an den
- * Streckenrändern anschlägt – so entsteht „außen – innen – außen“ wie beim echten Fahren. Rückgabe: seitlicher Abstand
- * zur Mitte je feinem Punkt (+ = rechts).
- */
-export function ideallinie(s: Strecke3d): Float64Array {
-  const n = s.n, ds = s.laenge / n;
-  const randR = (i: number) => Math.max(0.4, s.halbR[i] - 1.4), randL = (i: number) => Math.max(0.4, s.halbL[i] - 1.4);
-  const nx = new Float64Array(n), ny = new Float64Array(n);
-  for (let i = 0; i < n; i++) { nx[i] = Math.cos(s.h[i]); ny[i] = -Math.sin(s.h[i]); }
-  const o = new Float64Array(n + 1);
-  for (const spanne of [45, 22, 11]) {
-    const k = Math.max(1, Math.round(spanne / ds));
-    for (let runde = 0; runde < 40; runde++) {
-      for (let i = 0; i < n; i++) {
-        const a = wrap(i - k, n), b = wrap(i + k, n);
-        const mx = (s.x[a] + nx[a] * o[a] + s.x[b] + nx[b] * o[b]) / 2, my = (s.y[a] + ny[a] * o[a] + s.y[b] + ny[b] * o[b]) / 2;
-        const d = (mx - s.x[i] - nx[i] * o[i]) * nx[i] + (my - s.y[i] - ny[i] * o[i]) * ny[i];
-        o[i] = Math.max(-randL(i), Math.min(randR(i), o[i] + 0.6 * d));
-      }
-    }
-  }
-  o[n] = o[0];
-  return o;
-}
-
-const ersatz = new WeakMap<Strecke3d, { o: Float64Array; pfade: Map<number, Pfad> }>();
-/** Fahrlinie für eine Runde ohne GPS: Ideallinie, je Auto leicht versetzt (Referenz links, du rechts) – so fährt jedes
- *  Auto auf seiner eigenen Linie */
+// Die gefahrene Linie wird aus der Runde nachgerechnet (gefahrene-linie.ts). Nur wenn das nicht geht (keine Richtung in
+// den Daten), fährt das Auto auf der Mitte – Referenz leicht links, du leicht rechts, damit sie nicht ineinander stehen.
+// Eine geschätzte Ideallinie gibt es bewusst nicht mehr (Fund 07.12.: „keine Pseudo-Ideallinie“).
+const ersatz = new WeakMap<Strecke3d, Map<number, Pfad>>();
+/** Mitte der Strecke, seitlich versetzt (Meter, + = rechts) – gemerkt je Strecke */
 export function ersatzlinie(s: Strecke3d, versatz: number): Pfad {
   let e = ersatz.get(s);
-  if (!e) ersatz.set(s, (e = { o: ideallinie(s), pfade: new Map() }));
-  let p = e.pfade.get(versatz);
+  if (!e) ersatz.set(s, (e = new Map()));
+  let p = e.get(versatz);
   if (!p) {
     const x = new Float64Array(s.n + 1), y = new Float64Array(s.n + 1);
     for (let i = 0; i <= s.n; i++) {
-      const q = e.o[i] + versatz;
-      x[i] = s.x[i] + Math.cos(s.h[i]) * q;
-      y[i] = s.y[i] - Math.sin(s.h[i]) * q;
+      x[i] = s.x[i] + Math.cos(s.h[i]) * versatz;
+      y[i] = s.y[i] - Math.sin(s.h[i]) * versatz;
     }
-    e.pfade.set(versatz, (p = { x, y }));
+    e.set(versatz, (p = { x, y }));
   }
   return p;
 }
-
 // ---------------------------------------------------------------- Geometrie
 /** Material je Fläche (vierter Farbwert): 0 matt, 1 Lack, 2 Asphalt, 3 Gras, 4 Glas, 5 Leuchte, 6 Schatten, 7 Randstein, 8 Linie */
 const M = { matt: 0, lack: 1, asphalt: 2, gras: 3, glas: 4, licht: 5, schatten: 6, randstein: 7, linie: 8, metall: 9 } as const;
@@ -411,7 +387,7 @@ export type Kamera3d = "verfolger" | "cockpit" | "oben";
 export type Auto3d = {
   /** Raster-Stelle mit Bruchteil */
   stelle: number; farbe: string; name: string; typ: AutoTyp;
-  /** Fahrlinie (echt aus der Telemetrie-Datei oder geschätzt, siehe ersatzlinie) */
+  /** Fahrlinie (echt aus der Telemetrie-Datei oder aus der Runde nachgerechnet, siehe gefahrene-linie.ts) */
   pfad: Pfad | null; pedale: Pedale | null;
   /** seitlich versetzen (nur ohne Pfad) */
   versatz?: number;
@@ -419,7 +395,35 @@ export type Auto3d = {
   lenkung?: number; tempo?: number; gang?: number;
   /** Schwimmwinkel (Bogenmaß, + = Nase rechts der Fahrtrichtung) aus Gierwinkel und echter Linie – fahrzeug-bewegung.ts */
   schwimm?: number;
+  /** Lackierung (Wunsch 07.12., lackierung.ts): Stil, drei Farben, Startnummer – fehlt = einfarbig in „farbe“ */
+  lack?: AutoLack;
 };
+/** Wo die Startnummer sitzt (Meter am Auto): Seite [y0, y1, z0, z1] bei |x| von–bis, oben [halbe Breite, y0, y1, z ab] */
+const NUMMER_FELD: Record<AutoTyp, { seite: [number, number, number, number]; seiteX: [number, number]; dach: [number, number, number, number] }> = {
+  gt: { seite: [-0.45, 0.45, 0.3, 0.72], seiteX: [0.7, 1.2], dach: [0.3, -0.55, 0.0, 1.15] },
+  formel: { seite: [-1.15, -0.45, 0.62, 0.95], seiteX: [0.06, 0.2], dach: [0.13, 1.5, 2.25, 0.33] },
+  prototyp: { seite: [-2.35, -1.35, 0.76, 1.1], seiteX: [0.0, 0.1], dach: [0.32, 1.25, 1.95, 0.55] },
+};
+/** Bild der Startnummer (256×128): helles Feld mit dunkler Zahl – Schrift über die Leinwand, Text nie als HTML */
+function nummerBildMalen(nummer: string): HTMLCanvasElement | null {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  g.clearRect(0, 0, 256, 128);
+  g.fillStyle = "rgba(246,246,242,1)";
+  g.beginPath();
+  g.roundRect(40, 6, 176, 116, 22);
+  g.fill();
+  g.fillStyle = "#111";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  const groesse = nummer.length >= 3 ? 78 : 98;
+  g.font = `800 ${groesse}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+  g.fillText(nummer.slice(0, 3), 128, 70, 164);
+  return c;
+}
 export type Bild3d = {
   kamera: Kamera3d;
   /** Einzeln: Kamera am Auto „folgen“, die Referenz (Index 0) durchscheinend. Geteilt: je Auto ein Bild */
@@ -441,10 +445,12 @@ type Treffer = { marken: Array<{ x: number; y: number; w: number; h: number; i: 
 const VS = `#version 300 es
 in vec3 aPos; in vec3 aNor; in vec4 aCol;
 uniform mat4 uVP; uniform mat4 uM; uniform vec3 uFarbe;
-out vec3 vNor; out vec3 vCol; out vec3 vWelt; out float vHoehe; flat out float vMat;
+out vec3 vNor; out vec3 vCol; out vec3 vWelt; out float vHoehe; flat out float vMat; out vec3 vObj; out vec3 vObjNor;
 void main() {
   vec4 w = uM * vec4(aPos, 1.0);
   vWelt = w.xyz;
+  vObj = aPos;
+  vObjNor = aNor;
   vHoehe = aPos.z;
   vNor = mat3(uM) * aNor;
   float lack = aCol.a > 0.5 && aCol.a < 1.5 ? 1.0 : 0.0;
@@ -458,8 +464,12 @@ void main() {
 // Asphalt bei flachem Blick, und Autos unten etwas dunkler (wie Umgebungsverdeckung).
 const FS = `#version 300 es
 precision highp float;
-in vec3 vNor; in vec3 vCol; in vec3 vWelt; in float vHoehe; flat in float vMat;
+in vec3 vNor; in vec3 vCol; in vec3 vWelt; in float vHoehe; flat in float vMat; in vec3 vObj; in vec3 vObjNor;
 uniform vec3 uLicht; uniform vec3 uAuge; uniform vec3 uNebel; uniform vec3 uOben; uniform float uDichte; uniform float uAlpha; uniform float uHell; uniform float uAo; uniform float uBremse;
+// Lackierung (Wunsch 07.12.): Stil −1 = einfarbig, sonst eigener Stil je iRacing-Muster in deren Farben; Startnummer als
+// Bild auf einer Seitenfläche (Türen bzw. Finne/Motorabdeckung: y0, y1, z0, z1 und |x| von–bis) und oben (halbe Breite, y0, y1, z ab)
+uniform vec3 uFarbe2; uniform vec3 uFarbe3; uniform float uStil;
+uniform sampler2D uNummer; uniform float uMitNummer; uniform vec4 uSeite; uniform vec2 uSeiteX; uniform vec4 uDach;
 out vec4 farbe;
 const vec3 GRUND = vec3(0.2, 0.25, 0.16);
 const vec3 SONNENLICHT = vec3(1.0, 0.96, 0.88);
@@ -474,6 +484,64 @@ vec3 umgebung(vec3 r) {
   vec3 himmel = mix(uNebel, uOben, clamp(r.z * 1.6, 0.0, 1.0));
   return mix(GRUND * 0.8, himmel, smoothstep(-0.04, 0.05, r.z));
 }
+// weiche Kante (ohne Treppen, auch weit weg): 0 vor d = 0, 1 dahinter
+float kante(float d) { float w = max(fwidth(d), 1e-4) * 0.8; return smoothstep(-w, w, d); }
+float band(float d, float a, float b) { return kante(d - a) * (1.0 - kante(d - b)); }
+// eigener Stil je Musternummer (x rechts, y vorn, z oben – Meter am Auto)
+vec3 muster(vec3 p, vec3 c1) {
+  int s = int(uStil + 0.5);
+  vec3 c2 = uFarbe2, c3 = uFarbe3, c = c1;
+  float ax = abs(p.x);
+  if (s == 0) {
+    c = mix(c, c2, band(p.z, -1.0, 0.24));
+    c = mix(c, c3, band(p.z, 0.24, 0.27));
+  } else if (s == 1) {
+    c = mix(c, c2, band(ax, 0.07, 0.21));
+    c = mix(c, c3, band(ax, 0.21, 0.245));
+  } else if (s == 2) {
+    float d = p.y * 0.5 + p.z * 0.9 - 0.62;
+    c = mix(c2, c1, kante(d));
+    c = mix(c, c3, band(d, -0.04, 0.04));
+  } else if (s == 3) {
+    float d = p.z - 0.48 - 0.05 * sin(p.y * 1.3);
+    c = mix(c2, c1, kante(d));
+    c = mix(c, c3, band(d, 0.0, 0.035));
+  } else if (s == 4) {
+    float d = p.y - 0.25 + 0.9 * ax;
+    c = mix(c, c2, band(d, 0.0, 0.45));
+    c = mix(c, c3, band(d, -0.06, 0.0) + band(d, 0.45, 0.51));
+  } else if (s == 5) {
+    float seite = kante(ax - 0.35);
+    c = mix(c, c2, band(p.z, 0.36, 0.56) * seite);
+    c = mix(c, c3, (band(p.z, 0.56, 0.59) + band(p.z, 0.33, 0.36)) * seite);
+  } else if (s == 6) {
+    float d = abs(p.y) - 1.55;
+    c = mix(c, c2, kante(d));
+    c = mix(c, c3, band(d, -0.06, 0.0));
+  } else {
+    c = mix(c1, c2, smoothstep(-1.8, 1.2, -p.y));
+    c = mix(c, c3, band(p.z, 0.66, 0.69) * kante(ax - 0.4));
+  }
+  return c;
+}
+// Startnummer: Bild (2:1) mittig im Feld, Seitenverhältnis bleibt; auf der linken Seite gespiegelt gelesen
+vec4 nummerBild(vec2 q, vec2 mitte, vec2 groesse) {
+  float s = min(groesse.x * 0.5, groesse.y);
+  vec2 uv = (q - mitte) / vec2(2.0 * s, s) + 0.5;
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+  return texture(uNummer, vec2(uv.x, 1.0 - uv.y));
+}
+vec3 nummerAuf(vec3 p, vec3 nObj, vec3 c) {
+  float ax = abs(p.x);
+  vec4 t = vec4(0.0);
+  if (abs(nObj.x) > 0.55 && ax >= uSeiteX.x && ax <= uSeiteX.y && p.z >= uSeite.z && p.z <= uSeite.w && p.y >= uSeite.x && p.y <= uSeite.y) {
+    float y = p.x > 0.0 ? p.y : uSeite.x + uSeite.y - p.y;
+    t = nummerBild(vec2(y, p.z), vec2((uSeite.x + uSeite.y) * 0.5, (uSeite.z + uSeite.w) * 0.5), vec2(uSeite.y - uSeite.x, uSeite.w - uSeite.z));
+  } else if (nObj.z > 0.55 && p.z >= uDach.w && ax <= uDach.x && p.y >= uDach.y && p.y <= uDach.z) {
+    t = nummerBild(vec2(p.x, p.y), vec2(0.0, (uDach.y + uDach.z) * 0.5), vec2(2.0 * uDach.x, uDach.z - uDach.y));
+  }
+  return mix(c, t.rgb, t.a);
+}
 void main() {
   int m = int(vMat + 0.5);
   if (m == 6) { farbe = vec4(0.0, 0.0, 0.0, uAlpha * vCol.r); return; }
@@ -485,6 +553,8 @@ void main() {
   if (dot(fl, v) < 0.0) fl = -fl;
   if (dot(n, fl) < 0.0) n = -n;
   vec3 c = vCol;
+  if (m == 1 && uStil > -0.5) c = muster(vObj, vCol);
+  if (m == 1 && uMitNummer > 0.5) c = nummerAuf(vObj, normalize(vObjNor), c);
   float abstand = length(vWelt - uAuge);
   if (m == 2) {
     // Asphalt (Wunsch 06.12.: „aufs nächste Level“): die Farbe trägt hier die Lage auf der Fahrbahn – r = quer (0 links,
@@ -604,6 +674,8 @@ export class Szene3d {
   private modelle = new Map<string, Puffer>();
   private schatten: Puffer;
   private kartenPfad: { s: Strecke3d; groesse: number; pfad: Path2D; x: (x: number) => number; y: (y: number) => number } | null = null;
+  /** Bilder der Startnummern (höchstens ein paar – meist nur deine) */
+  private nummern = new Map<string, WebGLTexture>();
   verloren = false;
 
   static erstellen(): Szene3d | null {
@@ -637,11 +709,55 @@ export class Szene3d {
       return p;
     };
     this.prog = programm(VS, FS, ["aPos", "aNor", "aCol"]);
-    for (const n of ["uVP", "uM", "uFarbe", "uLicht", "uAuge", "uNebel", "uOben", "uDichte", "uAlpha", "uHell", "uAo", "uBremse"]) this.u[n] = gl.getUniformLocation(this.prog, n);
+    for (const n of ["uVP", "uM", "uFarbe", "uLicht", "uAuge", "uNebel", "uOben", "uDichte", "uAlpha", "uHell", "uAo", "uBremse", "uFarbe2", "uFarbe3", "uStil", "uNummer", "uMitNummer", "uSeite", "uSeiteX", "uDach"]) this.u[n] = gl.getUniformLocation(this.prog, n);
     this.progHimmel = programm(VS_HIMMEL, FS_HIMMEL, []);
     for (const n of ["uKehr", "uNebel", "uOben", "uSonne"]) this.uh[n] = gl.getUniformLocation(this.progHimmel, n);
     this.leer = gl.createVertexArray()!;
     this.schatten = this.hochladen(schattenGeometrie());
+  }
+
+  /** Startnummer als Textur (gemerkt); null ohne Leinwand */
+  private nummerTextur(nummer: string): WebGLTexture | null {
+    let t = this.nummern.get(nummer);
+    if (t) return t;
+    const bild = nummerBildMalen(nummer);
+    if (!bild) return null;
+    const gl = this.gl;
+    if (this.nummern.size >= 6) {
+      for (const alt of this.nummern.values()) gl.deleteTexture(alt);
+      this.nummern.clear();
+    }
+    t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bild);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.nummern.set(nummer, t);
+    return t;
+  }
+
+  /** Lackierung eines Autos für die folgenden Flächen setzen (null = einfarbig, ohne Nummer) */
+  private lackSetzen(a: Auto3d | null) {
+    const gl = this.gl, l = a?.lack;
+    gl.uniform1f(this.u.uStil, l && l.stil >= 0 ? l.stil : -1);
+    if (l) {
+      gl.uniform3f(this.u.uFarbe2, l.farben[1][0], l.farben[1][1], l.farben[1][2]);
+      gl.uniform3f(this.u.uFarbe3, l.farben[2][0], l.farben[2][1], l.farben[2][2]);
+    }
+    const tex = a && l?.nummer ? this.nummerTextur(l.nummer) : null;
+    gl.uniform1f(this.u.uMitNummer, tex ? 1 : 0);
+    if (tex && a) {
+      const f = NUMMER_FELD[a.typ];
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform1i(this.u.uNummer, 0);
+      gl.uniform4f(this.u.uSeite, f.seite[0], f.seite[1], f.seite[2], f.seite[3]);
+      gl.uniform2f(this.u.uSeiteX, f.seiteX[0], f.seiteX[1]);
+      gl.uniform4f(this.u.uDach, f.dach[0], f.dach[1], f.dach[2], f.dach[3]);
+    }
   }
 
   private freigeben(p: Puffer | null) {
@@ -855,7 +971,7 @@ export class Szene3d {
     let lenkradBild: V3 | null = null;
     autos.forEach((a, k2) => {
       if (imAuto && k2 === folgen) {
-        const farbe = farbeRgb(a.farbe);
+        const farbe = lackFarbe(a);
         flaeche(this.modell(`innen-${a.typ}`, () => innenraumFuer(a.typ).daten), matrizen[k2], farbe, 1, 1, 1);
         const lr = LENKRAD[a.typ];
         const m = mal(mal(mal(matrizen[k2], verschieben(lr.x, lr.y, lr.z)), drehX(lr.neigung)), drehY(-(a.lenkung ?? 0)));
@@ -865,7 +981,9 @@ export class Szene3d {
       }
       if (geist(k2)) return;
       gl.uniform1f(this.u.uBremse, bremsLicht(a));
-      for (const t of teile(a, matrizen[k2])) flaeche(t.p, t.m, farbeRgb(a.farbe), 1, 1, 1);
+      this.lackSetzen(a);
+      for (const t of teile(a, matrizen[k2])) flaeche(t.p, t.m, lackFarbe(a), 1, 1, 1);
+      this.lackSetzen(null);
       gl.uniform1f(this.u.uBremse, 0);
     });
     // Schatten und durchscheinende Autos: erst Tiefe, dann Farbe (sonst sieht man Innenflächen)
@@ -886,7 +1004,9 @@ export class Szene3d {
       gl.depthMask(false);
       gl.depthFunc(gl.LEQUAL);
       gl.uniform1f(this.u.uBremse, bremsLicht(a));
-      for (const t of liste) flaeche(t.p, t.m, farbeRgb(a.farbe), 0.42 * nah(k2), 1.2, 1);
+      this.lackSetzen(a);
+      for (const t of liste) flaeche(t.p, t.m, lackFarbe(a), 0.42 * nah(k2), 1.2, 1);
+      this.lackSetzen(null);
       gl.uniform1f(this.u.uBremse, 0);
       gl.depthFunc(gl.LESS);
     });
@@ -1220,7 +1340,7 @@ export class Szene3d {
           c.font = `700 ${Math.round(Math.max(12, Math.min(26, b.h / rp / 22)))}px system-ui, sans-serif`;
           c.fillText(a.gang != null && a.gang > 0 ? String(Math.round(a.gang)) : a.gang === -1 ? "R" : "N", p.x, p.y - 2);
           c.font = `600 ${Math.round(Math.max(10, Math.min(15, b.h / rp / 36)))}px system-ui, sans-serif`;
-          c.fillText(`${Math.round(a.tempo)} km/h`, p.x, p.y + 14);
+          c.fillText(tempoText(a.tempo), p.x, p.y + 14);
         }
       }
       // geteilt: Name des Bildes oben links im Bild (das obere/linke Bild hat dort die Bedienung → darunter)
@@ -1295,6 +1415,10 @@ export class Szene3d {
 }
 
 const farben = new Map<string, number[]>();
+/** Grundfarbe eines Autos: erste Farbe der Lackierung, sonst seine Kennfarbe */
+function lackFarbe(a: Auto3d): number[] {
+  return a.lack ? a.lack.farben[0] : farbeRgb(a.farbe);
+}
 function farbeRgb(hex: string): number[] {
   let f = farben.get(hex);
   if (!f) {

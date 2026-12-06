@@ -15,6 +15,7 @@
 // (gewonnen); Kurvenbereiche sind hinterlegt. Mit der Maus zeigt ein Fadenkreuz die Werte unter dem Zeiger.
 import { feinVon, kurveKurz, type Kurve, type Spur } from "./analyse.ts";
 import { stelleBeiZeit } from "./abspielen.ts";
+import { einheitenKennung, tempoFaktor, tempoName } from "./einheiten.ts";
 import type { Punkt } from "./runden.ts";
 
 export type ZeilenId = "tempo" | "gas" | "bremse" | "gang" | "lenkung" | "laengs" | "quer" | "abstand";
@@ -40,7 +41,9 @@ const ZEILEN: Zeile[] = [
   { id: "abstand", titel: "Abstand zur Referenz", kurz: "Abstand", einheit: "s", werte: (s) => s.t, faktor: 1, nulllinie: true, gewicht: 1.2, stellen: 2, vorzeichen: true, paar: true,
     farbe: "#ffd84d", gruppe: "vergleich", hilfe: "Wie viele Sekunden du an jeder Stelle hinter (+, rot) oder vor (−, grün) der Referenz liegst",
     kurzHilfe: "über der Linie rot = du liegst hinten, darunter grün = vorn" },
-  { id: "tempo", titel: "Tempo", einheit: "km/h", werte: (s) => s.v, faktor: 3.6, gewicht: 1.4, farbe: "#e9eef6", gruppe: "tempo", hilfe: "Geschwindigkeit in km/h",
+  // Einheit und Faktor nach Einstellung (km/h oder mph) – darum als Getter
+  { id: "tempo", titel: "Tempo", get einheit() { return tempoName(); }, werte: (s) => s.v, get faktor() { return tempoFaktor(); }, gewicht: 1.4, farbe: "#e9eef6", gruppe: "tempo",
+    hilfe: "Geschwindigkeit des Autos (km/h oder mph, wie unter „Anzeige“ eingestellt)",
     kurzHilfe: "Geschwindigkeit – Täler sind die Kurven" },
   { id: "gas", titel: "Gaspedal", kurz: "Gas", einheit: "%", werte: (s) => s.g, faktor: 100, min: 0, max: 100, gewicht: 1, flaeche: true, farbe: "#38d27c", gruppe: "pedale",
     hilfe: "Wie weit das Gaspedal gedrückt ist, 0 bis 100 %", kurzHilfe: "wie weit du Gas gibst, 0 bis 100 %" },
@@ -357,6 +360,10 @@ export class SpurLeiste {
     };
     const melden = (e: PointerEvent) => {
       const i = stelleBei(e.clientX);
+      // Werte folgen beim Ziehen mit (Fund 07.12.: „per Anklick sollen sich auch die Werte verändern“) – vorher blieben
+      // sie an der Stelle des Klicks stehen, weil das Fadenkreuz nur ohne gedrückte Taste mitlief
+      const r = c.getBoundingClientRect();
+      this.zeiger = i == null || e.pointerType !== "mouse" ? null : { i, x: e.clientX - r.left, y: e.clientY - r.top };
       if (i != null) this.onStelle?.(i);
     };
     const ende = (e: PointerEvent) => {
@@ -741,7 +748,7 @@ export class SpurLeiste {
     if (!d) return null;
     const { von, bis } = this.bereich();
     const plaetze = this.plaetze(H);
-    const schluessel = `${pw}x${ph}|${W.toFixed(2)}x${H.toFixed(2)}|${von.toFixed(2)}-${bis.toFixed(2)}|${plaetze.map((p) => p.z.id).join(",")}`;
+    const schluessel = `${pw}x${ph}|${W.toFixed(2)}x${H.toFixed(2)}|${von.toFixed(2)}-${bis.toFixed(2)}|${plaetze.map((p) => p.z.id).join(",")}|${einheitenKennung()}`;
     if (this.vorlage && this.vorlageFuer === schluessel) return this.vorlage;
     const v = this.vorlage ?? document.createElement("canvas");
     v.width = pw;

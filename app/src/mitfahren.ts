@@ -1,3 +1,4 @@
+import { wegAnsage } from "./einheiten.ts";
 // „Fahr eine Runde mit mir“ (Wunsch 27./28.11.): Ein kurzer Piepton genau dort, wo in der Referenzrunde die Bremse
 // kommt – so lernt man die Bremspunkte, ohne auf den Bildschirm zu schauen. Referenz: die schnellste GSRA-Referenzrunde
 // mit Pedalwerten (geteilte eigene Runden), sonst deine eigene Bestzeit. Von fremden Autos gibt es keine Pedale.
@@ -49,8 +50,8 @@ export function schildText(meter: number | null, en = false): string | null {
   if (meter == null || !Number.isFinite(meter) || meter < 25 || meter > 400) return null;
   const schild = Math.round(meter / 50) * 50;
   if (schild >= 50 && schild <= 300 && Math.abs(meter - schild) <= 15) return en ? `around the ${schild} board` : `etwa beim ${schild}er-Schild`;
-  const r = Math.round(meter / 10) * 10;
-  return en ? `about ${r} metres before the corner` : `rund ${r} Meter vor der Kurve`;
+  const r = wegAnsage(Math.round(meter / 10) * 10);
+  return en ? `about ${r.en} before the corner` : `rund ${r.de} vor der Kurve`;
 }
 
 export type BremsZiel = { de: string; en: string; vorKurveM: number | null };
@@ -89,9 +90,10 @@ export function bremsAnsage(i: number, abw: number | null, ziel: BremsZiel | nul
   if (abw != null && Math.abs(abw) >= SPUERBAR_M && (modus === "alle" || wichtig.has(i))) {
     const m = Math.min(30, Math.max(5, Math.round(Math.abs(abw) / 5) * 5));
     const spaeter = abw < 0; // eben zu früh gebremst → später bremsen
+    const w = wegAnsage(m); // Meter oder Fuß (Menü „Anzeige“)
     return {
-      de: `${de}: ${m} Meter ${spaeter ? "später" : "früher"} bremsen${sDe ? ` – ${sDe}` : ""}.`,
-      en: `${en}: brake ${m} metres ${spaeter ? "later" : "earlier"}${sEn ? `, ${sEn}` : ""}.`,
+      de: `${de}: ${w.de} ${spaeter ? "später" : "früher"} bremsen${sDe ? ` – ${sDe}` : ""}.`,
+      en: `${en}: brake ${w.en} ${spaeter ? "later" : "earlier"}${sEn ? `, ${sEn}` : ""}.`,
     };
   }
   if (modus !== "alle") return null;

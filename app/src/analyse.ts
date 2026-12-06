@@ -5,6 +5,7 @@
 //  * „Kurz gesagt“: wenige klare Sätze mit Tipp – für Einsteiger
 //  * „Genau hinsehen“: dieselben Daten als Diagramme (Tempo, Delta, Pedale, Gang) – für die Tiefe
 
+import { tempoText, wegName, wegText, wegWert } from "./einheiten.ts";
 import type { Punkt } from "./runden.ts";
 
 export const RASTER = 1000;
@@ -196,7 +197,8 @@ const minimum = (w: Float64Array, von: number, bis: number) => {
 };
 
 export const zahl = (x: number, stellen = 1) => x.toFixed(stellen).replace(".", ",").replace("-", "−");
-export const meterText = (m: number) => `${Math.round(m).toLocaleString("de-DE")} m`;
+/** Stelle auf der Strecke (Meter ab Start/Ziel) in der gewählten Einheit (Meter oder Fuß) */
+export const meterText = (m: number) => `${Math.round(wegWert(m)).toLocaleString("de-DE")} ${wegName()}`;
 export const sekunden = (s: number) => `${s > 0 ? "+" : s < 0 ? "−" : "±"}${Math.abs(s).toFixed(3).replace(".", ",")} s`;
 
 export function kurvenName(k: Kurve, laengeM: number, n = RASTER) {
@@ -235,12 +237,12 @@ export function vergleichen(ref: Spur, x: Spur, laengeM: number): Vergleich {
     const ueberbremst = bremsDiffM != null && bremsDiffM <= -4.5 && scheitelDiffKmh <= -2.5;
     const langsam = scheitelDiffKmh <= -2.5;
     const spaetGas = gasDiffM != null && gasDiffM >= 8.5;
-    if (frueh) ursachen.push(`du bremst ${Math.round(bremsDiffM!)} m früher`);
-    if (ueberbremst) ursachen.push(`du bremst ${Math.round(-bremsDiffM!)} m später, kommst aber langsamer durch`);
-    if (langsam) ursachen.push(`im langsamsten Punkt bist du ${zahl(-scheitelDiffKmh, 0)} km/h langsamer`);
-    if (spaetGas) ursachen.push(`du gehst ${Math.round(gasDiffM!)} m später voll aufs Gas`);
+    if (frueh) ursachen.push(`du bremst ${wegText(bremsDiffM!)} früher`);
+    if (ueberbremst) ursachen.push(`du bremst ${wegText(-bremsDiffM!)} später, kommst aber langsamer durch`);
+    if (langsam) ursachen.push(`im langsamsten Punkt bist du ${tempoText(-scheitelDiffKmh)} langsamer`);
+    if (spaetGas) ursachen.push(`du gehst ${wegText(gasDiffM!)} später voll aufs Gas`);
     if (ueberbremst) tipp = "Später bremsen bringt hier nichts: Bremse etwas früher, dafür sauber, und nimm mehr Tempo durch die Kurvenmitte.";
-    else if (frueh) tipp = "Verschiebe den Bremspunkt in kleinen Schritten (etwa 5 m) nach hinten – merk dir dafür einen festen Punkt neben der Strecke.";
+    else if (frueh) tipp = `Verschiebe den Bremspunkt in kleinen Schritten (etwa ${wegText(5)}) nach hinten – merk dir dafür einen festen Punkt neben der Strecke.`;
     else if (langsam) tipp = "Lass die Bremse zum Einlenken hin weicher los (Trail-Braking), damit mehr Tempo in die Kurve geht.";
     else if (spaetGas) tipp = "Öffne die Lenkung etwas früher und geh dann gleichmäßig aufs Gas – ein guter Kurvenausgang zahlt sich auf der ganzen Geraden aus.";
     return { kurve: k, verlust, einfahrt, ausfahrt, bremsDiffM, scheitelDiffKmh, gasDiffM, ursachen, tipp };

@@ -577,6 +577,10 @@ pub struct Sitzung {
     pub kurven_anzahl: Option<i32>,
     /// Reifenmischungen des Autos nach iRacing-Index (z. B. „Hard“, „Wet“); leer = unbekannt
     pub reifen_mischungen: Vec<String>,
+    /// Lackierung des eigenen Autos (CarDesignStr: „Muster,Farbe1,Farbe2,Farbe3“) – leer = unbekannt (Wunsch 07.12.)
+    pub lack: String,
+    /// Startnummer des eigenen Autos (für die Nummer auf dem 3D-Auto)
+    pub nummer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
@@ -597,6 +601,21 @@ pub struct FahrerInfo {
     pub klasse: Option<i32>,
     /// X laut Ergebnisliste der laufenden Sitzung (ResultsPositions › Incidents) – zweite Quelle
     pub vorfaelle_ergebnis: Option<i32>,
+    /// Lackierung (CarDesignStr), geprüft: „Muster,rrggbb,rrggbb,rrggbb“ – leer = unbekannt
+    pub lack: String,
+}
+
+/// Lackierung aus „CarDesignStr: 22,ff0000,ffffff,000000“: nur Musternummer (1–3 Ziffern) und bis zu vier Farben aus je
+/// sechs Hex-Ziffern – alles andere ergibt „“ (die Oberfläche zeigt dann ihre eigene Farbe)
+pub fn lack_pruefen(w: &str) -> String {
+    let w = w.trim().trim_matches('"');
+    let mut teile = w.split(',');
+    let Some(muster) = teile.next().filter(|m| (1..=3).contains(&m.len()) && m.chars().all(|c| c.is_ascii_digit())) else { return String::new() };
+    let farben: Vec<String> = teile.take(4).map(|f| f.trim().to_ascii_lowercase()).take_while(|f| f.len() == 6 && f.chars().all(|c| c.is_ascii_hexdigit())).collect();
+    if farben.is_empty() {
+        return String::new();
+    }
+    format!("{},{}", muster, farben.join(","))
 }
 
 /// Fahrerliste aus dem Block „Drivers:“ (je Eintrag „- CarIdx: …“, „UserName: …“, „CarNumber: …“)
@@ -632,6 +651,8 @@ fn fahrer_lesen(yaml: &str) -> Vec<FahrerInfo> {
             f.vorfaelle = w.trim().parse::<i32>().ok().filter(|x| (0..1000).contains(x));
         } else if let Some(w) = t.strip_prefix("CarClassID:") {
             f.klasse = w.trim().parse::<i32>().ok().filter(|x| (0..100_000).contains(x));
+        } else if let Some(w) = t.strip_prefix("CarDesignStr:") {
+            f.lack = lack_pruefen(w);
         } else if t.starts_with("CarIsPaceCar: 1") || t.starts_with("IsSpectator: 1") {
             *aus = true;
         } else if !t.is_empty() && !z.starts_with(' ') {
@@ -765,7 +786,12 @@ pub fn sitzung_lesen(yaml: &str) -> Sitzung {
     // des Autos (für „Regenreifen drauf“)
     let kurven_anzahl = yaml_wert(yaml.lines(), "TrackNumTurns").and_then(|w| w.parse::<i32>().ok()).filter(|n| (1..=60).contains(n));
     let reifen_mischungen = mischungen_lesen(yaml);
-    Sitzung { strecke, streckenlaenge_m, fahrzeug, sitzungsart, fahrer, tank_l, kurven_anzahl, reifen_mischungen }
+    // Lackierung und Startnummer des eigenen Autos (Fahrerblock mit CarIdx == DriverCarIdx)
+    let ich = yaml_wert(yaml.lines(), "DriverCarIdx").and_then(|w| w.trim().parse::<i32>().ok());
+    let eigen = ich.and_then(|i| fahrer.iter().find(|f| f.idx == i));
+    let lack = eigen.map(|f| f.lack.clone()).unwrap_or_default();
+    let nummer = eigen.map(|f| f.nummer.clone()).unwrap_or_default();
+    Sitzung { strecke, streckenlaenge_m, fahrzeug, sitzungsart, fahrer, tank_l, kurven_anzahl, reifen_mischungen, lack, nummer }
 }
 
 /// Reifenmischungen des eigenen Autos („DriverInfo › DriverTires: - TireIndex: 0 / TireCompoundType: "Hard"“), nach Index
@@ -1161,12 +1187,27 @@ mod tests {
         let yaml = "DriverInfo:\n DriverCarIdx: 1\n Drivers:\n - CarIdx: 0\n   UserName: Pace Car\n   CarNumber: \"0\"\n   CarIsPaceCar: 1\n - CarIdx: 1\n   UserName: Anna Beispiel\n   CarNumber: \"27\"\n   CarScreenName: BMW M4 GT3\n   IRating: 2345\n   LicString: A 4.99\n   CurDriverIncidentCount: 3\n   CarIsPaceCar: 0\n   IsSpectator: 0\n - CarIdx: 2\n   UserName: <script>alert(1)</script>\u{0007}Böse\n   CarNumber: \"7<b>\"\n - CarIdx: 3\n   UserName: Zuschauer Zoe\n   IsSpectator: 1\n - CarIdx: 99\n   UserName: Zu Hoch\nSplitTimeInfo:\n Sectors:\n - CarIdx: 5\n";
         let f = fahrer_lesen(yaml);
         assert_eq!(f.len(), 2, "{f:?}");
-        assert_eq!(f[0], FahrerInfo { idx: 1, name: "Anna Beispiel".into(), nummer: "27".into(), fahrzeug: "BMW M4 GT3".into(), irating: Some(2345), lizenz: "A 4.99".into(), vorfaelle: Some(3), klasse: None, vorfaelle_ergebnis: None });
+        assert_eq!(f[0], FahrerInfo { idx: 1, name: "Anna Beispiel".into(), nummer: "27".into(), fahrzeug: "BMW M4 GT3".into(), irating: Some(2345), lizenz: "A 4.99".into(), vorfaelle: Some(3), klasse: None, vorfaelle_ergebnis: None, lack: String::new() });
         assert_eq!(f[1].idx, 2);
         assert!(!f[1].name.contains('\u{7}'));
         assert_eq!(f[1].nummer, "7b");
         let lang = format!("Drivers:\n - CarIdx: 4\n   UserName: {}\n", "x".repeat(300));
         assert_eq!(fahrer_lesen(&lang)[0].name.len(), 40);
+    }
+
+    #[test]
+    fn lackierung_aus_der_sitzung() {
+        assert_eq!(lack_pruefen("22,FF0000,ffffff,000000"), "22,ff0000,ffffff,000000");
+        assert_eq!(lack_pruefen(" 3,0a0a0a,ffffff,e60000,111111,222222"), "3,0a0a0a,ffffff,e60000,111111");
+        assert_eq!(lack_pruefen("\"5,ff0000\""), "5,ff0000");
+        assert_eq!(lack_pruefen("1,ff00zz,ffffff"), "", "ungültige erste Farbe");
+        assert_eq!(lack_pruefen("<script>,ff0000"), "");
+        assert_eq!(lack_pruefen("1234,ff0000"), "");
+        assert_eq!(lack_pruefen("7"), "");
+        let yaml = "DriverInfo:\n DriverCarIdx: 3\n Drivers:\n - CarIdx: 3\n   UserName: Ich\n   CarNumber: \"42\"\n   CarDesignStr: 12,1e90ff,ffffff,ff4500\n - CarIdx: 5\n   UserName: Anna\n   CarDesignStr: <img>\n";
+        let s = sitzung_lesen(yaml);
+        assert_eq!((s.lack.as_str(), s.nummer.as_str()), ("12,1e90ff,ffffff,ff4500", "42"));
+        assert_eq!(s.fahrer[1].lack, "");
     }
 
     #[test]
