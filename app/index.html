@@ -397,11 +397,26 @@
           <button type="button" class="knopf leise" id="krZu">Schließen</button>
         </div>
       </dialog>
-      <div class="leiste">
+      <!-- Vergleich teilen (Wunsch 07.12.): als Bild kopieren, speichern oder teilen – src/teilen-bild.ts, src/teilen-dialog.ts -->
+      <dialog id="teilenDialog" class="dialog teilen-dialog" aria-labelledby="teilenTitel">
+        <h2 id="teilenTitel">Vergleich teilen</h2>
+        <p>Als Bild mit 3D-Ansicht, Zeiten, den Kurven mit dem größten Zeitverlust und den Diagrammen – so, wie du sie gerade siehst. Ohne Namen; das Bild entsteht nur auf deinem Gerät.</p>
+        <div class="teilen-vorschau"><img id="teilenBild" alt="Vorschau: Rundenvergleich als Bild"></div>
+        <p class="ibt-stand" id="teilenStand" aria-live="polite"></p>
+        <div class="teilen-knoepfe">
+          <button type="button" class="knopf" id="teilenKopieren">Bild kopieren</button>
+          <button type="button" class="knopf leise" id="teilenSpeichern">Als Datei speichern</button>
+          <button type="button" class="knopf leise" id="teilenSystem" hidden>Teilen …</button>
+        </div>
+        <div class="dialog-knoepfe">
+          <button type="button" class="knopf leise" id="teilenZu">Schließen</button>
+        </div>
+      </dialog>      <div class="leiste">
         <label>Referenz <select id="vRef"></select></label>
         <button type="button" class="knopf leise geist-knopf" id="vGeist" aria-pressed="false" hidden title="Referenz mit einem Klick zwischen Geist (deine besten Abschnitte zusammengesetzt) und deiner echten Bestzeit wechseln">Geist</button>
         <label>Deine Runde <select id="vX"></select></label>
         <button type="button" class="knopf" id="vKi" title="Dein Renningenieur erklärt den Vergleich im Chat – danach kannst du nachfragen">Renningenieur erklärt</button>
+        <button type="button" class="knopf leise" id="vTeilen" title="Vergleich als Bild kopieren, speichern oder teilen – für Teamkollegen, Discord, WhatsApp oder den GSRA-Messenger">Teilen</button>
         <div class="umschalter" role="tablist" aria-label="Ansicht">
           <button type="button" role="tab" data-ebene="kurz" aria-selected="true" title="Das Wichtigste in Sätzen: wo du Zeit verlierst und was hilft">Kurz gesagt</button>
           <button type="button" role="tab" data-ebene="genau" aria-selected="false" title="Kurve für Kurve: alle Messwerte im Vergleich und die Diagramme genau dieser Kurve">Kurve für Kurve</button>

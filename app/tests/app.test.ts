@@ -3196,3 +3196,62 @@ test("Rennanalyse (Wunsch 07.12.): Verkehr gegenüber freier Fahrt – Runden ei
   const kurz = lageBegrenzen(lang) as { verkehr: Record<string, unknown> };
   assert.deepEqual(kurz.verkehr, { verlust_je_runde_s: 0.7 });
 });
+test("Vergleich als Bild (Wunsch 07.12.): sichere Texte und Dateinamen, keine Namen, Zeichnen auch ohne Bilder", async () => {
+  const t = await import("../src/teilen-bild.ts");
+  assert.equal(t.zeitText(108.65), "1:48,650");
+  assert.equal(t.zeitText(59.9996), "1:00,000");
+  assert.equal(t.zeitText(NaN), "–");
+  assert.deepEqual([t.diffText(0.532), t.diffText(-0.2), t.diffText(0.0001)], ["+0,532 s", "−0,200 s", "±0,000 s"]);
+  assert.equal(t.kuerzen("a\u0000b\u202Ec\u2028d", 20), "a b c d");
+  const lang = t.kuerzen("x".repeat(50), 10);
+  assert.equal(lang.length, 10);
+  assert.ok(lang.endsWith("…"));
+  const tag = new Date(2026, 11, 6);
+  assert.equal(t.bildName({ strecke: "Circuit de Spa-Francorchamps", datum: tag }), "gsra-vergleich-circuit-de-spa-francorchamps-2026-12-06.png");
+  assert.equal(t.bildName({ strecke: "..\\..\\<script>Nürburgring Großer Preis", datum: tag }), "gsra-vergleich-script-nurburgring-grosser-preis-2026-12-06.png");
+  assert.equal(t.bildName({ strecke: null, datum: new Date(NaN) }), "gsra-vergleich-bild.png");
+  const messen = (s: string) => s.length * 10;
+  assert.deepEqual(t.umbrechen("eins zwei drei vier", 100, messen, 3), ["eins zwei", "drei vier"]);
+  const zwei = t.umbrechen("eins zwei drei vier fünf sechs sieben", 100, messen, 2);
+  assert.equal(zwei.length, 2);
+  assert.ok(zwei[1].endsWith("…") && messen(zwei[1]) <= 100);
+  assert.ok(messen(t.umbrechen("Donaudampfschifffahrtsgesellschaft", 100, messen, 1)[0]) <= 100, "ein überlanges Wort wird gekürzt");
+  // Zeichnen mit einer Attrappe: alle Texte landen über fillText, gekürzt, ohne Bilder kein Absturz
+  const texte: string[] = [];
+  const attrappe = new Proxy({} as Record<string | symbol, unknown>, {
+    get: (ziel, name) => {
+      if (name === "fillText") return (s: string) => texte.push(s);
+      if (name === "measureText") return (s: string) => ({ width: s.length * 9 });
+      if (name === "createLinearGradient" || name === "createRadialGradient") return () => ({ addColorStop() {} });
+      if (name in ziel) return ziel[name];
+      return () => undefined;
+    },
+    set: (ziel, name, wert) => { ziel[name] = wert; return true; },
+  });
+  const boese = "<img src=x onerror=alert(1)>";
+  const daten = {
+    strecke: boese + " Monza".repeat(30), fahrzeug: "Ferrari 296 GT3", refZeit: 108.65, refInfo: "Runde 4 dieser Sitzung", duZeit: 109.182, duInfo: "gespeicherte Runde vom 6.12.",
+    verluste: [{ kurve: "Kurve 1", sekunden: 0.182, tipp: "Später bremsen ".repeat(30) }, { kurve: "Kurve 4", sekunden: 0.11, tipp: null }, { kurve: "Kurve 8", sekunden: 0.05, tipp: null }, { kurve: "Kurve 9", sekunden: 0.04, tipp: null }],
+    staerken: [{ kurve: "Kurve 2", sekunden: 0.08 }], datum: tag,
+  };
+  t.teilenBildZeichnen(attrappe as unknown as CanvasRenderingContext2D, daten, { strecke: null, logo: null });
+  assert.ok(texte.includes("1:48,650") && texte.includes("1:49,182") && texte.includes("+0,532 s"));
+  assert.ok(texte.includes("Kurve 1") && texte.includes("Kurve 8") && !texte.includes("Kurve 9"), "höchstens drei Verluste");
+  assert.ok(texte.some((s) => s.startsWith("Schneller: Kurve 2")));
+  assert.ok(texte.includes("Streckenbild nicht verfügbar") && texte.includes("Diagramme nicht verfügbar"));
+  assert.ok(texte.every((s) => s.length <= 120), "alle Texte gekürzt");
+  assert.equal(texte.filter((s) => s.startsWith("Später bremsen")).length, 2, "Tipp höchstens zwei Zeilen");
+  // ohne Pole-Abo kommt kein Tipp mit
+  texte.length = 0;
+  t.teilenBildZeichnen(attrappe as unknown as CanvasRenderingContext2D, { ...daten, verluste: daten.verluste.map((v) => ({ ...v, tipp: null })) }, { strecke: null, logo: null });
+  assert.ok(!texte.some((s) => s.includes("bremsen")));
+  // Verlauf aus den Messwerten: Tempo in der gewählten Einheit, kaputte Werte stören nicht
+  texte.length = 0;
+  const n = 400;
+  const tempo = Array.from({ length: n }, (_, i) => 30 + 40 * Math.abs(Math.sin(i / 40)));
+  const verlauf = { delta: tempo.map((_, i) => (i === 50 ? NaN : i / 1000)), tempoRef: tempo, tempoDu: tempo.map((w, i) => (i === 7 ? Infinity : w * 0.99)), faktor: 3.6, einheit: "km/h", marken: [{ i: 100, text: "4/5" }, { i: 9999, text: "x" }] };
+  t.teilenBildZeichnen(attrappe as unknown as CanvasRenderingContext2D, { ...daten, verlauf }, { strecke: null, logo: null });
+  assert.ok(texte.includes("DELTA") && texte.includes("TEMPO") && texte.includes("4/5") && !texte.includes("x"));
+  assert.ok(texte.includes("252 km/h") && texte.some((s) => /^10\d km\/h$/.test(s)), texte.filter((s) => s.includes("km/h")).join(" | "));
+  assert.ok(!texte.includes("Diagramme nicht verfügbar"));
+});

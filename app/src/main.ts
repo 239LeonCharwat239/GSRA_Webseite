@@ -55,6 +55,7 @@ import { namenErsetzen } from "./datenschutz.ts";
 import { karteBauen, karteZeichnen, verlustJeAbschnitt, type Karte, type KartenProjektion } from "./strecke.ts";
 import { Rennbeobachter, berichtErstellen, rundenzeitText, stelleText } from "./rennbericht.ts";
 import { verkehrZeigen } from "./verkehr-ansicht.ts";
+import { teilenEinrichten } from "./teilen-dialog.ts";
 import { startbildZeigen } from "./startbild.ts";
 import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
 import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webMenueAnmelden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
@@ -4513,6 +4514,32 @@ function flaechenFuer3d(ref: Runde, x: Runde): Flaeche[] {
   const neben = [ref, x].flatMap((r) => (r.flaechen ?? []).filter((f) => f.art === "neben"));
   return [...randsteine, ...neben];
 }
+
+// Vergleich als Bild teilen (Wunsch 07.12.): Zahlen und Kurven aus dem Vergleich, Bilder aus dem, was gerade zu sehen ist.
+// Ohne Pole-Abo nur, wo die Zeit liegt – nicht der Rat dazu (wie im Vergleich selbst). Keine Namen.
+teilenEinrichten(() => {
+  const { ref, x } = auswahl;
+  if (!ref || !x || ref === x) return null;
+  const sr = spurFein(ref), sx = spurFein(x);
+  const v = vergleichen(sr, sx, vLaenge());
+  const mitTipp = pole();
+  const sichtbar = (id: string) => {
+    const c = document.getElementById(id);
+    return c instanceof HTMLCanvasElement && c.offsetParent !== null && c.width > 0 && c.height > 0 ? c : null;
+  };
+  return {
+    daten: {
+      strecke: archiv.info.get(ref)?.strecke ?? sitzung?.strecke ?? null,
+      fahrzeug: archiv.info.get(x)?.fahrzeug ?? sitzung?.fahrzeug ?? null,
+      refZeit: ref.zeit, refInfo: rundeBeschreiben(ref), duZeit: x.zeit, duInfo: rundeBeschreiben(x),
+      verluste: v.befunde.slice(0, 3).map((b) => ({ kurve: kurveText(b.kurve), sekunden: b.verlust, tipp: mitTipp ? b.tipp : null })),
+      staerken: v.staerken.slice(0, 2).map((b) => ({ kurve: kurveText(b.kurve), sekunden: Math.abs(b.verlust) })),
+      datum: new Date(),
+      verlauf: { delta: v.delta, tempoRef: sr.v, tempoDu: sx.v, faktor: tempoFaktor(), einheit: tempoName(), marken: v.kurven.map((k) => ({ i: k.scheitel, text: kurveKurz(k) })) },
+    },
+    bilder: { strecke: sichtbar("vStrecke3d") ?? sichtbar("vStrecke"), logo: document.querySelector<HTMLImageElement>("img.app-logo") },
+  };
+}, hinweis);
 
 function vergleichZeigen() {
   auswahlFuellen();
