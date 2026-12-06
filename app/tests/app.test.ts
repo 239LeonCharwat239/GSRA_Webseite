@@ -3126,3 +3126,73 @@ test("Gelände liegt überall unter der Strecke – auch an einer Brücke – un
   const leer = gelaendeBauen([NaN], [NaN], [NaN], 1);
   assert.equal(leer.hoehe(0, 0), -UNTER_STRECKE);
 });
+test("Rennanalyse (Wunsch 07.12.): Verkehr gegenüber freier Fahrt – Runden eingeteilt, Verlust je Runde, Platzverlauf", async () => {
+  const { Verkehrsbeobachter, verkehrAuswerten } = await import("../src/verkehr.ts");
+  const { lageBegrenzen } = await import("../src/ki.ts");
+  // 12 Runden à 100 s; ein Gegner: in Runde 4, 5 und 9 hängt er 0,5 s vor mir, in Runde 7 ist er 0,3 s hinter mir,
+  // in Runde 11 ist er 1,5 s vor mir (Umkreis: gemischt), sonst 30 s weg. Platz: ab Runde 6 vorbei (3 → 2).
+  const T = 100;
+  const beob = new Verkehrsbeobachter();
+  const abstand = (runde: number) => (runde === 4 || runde === 5 || runde === 9 ? 0.5 : runde === 7 ? -0.3 : runde === 11 ? 1.5 : 30);
+  for (let t = 0; t < 12 * T; t += 0.25) {
+    const runde = Math.floor(t / T) + 1, a = (t % T) / T;
+    const b = (((a + abstand(runde) / T) % 1) + 1) % 1;
+    beob.aufnehmen({ zeit: t, ich: 0, anteil: [a, b, -1], runde: [runde, runde, 0], platz: [runde >= 6 ? 2 : 3, 2, 1], inBox: [0, 0, 0] }, T);
+  }
+  // kaputte Stände: nichts passiert, keine Ausnahme
+  const roh = new Verkehrsbeobachter();
+  for (const f of [{ zeit: NaN }, { zeit: 5, ich: 9, anteil: [] }, { zeit: 5.25, ich: 0, anteil: [Infinity], runde: [1], platz: [1], inBox: [0] }, { zeit: 5.5, ich: 0, anteil: [0.5, 0.5], runde: [1.5, 1], platz: ["<b>"], inBox: [0, 0] }, null]) {
+    assert.doesNotThrow(() => roh.aufnehmen(f as never, T));
+  }
+  assert.equal(roh.runden().length, 0);
+  const gesehen = beob.runden();
+  assert.equal(gesehen.length, 12);
+  assert.ok(gesehen[3].nah / gesehen[3].gesehen > 0.9, "Runde 4: dicht dran");
+  assert.ok(gesehen[1].umkreis === 0, "Runde 2: frei");
+  // Rundenzeiten: frei ~100 s (mit leichtem Trend), im Verkehr 0,8 s langsamer
+  const zeiten: Record<number, number> = { 1: 104, 2: 100.2, 3: 100.0, 4: 100.9, 5: 100.8, 6: 99.9, 7: 100.4, 8: 99.8, 9: 100.6, 10: 99.7, 11: 100.1, 12: 109 };
+  const runden = Object.entries(zeiten).map(([nr, zeit]) => ({ nr: Number(nr), zeit, gueltig: true, grund: null, sprit: null, spritEnde: null, inBox: false, punkte: [] }) as Runde);
+  runden[9] = { ...runden[9], inBox: true, gueltig: false, grund: "Boxengasse" }; // Runde 10: Box
+  const v = verkehrAuswerten(runden, gesehen, 4000);
+  const art = Object.fromEntries(v.zeilen.map((z) => [z.nr, z.art]));
+  assert.deepEqual(art, { 1: "ohne", 2: "frei", 3: "frei", 4: "verkehr", 5: "verkehr", 6: "frei", 7: "verkehr", 8: "frei", 9: "verkehr", 10: "ohne", 11: "gemischt", 12: "ohne" });
+  assert.equal(v.zeilen[0].grund, "Startrunde");
+  assert.equal(v.zeilen[9].grund, "Boxengasse");
+  assert.match(v.zeilen[11].grund ?? "", /Ausreißer/);
+  assert.deepEqual([v.frei, v.verkehr], [4, 4]);
+  assert.ok(v.verlustJeRunde != null && Math.abs(v.verlustJeRunde - 0.7) < 0.15, `Verlust ${v.verlustJeRunde}`);
+  assert.ok(v.verlustGesamt != null && Math.abs(v.verlustGesamt - 4 * v.verlustJeRunde!) < 1e-9);
+  assert.equal(v.freiTempo, 99.95);
+  assert.match(v.saetze[0], /^Im Verkehr verlierst du im Schnitt 0,\d s je Runde gegenüber freier Fahrt \(4 Runden im Verkehr, 4 frei\)/);
+  // Platz nach der Runde: der erste Blick in der nächsten Runde (iRacing zählt an der Linie)
+  assert.equal(v.zeilen.find((z) => z.nr === 5)?.platz, 2);
+  assert.equal(v.zeilen.find((z) => z.nr === 4)?.platz, 3);
+  assert.equal(v.positionen.length, 12);
+  // zu wenig freie Runden: kein Verlust, kein Satz
+  const wenig = verkehrAuswerten(runden.slice(2, 5), gesehen, 4000); // nur Runde 3 frei
+  assert.equal(wenig.verlustJeRunde, null);
+  assert.equal(wenig.saetze.length, 0);
+  // ohne Feld-Daten (Training allein): nichts bewertet, kein Absturz
+  const allein = verkehrAuswerten(runden, [], 4000);
+  assert.ok(allein.zeilen.every((z) => z.art === "ohne"));
+  assert.deepEqual([allein.verlustJeRunde, allein.positionen.length, allein.saetze.length], [null, 0, 0]);
+  // Windschatten: im Verkehr schneller → ehrlich gesagt
+  const schnell = verkehrAuswerten(runden.map((r) => (zeiten[r.nr] > 100.3 && r.nr > 3 && r.nr < 10 ? { ...r, zeit: 99.2 } : r)), gesehen, 4000);
+  assert.match(schnell.saetze[0], /schneller als allein/);
+  // Rennbericht: Sätze und Zahlen kommen mit
+  const rb = new Rennbeobachter();
+  for (let t = 0; t < 12 * T; t += 0.25) {
+    const runde = Math.floor(t / T) + 1, a = (t % T) / T;
+    const b = (((a + abstand(runde) / T) % 1) + 1) % 1;
+    rb.aufnehmen({ zeit: t, ich: 0, anteil: [a, b], runde: [runde, runde], platz: [3, 2], inBox: [0, 0] }, T);
+  }
+  const bericht = berichtErstellen(runden, rb, 4000);
+  assert.equal(bericht.verkehr.verkehr, 4);
+  assert.ok(bericht.saetze.some((s) => s.startsWith("Im Verkehr verlierst du")));
+  rb.zuruecksetzen();
+  assert.equal(rb.verkehr.runden().length, 0);
+  // KI-Lage: wird es zu lang, fällt der Platzverlauf weg, die Zahlen bleiben
+  const lang = { a: "x".repeat(7000), verkehr: { verlust_je_runde_s: 0.7, platz_nach_runde: Array.from({ length: 200 }, (_, i) => ({ runde: i, platz: i })) } };
+  const kurz = lageBegrenzen(lang) as { verkehr: Record<string, unknown> };
+  assert.deepEqual(kurz.verkehr, { verlust_je_runde_s: 0.7 });
+});

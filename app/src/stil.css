@@ -1428,3 +1428,47 @@ button.strecke-karte:hover { border-color: var(--gelb); box-shadow: 0 0 14px rgb
 .anz-haken { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); align-self: end; padding-bottom: 8px; cursor: pointer; }
 .anz-haken input { width: 18px; height: 18px; accent-color: var(--gelb); }
 @media (max-width: 520px) { .anz-raster { grid-template-columns: 1fr; } }
+
+/* Rennanalyse: Verkehr gegenüber freier Fahrt (verkehr-ansicht.ts) */
+.verkehr-zahlen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 4px 0 12px; }
+.verkehr-zahl { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--rand); position: relative; overflow: hidden; }
+.verkehr-zahl::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; opacity: 0.8; }
+.verkehr-zahl.frei::after { background: linear-gradient(90deg, var(--gruen), transparent 70%); }
+.verkehr-zahl.verkehr::after { background: linear-gradient(90deg, #ff9f1c, transparent 70%); }
+.verkehr-zahl.verlust::after { background: linear-gradient(90deg, var(--gelb), transparent 70%); }
+.verkehr-zahl .titel { color: var(--leise); font-family: var(--anzeige); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px; }
+.verkehr-zahl strong { font-family: var(--anzeige); font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.1; }
+.verkehr-zahl strong.warn { color: var(--gelb); }
+.verkehr-zahl strong.gut { color: var(--gruen); }
+.verkehr-zahl small { color: var(--leise); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.verkehr-bild { height: 170px; border-radius: 10px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0.01)); border: 1px solid var(--rand); overflow: hidden; cursor: crosshair; touch-action: pan-y; }
+.verkehr-bild svg { display: block; width: 100%; height: 100%; }
+.verkehr-bild .vb-frei { fill: var(--gruen); }
+.verkehr-bild .vb-verkehr { fill: #ff9f1c; }
+.verkehr-bild .vb-gemischt { fill: #8a909c; }
+.verkehr-bild .vb-ohne { fill: rgba(255, 255, 255, 0.16); }
+.verkehr-bild .vb-null { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1; stroke-dasharray: 4 4; }
+.verkehr-bild .vb-platz { fill: none; stroke: var(--blau-hell); stroke-width: 2; stroke-linejoin: round; opacity: 0.95; }
+.verkehr-bild .vb-marke { fill: rgba(255, 255, 255, 0.07); }
+.verkehr-achse { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; color: var(--leise); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.verkehr-platz { color: var(--blau-hell); }
+.verkehr-zeile { min-height: 1.45em; margin: 6px 0 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.verkehr-legende { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; color: var(--leise); font-size: 12px; }
+.verkehr-legende span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+.verkehr-legende .frei::before { background: var(--gruen); }
+.verkehr-legende .verkehr::before { background: #ff9f1c; }
+.verkehr-legende .gemischt::before { background: #8a909c; }
+.verkehr-legende .ohne::before { background: rgba(255, 255, 255, 0.16); }
+.verkehr-legende .platz::before { height: 2px; vertical-align: 3px; background: var(--blau-hell); }
+.verkehr-unter { margin: 14px 0 0; font-family: var(--anzeige); font-size: 12px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--text); }
+.verkehr-unter small { margin-left: 6px; color: var(--leise); font-family: inherit; font-size: 11.5px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.verkehr-kurven { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.verkehr-kurven:empty { display: none; }
+.verkehr-kurven li { padding: 8px 10px; border-radius: 8px; background: rgba(255, 159, 28, 0.08); border-left: 3px solid #ff9f1c; font-size: 13px; }
+@media (max-width: 560px) {
+  .verkehr-zahlen { gap: 6px; }
+  .verkehr-zahl { padding: 8px; }
+  .verkehr-zahl strong { font-size: 16px; }
+  .verkehr-zahl .titel { font-size: 10px; letter-spacing: 0.8px; }
+  .verkehr-bild { height: 140px; }
+}

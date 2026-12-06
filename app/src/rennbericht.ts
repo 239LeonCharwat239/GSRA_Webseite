@@ -10,6 +10,7 @@ import type { Feld, FahrerInfo } from "./typen.ts";
 import type { Runde } from "./runden.ts";
 import { abtasten, kurvenFinden, kurveText, vergleichen, zahl, RASTER, type Kurve, type Spur } from "./analyse.ts";
 import { verbrauchProRunde } from "./sprit.ts";
+import { Verkehrsbeobachter, verkehrAuswerten, type Verkehrsanalyse } from "./verkehr.ts";
 
 const NAH = 1.0; // Sekunden: darunter gilt ein Auto als „im Zweikampf“
 const PAUSE = 8; // Sekunden weiter weg, bis ein Zweikampf als beendet gilt
@@ -25,6 +26,8 @@ export class Rennbeobachter {
   startPlatz: number | null = null;
   platz: number | null = null;
   readonly kaempfe: Zweikampf[] = [];
+  /** Verkehr je Runde (Rennanalyse: Verkehr gegenüber freier Fahrt) */
+  readonly verkehr = new Verkehrsbeobachter();
   private offen = new Map<number, Offen>();
   private letzteZeit: number | null = null;
 
@@ -34,6 +37,7 @@ export class Rennbeobachter {
     this.kaempfe.length = 0;
     this.offen.clear();
     this.letzteZeit = null;
+    this.verkehr.zuruecksetzen();
   }
 
   /** @param rundenzeit typische Rundenzeit in Sekunden (wandelt Abstände auf der Strecke in Sekunden um) */
@@ -44,6 +48,7 @@ export class Rennbeobachter {
     if (!(rundenzeit > 10 && rundenzeit < 3600)) return;
     if (this.letzteZeit != null && zeit < this.letzteZeit - 1) this.zuruecksetzen(); // neue Sitzung
     this.letzteZeit = zeit;
+    this.verkehr.aufnehmen(f, rundenzeit);
     const meinA = f.anteil[ich];
     const meineR = f.runde[ich];
     if (meinA == null || meinA < 0 || meineR == null) return;
@@ -125,6 +130,8 @@ export type Bericht = {
   endPlatz: number | null;
   kurven: KurvenSchnitt[];
   kaempfe: Array<Zweikampf & { name: string; dauerRunden: number }>;
+  /** Verkehr gegenüber freier Fahrt, Platz nach jeder Runde */
+  verkehr: Verkehrsanalyse;
   saetze: string[];
 };
 
@@ -250,6 +257,8 @@ export function berichtErstellen(alleRunden: Runde[], beob: Rennbeobachter | nul
     }
     saetze.push(satz);
   }
+  const verkehr = verkehrAuswerten(alleRunden, beob?.verkehr.runden() ?? [], laengeM);
+  saetze.push(...verkehr.saetze);
   if (sprit != null) saetze.push(`Verbrauch im Schnitt ${zahl(sprit, 2)} l pro Runde${stopps ? `, ${stopps} ${stopps === 1 ? "Boxenstopp" : "Boxenstopps"}` : ""}.`);
 
   return {
@@ -265,6 +274,7 @@ export function berichtErstellen(alleRunden: Runde[], beob: Rennbeobachter | nul
     endPlatz: beob?.platz ?? null,
     kurven: kurvenSchnitt,
     kaempfe,
+    verkehr,
     saetze,
   };
 }

@@ -55,9 +55,18 @@ export async function merkenSpeichern(liste: Merken[]): Promise<number> {
 export function lageBegrenzen(lage: Record<string, unknown>, max = 7600): Record<string, unknown> {
   if (JSON.stringify(lage).length <= max) return lage;
   const v = lage.vergleich;
-  if (!v || typeof v !== "object" || !("alle_kurven" in v)) return lage;
-  const { alle_kurven: _weg, ...rest } = v as Record<string, unknown>;
-  return { ...lage, vergleich: rest };
+  if (v && typeof v === "object" && "alle_kurven" in v) {
+    const { alle_kurven: _weg, ...rest } = v as Record<string, unknown>;
+    lage = { ...lage, vergleich: rest };
+    if (JSON.stringify(lage).length <= max) return lage;
+  }
+  // dann der Platzverlauf der Rennanalyse (die Zahlen zum Verkehr bleiben)
+  const vk = lage.verkehr;
+  if (vk && typeof vk === "object" && "platz_nach_runde" in vk) {
+    const { platz_nach_runde: _p, ...rest } = vk as Record<string, unknown>;
+    lage = { ...lage, verkehr: rest };
+  }
+  return lage;
 }
 
 export async function kiFragen(art: KiArt, lageRoh: Record<string, unknown>, chat?: KiChat): Promise<KiErgebnis> {

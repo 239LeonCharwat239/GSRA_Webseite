@@ -607,7 +607,24 @@
           <ul class="kaempfe" id="bKaempfe"></ul>
         </div>
       </div>
-    </section>
+      <!-- Rennanalyse: Verkehr gegenüber freier Fahrt (Wunsch 07.12.) – src/verkehr.ts, src/verkehr-ansicht.ts -->
+      <div class="karte verkehr-karte">
+        <h2>Verkehr gegenüber freier Fahrt <small>Runde für Runde: frei, im Verkehr, dein Platz</small></h2>
+        <p class="leer" id="bVerkehrLeer">Im Rennen siehst du hier, was dich der Verkehr kostet: Runden mit einem Auto dicht vor dir (unter 1 s) oder dicht hinter dir (unter 0,5 s) gegen deine freien Runden – ab zwei freien Runden und einer im Verkehr.</p>
+        <div id="bVerkehr" hidden>
+          <div class="verkehr-zahlen">
+            <div class="verkehr-zahl frei"><span class="titel">Freie Fahrt</span><strong id="bFreiTempo">–</strong><small id="bFreiInfo">&nbsp;</small></div>
+            <div class="verkehr-zahl verkehr"><span class="titel">Im Verkehr</span><strong id="bVerkehrTempo">–</strong><small id="bVerkehrInfo">&nbsp;</small></div>
+            <div class="verkehr-zahl verlust"><span class="titel">Verlust je Runde</span><strong id="bVerkehrVerlust">–</strong><small id="bVerkehrGesamt">&nbsp;</small></div>
+          </div>
+          <div class="verkehr-bild" id="bVerkehrBild"></div>
+          <div class="verkehr-achse"><span id="bVerkehrVon"></span><span id="bVerkehrPlatz" class="verkehr-platz"></span><span id="bVerkehrBis"></span></div>
+          <p class="verkehr-zeile" id="bVerkehrZeile" aria-live="polite"></p>
+          <div class="verkehr-legende" aria-hidden="true"><span class="frei">frei</span><span class="verkehr">im Verkehr</span><span class="gemischt">gemischt</span><span class="ohne">nicht gewertet (Box, Start, Fehler)</span><span class="platz">Platz</span></div>
+          <p class="verkehr-unter" id="bVerkehrKurvenTitel" hidden>Wo dich der Verkehr Zeit kostet <small>Kurve für Kurve gegen deine schnellste freie Runde</small></p>
+          <ul class="verkehr-kurven" id="bVerkehrKurven"></ul>
+        </div>
+      </div>    </section>
 
     <!-- RENNINGENIEUR (Chat: Rückfragen schreiben – im Rennen und danach) -->
     <section class="seite" data-seite="chat" aria-label="Renningenieur">

@@ -54,6 +54,7 @@ import { eigeneRundeTeilen, feldRundeTeilen, referenzenLaden, referenzLoeschen, 
 import { namenErsetzen } from "./datenschutz.ts";
 import { karteBauen, karteZeichnen, verlustJeAbschnitt, type Karte, type KartenProjektion } from "./strecke.ts";
 import { Rennbeobachter, berichtErstellen, rundenzeitText, stelleText } from "./rennbericht.ts";
+import { verkehrZeigen } from "./verkehr-ansicht.ts";
 import { startbildZeigen } from "./startbild.ts";
 import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
 import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webMenueAnmelden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
@@ -1577,6 +1578,14 @@ function berichtLage(): Record<string, unknown> {
       gegner: k.name, runden: k.dauerRunden, knappster_abstand_s: runden3(k.minAbstand),
       ueberholungen: k.ueberholungen.slice(0, 4).map((u) => ({ ich_vorbei: u.ichVorbei, wo: stelleText(Math.round(u.anteil * RASTER), alleKurven) })),
     })),
+    // Rennanalyse: Verkehr gegenüber freier Fahrt (verkehr.ts) – Platz nur, wo er sich geändert hat
+    verkehr: b.verkehr.frei + b.verkehr.verkehr > 0 || b.verkehr.positionen.length > 1 ? {
+      freie_runden: b.verkehr.frei, verkehr_runden: b.verkehr.verkehr,
+      frei_tempo_s: runden3(b.verkehr.freiTempo), verkehr_tempo_s: runden3(b.verkehr.verkehrTempo),
+      verlust_je_runde_s: runden3(b.verkehr.verlustJeRunde), verlust_gesamt_s: runden3(b.verkehr.verlustGesamt),
+      teuerste_kurven: b.verkehr.kurven.slice(0, 3).map((k) => ({ kurve: kurveText(k.kurve), mehr_im_verkehr_s: runden3(k.extra) })),
+      platz_nach_runde: b.verkehr.positionen.filter((p, i, a) => i === 0 || i === a.length - 1 || p.platz !== a[i - 1].platz).slice(-30).map((p) => ({ runde: p.nr, platz: p.platz })),
+    } : null,
     gegen_schnellsten: gegenSchnellstenLage(),
   };
 }
@@ -4701,6 +4710,7 @@ function berichtZeigen() {
       return li;
     }),
   );
+  verkehrZeigen(b.verkehr);
 }
 
 // ---------------------------------------------------------------- Sprit & Stint
