@@ -1,7 +1,10 @@
-// Dialog „Anzeige“ (Wunsch 07.12.): Einheiten nach Land oder einzeln, Lackierung in 3D. Alles bleibt im Gerätespeicher
+// Dialog „Anzeige“ (Wunsch 07.12.): Einheiten nach Land oder einzeln, Lackierung und Grafik-Qualität in 3D. Alles bleibt im Gerätespeicher
 // dieser App, nichts wird gesendet. Änderungen gelten sofort; „Fertig“ schließt nur.
 import { einheiten, einheitenSetzen, einheitenWahl, WAHL_NAME, type Einheiten, type EinheitenWahl } from "./einheiten.ts";
 import { lackWahl, lackWahlSetzen } from "./lackierung.ts";
+import { aktuelleStufe, beiGrafik, erkannteStufe, grafikWahl, grafikWahlPruefen, grafikWahlSetzen } from "./grafik.ts";
+
+const STUFE_NAME = { hoch: "Hoch", mittel: "Mittel", niedrig: "Niedrig" } as const;
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
 
@@ -23,6 +26,18 @@ export function anzeigeEinrichten(weitere?: { fuellen?: () => void }): void {
   // Lackierung
   const lEigen = el<HTMLSelectElement>("anzLackEigen"), lFarbe = el<HTMLInputElement>("anzLackFarbe"), lFarbeFeld = el<HTMLElement>("anzLackFarbeFeld");
   const lRef = el<HTMLSelectElement>("anzLackRef"), lNummer = el<HTMLInputElement>("anzLackNummer");
+  // Grafik
+  const grafik = el<HTMLSelectElement>("anzGrafik"), grafikStand = el<HTMLElement>("anzGrafikStand");
+  const grafikZeigen = () => {
+    if (grafik) grafik.value = grafikWahl();
+    if (!grafikStand) return;
+    const e = erkannteStufe(), jetzt = STUFE_NAME[aktuelleStufe()];
+    if (grafikWahl() !== "auto") grafikStand.textContent = `Fest eingestellt: ${jetzt}.`;
+    else if (!e) grafikStand.textContent = "Wird beim ersten 3D-Bild für dieses Gerät geschätzt.";
+    else grafikStand.textContent = `Erkannt: ${e.text} → ${STUFE_NAME[e.stufe]}.${aktuelleStufe() !== e.stufe ? ` Wegen Ruckelns gerade: ${jetzt}.` : ""}`;
+  };
+  grafik?.addEventListener("change", () => grafikWahlSetzen(grafikWahlPruefen(grafik.value)));
+  beiGrafik(grafikZeigen);
   const fuellen = () => {
     land.value = einheitenWahl();
     const e = einheiten();
@@ -33,6 +48,7 @@ export function anzeigeEinrichten(weitere?: { fuellen?: () => void }): void {
     if (lFarbeFeld) lFarbeFeld.hidden = l.eigen !== "farbe";
     if (lRef) lRef.value = l.referenz;
     if (lNummer) lNummer.checked = l.nummer;
+    grafikZeigen();
     weitere?.fuellen?.();
   };
   lEigen?.addEventListener("change", () => { lackWahlSetzen({ eigen: lEigen.value === "farbe" ? "farbe" : "iracing" }); fuellen(); });

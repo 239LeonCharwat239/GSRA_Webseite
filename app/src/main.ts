@@ -7,6 +7,7 @@ import { abzeichenLesen, konstanzJeKurve, konstanzSatz, neueAbzeichen, optimaleR
 import { fahrverhalten as lenkverhaltenErkennen, rutschen, type Fahrverhalten as Lenkverhalten, type Verhalten } from "./fahrverhalten.ts";
 import { gefahreneLinie, type GefahreneLinie } from "./gefahrene-linie.ts";
 import { autoLack, beiLack, type AutoLack } from "./lackierung.ts";
+import { beiGrafik, erkannteStufe, geraetMerken, grafikDrosseln, grafikProfil } from "./grafik.ts";
 import { BEGRIFFE, begriffFuer, VERHALTEN_FRAGE, verhaltenAntwort, verhaltenFuerKi, verhaltenMerkmale, verhaltenTitel, verhaltenWas, verhindern } from "./fahrverhalten-erklaert.ts";
 import { alsKurven, kurvenBezeichnung, offizielleKurvenFinden, type OffizielleKurve } from "./kurven-offiziell.ts";
 import { Abspieler, abstandBei, stelleBeiZeit, zeitBeiStelle } from "./abspielen.ts";
@@ -2405,6 +2406,7 @@ beiEinheiten(() => {
 });
 // Lackierung geändert (Menü „Anzeige“): 3D neu zeichnen
 beiLack(() => { if (aktiverReiter === "vergleich") vKarteZeichnen(); });
+beiGrafik(() => { if (aktiverReiter === "vergleich") vKarteZeichnen(); });
 anzeigeEinrichten();
 beiKontoWechsel(() => {
   gemeinsam.schluessel = null;
@@ -3519,7 +3521,17 @@ const v3d: Optionen3d = (() => {
 })();
 let szene: Szene3d | null | undefined;
 function szeneHolen(): Szene3d | null {
-  if (szene === undefined || szene?.verloren) szene = Szene3d.erstellen();
+  if (szene === undefined || szene?.verloren) {
+    szene = Szene3d.erstellen();
+    if (szene) {
+      // Grafik-Qualität (Wunsch 07.12.): beim ersten 3D-Bild das Gerät schätzen; ruckelt es dauerhaft, eine Stufe herunter
+      if (!erkannteStufe()) geraetMerken(szene.geraet());
+      szene.zuLangsam = () => {
+        if (grafikDrosseln()) hinweis("3D-Grafik eine Stufe heruntergeschaltet, damit es flüssig läuft (Anzeige → Grafik).");
+      };
+    }
+  }
+  szene?.grafikSetzen(grafikProfil());
   return szene;
 }
 const profilKarten = new WeakMap<Streckenprofil, Karte>();

@@ -47,7 +47,7 @@ import { linieFuer, profilBauen } from "../src/profil.ts";
 import { gleicheRunde } from "../src/ibt-import.ts";
 import { IBT_VARS, ibtSchreiben } from "../werkzeuge/ibt-schreiben.ts";
 import { BLICK_NULL, blickAnwenden, blickBegrenzen, blickVeraendert, massstabFuer } from "../src/blick-steuerung.ts";
-import { koerperFuer, modellFuer, vorderradFuer, RUECKLICHTER, VORDERRAD } from "../src/automodelle.ts";
+import { HINTERRAD, koerperFuer, modellFuer, radFuer, RUECKLICHTER, VORDERRAD } from "../src/automodelle.ts";
 import { checkZeilen, kurveImBereich, kurvenWerte, type KurvenWerte } from "../src/kurven-check.ts";
 import { einheitenFuerTest, einheitenPruefen, mengeText, nachSprache, streckeText, tempDiffText, tempoAnsage, tempoText, tempText, VORGABEN, wegAnsage, wegText } from "../src/einheiten.ts";
 import { bremsAnsage } from "../src/mitfahren.ts";
@@ -2014,7 +2014,7 @@ test("3D-Grafik: runde Modelle mit weichen Normalen, Räder mit Felge, Rohre im 
         const l = Math.hypot(m.daten[i + 3], m.daten[i + 4], m.daten[i + 5]);
         assert.ok(Math.abs(l - 1) < 1e-3, `${t}: Normale hat Länge 1 (${l})`);
         normalen.add(`${m.daten[i + 3].toFixed(2)},${m.daten[i + 4].toFixed(2)},${m.daten[i + 5].toFixed(2)}`);
-        if (![0, 1, 4, 5, 9].includes(m.daten[i + 9])) materialOk = false;
+        if (![0, 1, 4, 5, 9, 10, 11, 12].includes(m.daten[i + 9])) materialOk = false;
       }
       assert.ok(materialOk, `${t}: nur bekannte Materialien`);
       // weich schattiert: viele verschiedene Normalen statt weniger Flächenrichtungen
@@ -2529,10 +2529,22 @@ test("3D-Blick frei drehen und verschieben (Wunsch 06.12.)", () => {
   assert.ok(massstabFuer([0, -40, 10], ziel, 1, 400) > massstabFuer(auge, ziel, 1, 400));
 });
 
-test("Autos: Vorderräder einzeln (lenken mit), Rücklichter für den Bremsschein (Wunsch 06.12.)", () => {
+test("Autos: Räder einzeln (vorn lenken, alle drehen – Wunsch 06./07.12.), Rücklichter für den Bremsschein", () => {
   for (const typ of ["gt", "formel", "prototyp"] as const) {
-    const ganz = modellFuer(typ).ecken, teile = koerperFuer(typ).ecken + vorderradFuer(typ, 1).ecken + vorderradFuer(typ, -1).ecken;
-    assert.equal(teile, ganz, `${typ}: Körper + zwei Vorderräder = ganzes Auto`);
+    const raeder = ([1, -1] as const).reduce((n, s) => n + radFuer(typ, "vorn", s).ecken + radFuer(typ, "hinten", s).ecken, 0);
+    assert.equal(koerperFuer(typ).ecken + raeder, modellFuer(typ).ecken, `${typ}: Körper + vier Räder = ganzes Auto`);
+    // schnell drehend: Scheibe statt Speichen (Material 10), Reifen bleiben (Material 12)
+    for (const achse of ["vorn", "hinten"] as const) {
+      const u = radFuer(typ, achse, 1, true), mats = new Set<number>();
+      for (let i = 0; i < u.daten.length; i += 10) mats.add(u.daten[i + 9]);
+      assert.ok(mats.has(10) && mats.has(12) && u.ecken < radFuer(typ, achse, 1).ecken + 200, `${typ} ${achse}: verwischte Felge`);
+      // gebaut um die eigene Achse: y = 0, Achse in Höhe r
+      const m = (achse === "vorn" ? VORDERRAD : HINTERRAD)[typ];
+      let yMin = Infinity, yMax = -Infinity, zMax = -Infinity;
+      for (let i = 0; i < u.daten.length; i += 10) { yMin = Math.min(yMin, u.daten[i + 1]); yMax = Math.max(yMax, u.daten[i + 1]); zMax = Math.max(zMax, u.daten[i + 2]); }
+      assert.ok(Math.abs(yMin + yMax) < 1e-6 && Math.abs(zMax - 2 * m.r) < 1e-6, `${typ} ${achse}: um die Achse gebaut`);
+    }
+    assert.ok(HINTERRAD[typ].y < -1, `${typ}: Hinterrad hinten`);
     assert.ok(RUECKLICHTER[typ].length >= 1 && RUECKLICHTER[typ].every((p) => p[1] < 0), `${typ}: Rücklichter hinten`);
     assert.ok(VORDERRAD[typ].y > 1, `${typ}: Vorderrad vorn`);
   }
@@ -3018,4 +3030,99 @@ test("Lackierung (Wunsch 07.12.): Farben und Muster aus iRacing streng geprüft,
   assert.deepEqual([mit.lack, mit.nummer], ["12,1e90ff,ffffff", "42"]);
   const boese = await rundeDekodieren(await rundeKodieren({ daten, flaechen: [], grund: null, lack: "<script>" as string, nummer: "\u0000" }));
   assert.deepEqual([boese.lack, boese.nummer], [undefined, undefined]);
+});
+test("3D-Grafik: Stufe passt zum Gerät, Wahl streng geprüft, Herunterschalten nur bei „Automatisch“", async () => {
+  const g = await import("../src/grafik.ts");
+  const pc = (chip: string | null, speicherGB: number | null, kerne: number | null) => ({ mobil: false, speicherGB, kerne, chip, maxTextur: 16384 });
+  const handy = (chip: string | null, speicherGB: number | null, kerne: number | null) => ({ mobil: true, speicherGB, kerne, chip, maxTextur: 8192 });
+  // dieser Laptop: Grafik im Prozessor, Browser meldet 4 GB → Mittel
+  assert.equal(g.geraetEinschaetzen(pc("ANGLE (AMD, AMD Radeon(TM) 610M (0x00001506) Direct3D11 vs_5_0 ps_5_0, D3D11)", 4, 8)), "mittel");
+  assert.equal(g.geraetEinschaetzen(pc("ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)", 8, 8)), "mittel");
+  assert.equal(g.geraetEinschaetzen(pc("ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Direct3D11 vs_5_0 ps_5_0, D3D11)", 8, 16)), "hoch");
+  assert.equal(g.geraetEinschaetzen(pc("ANGLE (AMD, AMD Radeon RX 6700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)", 4, 12)), "hoch");
+  assert.equal(g.geraetEinschaetzen(pc("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)", 8, 16)), "niedrig");
+  assert.equal(g.geraetEinschaetzen({ ...pc("NVIDIA GeForce GTX 1060", 8, 8), maxTextur: 2048 }), "niedrig");
+  assert.equal(g.geraetEinschaetzen(pc(null, 8, 8)), "hoch");
+  assert.equal(g.geraetEinschaetzen(pc(null, null, null)), "mittel");
+  assert.equal(g.geraetEinschaetzen(pc(null, 2, 8)), "niedrig");
+  // Handy: nie „Hoch“ von selbst, schwache Chips und wenig Speicher → Niedrig
+  assert.equal(g.geraetEinschaetzen(handy("Adreno (TM) 740", 8, 8)), "mittel");
+  assert.equal(g.geraetEinschaetzen(handy("Mali-G52 MC2", 4, 8)), "niedrig");
+  assert.equal(g.geraetEinschaetzen(handy("Adreno (TM) 740", 3, 8)), "niedrig");
+  assert.equal(g.geraetEinschaetzen(handy(null, null, 4)), "niedrig");
+  // Profile: von Hoch nach Niedrig wird alles sparsamer
+  const [h, m, n] = [g.PROFILE.hoch, g.PROFILE.mittel, g.PROFILE.niedrig];
+  assert.ok(h.pixel > m.pixel && m.pixel > n.pixel && n.pixel === 1);
+  assert.ok(h.schatten > m.schatten && m.schatten > 0 && n.schatten === 0);
+  assert.ok(h.schattenProben > m.schattenProben && n.details === false);
+  // gespeicherte Wahl: nur bekannte Werte
+  for (const w of ["auto", "hoch", "mittel", "niedrig"]) assert.equal(g.grafikWahlPruefen(w), w);
+  for (const w of ["<script>", "HOCH", "", 3, null, undefined, { stufe: "hoch" }]) assert.equal(g.grafikWahlPruefen(w), "auto");
+  assert.ok(!g.geraetText(handy("Adreno (TM) 740", 8, 8)).includes("Adreno"), "der Chipname erscheint nicht im Text");
+  // Herunterschalten: nur bei „Automatisch“, Stufe für Stufe, nie unter Niedrig
+  g.grafikZuruecksetzen();
+  let gemeldet = 0;
+  const weg = g.beiGrafik(() => gemeldet++);
+  assert.equal(g.aktuelleStufe(), "mittel", "ohne Erkennung: Mittel");
+  g.geraetMerken(pc("NVIDIA GeForce RTX 4080", 16, 16));
+  assert.equal(g.erkannteStufe()?.stufe, "hoch");
+  assert.equal(g.grafikProfil().stufe, "hoch");
+  assert.equal(g.grafikDrosseln(), true);
+  assert.equal(g.aktuelleStufe(), "mittel");
+  assert.equal(g.grafikDrosseln(), true);
+  assert.equal(g.aktuelleStufe(), "niedrig");
+  assert.equal(g.grafikDrosseln(), false);
+  assert.equal(gemeldet, 2);
+  g.grafikWahlSetzen("hoch");
+  assert.equal(g.aktuelleStufe(), "hoch", "feste Wahl gilt, Drosselung vergessen");
+  assert.equal(g.grafikDrosseln(), false, "feste Wahl wird nie heruntergeschaltet");
+  g.grafikWahlSetzen("auto");
+  assert.equal(g.aktuelleStufe(), "hoch", "zurück auf Automatisch: wieder die erkannte Stufe");
+  g.grafikWahlSetzen("<b>" as never);
+  assert.equal(g.grafikWahl(), "auto");
+  weg();
+  g.grafikZuruecksetzen();
+});
+
+test("Gelände liegt überall unter der Strecke – auch an einer Brücke – und hat keine Sprünge", async () => {
+  const { gelaendeBauen, UNTER_STRECKE } = await import("../src/gelaende.ts");
+  // Acht mit Brücke: die Strecke kreuzt sich, an der Kreuzung liegt ein Teil 12 m höher; dazu ein langer Hang
+  const n = 600;
+  const x = new Float64Array(n), y = new Float64Array(n), z = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * 2 * Math.PI;
+    x[i] = 900 * Math.sin(t);
+    y[i] = 500 * Math.sin(2 * t);
+    z[i] = 40 + 12 * Math.max(0, Math.cos(t)) ** 8 + 25 * Math.sin(t);
+  }
+  for (const zellen of [96, 56]) {
+    const gel = gelaendeBauen(x, y, z, n, zellen);
+    assert.equal(gel.nx, zellen);
+    let schlechteste = Infinity;
+    for (let i = 0; i < n; i++) {
+      schlechteste = Math.min(schlechteste, z[i] - gel.hoehe(x[i], y[i]));
+      // auch knapp neben der Mittellinie (Fahrbahnrand) bleibt es darunter
+      for (const [dx, dy] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) assert.ok(gel.hoehe(x[i] + dx, y[i] + dy) <= z[i] - UNTER_STRECKE + 0.15, `Rand bei ${i}`);
+    }
+    assert.ok(schlechteste >= UNTER_STRECKE - 1e-3, `Gelände ragt durch: ${schlechteste.toFixed(3)} m`);
+    // an der Kreuzung (0, 0): unter dem unteren Teil
+    const unten = Math.min(z[0], z[n / 2]);
+    assert.ok(gel.hoehe(0, 0) <= unten - UNTER_STRECKE + 1e-3);
+    // stetig: an Zellgrenzen kein Sprung, weit draußen flach und endlich
+    let sprung = 0;
+    for (let k = 1; k < gel.nx; k++) {
+      const gx = gel.x0 + k * gel.schritt;
+      for (let j = 0; j < 20; j++) {
+        const gy = gel.y0 + ((j + 0.37) / 20) * gel.ny * gel.schritt;
+        sprung = Math.max(sprung, Math.abs(gel.hoehe(gx - 1e-6, gy) - gel.hoehe(gx + 1e-6, gy)));
+        sprung = Math.max(sprung, Math.abs(gel.hoehe(gy, gx - 1e-6) - gel.hoehe(gy, gx + 1e-6)));
+      }
+    }
+    assert.ok(sprung < 1e-3, `Sprung ${sprung}`);
+    for (const v of gel.z) assert.ok(Number.isFinite(v));
+    assert.ok(Number.isFinite(gel.hoehe(1e6, -1e6)));
+  }
+  // kaputte Daten: keine Ausnahme, flacher Boden
+  const leer = gelaendeBauen([NaN], [NaN], [NaN], 1);
+  assert.equal(leer.hoehe(0, 0), -UNTER_STRECKE);
 });
