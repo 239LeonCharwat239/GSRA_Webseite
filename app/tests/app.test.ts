@@ -3255,3 +3255,99 @@ test("Vergleich als Bild (Wunsch 07.12.): sichere Texte und Dateinamen, keine Na
   assert.ok(texte.includes("252 km/h") && texte.some((s) => /^10\d km\/h$/.test(s)), texte.filter((s) => s.includes("km/h")).join(" | "));
   assert.ok(!texte.includes("Diagramme nicht verfügbar"));
 });
+test("Vergleich als Link (SQL 069): Kennung, Daten, Notizen und gemeinsames Abspielen streng geprüft", async () => {
+  const t = await import("../src/vergleich-teilen.ts");
+  const id = "8f0e8c1e-1111-4a4a-9b9b-123456789abc";
+  // Link und Kennung: nur die uuid zählt, alles andere fällt weg
+  assert.equal(t.linkFuer(id.toUpperCase()), `https://gsra-webseite.vercel.app/telemetrie/?vergleich=${id}`);
+  assert.equal(t.kennungAus(t.linkFuer(id)), id);
+  assert.equal(t.kennungAus(`  ${id.toUpperCase()} `), id);
+  assert.equal(t.kennungAus(`https://andere-seite.example/x?vergleich=${id}&a=1`), id);
+  for (const falsch of ["", "abc", `javascript:alert(1)//?vergleich=${id}`, `https://x.example/?vergleich=${id}x`, `https://x.example/?vergleich=<script>`, `${id}'; drop table x;--`]) {
+    assert.equal(t.kennungAus(falsch), null, falsch);
+  }
+  // Base64 hin und zurück (auch große Runden, in Stücken), Unsinn und zu Großes abgelehnt
+  const roh = new Uint8Array(300_000).map((_, i) => (i * 7919) % 256);
+  assert.deepEqual(t.ausBase64(t.zuBase64(roh)), roh);
+  assert.deepEqual(t.ausBase64("H4sI\nAAAA"), new Uint8Array([0x1f, 0x8b, 0x08, 0, 0, 0]));
+  for (const falsch of [null, 42, "@@@", "abc", "A".repeat(2_097_160)]) assert.throws(() => t.ausBase64(falsch), String(falsch).slice(0, 20));
+  // Runde packen → Base64 → zurück: Messpunkte unverändert
+  const { rundeKodieren, rundeDekodieren } = await import("../src/konto-runden.ts");
+  const daten = new Float32Array(8 * 120).map((_, i) => (i % 8 === 0 ? (i / 8) / 119 : i % 8 === 1 ? i / 80 : 0.5));
+  const zurueck = await rundeDekodieren(t.ausBase64(t.zuBase64(await rundeKodieren({ daten, flaechen: [], grund: null }))));
+  assert.deepEqual(zurueck.daten, daten);
+  // Texte: Steuer- und Richtungszeichen weg, Länge begrenzt, Zeilen nur wo erlaubt
+  assert.equal(t.sauber("Hallo\u0007 \u202Etxt.exe", 50), "Hallo txt.exe");
+  assert.equal(t.sauber("a\n\n\n\nb", 50, true), "a\n\nb");
+  assert.equal(t.sauber("a\nb", 50), "a b");
+  assert.equal(t.sauber("x".repeat(600), 500).length, 500);
+  assert.equal(t.sauber({ toString: () => "<b>" }, 10), "");
+  // Antwort von vergleich_holen: Schadcode bleibt Text, Unsinn → null
+  const zeile = { strecke: "<img src=x onerror=alert(1)>", fahrzeug: "BMW\u0000 M4", laenge_m: 3696, ref_info: "geteilt\u202E", ref_zeit: 88.5, du_info: "", du_zeit: 89.1,
+    nur_mitglieder: true, gueltig_bis: "2026-12-31T10:00:00Z", created_at: "2026-12-01T10:00:00Z", eigen: "ja", ref_daten: "x", du_daten: "y" };
+  const z = t.zeilePruefen(zeile);
+  assert.ok(z);
+  assert.deepEqual([z.strecke, z.fahrzeug, z.refInfo, z.duInfo, z.nurMitglieder, z.eigen], ["<img src=x onerror=alert(1)>", "BMW M4", "geteilt", "Runde", true, false]);
+  for (const kaputt of [null, "x", { ...zeile, ref_zeit: "88" }, { ...zeile, du_zeit: Infinity }, { ...zeile, strecke: "" }, { ...zeile, gueltig_bis: "morgen" }, { ...zeile, ref_zeit: 2 }]) {
+    assert.equal(t.zeilePruefen(kaputt), null, JSON.stringify(kaputt));
+  }
+  assert.equal(t.zeilePruefen({ ...zeile, laenge_m: 50 })?.laengeM, null);
+  // Notizen: sortiert nach Stelle, Unsinn fällt weg, höchstens 100
+  const n = t.notizenPruefen([
+    { id: 2, stelle: 0.7, text: "später bremsen", von: "Coach", vom_ersteller: false, eigen: false, loeschbar: true, created_at: "2026-12-01T10:00:00Z" },
+    { id: 1, stelle: 0.2, text: "Linie\u202E ok", von: null, vom_ersteller: true, eigen: true, loeschbar: "ja", created_at: "2026-12-01T09:00:00Z" },
+    { id: 3, stelle: 1.5, text: "falsche Stelle", created_at: "2026-12-01T10:00:00Z" },
+    { id: -1, stelle: 0.5, text: "falsche Kennung", created_at: "2026-12-01T10:00:00Z" },
+    { id: 4, stelle: 0.5, text: "   ", created_at: "2026-12-01T10:00:00Z" },
+    { id: 5, stelle: 0.5, text: "ohne Datum" },
+  ]);
+  assert.deepEqual(n.map((x) => [x.id, x.text, x.von, x.loeschbar]), [[1, "Linie ok", null, false], [2, "später bremsen", "Coach", true]]);
+  assert.equal(t.notizenPruefen(Array.from({ length: 150 }, (_, i) => ({ id: i + 1, stelle: 0.1, text: "x", created_at: "2026-12-01T10:00:00Z" }))).length, 100);
+  assert.deepEqual(t.notizenPruefen("kein Array"), []);
+  // Meldungen: eigene der Datenbank bleiben, Technisches wird verständlich
+  assert.equal(t.meldung({ message: "Höchstens 10 geteilte Vergleiche gleichzeitig – bitte lösche einen älteren." }, "x"), "Höchstens 10 geteilte Vergleiche gleichzeitig – bitte lösche einen älteren.");
+  assert.match(t.meldung({ message: "Could not find the function public.vergleich_holen(_id) in the schema cache", code: "PGRST202" }, "Nicht geladen."), /^Nicht geladen\. Geteilte Vergleiche sind gerade nicht erreichbar/);
+  assert.equal(t.meldung({ message: "permission denied for function vergleich_teilen" }, "x"), "Bitte melde dich (neu) an.");
+  assert.equal(t.meldung(null, "Ersatz"), "Ersatz");
+  // Stand beim gemeinsamen Abspielen: nur Zahlen in Grenzen
+  assert.deepEqual(t.standPruefen({ z: 12.5, l: true, t: 1, extra: "<script>" }), { z: 12.5, l: true, t: 1 });
+  for (const falsch of [null, { z: -1, l: true, t: 1 }, { z: NaN, l: true, t: 1 }, { z: 5, l: "ja", t: 1 }, { z: 5, l: false, t: 100 }, { z: 9999, l: false, t: 1 }, { z: 5, l: false }]) {
+    assert.equal(t.standPruefen(falsch), null, JSON.stringify(falsch));
+  }
+});
+
+test("Gemeinsam ansehen: gemeldet wird nur, was jemand selbst tut – kein Hin und Her", async () => {
+  const { Gleichlauf } = await import("../src/vergleich-teilen.ts");
+  const raus: { z: number; l: boolean; t: number }[] = [];
+  const g = new Gleichlauf((s) => raus.push(s));
+  g.beobachten({ z: 0, l: false, t: 1 }, 0); // erste Beobachtung: Grundlage, nichts senden
+  assert.equal(raus.length, 0);
+  g.beobachten({ z: 0, l: true, t: 1 }, 100); // Start
+  assert.deepEqual(raus.at(-1), { z: 0, l: true, t: 1 });
+  for (let ms = 116; ms < 1900; ms += 16) g.beobachten({ z: (ms - 100) / 1000, l: true, t: 1 }, ms); // normales Abspielen: still
+  assert.equal(raus.length, 1);
+  g.beobachten({ z: 2.0, l: true, t: 1 }, 2116); // nach 2 s: Abgleich
+  assert.equal(raus.length, 2);
+  g.beobachten({ z: 30, l: true, t: 1 }, 2132); // gesprungen
+  assert.equal(raus.at(-1)?.z, 30);
+  g.beobachten({ z: 30.016, l: true, t: 2 }, 2148); // Tempo geändert
+  assert.equal(raus.at(-1)?.t, 2);
+  g.beobachten({ z: 30.05, l: false, t: 2 }, 2164); // Pause
+  assert.deepEqual(raus.at(-1), { z: 30.05, l: false, t: 2 });
+  const vorher = raus.length;
+  // fremder Stand: übernehmen, danach kurz still (kein Echo)
+  const tun = g.uebernehmen({ z: 50, l: true, t: 1 }, { z: 30.05, l: false, t: 2 }, 3000);
+  assert.deepEqual(tun, { zeit: 50, start: true, pause: false, tempo: 1 });
+  g.beobachten({ z: 50, l: true, t: 1 }, 3010);
+  assert.equal(raus.length, vorher);
+  // beim gemeinsamen Abspielen kleine Abweichungen nicht korrigieren
+  assert.equal(g.uebernehmen({ z: 50.2, l: true, t: 1 }, { z: 50, l: true, t: 1 }, 4000).zeit, null);
+  assert.equal(g.uebernehmen({ z: 51, l: true, t: 1 }, { z: 50, l: true, t: 1 }, 4100).zeit, 51);
+  assert.deepEqual(g.uebernehmen({ z: 51, l: false, t: 1 }, { z: 51, l: true, t: 1 }, 4200), { zeit: null, start: false, pause: true, tempo: null });
+  // jemand kommt dazu: eigener Stand sofort; danach zählt er als Grundlage (kein doppeltes Melden)
+  g.melden({ z: 12.3456, l: false, t: 1 }, 5000);
+  assert.deepEqual(raus.at(-1), { z: 12.346, l: false, t: 1 });
+  const n = raus.length;
+  g.beobachten({ z: 12.3456, l: false, t: 1 }, 5016);
+  assert.equal(raus.length, n);
+});

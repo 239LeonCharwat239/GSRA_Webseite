@@ -348,6 +348,7 @@
             <button type="button" class="knopf leise alle-runden" id="vAlleRunden" aria-haspopup="dialog" title="Alle gespeicherten Runden als Liste – Referenz und deine Runde direkt wählen"><span aria-hidden="true">≡</span> Alle Runden</button>
             <button type="button" class="knopf leise" id="vIbtKnopf" title="Höhenmeter, Randsteine und echte Fahrlinie aus einer Telemetrie-Datei von iRacing">Telemetrie-Datei übernehmen …</button>
             <button type="button" class="knopf leise" id="vKontoRunden" aria-haspopup="dialog" title="Runden in deinem GSRA-Konto – auf Laptop und Handy ansehen">Runden im Konto …</button>
+            <button type="button" class="knopf leise" id="vGeteiltKnopf" aria-haspopup="dialog" title="Einen Vergleich öffnen, den dir jemand geschickt hat – und deine eigenen geteilten Vergleiche verwalten">Geteilte Vergleiche …</button>
             <!-- Wunsch 05.12. („weniger scrollen“): läuft ein Vergleich, klappt die Streckenliste ein -->
             <button type="button" class="knopf leise" id="vStreckenAuf" aria-expanded="true" aria-controls="vZuletzt vStrecken"><span id="vStreckenAufText">Strecken ausblenden</span> <span class="auf-pfeil" aria-hidden="true">▾</span></button>
           </div>
@@ -408,10 +409,66 @@
           <button type="button" class="knopf leise" id="teilenSpeichern">Als Datei speichern</button>
           <button type="button" class="knopf leise" id="teilenSystem" hidden>Teilen …</button>
         </div>
+        <!-- Als Link (SQL 069): Coach öffnet genau diesen Vergleich – 3D, Diagramme, Kurven – und hinterlässt Notizen -->
+        <section class="teilen-link" aria-labelledby="teilenLinkTitel">
+          <h3 id="teilenLinkTitel">Als Link – zum gemeinsamen Ansehen mit deinem Coach</h3>
+          <p>Der Link öffnet genau diesen Vergleich mit 3D-Strecke, Diagrammen und Kurven – auf dem Handy, Laptop oder in der App. Dein Coach kann an jeder Stelle Notizen hinterlassen, und ihr könnt ihn gemeinsam abspielen. 30 Tage gültig, jederzeit löschbar.</p>
+          <fieldset class="teilen-wer" id="teilenWer">
+            <legend>Wer darf den Link öffnen?</legend>
+            <label><input type="radio" name="teilenWer" value="alle" checked> <span>Alle mit dem Link <small>auch ohne GSRA-Konto (Namen sehen nur Angemeldete)</small></span></label>
+            <label><input type="radio" name="teilenWer" value="mitglieder"> <span>Nur angemeldete GSRA-Mitglieder</span></label>
+          </fieldset>
+          <div class="teilen-knoepfe">
+            <button type="button" class="knopf" id="teilenLinkErstellen">Link erstellen</button>
+          </div>
+          <div id="teilenLinkFertig" hidden>
+            <input type="url" class="link-feld" id="teilenLinkFeld" readonly aria-label="Link zum geteilten Vergleich">
+            <div class="teilen-knoepfe">
+              <button type="button" class="knopf" id="teilenLinkKopieren">Link kopieren</button>
+              <button type="button" class="knopf leise" id="teilenMessenger">Im GSRA-Messenger teilen</button>
+              <button type="button" class="knopf leise" id="teilenLinkSystem" hidden>Teilen …</button>
+            </div>
+          </div>
+          <p class="ibt-stand" id="teilenLinkStand" aria-live="polite"></p>
+        </section>
         <div class="dialog-knoepfe">
           <button type="button" class="knopf leise" id="teilenZu">Schließen</button>
         </div>
-      </dialog>      <div class="leiste">
+      </dialog>
+      <!-- Geteilte Vergleiche (SQL 069): Link öffnen, eigene verwalten -->
+      <dialog id="geteiltDialog" class="dialog ibt-dialog geteilt-dialog" aria-labelledby="geteiltTitel">
+        <h2 id="geteiltTitel">Geteilte Vergleiche</h2>
+        <form id="geteiltForm" class="geteilt-form">
+          <label for="geteiltFeld">Link eines geteilten Vergleichs</label>
+          <div class="geteilt-zeile">
+            <input type="text" class="link-feld" id="geteiltFeld" placeholder="https://gsra-webseite.vercel.app/telemetrie/?vergleich=…" autocomplete="off" spellcheck="false" maxlength="300">
+            <button type="submit" class="knopf">Öffnen</button>
+          </div>
+        </form>
+        <p class="ibt-stand" id="geteiltStand" aria-live="polite"></p>
+        <div id="geteiltEigene" hidden>
+          <h3>Von dir geteilt</h3>
+          <ul class="geteilt-liste" id="geteiltListe"></ul>
+        </div>
+        <div class="dialog-knoepfe">
+          <button type="button" class="knopf leise" id="geteiltZu">Schließen</button>
+        </div>
+      </dialog>
+      <!-- Notiz an einer Stelle der Runde (SQL 069) -->
+      <dialog id="notizDialog" class="dialog notiz-dialog" aria-labelledby="notizTitel">
+        <form id="notizForm">
+          <h2 id="notizTitel">Notiz</h2>
+          <p>An der Stelle <strong id="notizStelle">Start</strong> – alle mit dem Link sehen sie.</p>
+          <textarea id="notizText" rows="4" required placeholder="z. B. „Hier 5 m später bremsen und früher ans Gas“"></textarea>
+          <p class="notiz-rest"><small id="notizRest"></small></p>
+          <p class="ibt-stand" id="notizStand" aria-live="polite"></p>
+          <div class="dialog-knoepfe">
+            <button type="button" class="knopf leise" id="notizAbbrechen">Abbrechen</button>
+            <button type="submit" class="knopf" id="notizSpeichern">Notiz speichern</button>
+          </div>
+        </form>
+      </dialog>
+      <div class="leiste">
         <label>Referenz <select id="vRef"></select></label>
         <button type="button" class="knopf leise geist-knopf" id="vGeist" aria-pressed="false" hidden title="Referenz mit einem Klick zwischen Geist (deine besten Abschnitte zusammengesetzt) und deiner echten Bestzeit wechseln">Geist</button>
         <label>Deine Runde <select id="vX"></select></label>
@@ -424,6 +481,28 @@
           <button type="button" role="tab" data-ebene="training" aria-selected="false" title="Aus all deinen Runden: Konstanz je Kurve, Übungsplan mit Abzeichen, optimale Runde und Fahrverhalten">Training</button>
           <!-- Wunsch 07.12.: Setup-Vergleich und faire Vergleiche (Sprit, Temperaturen, Reifenalter) -->
           <button type="button" role="tab" data-ebene="setup" aria-selected="false" title="Wie sich das Auto in beiden Runden verhält (Höchsttempo, Kurventempo, Traktion, Bremsen, Lenkung) – und ob die Bedingungen gleich waren: Sprit, Temperaturen, Reifenalter">Setup</button>
+        </div>
+      </div>
+      <!-- Geteilter Vergleich (SQL 069): Herkunft, gemeinsam ansehen, Notizen für den Coach -->
+      <div class="geteilt-leiste" id="vGeteilt" hidden>
+        <div class="geteilt-kopf">
+          <span class="geteilt-marke">Geteilter Vergleich</span>
+          <span class="geteilt-text" id="vGeteiltInfo"></span>
+          <div class="geteilt-knoepfe">
+            <button type="button" class="knopf" id="vGemeinsam" aria-pressed="false" title="Abspielen, Pause und Springen laufen bei allen mit, die diesen Vergleich gerade offen haben">Gemeinsam ansehen</button>
+            <button type="button" class="knopf leise" id="vGeteiltLink">Link kopieren</button>
+            <button type="button" class="knopf leise" id="vGeteiltZu">Schließen</button>
+          </div>
+        </div>
+        <p class="geteilt-stand" id="vGemeinsamStand" aria-live="polite"></p>
+        <div class="notizen">
+          <div class="notizen-kopf">
+            <h3>Notizen <span class="zahl" id="vNotizenZahl"></span></h3>
+            <button type="button" class="knopf" id="vNotizNeu" title="Notiz an der Stelle, an der Abspielen oder Cursor gerade sind">+ Notiz an dieser Stelle</button>
+            <button type="button" class="knopf leise" id="vNotizenNeuLaden" title="Neue Notizen holen">Aktualisieren</button>
+          </div>
+          <p class="hinweis" id="vNotizAnmelden" hidden>Notizen schreiben können angemeldete GSRA-Mitglieder.</p>
+          <ol class="notizen-liste" id="vNotizenListe"></ol>
         </div>
       </div>
       <p class="leer" id="vLeer">Für einen Vergleich brauchst du zwei Runden: aus dieser Sitzung oder gespeicherte von einer Strecke oben. Fahr los – oder starte die Demo.</p>
@@ -513,6 +592,7 @@
             <button type="button" class="symbol-knopf" id="vVor" title="5 Sekunden vor" aria-label="5 Sekunden vor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 7l5 5-5 5M6 7l5 5-5 5"/></svg></button>
             <div class="zeitleiste">
               <div class="kurven-marken" id="vKurvenMarken"></div>
+              <div class="notiz-marken" id="vNotizMarken" hidden></div>
               <input type="range" id="vZeit" min="0" max="100000" step="1" value="0" aria-label="Stelle in der Runde">
             </div>
             <button type="button" class="tempo-knopf" id="vTempo" title="Abspieltempo (klicken zum Wechseln)">1×</button>

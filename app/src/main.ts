@@ -56,6 +56,8 @@ import { karteBauen, karteZeichnen, verlustJeAbschnitt, type Karte, type KartenP
 import { Rennbeobachter, berichtErstellen, rundenzeitText, stelleText } from "./rennbericht.ts";
 import { verkehrZeigen } from "./verkehr-ansicht.ts";
 import { teilenEinrichten } from "./teilen-dialog.ts";
+import { geteiltEinrichten } from "./geteilt-ansicht.ts";
+import type { GeteilterVergleich } from "./vergleich-teilen.ts";
 import { startbildZeigen } from "./startbild.ts";
 import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
 import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webMenueAnmelden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
@@ -66,7 +68,7 @@ import { reEinstellungenEinrichten } from "./re-einstellungen.ts";
 import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten } from "./kopf.ts";
 import { aktualisierungEinrichten } from "./aktualisierung.ts";
 import { eigeneStimmeEinrichten } from "./eigene-stimme.ts";
-import { ablegen, alleRunden, alsRunde, profilLaden, rundenDerStrecke, streckeLoeschen, streckenKarten, type ArchivRunde, type StreckenKarte } from "./rundenarchiv.ts";
+import { ablegen, alleRunden, alsRunde, lackFelder, profilLaden, rundenDerStrecke, streckeLoeschen, streckenKarten, type ArchivRunde, type StreckenKarte } from "./rundenarchiv.ts";
 import { mitBreiten, type Streckenprofil, type Ursprung } from "./profil.ts";
 import { eintraege, nachStrecke, passt, type Eintrag } from "./rundenwahl.ts";
 import { gemeinsamLaden, gemeinsamTeilen, gemeinsamZurueckziehen, linieUmrechnen, teilenAn, teilenSetzen, zusammenfuehren, type GemeinsamesProfil } from "./strecken-gemeinsam.ts";
@@ -2367,6 +2369,11 @@ const datumKurz = (iso: string) => new Date(iso).toLocaleString("de-DE", { day: 
 
 // Gespeicherte Runden der gewählten Strecke (Rundenarchiv) – zusätzlich zu den Runden dieser Sitzung
 const archiv = { strecke: null as string | null, runden: [] as Runde[], info: new Map<Runde, ArchivRunde>(), profil: null as Streckenprofil | null };
+// Geteilter Vergleich (SQL 069, Wunsch 07.12.): beide Runden nur im Speicher – nie im Archiv, nie im Konto, nie im Training
+let geteilterVergleich: { ref: Runde; du: Runde; v: GeteilterVergleich } | null = null;
+let geteiltAnsicht: ReturnType<typeof geteiltEinrichten> | null = null;
+/** letzte Stelle unter dem Cursor in den Diagrammen (Raster) – für „Notiz an dieser Stelle“ */
+let letzterCursor: number | null = null;
 
 // Gemeinsames Streckenprofil (065, Wunsch 04.12.): einmal je Strecke laden (angemeldet), danach neu zeichnen. Angezeigt
 // wird das gemeinsame (Mitte, Höhen, Breite aus allen Beiträgen) mit den eigenen Randsteinen; eigene Fahrlinien werden
@@ -2465,6 +2472,8 @@ function vLaenge(): number {
   return a?.laengeM ?? laenge() ?? 4000;
 }
 const rundeBeschreiben = (r: Runde) => {
+  if (geteilterVergleich && r === geteilterVergleich.ref) return `geteilt: ${geteilterVergleich.v.refInfo}`;
+  if (geteilterVergleich && r === geteilterVergleich.du) return `geteilt: ${geteilterVergleich.v.duInfo}`;
   if (optimal && r === optimal.runde) return `optimale Runde: deine besten Abschnitte aus ${optimal.o.aus} Runden${optimal.fahrzeug ? ` (${optimal.fahrzeug})` : ""}`;
   const a = archiv.info.get(r);
   return a ? `gespeicherte Runde vom ${datumKurz(a.datum)}${a.fahrzeug ? ` (${a.fahrzeug})` : ""}` : `Runde ${r.nr} dieser Sitzung`;
@@ -2477,7 +2486,7 @@ function auswahlFuellen() {
   // optimale Runde für das Auto der gewählten Runde (sonst das der Bestzeit) – vor der Prüfung, ob die Auswahl noch passt
   const autoVon = (r: Runde | null) => (r && r !== optimal?.runde ? archiv.info.get(r)?.fahrzeug ?? null : null);
   optimalAktualisieren(autoVon(auswahl.x) ?? autoVon(archivBeste));
-  const alle = [...sitzungRunden, ...archiv.runden, ...(optimal ? [optimal.runde] : [])];
+  const alle = [...sitzungRunden, ...archiv.runden, ...(optimal ? [optimal.runde] : []), ...(geteilterVergleich ? [geteilterVergleich.ref, geteilterVergleich.du] : [])];
   if (!auswahl.ref || !alle.includes(auswahl.ref)) auswahl.ref = archivBeste ?? beste ?? sitzungRunden[0] ?? archiv.runden[0] ?? null;
   if (!auswahl.x || !alle.includes(auswahl.x) || auswahl.x === auswahl.ref) {
     const kandidaten = [...[...sitzungRunden].reverse(), ...archiv.runden];
@@ -2510,6 +2519,12 @@ function auswahlFuellen() {
         const a = archiv.info.get(r);
         return option(`a:${i}`, `${a ? datumKurz(a.datum) : ""} · ${zeitText(r.zeit)}${a?.fahrzeug ? ` · ${a.fahrzeug.slice(0, 32)}` : ""}${r === archivBeste ? " · Bestzeit" : ""}${r.gueltig ? "" : " · ungültig"}`, r === gewaehlt);
       }));
+      teile.push(g);
+    }
+    if (geteilterVergleich) {
+      const g = neu("optgroup");
+      g.label = "Geteilt";
+      g.append(option("g:0", `Referenz · ${zeitText(geteilterVergleich.ref.zeit)}`, geteilterVergleich.ref === gewaehlt), option("g:1", `Runde · ${zeitText(geteilterVergleich.du.zeit)}`, geteilterVergleich.du === gewaehlt));
       teile.push(g);
     }
     // Geist: die optimale Runde (nur als Referenz – und nur, wenn sie schneller ist als die Bestzeit)
@@ -2789,6 +2804,10 @@ rundenSuche.addEventListener("input", rundenDialogFuellen);
 $("rundenZu").addEventListener("click", () => rundenDialog.close());
 
 async function streckeWaehlen(strecke: string | null) {
+  if (geteilterVergleich) {
+    geteilterVergleich = null;
+    geteiltAnsicht?.beenden();
+  }
   archiv.strecke = strecke;
   archiv.runden = [];
   archiv.info.clear();
@@ -2942,7 +2961,7 @@ $("vKi").addEventListener("click", () => {
 for (const id of ["vRef", "vX"] as const) {
   $<HTMLSelectElement>(id).addEventListener("change", (e) => {
     const [art, nr] = (e.target as HTMLSelectElement).value.split(":");
-    const r = (art === "o" ? optimal?.runde : art === "a" ? archiv.runden[Number(nr)] : zaehler.runden[Number(nr)]) ?? null;
+    const r = (art === "g" ? (nr === "0" ? geteilterVergleich?.ref : geteilterVergleich?.du) : art === "o" ? optimal?.runde : art === "a" ? archiv.runden[Number(nr)] : zaehler.runden[Number(nr)]) ?? null;
     if (id === "vRef") auswahl.ref = r;
     else auswahl.x = r;
     zoom = null;
@@ -3683,12 +3702,14 @@ function abspielenZeigen() {
   }
   kurvenWahlZeigen();
   vKarteZeichnen();
+  geteiltAnsicht?.beobachten();
 }
 
 /** Kurven als kleine Marken über der Zeitleiste (an der Zeit, zu der du am Scheitel bist) – anklicken spielt sie ab */
 function kurvenMarkenBauen() {
   const ziel = $("vKurvenMarken");
   const d = vKarteDaten;
+  geteiltAnsicht?.markenBauen();
   if (!d?.sr || !d.sx || !d.kurven?.length || vAbspieler.dauer <= 0) {
     ziel.replaceChildren();
     return;
@@ -4541,6 +4562,108 @@ teilenEinrichten(() => {
   };
 }, hinweis);
 
+// Vergleich als Link (SQL 069, Wunsch 07.12.): Coach öffnet genau diesen Vergleich, hinterlässt Notizen an Stellen der
+// Runde, beide können ihn gemeinsam abspielen. Die geteilten Runden zeigt der Vergleich wie gespeicherte – ohne echte
+// Fahrlinie (die liegt im Maß des Streckenprofils der teilenden Person) und ohne sie irgendwo abzulegen.
+/** URL ohne bzw. mit ?vergleich= (Neu laden öffnet denselben Vergleich wieder) */
+function vergleichInAdresse(id: string | null) {
+  try {
+    const u = new URL(location.href);
+    if (id) u.searchParams.set("vergleich", id);
+    else u.searchParams.delete("vergleich");
+    history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+  } catch { /* ohne Verlauf: egal */ }
+}
+function geteiltWeg() {
+  if (!geteilterVergleich) return;
+  const { ref, du } = geteilterVergleich;
+  archiv.info.delete(ref);
+  archiv.info.delete(du);
+  if (auswahl.ref === ref || auswahl.ref === du) auswahl.ref = null;
+  if (auswahl.x === ref || auswahl.x === du) auswahl.x = null;
+  geteilterVergleich = null;
+}
+geteiltAnsicht = geteiltEinrichten({
+  auftrag: () => {
+    const { ref, x } = auswahl;
+    if (!ref || !x || ref === x) return null;
+    const strecke = archiv.info.get(ref)?.strecke ?? sitzung?.strecke ?? null;
+    if (!strecke) return null;
+    return {
+      strecke, fahrzeug: archiv.info.get(x)?.fahrzeug ?? sitzung?.fahrzeug ?? null, laengeM: archiv.info.get(ref)?.laengeM ?? laenge() ?? null,
+      ref: { runde: ref, info: rundeBeschreiben(ref), ...lackFelder(archiv.info.get(ref)) },
+      du: { runde: x, info: rundeBeschreiben(x), ...lackFelder(archiv.info.get(x)) },
+      nurMitglieder: false,
+    };
+  },
+  angemeldet,
+  anzeigen: async (v) => {
+    if (aktiverReiter !== "vergleich") reiterZeigen("vergleich");
+    if (archiv.strecke !== v.strecke) await streckeWaehlen(v.strecke); // eigene Runden dieser Strecke bleiben wählbar
+    geteiltWeg();
+    const ref: Runde = { ...alsRunde(v.ref), linie: undefined };
+    const du: Runde = { ...alsRunde(v.du), linie: undefined };
+    archiv.info.set(ref, v.ref);
+    archiv.info.set(du, v.du);
+    geteilterVergleich = { ref, du, v };
+    auswahl = { ref, x: du };
+    zoom = null;
+    vergleichInAdresse(v.id);
+    vergleichZeigen();
+  },
+  entfernen: () => {
+    geteiltWeg();
+    vergleichInAdresse(null);
+    vergleichZeigen();
+  },
+  stelleJetzt: () => {
+    const d = vKarteDaten;
+    if (!d?.sx) return 0;
+    const i = vAbspieler.zeit > 0 ? stelleBeiZeit(d.sx, vAbspieler.zeit) : vCursor ?? letzterCursor ?? 0;
+    return Math.max(0, Math.min(1, i / RASTER));
+  },
+  stelleText: (s) => {
+    const d = vKarteDaten;
+    const i = s * RASTER;
+    const k = d?.kurven?.find((x) => i >= x.start && i <= x.ende);
+    return `${meterText(s * (d?.laengeM ?? vLaenge()))}${k ? ` · ${kurveText(k)}` : ""}`;
+  },
+  zeitAnteil: (s) => {
+    const d = vKarteDaten;
+    if (!d?.sx || vAbspieler.dauer <= 0) return null;
+    return zeitBeiStelle(d.sx, s * RASTER) / vAbspieler.dauer;
+  },
+  springen: (s) => {
+    const d = vKarteDaten;
+    if (!d?.sx) return;
+    if (vAbspieler.laeuft) vAbspieler.pause();
+    vKurveAktiv = null;
+    vAusschnitt = null;
+    vAbspieler.setzen(Math.max(0.001, zeitBeiStelle(d.sx, s * RASTER)));
+  },
+  stand: () => ({ z: vAbspieler.zeit, l: vAbspieler.laeuft, t: vAbspieler.tempo }),
+  standSetzen: (a) => {
+    if (a.tempo != null && TEMPI.includes(a.tempo)) {
+      vAbspieler.tempo = a.tempo;
+      $("vTempo").textContent = `${zahl(a.tempo, a.tempo < 1 ? 2 : 0)}×`;
+    }
+    if (a.zeit != null) vAbspieler.setzen(a.zeit);
+    if (a.start) vAbspieler.start();
+    else if (a.pause) vAbspieler.pause();
+  },
+  messengerOeffnen: () => {
+    if (!webAnsicht) return webBereichZeigen("messenger.html");
+    const ziel = webseitenZiel("messenger.html");
+    if (ziel) window.open(ziel, "_blank", "noopener");
+  },
+  melden: hinweis,
+});
+// Link geöffnet (Webseite: …/telemetrie/?vergleich=<Kennung>)
+{
+  const start = new URLSearchParams(location.search).get("vergleich");
+  if (start) void geteiltAnsicht.oeffnen(start);
+}
+
 function vergleichZeigen() {
   auswahlFuellen();
   feldRefZeigen();
@@ -4670,6 +4793,7 @@ function vergleichZeigen() {
     // Stelle unter der Maus auch auf der Karte zeigen
     diagramme.onCursor = (i) => {
       vCursor = i == null ? null : i / diagrammFaktor;
+      if (vCursor != null) letzterCursor = vCursor;
       vKarteZeichnen();
     };
   }

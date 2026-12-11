@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–068)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–069)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 230 Funktionen, 70 Tabellen, 0 Spalten-Rechte, 253 Zugriffsregeln,
---          289 Prüfregeln, 48 Trigger, 10 Speicher, 5 Zeitpläne.
+-- Erfasst: 237 Funktionen, 72 Tabellen, 0 Spalten-Rechte, 259 Zugriffsregeln,
+--          303 Prüfregeln, 48 Trigger, 10 Speicher, 5 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -230,6 +230,13 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.unblock_user(_other uuid)', 'unblock_user', 'b9f0976199e68c7bb3a34d7b2250917b', true, 'search_path=public', false, true, true),
     ('public.user_public_forums(_user uuid)', 'user_public_forums', '181cd2de12ff86f072e6707db216d443', true, 'search_path=public', false, true, true),
     ('public.username_available(_name text)', 'username_available', '5740659b632b5f1936c218b11c1c7eeb', true, 'search_path=public', true, true, true),
+    ('public.vergleich_holen(_id uuid)', 'vergleich_holen', 'f5a24043a3aa0b0e70b493ac96831677', true, 'search_path=public', true, true, true),
+    ('public.vergleich_meine()', 'vergleich_meine', 'f9a2b90c0a628a854db482f792a47579', true, 'search_path=public', false, true, true),
+    ('public.vergleich_notiz_loeschen(_notiz bigint)', 'vergleich_notiz_loeschen', 'd679c6efd2ce7591fe682e61d6737094', true, 'search_path=public', false, true, true),
+    ('public.vergleich_notiz_schreiben(_id uuid, _stelle real, _text text)', 'vergleich_notiz_schreiben', '620cd505e00fbdce8f89164adc31af12', true, 'search_path=public', false, true, true),
+    ('public.vergleich_notizen_holen(_id uuid)', 'vergleich_notizen_holen', 'e1c59f469823d1b6d6b8c399f4789a66', true, 'search_path=public', true, true, true),
+    ('public.vergleich_sichtbar(_id uuid)', 'vergleich_sichtbar', '355f260d4000880e1b6541948eeba3ae', true, 'search_path=public', false, false, true),
+    ('public.vergleich_teilen(_strecke text, _fahrzeug text, _laenge_m real, _ref_info text, _ref_zeit double precision, _ref_daten text, _du_info text, _du_zeit double precision, _du_daten text, _nur_mitglieder boolean)', 'vergleich_teilen', 'c7b2a4cd7e21809504b18cf04d731c38', true, 'search_path=public', false, true, true),
     ('public.video_delete(_id uuid)', 'video_delete', '060cab11d082c50c64c0177366a62d88', true, 'search_path=public', false, true, true),
     ('public.video_save(_id uuid, _url text, _title text, _description text, _tags text[], _thumbnail text)', 'video_save', '811178674a0f1ba9fcc1ddfc16febbf1', true, 'search_path=public', false, true, true),
     ('public.video_thumb_cleanup()', 'video_thumb_cleanup', '08be4cac3c7e01672f33583cce6fc849', true, 'search_path=public', false, false, true),
@@ -306,7 +313,9 @@ et(name, rls, a_s, a_i, a_u, a_d, m_s, m_i, m_u, m_d, mig) as (values
     ('user_blocks', true, true, true, true, true, true, true, true, true, true),
     ('user_plans', true, true, true, true, true, true, true, true, true, true),
     ('user_presence', true, true, true, true, true, true, true, true, true, true),
-    ('user_warnings', true, true, true, true, true, true, true, true, true, true)),
+    ('user_warnings', true, true, true, true, true, true, true, true, true, true),
+    ('vergleich_freigaben', true, false, false, false, false, true, false, false, true, true),
+    ('vergleich_notizen', true, false, false, false, false, false, false, false, false, true)),
 ek(tab, col, anon, auth) as (select null::text as tab, null::text as col, null::text as anon, null::text as auth where false),
 ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('public', 'billing_customers', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
@@ -516,6 +525,12 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('public', 'user_warnings', 'Eigene Verwarnungen sehen', 'r', true, 'authenticated', 'f60991adf049a8766a0aab30ceb0e527', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('public', 'user_warnings', 'GSRA Moderation sieht Verwarnungen', 'r', true, 'authenticated', '19a9481e5307ccb75a2db40dc292a15e', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('public', 'user_warnings', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
+    ('public', 'vergleich_freigaben', 'GSRA Vergleich teilen gesperrt', '*', false, 'authenticated', 'e6494b91698c90a54a7bed7bcc33550f', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('public', 'vergleich_freigaben', 'GSRA Vergleich teilen nur eigene lesen', 'r', true, 'authenticated', '3a807491e0a912fbfbee0ffa087b82f6', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('public', 'vergleich_freigaben', 'GSRA Vergleich teilen nur eigene löschen', 'd', true, 'authenticated', '3a807491e0a912fbfbee0ffa087b82f6', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('public', 'vergleich_freigaben', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
+    ('public', 'vergleich_notizen', 'GSRA Vergleich-Notizen gesperrt', '*', false, 'authenticated', 'e6494b91698c90a54a7bed7bcc33550f', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('public', 'vergleich_notizen', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
     ('storage', 'objects', 'Eingeloggte Nutzer können Setups hochladen', 'a', true, 'public', 'd41d8cd98f00b204e9800998ecf8427e', 'b326b5062b2f0e69046810717534cb09', false, true),
     ('storage', 'objects', 'GSRA Aufzeichnungen hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', '0122fa53fa456e3958080b49a0bb4020', true, false),
     ('storage', 'objects', 'GSRA Aufzeichnungen hochladen (Sperre)', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', 'b8c11ed0e9f1757661a7ee5a24b50a06', true, false),
@@ -851,7 +866,21 @@ ec(tab, name, typ, h, gueltig) as (values
     ('user_warnings', 'user_warnings_created_by_fkey', 'f', '1ceab562a11c774dbbb18205981be824', true),
     ('user_warnings', 'user_warnings_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('user_warnings', 'user_warnings_report_id_fkey', 'f', '306245b4d2205d9223b9547ecfc1b9d8', true),
-    ('user_warnings', 'user_warnings_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true)),
+    ('user_warnings', 'user_warnings_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
+    ('vergleich_freigaben', 'vergleich_freigaben_daten', 'c', '3accbfa8e0321d6154a4dcda9f383009', true),
+    ('vergleich_freigaben', 'vergleich_freigaben_fahrzeug', 'c', 'acaf6467d5a46a47cb1359ce883bad3e', true),
+    ('vergleich_freigaben', 'vergleich_freigaben_frist', 'c', '86ecf2291ea8f88fc6fdd0eaa7d916b3', true),
+    ('vergleich_freigaben', 'vergleich_freigaben_info', 'c', 'eb6ef789f5f17dc443a0c79e94306feb', true),
+    ('vergleich_freigaben', 'vergleich_freigaben_laenge', 'c', '071cbe556ede5066136dfa31d02dbd78', true),
+    ('vergleich_freigaben', 'vergleich_freigaben_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
+    ('vergleich_freigaben', 'vergleich_freigaben_strecke', 'c', 'ab8de3b06003ba25f1af7d65181b0219', true),
+    ('vergleich_freigaben', 'vergleich_freigaben_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
+    ('vergleich_freigaben', 'vergleich_freigaben_zeit', 'c', '30fd5d3ead7c2d5f2292ac3aba5523fe', true),
+    ('vergleich_notizen', 'vergleich_notizen_freigabe_id_fkey', 'f', 'ec189a7272aea9e1b6474aadbf874b5a', true),
+    ('vergleich_notizen', 'vergleich_notizen_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
+    ('vergleich_notizen', 'vergleich_notizen_stelle', 'c', '409fba0794434d357a2cae8d2a038def', true),
+    ('vergleich_notizen', 'vergleich_notizen_text', 'c', '58492131418f9b9c7d0bbdd97144ed5a', true),
+    ('vergleich_notizen', 'vergleich_notizen_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true)),
 etr(schema, tab, name, fn) as (values
     ('public', 'career_entries', 'career_entries_guard', 'career_entries_guard'),
     ('public', 'chats', 'gsra_chats_timer_guard', 'chats_timer_guard'),
@@ -1102,7 +1131,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 068' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 069' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

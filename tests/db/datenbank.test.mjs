@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL] =
-    Array.from({ length: 68 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 68);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL] =
+    Array.from({ length: 69 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 69);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -4869,6 +4869,215 @@ if (RE_MERKEN_SQL && RE_CHAT_SQL) {
           delete from auth.users where id in ('${A}', '${C}', '${Z}')`);
     } else {
         check("068 fehlt im Ordner supabase/migrations", false);
+    }
+}
+
+// --- 069: Vergleich per Link teilen, Notizen für den Coach (Wunsch 07.12.) – nur mit Kennung, nur über geprüfte Funktionen ---
+{
+    const A = "70000000-0000-0000-0000-000000000691", K = "70000000-0000-0000-0000-000000000692", N = "70000000-0000-0000-0000-000000000693";
+    const Z = "70000000-0000-0000-0000-000000000694", MOD = "70000000-0000-0000-0000-000000000695";
+    await db.exec(`insert into auth.users (id) values ('${A}'), ('${K}'), ('${N}'), ('${Z}'), ('${MOD}') on conflict do nothing;
+      insert into public.profiles (id, username) values ('${A}', 'V69 Fahrer'), ('${K}', 'V69 Coach'), ('${N}', 'V69 Neugier'),
+        ('${Z}', 'V69 Zweifaktor'), ('${MOD}', 'V69 Moderator') on conflict do nothing;
+      update public.profiles set role = 'moderator' where id = '${MOD}';
+      insert into auth.mfa_factors (user_id, status) values ('${Z}', 'verified'), ('${MOD}', 'verified');`);
+    // gepackte Runde: beginnt wie gzip (1f 8b)
+    const gz = (n = 40, b = 7) => Buffer.concat([Buffer.from([0x1f, 0x8b]), Buffer.alloc(n, b)]).toString("base64");
+    const R = gz(40, 1), D = gz(60, 2);
+    const s = (x) => (x === null ? "null" : `$$${x}$$`);
+    const teilenSql = ({ strecke = "Motorsport Arena Oschersleben", auto = "BMW M4 GT3", laenge = "3696", ri = "gespeicherte Runde vom 06.12.", rz = "88.512",
+        rd = R, di = "Runde 7 dieser Sitzung", dz = "89.104", dd = D, nur = "false" } = {}) =>
+        `select public.vergleich_teilen(${s(strecke)}, ${s(auto)}, ${laenge}::real, ${s(ri)}, ${rz}::double precision, ${s(rd)},
+          ${s(di)}, ${dz}::double precision, ${s(dd)}, ${nur}) as id`;
+    const teilen = (wer, opt = {}) => as(wer, () => q(teilenSql(opt)));
+    const stufe = (wer, aal, sql) => as(wer, async () => {
+        await db.exec(`set request.jwt.claims = '${JSON.stringify({ sub: wer, aal })}'`);
+        try { return await q(sql); } finally { await db.exec(`set request.jwt.claims = ''`); }
+    });
+    const holen = (wer, id) => as(wer, () => q(`select * from public.vergleich_holen('${id}')`));
+    const notizen = (wer, id) => as(wer, () => q(`select * from public.vergleich_notizen_holen('${id}')`));
+    const notizSql = (id, stelle, text) => `select public.vergleich_notiz_schreiben('${id}', ${stelle}::real, ${s(text)}) as id`;
+    const notiz = (wer, id, stelle, text) => as(wer, () => q(notizSql(id, stelle, text)));
+    const loeschen = (wer, nid) => as(wer, () => q(`select public.vergleich_notiz_loeschen(${nid}) as ok`));
+
+    const vorher69 = await teilen(A);
+    check("069 Vorher: Vergleiche teilen gibt es noch nicht", vorher69.error !== null, vorher69.error || "durchgelassen");
+    if (VERGLEICH_TEILEN_SQL) {
+        await db.exec(readFileSync(VERGLEICH_TEILEN_SQL, "utf8"));
+        const ctl69 = await db.exec(readFileSync(VERGLEICH_TEILEN_SQL, "utf8")); // zweiter Lauf
+        const rows69 = ctl69[ctl69.length - 1].rows;
+        console.log("Kontrolle 069:\n  " + rows69.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 069: bereit, Gäste nur ansehen, Schreiben nur über die Funktionen", rows69.map(r => r.ergebnis).join(",") === "bereit,ja,ja", rows69.map(r => r.ergebnis).join(", "));
+
+        // erlaubt: teilen (alle mit Link / nur Mitglieder), ansehen mit Kennung
+        const t1 = await teilen(A);
+        const id1 = t1.rows[0]?.id;
+        check("069: eigenen Vergleich teilen (alle mit dem Link)", t1.error === null && /^[0-9a-f-]{36}$/.test(String(id1)), t1.error || JSON.stringify(t1.rows));
+        const t2 = await teilen(A, { nur: "true", di: "optimale Runde" });
+        const id2 = t2.rows[0]?.id;
+        check("069: teilen nur für GSRA-Mitglieder", t2.error === null && id2 && id2 !== id1, t2.error || "");
+        const gHolt = await holen(null, id1);
+        check("069: Gast sieht Vergleich mit Link (Runden unverändert)", gHolt.error === null && gHolt.rows.length === 1 && gHolt.rows[0].ref_daten === R
+            && gHolt.rows[0].du_daten === D && gHolt.rows[0].eigen === false && gHolt.rows[0].strecke === "Motorsport Arena Oschersleben", gHolt.error || JSON.stringify(gHolt.rows[0] ?? {}).slice(0, 200));
+        const kHolt = await holen(K, id1), aHolt = await holen(A, id1);
+        check("069: Coach sieht ihn, Ersteller erkennt den eigenen", kHolt.rows[0]?.eigen === false && aHolt.rows[0]?.eigen === true, kHolt.error || aHolt.error || "");
+        const gNur = await holen(null, id2);
+        check("069 verboten: Gast öffnet „nur für Mitglieder“", gNur.error !== null && /angemeldete/.test(gNur.error), gNur.error || "durchgelassen!");
+        const kNur = await holen(K, id2);
+        check("069: Mitglied öffnet „nur für Mitglieder“", kNur.error === null && kNur.rows.length === 1, kNur.error || "");
+        const zufall = await holen(null, "8f0e8c1e-1111-4a4a-9b9b-123456789abc");
+        check("069 verboten: erfundene Kennung", zufall.error !== null && /nicht \(mehr\) verfügbar/.test(zufall.error), zufall.error || "durchgelassen!");
+        const meine = await as(A, () => q(`select * from public.vergleich_meine()`));
+        check("069: eigene geteilte Vergleiche auflisten (ohne Rundendaten)", meine.error === null && meine.rows.length === 2 && !("ref_daten" in meine.rows[0]), meine.error || JSON.stringify(meine.rows));
+        // auflisten/lesen fremder Vergleiche: niemand – auch Admin und Moderation nicht
+        for (const [text, wer, aal] of [["Mitglied", K, null], ["Admin", U.admin, "aal2"], ["Moderator", MOD, "aal2"]]) {
+            const direkt = aal ? await stufe(wer, aal, `select id from public.vergleich_freigaben`) : await as(wer, () => q(`select id from public.vergleich_freigaben`));
+            check(`069 verboten: ${text} listet fremde geteilte Vergleiche`, direkt.error !== null || direkt.rows.length === 0, direkt.error || JSON.stringify(direkt.rows));
+            const liste = aal ? await stufe(wer, aal, `select * from public.vergleich_meine()`) : await as(wer, () => q(`select * from public.vergleich_meine()`));
+            check(`069 verboten: ${text} sieht fremde in „meine“`, liste.error !== null || liste.rows.length === 0, liste.error || JSON.stringify(liste.rows));
+        }
+        const eigenDirekt = await as(A, () => q(`select id from public.vergleich_freigaben`));
+        check("069: eigene Zeilen direkt lesbar", eigenDirekt.rows.length === 2, eigenDirekt.error || JSON.stringify(eigenDirekt.rows));
+        const gastDirekt = await as(null, () => q(`select id from public.vergleich_freigaben`));
+        check("069 verboten: Gast liest die Tabelle", gastDirekt.error !== null || gastDirekt.rows.length === 0, gastDirekt.error || JSON.stringify(gastDirekt.rows));
+        const hilfe = await as(K, () => q(`select (public.vergleich_sichtbar('${id1}')).strecke`));
+        check("069 verboten: interne Prüffunktion direkt aufrufen", hilfe.error !== null, hilfe.error || "durchgelassen!");
+
+        // Notizen: Coach und Fahrer schreiben, Gäste lesen (ohne Namen), Angemeldete mit Namen
+        const n1 = await notiz(K, id1, 0.25, "Hier 5 m später bremsen –\nund früher ans Gas.");
+        const n2 = await notiz(A, id1, 0.5, "Kurve 3: zu viel Lenkung?");
+        const nz = await stufe(Z, "aal2", notizSql(id1, 0.75, "Mit Zwei-Faktor"));
+        check("069: Coach, Fahrer und Mitglied mit Zwei-Faktor schreiben Notizen", n1.error === null && n2.error === null && nz.error === null,
+            n1.error || n2.error || nz.error || "");
+        const nid1 = n1.rows[0]?.id, nid2 = n2.rows[0]?.id, nidz = nz.rows[0]?.id;
+        const gLiest = await notizen(null, id1);
+        check("069: Gast liest Notizen ohne Namen, sortiert nach Stelle", gLiest.error === null && gLiest.rows.length === 3 && gLiest.rows.every(r => r.von === null)
+            && gLiest.rows.map(r => r.stelle).join(",") === "0.25,0.5,0.75" && gLiest.rows[1].vom_ersteller === true && gLiest.rows[0].vom_ersteller === false
+            && gLiest.rows.every(r => r.loeschbar === false), gLiest.error || JSON.stringify(gLiest.rows));
+        const kLiest = await notizen(K, id1);
+        check("069: Angemeldete sehen Namen; eigene und löschbare markiert", kLiest.rows[0]?.von === "V69 Coach" && kLiest.rows[0]?.eigen === true
+            && kLiest.rows[0]?.loeschbar === true && kLiest.rows[1]?.loeschbar === false && kLiest.rows[0]?.text.includes("\n"), kLiest.error || JSON.stringify(kLiest.rows));
+        const aLiest = await notizen(A, id1);
+        check("069: wer geteilt hat, darf alle Notizen löschen", aLiest.rows.length === 3 && aLiest.rows.every(r => r.loeschbar === true), aLiest.error || JSON.stringify(aLiest.rows));
+        const gNotizNur = await notizen(null, id2);
+        check("069 verboten: Gast liest Notizen von „nur für Mitglieder“", gNotizNur.error !== null, gNotizNur.error || "durchgelassen!");
+        for (const [text, wer, sql] of [
+            ["Gast schreibt Notiz", null, notizSql(id1, 0.1, "Hallo")],
+            ["Gesperrter schreibt Notiz", U.seller, notizSql(id1, 0.1, "Hallo")],
+            ["Notiz ohne Text", K, notizSql(id1, 0.1, "   ")],
+            ["Notiz zu lang", K, notizSql(id1, 0.1, "x".repeat(501))],
+            ["Notiz mit Steuerzeichen", K, notizSql(id1, 0.1, "Hallo\u0007")],
+            ["Notiz mit Richtungszeichen", K, notizSql(id1, 0.1, "Hallo‮txt.exe")],
+            ["Stelle 1,5", K, notizSql(id1, 1.5, "Hallo")],
+            ["Stelle −0,1", K, notizSql(id1, -0.1, "Hallo")],
+            ["Stelle NaN", K, notizSql(id1, "'NaN'", "Hallo")],
+            ["Notiz zu erfundener Kennung", K, notizSql("8f0e8c1e-1111-4a4a-9b9b-123456789abc", 0.1, "Hallo")],
+            ["Notiz direkt eintragen", K, `insert into public.vergleich_notizen (freigabe_id, user_id, stelle, text) values ('${id1}', '${K}', 0.1, 'x') returning id`],
+            ["Notizen direkt lesen", K, `select id from public.vergleich_notizen`],
+            ["Notiz direkt ändern", K, `update public.vergleich_notizen set text = 'geändert' where id = ${nid1} returning id`],
+        ]) {
+            const r = await as(wer, () => q(sql));
+            check(`069 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || "durchgelassen!");
+        }
+        const zOhne = await stufe(Z, "aal1", notizSql(id1, 0.3, "ohne Code"));
+        check("069 verboten: Zwei-Faktor eingerichtet, Code nicht bestätigt – Notiz", /Zwei-Faktor/.test(zOhne.error ?? ""), zOhne.error || "durchgelassen!");
+        // löschen: fremdes Mitglied nein; Schreibender, Ersteller, Moderator ja; Gast nein
+        const nFremd = await loeschen(N, nid1);
+        check("069 verboten: fremdes Mitglied löscht Notiz", nFremd.error !== null, nFremd.error || "durchgelassen!");
+        const gLoescht = await loeschen(null, nid1);
+        check("069 verboten: Gast löscht Notiz", gLoescht.error !== null, gLoescht.error || "durchgelassen!");
+        const modOhne = await stufe(MOD, "aal1", `select public.vergleich_notiz_loeschen(${nid2}) as ok`);
+        check("069 verboten: Moderator ohne bestätigten Code löscht", modOhne.error !== null, modOhne.error || "durchgelassen!");
+        const kEigen = await loeschen(K, nid1);
+        const aFremd = await loeschen(A, nidz);
+        const modMit = await stufe(MOD, "aal2", `select public.vergleich_notiz_loeschen(${nid2}) as ok`);
+        const rest = Number((await one(`select count(*) as n from public.vergleich_notizen where freigabe_id = '${id1}'`)).n);
+        check("069: eigene Notiz, Notiz im eigenen Vergleich, Moderation – löschen", kEigen.rows[0]?.ok === true && aFremd.rows[0]?.ok === true
+            && modMit.rows[0]?.ok === true && rest === 0, kEigen.error || aFremd.error || modMit.error || String(rest));
+
+        // verboten: direkt schreiben/ändern, fremd löschen, ungültige Werte, Gesperrte, Zwei-Faktor offen
+        for (const [text, wer, sql] of [
+            ["direkt eintragen", A, `insert into public.vergleich_freigaben (user_id, strecke, ref_info, ref_zeit, ref_daten, du_info, du_zeit, du_daten)
+                values ('${A}', 'X', 'a', 90, '\\x1f8b00'::bytea, 'b', 91, '\\x1f8b00'::bytea) returning id`],
+            ["direkt öffnen für alle", A, `update public.vergleich_freigaben set nur_mitglieder = false where id = '${id2}' returning id`],
+            ["direkt verlängern", A, `update public.vergleich_freigaben set gueltig_bis = now() + interval '1 year' where id = '${id1}' returning id`],
+            ["fremden Vergleich löschen", K, `delete from public.vergleich_freigaben where id = '${id1}' returning id`],
+            ["Admin löscht fremden Vergleich", U.admin, `delete from public.vergleich_freigaben where id = '${id1}' returning id`],
+            ["Gast teilt", null, teilenSql()],
+        ]) {
+            const r = await as(wer, () => q(sql));
+            check(`069 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || `${r.rows.length} Zeile(n) durchgelassen!`);
+        }
+        const zTeiltOhne = await stufe(Z, "aal1", teilenSql());
+        check("069 verboten: Zwei-Faktor eingerichtet, Code nicht bestätigt – teilen", /Zwei-Faktor/.test(zTeiltOhne.error ?? ""), zTeiltOhne.error || "durchgelassen!");
+        const zHoltOhne = await stufe(Z, "aal1", `select strecke from public.vergleich_holen('${id1}')`);
+        check("069 verboten: Zwei-Faktor offen – ansehen", /Zwei-Faktor/.test(zHoltOhne.error ?? ""), zHoltOhne.error || "durchgelassen!");
+        const zTeiltMit = await stufe(Z, "aal2", teilenSql());
+        check("069: mit bestätigtem Zwei-Faktor-Code teilen", zTeiltMit.error === null && zTeiltMit.rows[0]?.id, zTeiltMit.error || "");
+        const gesperrtHolt = await holen(U.seller, id1);
+        check("069 verboten: Gesperrter öffnet geteilten Vergleich", gesperrtHolt.error !== null, gesperrtHolt.error || "durchgelassen!");
+        const gross = "A".repeat(2097204);
+        for (const [text, wer, opt] of [
+            ["Gesperrter teilt", U.seller, {}],
+            ["leere Strecke", K, { strecke: "  " }],
+            ["Strecke mit Steuerzeichen", K, { strecke: "Spa\u0007" }],
+            ["Strecke zu lang", K, { strecke: "S".repeat(121) }],
+            ["Beschreibung leer", K, { ri: "" }],
+            ["Beschreibung mit Steuerzeichen", K, { di: "Runde\u001b[31m" }],
+            ["Rundenzeit NaN", K, { rz: "'NaN'" }],
+            ["Rundenzeit 2 s", K, { dz: "2" }],
+            ["Rundenzeit 2 Stunden", K, { rz: "7200" }],
+            ["Streckenlänge 50 m", K, { laenge: "50" }],
+            ["Daten kein Base64", K, { rd: "@@@###" }],
+            ["Daten nicht gepackt", K, { dd: Buffer.from("<script>alert(1)</script>".repeat(4)).toString("base64") }],
+            ["Daten leer", K, { rd: "" }],
+            ["Daten zu groß", K, { dd: gross }],
+            ["Daten fehlen", K, { rd: null }],
+        ]) {
+            const r = await teilen(wer, opt);
+            check(`069 verboten: ${text}`, r.error !== null, r.error || "durchgelassen!");
+        }
+
+        // Grenzen: höchstens 10 gleichzeitig; Abgelaufene zählen nicht und werden aufgeräumt
+        await db.exec(`insert into public.vergleich_freigaben (user_id, strecke, ref_info, ref_zeit, ref_daten, du_info, du_zeit, du_daten)
+            select '${A}', 'Spa', 'a', 140, '\\x1f8b0000000000000000000000000000000000'::bytea, 'b', 141, '\\x1f8b0000000000000000000000000000000000'::bytea from generate_series(1, 8)`);
+        const elf = await teilen(A);
+        check("069 verboten: mehr als 10 geteilte Vergleiche gleichzeitig", elf.error !== null && /Höchstens 10/.test(elf.error), elf.error || "durchgelassen!");
+        await db.exec(`update public.vergleich_freigaben set gueltig_bis = now() - interval '1 minute' where id = '${id2}'`);
+        const nachAblauf = await teilen(A);
+        const id2Weg = Number((await one(`select count(*) as n from public.vergleich_freigaben where id = '${id2}'`)).n);
+        check("069: Abgelaufene zählen nicht und werden aufgeräumt", nachAblauf.error === null && id2Weg === 0, nachAblauf.error || String(id2Weg));
+        // Notizen: 40 je Person und Vergleich, 100 je Vergleich, 60 je Stunde
+        await db.exec(`insert into public.vergleich_notizen (freigabe_id, user_id, stelle, text, created_at)
+            select '${id1}', '${K}', 0.5, 'n' || g, now() - interval '2 hours' from generate_series(1, 40) g`);
+        const k41 = await notiz(K, id1, 0.5, "noch eine");
+        check("069 verboten: mehr als 40 Notizen je Person und Vergleich", k41.error !== null && /40/.test(k41.error), k41.error || "durchgelassen!");
+        await db.exec(`insert into public.vergleich_notizen (freigabe_id, user_id, stelle, text, created_at)
+            select '${id1}', '${N}', 0.5, 'n' || g, now() - interval '2 hours' from generate_series(1, 60) g`);
+        const voll = await notiz(A, id1, 0.5, "die 101.");
+        check("069 verboten: mehr als 100 Notizen je Vergleich", voll.error !== null && /100/.test(voll.error), voll.error || "durchgelassen!");
+        const id3 = nachAblauf.rows[0]?.id;
+        await db.exec(`update public.vergleich_notizen set created_at = now() where user_id = '${N}'`);
+        const schnell = await notiz(N, id3, 0.5, "zu schnell");
+        check("069 verboten: mehr als 60 Notizen je Stunde", schnell.error !== null && /Zu viele/.test(schnell.error), schnell.error || "durchgelassen!");
+
+        // abgelaufen: nicht mehr ansehen, keine Notizen
+        await db.exec(`update public.vergleich_freigaben set gueltig_bis = now() - interval '1 second' where id = '${id1}'`);
+        const abgelaufen = await holen(null, id1), abgelaufenK = await holen(K, id1);
+        const abgNotiz = await notiz(K, id1, 0.2, "zu spät"), abgLesen = await notizen(K, id1);
+        check("069 verboten: abgelaufenen Vergleich öffnen, lesen, kommentieren", abgelaufen.error !== null && abgelaufenK.error !== null && abgNotiz.error !== null
+            && abgLesen.error !== null, [abgelaufen.error, abgNotiz.error].join(" | "));
+        // eigenen löschen; Konto gelöscht → Vergleiche und Notizen weg
+        const eigenWeg = await as(A, () => q(`delete from public.vergleich_freigaben where id = '${id3}' returning id`));
+        check("069: eigenen geteilten Vergleich löschen", eigenWeg.error === null && eigenWeg.rows.length === 1, eigenWeg.error || "");
+        await db.exec(`delete from auth.users where id = '${A}'`);
+        const aWeg = Number((await one(`select count(*) as n from public.vergleich_freigaben where user_id = '${A}'`)).n);
+        const nWeg = Number((await one(`select count(*) as n from public.vergleich_notizen where freigabe_id = '${id1}'`)).n);
+        check("069: Konto gelöscht – geteilte Vergleiche und ihre Notizen verschwinden mit", aWeg === 0 && nWeg === 0, `${aWeg} / ${nWeg}`);
+        await db.exec(`delete from public.vergleich_notizen; delete from public.vergleich_freigaben;
+          delete from auth.mfa_factors where user_id in ('${Z}', '${MOD}'); delete from auth.users where id in ('${K}', '${N}', '${Z}', '${MOD}')`);
+    } else {
+        check("069 fehlt im Ordner supabase/migrations", false);
     }
 }
 
