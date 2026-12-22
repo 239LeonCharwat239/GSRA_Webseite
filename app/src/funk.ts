@@ -9,6 +9,8 @@
 import { LAENDERCODE, spracheVonText } from "./sprachen.ts";
 import { amSatzende } from "./kuerzen.ts";
 import { zahlenAusschreiben, zumSprechen } from "./ansagen.ts";
+import { spruchZerlegen } from "./aufnahmen.ts";
+import type { Aufnahmen } from "./aufnahmen.ts";
 
 export type Stimmlage = "ruhig" | "energisch" | "tief" | "hell";
 /** namenAnKi: Namen anderer Fahrer an den KI-Renningenieur schicken (aus = nur Startnummern; Datenschutz) */
@@ -146,6 +148,13 @@ export type SystemTon = (text: string, stimme: { name: string; lang: string }, t
 let systemTon: SystemTon | null = null;
 export function systemTonSetzen(f: SystemTon | null): void {
   systemTon = f;
+}
+
+/** Fertig aufgenommene Ansagen (aufnahmen.ts): kommen sofort und haben Vorrang, wenn der ganze Funkspruch daraus
+ *  besteht. null = keine Aufnahmen für die gewählte Stimme */
+let aufnahmen: Aufnahmen<AudioBuffer> | null = null;
+export function aufnahmenSetzen(a: Aufnahmen<AudioBuffer> | null): void {
+  aufnahmen = a;
 }
 
 /** Text für die eigene Stimme: wie zum Vorlesen aufbereitet, Zahlen in Worten (die Stimme liest keine Ziffern) */
@@ -290,6 +299,7 @@ async function auftragSprechen(a: Auftrag): Promise<void> {
     await warten(160);
   };
   try {
+    if (await aufnahmenSprechen(a, beginnen)) return;
     const stimme = eigene;
     if (stimme && stimme.sprache === a.sprache) {
       try {
@@ -305,6 +315,29 @@ async function auftragSprechen(a: Auftrag): Promise<void> {
       (bettAus as () => void)();
       if (!a.abgebrochen) { const c = audio(); funkKlick(c, c.destination, c.currentTime + 0.02, a.e.lautstaerke, 0.16); }
     }
+  }
+}
+
+/** Funkspruch ganz aus fertigen Aufnahmen; false = nicht möglich, dann (oder ab diesem Satz) die bisherige Stimme */
+async function aufnahmenSprechen(a: Auftrag, beginnen: () => Promise<void>): Promise<boolean> {
+  const quelle = aufnahmen;
+  if (!quelle || quelle.sprache !== a.sprache) return false;
+  const teile = spruchZerlegen(a.saetze, quelle.hat);
+  if (!teile) return false;
+  try {
+    // erst alles laden: Fehlt eine Datei, spricht den ganzen Spruch die bisherige Stimme
+    const toene = await Promise.all(teile.map((satz) => Promise.all(satz.map(quelle.laden))));
+    for (const satz of toene) {
+      for (const ton of satz) {
+        if (a.abgebrochen) return true;
+        await beginnen();
+        await pufferAbspielen(ton, a.e);
+      }
+      a.index++;
+    }
+    return true;
+  } catch {
+    return a.abgebrochen;
   }
 }
 

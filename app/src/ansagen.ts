@@ -627,13 +627,18 @@ export function ordnungWort(n: number): string {
   return n < 20 ? `${w}ten` : `${w}sten`;
 }
 
+/** „05“ in einer Rundenzeit → „null fünf“ (sonst klingt 1:05,3 wie „eins fünf Komma drei“, Fund 22.12.) */
+const mitNull = (z: string) => (/^0\d$/.test(z) ? `null ${zahlWort(Number(z))}` : zahlWort(Number(z)));
+
 /** Deutsche Ziffern in Worte: Ordnungszahlen, Kommazahlen (Nachkommastellen einzeln), Startnummern „#27“ */
 export function zahlenAusschreiben(text: string): string {
   return text
     .replace(/#(\d{1,4})\b/g, (_, z: string) => `Nummer ${zahlWort(Number(z))}`)
+    // „die 3. Runde“ → „die dritte Runde“ (Fund 22.12.: „Die dritten Runde zählt nicht“), „der 3. Runde“ → „dritten“
+    .replace(/\b((?:die|diese|deine|eine)\s+)(\d{1,5})\.(?=\s+(?:Runde|Kurve|Position|Sitzung)\b)/gi, (_, d: string, z: string) => d + ordnungWort(Number(z)).slice(0, -1))
     // nur vor typischen Wörtern – „Platz 3. Stark!“ ist ein Satzende, keine Ordnungszahl
     .replace(/\b(\d{1,5})\.(?=\s+(?:Runde|Runden|Kurve|Kurven|Platz|Position|Stint|Sitzung|Rennen|Mal|Sektor)\b)/g, (_, z: string) => ordnungWort(Number(z)))
-    .replace(/\b(\d{1,6}),(\d{1,4})\b/g, (_, g: string, k: string) => `${zahlWort(Number(g))} Komma ${[...k].map((d) => EINER[Number(d)]).join(" ")}`)
+    .replace(/\b(\d{1,6}),(\d{1,4})\b/g, (_, g: string, k: string) => `${mitNull(g)} Komma ${[...k].map((d) => EINER[Number(d)]).join(" ")}`)
     .replace(/\b\d{1,6}\b/g, (z) => zahlWort(Number(z)));
 }
 
@@ -656,8 +661,8 @@ export function zumSprechen(text: string, code: string): string {
     .replace(/#(\d{1,4})\s+(?=\p{Lu})/gu, "")
     .replace(/#(\d{1,4})\b/g, code === "de" ? "Nummer $1" : code === "en" ? "number $1" : "$1")
     .replace(/\s?°[CF]\b/g, code === "de" ? " Grad" : code === "en" ? " degrees" : "°")
-    // Rundenzeit 1:27,120 → „1 27,1“ (so sagt man es am Funk)
-    .replace(/\b(\d{1,2}):(\d{2})[,.](\d)\d{0,2}\b/g, (_, m: string, ss: string, z: string) => `${m} ${ss}${s.punkt ? "." : ","}${z}`)
+    // Rundenzeit 1:27,120 → „1 27,1“ (so sagt man es am Funk), unter einer Minute ohne „null“: 0:58,412 → „58,4“
+    .replace(/\b(\d{1,2}):(\d{2})[,.](\d)\d{0,2}\b/g, (_, m: string, ss: string, z: string) => `${Number(m) ? `${m} ${ss}` : Number(ss)}${s.punkt ? "." : ","}${z}`)
     .replace(/(\d)\s?km\/h\b/g, `$1 ${kmh}`)
     .replace(/(\d)\s?l\b(?!\w)/gi, `$1 ${liter}`)
     .replace(/(\d)\s?s\b(?![\w'])/g, `$1 ${sekunden}`)

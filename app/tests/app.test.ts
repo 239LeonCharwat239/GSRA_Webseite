@@ -40,6 +40,8 @@ import { wannText } from "../src/crash.ts";
 import { reifenRat, wetterBericht, wetterFrage } from "../src/wetter.ts";
 import { kurvenBezeichnung, offizielleKurvenFinden } from "../src/kurven-offiziell.ts";
 import { funkCheckAntwort, istFunkCheck } from "../src/funkcheck.ts";
+import { festeSaetze } from "../src/aufnahme-liste.ts";
+import { aufnahmeSchluessel, spruchZerlegen, zerlegen } from "../src/aufnahmen.ts";
 import { istSchwierig } from "../src/chat.ts";
 import { ANSAGE_SPRACHEN, absicht, ansage, FERTIGE_SAETZE, nichtVerstanden, ordnungWort, pruefenIn, zahlenAusschreiben, zahlIn, zahlWort, zumSprechen } from "../src/ansagen.ts";
 import { ibtLesen } from "../src/ibt.ts";
@@ -590,6 +592,34 @@ test("Eigene Stimme: deutsche Zahlen in Worten (die geklonte Stimme liest keine 
   assert.equal(zahlenAusschreiben("#27 ist 1,25 Sekunden vor dir"), "Nummer siebenundzwanzig ist eins Komma zwei fünf Sekunden vor dir");
   // zusammen mit dem Aufbereiten: Rundenzeit wie am Funk, Einheiten ausgeschrieben
   assert.equal(zahlenAusschreiben(zumSprechen("Bestzeit 1:27,120, 4 l im Tank", "de")), "Bestzeit eins siebenundzwanzig Komma eins, vier Liter im Tank");
+  // Fund 22.12.: „eins fünf Komma drei“, „null achtundfünfzig“ und „Die dritten Runde zählt nicht“
+  const sprich = (s: string) => zahlenAusschreiben(zumSprechen(s, "de"));
+  assert.equal(sprich("1:05,312"), "eins null fünf Komma drei");
+  assert.equal(sprich("2:00,000"), "zwei null null Komma null");
+  assert.equal(sprich("0:58,412"), "achtundfünfzig Komma vier");
+  assert.equal(zumSprechen("0:58.412", "en"), "58.4");
+  assert.equal(sprich("Die 3. Runde zählt nicht."), "Die dritte Runde zählt nicht.");
+  assert.equal(sprich("In der 3. Runde, die 2. Kurve"), "In der dritten Runde, die zweite Kurve");
+  assert.equal(sprich("die 3. Runden"), "die dritten Runden");
+});
+test("Fertige Aufnahmen: Sätze aus wenigen Teilen, mit Fahrernamen nie, Liste deckt die festen Ansagen ab", () => {
+  const hat = (k: string) => verzeichnis.has(k);
+  const liste = festeSaetze();
+  const verzeichnis = new Set(liste.map(aufnahmeSchluessel));
+  assert.equal(verzeichnis.size, liste.length, "nichts doppelt");
+  assert.ok(liste.every((s) => !/[\d{}|]/.test(s) && s.length <= 200), "alles in Worten, keine offenen Platzhalter");
+  assert.deepEqual(zerlegen("Neue Bestzeit: 1:27,120. Stark!", hat), ["neue bestzeit", "eins siebenundzwanzig komma eins", "stark"]);
+  assert.deepEqual(zerlegen("Neue Bestzeit: 0:58,412. Stark!", hat), ["neue bestzeit", "achtundfünfzig komma vier", "stark"]);
+  assert.deepEqual(zerlegen("a b c", (k) => ["a", "b", "c", "b c"].includes(k)), ["a", "b c"], "so wenige Teile wie möglich");
+  // jede Rundenzeit von 40 s bis 2:30,9 und jeder Platz bis 60
+  for (let z = 400; z < 1510; z += 7) assert.equal(zerlegen(`Runde 8: ${Math.floor(z / 600)}:${String(Math.floor(z / 10) % 60).padStart(2, "0")},${z % 10}49.`, hat)?.length, 2);
+  for (const p of [1, 21, 60]) assert.equal(zerlegen(ansage("de", "platz", { p }), hat)?.length, 1);
+  // ein Name oder eine freie Antwort: der ganze Funkspruch bleibt bei der bisherigen Stimme
+  assert.equal(zerlegen(ansage("de", "vor", { wer: "Weber", s: "2,5" }), hat), null);
+  assert.equal(spruchZerlegen(["Letzte Runde.", "Vor dir fährt Weber."], hat), null);
+  assert.deepEqual(spruchZerlegen(["Letzte Runde.", "Du liegst auf Platz 3."], hat), [["letzte runde"], ["du liegst auf platz drei"]]);
+  assert.equal(spruchZerlegen([], hat), null);
+  assert.equal(zerlegen("…", hat), null);
 });
 test("Rundenarchiv: Messpunkte verdichten, je Auto 5 schnellste + 20 letzte behalten, Kärtchen je Strecke", () => {
   const punkte = Array.from({ length: 5400 }, (_, i) => ({ a: i / 5399, t: i / 60, v: 50 + (i % 7), g: 1, b: 0, gang: 4, l: 0.5, r: 0.1 }));
