@@ -133,6 +133,8 @@ export type Bericht = {
   /** Verkehr gegenüber freier Fahrt, Platz nach jeder Runde */
   verkehr: Verkehrsanalyse;
   saetze: string[];
+  /** Das Wichtigste für den Funk: höchstens fünf Sätze */
+  kurz: string[];
 };
 
 export const rundenzeitText = (s: number | null) => {
@@ -230,27 +232,30 @@ export function berichtErstellen(alleRunden: Runde[], beob: Rennbeobachter | nul
   }
   if (beob?.startPlatz != null && beob.platz != null) {
     const diff = beob.startPlatz - beob.platz;
-    if (diff > 0) saetze.push(`Von Platz ${beob.startPlatz} auf Platz ${beob.platz} – ${diff} ${diff === 1 ? "Platz" : "Plätze"} gutgemacht. Stark!`);
-    else if (diff < 0) saetze.push(`Von Platz ${beob.startPlatz} auf Platz ${beob.platz} – ${-diff} ${diff === -1 ? "Platz" : "Plätze"} verloren. Schauen wir, wo.`);
+    if (diff > 0) saetze.push(`Von Platz ${beob.startPlatz} auf Platz ${beob.platz} – ${diff} ${diff === 1 ? "Platz" : "Plätze"} gutgemacht.`);
+    else if (diff < 0) saetze.push(`Von Platz ${beob.startPlatz} auf Platz ${beob.platz} – ${-diff} ${diff === -1 ? "Platz" : "Plätze"} verloren.`);
     else saetze.push(`Platz ${beob.platz} gehalten.`);
   }
   if (konstanz != null) {
     if (konstanz < 0.3) saetze.push(`Sehr konstant: Deine Runden lagen nur ±${zahl(konstanz, 2)} s auseinander.`);
     else if (konstanz < 0.7) saetze.push(`Ordentlich konstant (±${zahl(konstanz, 2)} s). Da geht noch etwas – gleichmäßige Runden bringen im Rennen oft mehr als eine schnelle.`);
-    else saetze.push(`Deine Rundenzeiten schwankten um ±${zahl(konstanz, 2)} s. Konstanz ist dein größter Hebel – fahr lieber zehn saubere Runden als eine schnelle.`);
+    else saetze.push(`Deine Rundenzeiten schwankten um ±${zahl(konstanz, 2)} s. Gleichmäßige Runden bringen dir im Rennen mehr als eine einzelne schnelle.`);
   }
   if (ideal != null && beste != null && beste - ideal >= 0.05) {
-    saetze.push(`Aus deinen besten Abschnitten ergibt sich eine Ideal-Runde von ${rundenzeitText(ideal)} – ${zahl(beste - ideal, 2)} s schneller als deine Bestzeit. Die Zeit steckt schon in dir.`);
+    saetze.push(`Aus deinen besten Abschnitten ergibt sich eine Ideal-Runde von ${rundenzeitText(ideal)} – ${zahl(beste - ideal, 2)} s schneller als deine Bestzeit.`);
   }
   const top = kurvenSchnitt.find((k) => k.schnitt > 0.03);
   if (top) {
     saetze.push(`Im Schnitt lässt du am meisten in ${kurveText(top.kurve)} liegen (Ø ${zahl(top.schnitt, 2)} s pro Runde).${top.tipp ? ` ${top.tipp}` : ""}`);
   }
-  for (const k of kaempfe.slice(0, 3)) {
+  // Zweikämpfe ohne Platzwechsel in einem Satz (Fund 22.12.: dreimal „Reihenfolge gehalten“ hintereinander)
+  const gehalten = kaempfe.filter((k) => !k.ueberholungen.length).slice(0, 3);
+  if (gehalten.length > 1) saetze.push(`Zweikämpfe mit ${gehalten.map((k) => k.name).join(", ").replace(/, ([^,]*)$/, " und $1")}, alle ohne Platzwechsel.`);
+  for (const k of [...kaempfe.filter((x) => x.ueberholungen.length).slice(0, 3), ...(gehalten.length === 1 ? gehalten : [])]) {
     const runden = `etwa ${k.dauerRunden} ${k.dauerRunden === 1 ? "Runde" : "Runden"}`;
     // Beim Überholen ist der Abstand zwangsläufig null – dann nur die Dauer nennen
     let satz = `Zweikampf mit ${k.name} (${k.ueberholungen.length ? runden : `${runden}, knappster Abstand ${zahl(k.minAbstand, 1)} s`})`;
-    if (!k.ueberholungen.length) satz += ": Reihenfolge gehalten.";
+    if (!k.ueberholungen.length) satz += ": ohne Platzwechsel.";
     else {
       const teile = k.ueberholungen.slice(0, 3).map((u) => `${u.ichVorbei ? "vorbei" : "überholt worden"} ${stelleText(Math.round(u.anteil * RASTER), kurven)}`);
       satz += `: ${teile.join(", dann ")}.`;
@@ -261,6 +266,10 @@ export function berichtErstellen(alleRunden: Runde[], beob: Rennbeobachter | nul
   saetze.push(...verkehr.saetze);
   if (sprit != null) saetze.push(`Verbrauch im Schnitt ${zahl(sprit, 2)} l pro Runde${stopps ? `, ${stopps} ${stopps === 1 ? "Boxenstopp" : "Boxenstopps"}` : ""}.`);
 
+  // Funk-Fassung: Ergebnis, Plätze, die Kurve mit dem größten Verlust samt Tipp, sonst Konstanz; ein Zweikampf mit Überholung
+  const finde = (r: RegExp) => saetze.find((s) => r.test(s));
+  const kurz = [saetze[0], finde(/^(Von Platz|Platz) /), finde(/^Zweikampf mit .*(vorbei|überholt worden)/), finde(/^Im Schnitt lässt du/) ?? finde(/konstant|schwankten/), finde(/^Im Verkehr verlierst/), finde(/Ideal-Runde/)]
+    .filter((s): s is string => Boolean(s)).slice(0, 5);
   return {
     runden: alleRunden.length,
     gueltig: gueltig.length,
@@ -276,5 +285,6 @@ export function berichtErstellen(alleRunden: Runde[], beob: Rennbeobachter | nul
     kaempfe,
     verkehr,
     saetze,
+    kurz,
   };
 }

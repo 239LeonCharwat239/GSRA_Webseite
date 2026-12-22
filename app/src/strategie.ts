@@ -95,10 +95,10 @@ export function planSatz(p: Plan, en: boolean): string {
     if (f <= 0) return en ? "Fuel is very tight but should just last – no risks now, and lift a little early before the last braking zones." : "Der Sprit wird ganz knapp, sollte aber reichen – keine Risiken mehr, und vor den letzten Bremspunkten etwas früher vom Gas.";
     const p2 = p.sparenProzent;
     const wie = en ? "lift early before every braking point and coast" : "früher vom Gas vor jedem Bremspunkt und rollen lassen";
-    const kaum = p2 != null && p2 > 30 ? (en ? " Honestly, it will be very hard to make it." : " Ehrlich: Das wird sehr schwer.") : "";
+    const kaum = p2 != null && p2 > 30 ? (en ? " That will be very hard." : " Das wird sehr schwer.") : "";
     return en
-      ? `Too late for a stop now: you're about ${z(f, true)} litres short of the flag. Save all you can – ${wie}${p2 != null ? ` (about ${p2} % less per lap)` : ""}.${kaum}`
-      : `Für einen Stopp ist es jetzt zu spät: Bis ins Ziel fehlen dir etwa ${z(f, false)} Liter. Spar, so gut es geht – ${wie}${p2 != null ? ` (etwa ${p2} % weniger pro Runde)` : ""}.${kaum}`;
+      ? `Too late for a stop now, you're about ${z(f, true)} litres short. Save all you can: ${wie}${p2 != null ? `, ${p2} % less per lap` : ""}.${kaum}`
+      : `Für einen Stopp ist es zu spät, bis ins Ziel fehlen etwa ${z(f, false)} Liter. Spar jetzt: ${wie}${p2 != null ? `, ${p2} % weniger pro Runde` : ""}.${kaum}`;
   }
   if (p.stopps === 0) return en ? "Strategy: your fuel lasts to the flag – no stop needed." : "Strategie: Dein Sprit reicht bis ins Ziel – kein Stopp nötig.";
   const fenster = p.fensterVon != null && p.fensterBis != null
@@ -200,8 +200,16 @@ export class StrategieWaechter {
     const alt = this.planKennung.split("|");
     const geaendert = !this.planKennung || alt[0] !== String(p.stopps) || Math.abs(Number(alt[1] || 0) - (p.fensterBis ?? 0)) > 1 || alt[2] !== String(p.sparenL != null);
     if (geaendert) {
+      // nur „Sparen reicht (nicht mehr)“ hat sich geändert: genau das sagen, nicht den ganzen Plan wiederholen
+      const nurSparen = !!this.planKennung && p.stopps > 0 && p.fensterBis != null && alt[0] === String(p.stopps) && Math.abs(Number(alt[1] || 0) - p.fensterBis) <= 1;
       this.planKennung = kennung;
-      raus.push({ text: planSatz(p, en), wichtig: false });
+      raus.push({
+        text: !nurSparen ? planSatz(p, en)
+          : p.sparenL != null
+            ? (en ? `Saving works now: ${z(p.sparenL, true)} litres less per lap and you make it without a stop.` : `Sparen geht jetzt: ${z(p.sparenL, false)} Liter weniger pro Runde, dann reicht es ohne Stopp.`)
+            : (en ? `Saving alone won't do it any more. Box by the end of lap ${p.fensterBis}${p.stopps === 1 && p.liter != null ? `, about ${p.liter} litres` : ""}.` : `Sparen allein reicht nicht mehr. Box spätestens am Ende von Runde ${p.fensterBis}${p.stopps === 1 && p.liter != null ? `, etwa ${p.liter} Liter` : ""}.`),
+        wichtig: false,
+      });
     }
     if (p.stopps > 0 && p.fensterVon != null && p.fensterBis != null) {
       const letzte = p.zielRunde != null && runde >= p.zielRunde;

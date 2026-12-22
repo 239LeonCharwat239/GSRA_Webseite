@@ -50,7 +50,14 @@ export function iratingLage(fahrer: Fahrer[], ichIdx: number | null): IratingLag
 
 const tausend = (x: number, en: boolean) => x.toLocaleString(en ? "en-US" : "de-DE");
 const wer = (f: Fahrer) => `${f.nummer ? `#${f.nummer} ` : ""}${f.name}`;
-const vorzeichen = (x: number) => (x > 0 ? `+${x}` : String(x));
+/** „Auf Platz 2 gewinnst du geschätzt 12 iRating.“ – auch für die Zielflagge (ohne Platz) */
+export function aenderungSatz(x: number, en: boolean, platz: number | null = null): string {
+  const wo = platz == null ? "" : en ? `On P${platz} ` : `Auf Platz ${platz} `;
+  const s = x === 0 ? (en ? "your iRating stays about the same." : `${wo ? "bleibt" : "Dein iRating bleibt"} ${wo ? "dein iRating " : ""}etwa gleich.`)
+    : en ? `you ${x > 0 ? "gain" : "lose"} an estimated ${Math.abs(x)} iRating.`
+      : wo ? `${x > 0 ? "gewinnst" : "verlierst"} du geschätzt ${Math.abs(x)} iRating.` : `Du ${x > 0 ? "gewinnst" : "verlierst"} geschätzt ${Math.abs(x)} iRating.`;
+  return wo ? wo + s : s.charAt(0).toUpperCase() + s.slice(1);
+}
 
 export type IratingFrage = "gewinn" | "staerkster" | "rang" | "sof";
 const FRAGEN: Array<[IratingFrage, RegExp]> = [
@@ -70,7 +77,7 @@ export function iratingAntwort(f: IratingFrage, l: IratingLage, platz: number | 
   if (f === "sof") return en ? `Strength of field: ${tausend(l.sof ?? 0, en)}.` : `Die Stärke des Felds liegt bei ${tausend(l.sof ?? 0, en)}.`;
   if (f === "rang") {
     if (!l.ich?.irating || !l.rang) return en ? "I can't see your own iRating." : "Dein eigenes iRating sehe ich gerade nicht.";
-    return en ? `By iRating you're ranked ${l.rang} of ${l.klasse.length} (${tausend(l.ich.irating, en)}).` : `Vom iRating her bist du auf Rang ${l.rang} von ${l.klasse.length} (${tausend(l.ich.irating, en)}).`;
+    return en ? `With ${tausend(l.ich.irating, en)} iRating you're ranked ${l.rang} of ${l.klasse.length}.` : `Mit ${tausend(l.ich.irating, en)} iRating bist du auf Rang ${l.rang} von ${l.klasse.length}.`;
   }
   // Gewinn
   if (!l.ich?.irating || platz == null) return en ? "I need your position and iRating for that." : "Dafür brauche ich deinen Platz und dein iRating.";
@@ -78,7 +85,7 @@ export function iratingAntwort(f: IratingFrage, l: IratingLage, platz: number | 
   const jetzt = aenderung(l.ich.irating, feld, Math.min(platz, feld.length));
   const besser = platz > 1 ? aenderung(l.ich.irating, feld, platz - 1) : null;
   if (jetzt == null) return en ? "I can't estimate that right now." : "Das kann ich gerade nicht schätzen.";
-  return en
-    ? `Estimate: on P${platz} about ${vorzeichen(jetzt)} iRating${besser != null ? `, one place higher ${vorzeichen(besser)}` : ""}.`
-    : `Schätzung: Auf Platz ${platz} etwa ${vorzeichen(jetzt)} iRating${besser != null ? `, einen Platz weiter vorn ${vorzeichen(besser)}` : ""}.`;
+  // „plus/minus“ statt Vorzeichen – am Funk hört man ein „+12“ nicht
+  const weiter = besser == null ? "" : en ? ` One place higher: ${besser >= 0 ? "plus" : "minus"} ${Math.abs(besser)}.` : ` Einen Platz weiter vorn: ${besser >= 0 ? "plus" : "minus"} ${Math.abs(besser)}.`;
+  return `${aenderungSatz(jetzt, en, platz)}${weiter}`;
 }

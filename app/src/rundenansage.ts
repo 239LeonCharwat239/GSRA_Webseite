@@ -4,10 +4,12 @@
 //  * die Outlap wird als Outlap angesagt („ab jetzt zählt jede Runde“), die Boxenrunde als Boxenrunde,
 //  * mit den X, die iRacing gegeben hat – damit klar ist, dass die App dieselbe Wertung hat wie iRacing.
 // Feste Sätze in mehreren Fassungen (abwechslung.ts), Deutsch und Englisch; andere Sprachen: null (bisheriger Satz).
+// Start und letzte Runde gibt es in allen 28 Sprachen (funksaetze.ts).
 import type { Kurve } from "./analyse.ts";
 import { RASTER } from "./analyse.ts";
 import type { Runde } from "./runden.ts";
 import { waehle } from "./abwechslung.ts";
+import { FUNKSAETZE } from "./funksaetze.ts";
 
 const meter = (m: number, en: boolean) => `${Math.round(m).toLocaleString(en ? "en-GB" : "de-DE")} m`;
 
@@ -67,7 +69,9 @@ export function ungueltigSatz(r: Runde, ort: string | null, sprache: string): st
   }
   if (r.grund === "Vorfallpunkte in der Runde") {
     const wieviel = x > 0 ? `${xText(x, en)}` : en ? "incident points" : "Vorfallpunkte";
-    return en ? `That lap doesn't count – iRacing gave you ${wieviel}${wo}.` : `Die Runde zählt nicht – iRacing hat dir${wo} ${wieviel} gegeben.`;
+    return en
+      ? waehle("vorfall-en", [`That lap doesn't count, ${wieviel}${wo}.`, `Lap invalid, iRacing gave you ${wieviel}${wo}.`])
+      : waehle("vorfall-de", [`Die Runde zählt nicht, ${wieviel}${wo}.`, `Runde ungültig, iRacing gibt dir ${wieviel}${wo}.`]);
   }
   const grund: Record<string, [string, string]> = {
     "Zurückgesetzt": ["das Auto wurde zurückgesetzt", "the car was reset"],
@@ -92,14 +96,14 @@ export function outlapSatz(sprache: string): string | null {
 export function startSatz(sprache: string): string | null {
   if (sprache === "de") return waehle("start-de", ["Grüne Flagge, das Rennen läuft.", "Das Rennen ist freigegeben."]);
   if (sprache === "en") return waehle("start-en", ["Green flag, the race is on.", "Green, green, green."]);
-  return null;
+  return FUNKSAETZE[sprache]?.start ?? null;
 }
 
 /** Weiße Flagge = deine letzte Runde (Wunsch 02.12.) */
 export function letzteRundeSatz(sprache: string): string | null {
-  if (sprache === "de") return waehle("letzte-de", ["Weiße Flagge – letzte Runde! Gib nochmal alles.", "Letzte Runde! Jetzt nochmal voll konzentriert.", "Das ist die letzte Runde – bring es sauber nach Hause!", "Letzte Runde – jetzt zählt jeder Meter!"]);
-  if (sprache === "en") return waehle("letzte-en", ["White flag – last lap! Give it everything.", "Last lap! Stay focused now.", "This is the last lap – bring it home clean!", "Final lap – every metre counts now!"]);
-  return null;
+  if (sprache === "de") return waehle("letzte-de", ["Letzte Runde.", "Weiße Flagge, letzte Runde.", "Das ist die letzte Runde. Bring das Auto sauber ins Ziel."]);
+  if (sprache === "en") return waehle("letzte-en", ["White flag, last lap.", "This is the last lap.", "Last lap. Bring it home clean."]);
+  return FUNKSAETZE[sprache]?.letzte ?? null;
 }
 
 /** Eine schon angesagte Runde wird nachträglich ungültig (iRacing gab das X erst nach der Ziellinie) */

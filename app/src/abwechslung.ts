@@ -50,12 +50,12 @@ const SAETZE: Array<[string, string[]]> = [
   ["Diese Runde musst du rein, sonst reicht der Sprit nicht.", [
     "Diese Runde musst du rein, sonst reicht der Sprit nicht.",
     "Box, Box – diese Runde rein, der Sprit wird knapp.",
-    "Jetzt rein, diese Runde! Sonst reicht der Sprit nicht.",
+    "Komm diese Runde an die Box, der Sprit reicht sonst nicht.",
   ]],
   ["Box this lap – otherwise the fuel won't last.", [
     "Box this lap – otherwise the fuel won't last.",
     "Box, box – this lap, fuel is getting tight.",
-    "In this lap, please! Otherwise we run dry.",
+    "Pit this lap, otherwise we run out of fuel.",
   ]],
   ["Alles klar, kein Piepen mehr.", ["Alles klar, kein Piepen mehr.", "Okay, Piepton ist aus.", "Verstanden – ich piepe nicht mehr."]],
   ["Okay, no more beeps.", ["Okay, no more beeps.", "Copy, beeps off.", "Got it – no more beeping."]],

@@ -8,7 +8,7 @@ import { kiFragen, kiVerfuegbar } from "./ki.ts";
 import { ansage, nochDran, pruefenIn } from "./ansagen.ts";
 import { variieren } from "./abwechslung.ts";
 
-export type ChatBeitrag = { wer: "fahrer" | "ingenieur"; text: string };
+export type ChatBeitrag = { wer: "fahrer" | "ingenieur"; text: string; /** von selbst gemeldet (keine Antwort) */ meldung?: boolean; zeit?: number };
 export type ChatUmgebung = {
   /** Messwerte für die KI – mit Frage nur die passenden (lage-auswahl.ts) */
   lage: (frage?: string) => Record<string, unknown>;
@@ -29,8 +29,9 @@ export type ChatUmgebung = {
   /** „Ich möchte Sprit sparen“: Spar-Modus einschalten; gibt eine kurze Rückmeldung (oder null) */
   sparenStarten: () => string | null;
   /** Befehle, die die App selbst ausführt („Fahr eine Runde mit mir“, später Boxenstopp) – IMMER vor der KI
-   *  (Fund 28.11.: mit KI ging der Befehl an die KI, die keinen Piepton hat); null = kein Befehl */
-  befehl?: (frage: string) => string | null;
+   *  (Fund 28.11.: mit KI ging der Befehl an die KI, die keinen Piepton hat); null = kein Befehl, "" = verstanden, es gibt
+   *  nichts zu sagen. rueckfrage = der Renningenieur hat zuletzt selbst etwas gefragt */
+  befehl?: (frage: string, rueckfrage: boolean) => string | null;
 };
 
 const SCHWIERIG = /\b(warum|wieso|weshalb|wie kann ich|wie werde ich|was mache ich|was mach ich|analys|vergleich|verbesser|strategie|setup|abstimmung|wo verliere|wo lasse|wo lass|erklär|schneller werden|besser werden|trail|reifenverschleiß|untersteuer|übersteuer)/i;
@@ -63,6 +64,20 @@ export function pruefSatz(art: string, zufall = Math.random()): string {
   return liste[Math.min(liste.length - 1, Math.floor(zufall * liste.length))];
 }
 
+/** Was die KI vom bisherigen Gespräch sieht (Fund 22.12.): Die letzten acht Beiträge bestanden im Rennen fast nur aus
+ *  eigenen Meldungen und „Moment, ich schau nach“ – die eigentliche Frage davor fehlte, alte Zahlen standen noch drin.
+ *  Jetzt: die letzten sechs Beiträge des Gesprächs und höchstens zwei Meldungen, nichts älter als zehn Minuten. */
+export function verlaufFuerKi(verlauf: ChatBeitrag[], jetzt = Date.now()): ChatBeitrag[] {
+  const aus: ChatBeitrag[] = [];
+  let gespraech = 0, meldungen = 0;
+  for (const b of [...verlauf].reverse()) {
+    if (b.zeit != null && jetzt - b.zeit > 10 * 60_000) break;
+    if (b.meldung ? ++meldungen > 2 : ++gespraech > 6) continue;
+    aus.unshift(b);
+  }
+  return aus;
+}
+
 export class Chat {
   private readonly verlauf: ChatBeitrag[] = [];
   private laeuft = 0;
@@ -89,11 +104,11 @@ export class Chat {
     return el;
   }
 
-  private sagen(roh: string, klasse = "", wichtig = false, antwort = false) {
+  private sagen(roh: string, klasse = "", wichtig = false, antwort = false, meldung = false) {
     // feste Sätze abwechseln (abwechslung.ts) – KI-Antworten bleiben, wie sie sind
     const text = variieren(roh);
-    const b: ChatBeitrag = { wer: "ingenieur", text };
-    this.verlauf.push(b);
+    const b: ChatBeitrag = { wer: "ingenieur", text, meldung, zeit: Date.now() };
+    if (klasse !== "pruefen") this.verlauf.push(b); // „Moment, ich schau nach“ gehört nicht ins Gespräch
     this.blase(b, klasse);
     this.u.vorlesen(text, wichtig, antwort);
   }
@@ -105,7 +120,7 @@ export class Chat {
 
   /** Der Renningenieur meldet sich von selbst (z. B. mit der Nachbesprechung nach der Sitzung) */
   melden(text: string, klasse = "", wichtig = false) {
-    this.sagen(text, klasse, wichtig);
+    this.sagen(text, klasse, wichtig, false, true);
   }
 
   async senden(eingabe: string): Promise<void> {
@@ -113,13 +128,14 @@ export class Chat {
     const frage = eingabe.replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 7000);
     if (frage.length < 2) return;
     const nr = ++this.laeuft;
-    const vorher = this.verlauf.slice(-8);
-    this.verlauf.push({ wer: "fahrer", text: frage });
+    const vorher = verlaufFuerKi(this.verlauf);
+    const rueckfrage = vorher.at(-1)?.wer === "ingenieur" && /\?\s*$/.test(vorher.at(-1)!.text);
+    this.verlauf.push({ wer: "fahrer", text: frage, zeit: Date.now() });
     this.blase({ wer: "fahrer", text: frage });
 
-    const befehl = this.u.befehl?.(frage) ?? null;
-    if (befehl) {
-      this.sagen(befehl, "", false, true);
+    const befehl = this.u.befehl?.(frage, rueckfrage) ?? null;
+    if (befehl != null) {
+      if (befehl) this.sagen(befehl, "", false, true);
       return;
     }
 

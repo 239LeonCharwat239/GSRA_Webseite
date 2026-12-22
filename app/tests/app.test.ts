@@ -28,7 +28,7 @@ import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMess
 import { amSatzende } from "../src/kuerzen.ts";
 import { Aufzeichner, lesen as aufnahmeLesen, Wiedergabe } from "../src/aufzeichnung.ts";
 import { kontoName } from "../src/aufzeichnung-konto.ts";
-import { lageFuer, themen } from "../src/lage-auswahl.ts";
+import { lageFuer, ohneLeere, themen } from "../src/lage-auswahl.ts";
 import { CRASH_VARIANTEN, variieren, waehle } from "../src/abwechslung.ts";
 import { crashSatz } from "../src/crash.ts";
 import { spracheVonText, SPRECH_SPRACHEN, LAENDERCODE } from "../src/sprachen.ts";
@@ -287,7 +287,9 @@ test("Rennbericht mit der Demo: Zweikampf mit Namen, Ideal-Runde, Konstanz, Kurv
   assert.ok(b.kaempfe.length >= 1, "mindestens ein Zweikampf");
   assert.ok(b.kaempfe.some((k) => k.name.includes("Lena Weber") || k.name.includes("Tom Becker")), JSON.stringify(b.kaempfe.map((k) => k.name)));
   assert.ok(b.stopps >= 1, "Boxenstopp erkannt");
-  assert.ok(b.saetze.some((s) => s.startsWith("Zweikampf mit #")), b.saetze.join(" | "));
+  assert.ok(b.saetze.some((s) => /^Zweik(ampf|ämpfe) mit #/.test(s)), b.saetze.join(" | "));
+  assert.ok(b.saetze.filter((s) => /ohne Platzwechsel/.test(s)).length <= 1, "gehaltene Zweikämpfe in einem Satz");
+  assert.ok(b.kurz.length >= 2 && b.kurz.length <= 5 && b.kurz.every((s) => b.saetze.includes(s)), b.kurz.join(" | "));
   assert.ok(b.saetze.some((s) => s.includes("Ideal-Runde") || s.includes("konstant")), b.saetze.join(" | "));
 });
 
@@ -296,6 +298,7 @@ test("Rennbericht ohne gültige Runde: freundlicher Hinweis statt Fehler", () =>
   assert.equal(b.gueltig, 0);
   assert.equal(b.beste, null);
   assert.match(b.saetze[0], /Fahr ein paar Runden/);
+  assert.deepEqual(b.kurz, [b.saetze[0]]);
 });
 
 test("Sprit sparen: Lift & Coast spart messbar Sprit, kostet etwas Zeit und wird richtig bewertet", () => {
@@ -382,10 +385,15 @@ test("Vorlagen-Funk: Vordermann mit Abstand und Tendenz, im Stil, ohne KI", () =
   const vor = { name: "Tom Becker", nummer: "7", abstand: 1.24, trend: -0.31 };
   const hinter = { name: "Mia Schulz", nummer: "11", abstand: 0.8, trend: -0.2 };
   const k = abstandSatz("kumpel", vor, null, () => 0)!;
-  assert.match(k, /^Becker ist 1,2 vor dir – du holst 0,3 pro Runde/);
-  assert.match(abstandSatz("profi", vor, null, () => 0)!, /^Abstand nach vorn 1,2, Becker\. Tendenz minus 0,3 pro Runde\./);
-  assert.match(abstandSatz("locker", { ...vor, trend: 0.4 }, null, () => 0)!, /zieht grad 0,4 pro Runde weg/);
-  assert.match(abstandSatz("knapp", vor, hinter, () => 0)!, /^Vorne Becker, 1,2, minus 0,3\. Hinten Schulz, 0,8\.$/);
+  assert.equal(k, "Becker ist 1,2 vor dir, du holst 0,3 pro Runde, in etwa 3 Runden bist du dran.");
+  assert.match(abstandSatz("profi", vor, null, () => 0)!, /^Abstand nach vorn 1,2, Becker\. Du holst 0,3 pro Runde/);
+  assert.match(abstandSatz("locker", { ...vor, trend: 0.4 }, null, () => 0)!, /zieht gerade 0,4 pro Runde weg/);
+  assert.equal(abstandSatz("knapp", vor, hinter, () => 0), "Vorne Becker, 1,2, du holst 0,3. Hinten Schulz, 0,8.");
+  // nie Floskeln oder Kürzel, die man am Funk nicht versteht (Fund 21.12.)
+  for (const art of ["kumpel", "profi", "motivator", "knapp", "locker"]) for (const z of [0, 0.99]) for (const t of [-0.3, 0, 0.4, null]) {
+    const s = abstandSatz(art, { ...vor, trend: t }, { ...hinter, trend: t }, () => z) ?? "";
+    assert.doesNotMatch(s, /Tendenz|minus|plus|\bYo\b|undefined|null|NaN|!!/i, s);
+  }
   assert.equal(abstandSatz("kumpel", { ...vor, abstand: 5 }, { ...hinter, abstand: 3 }), null, "weit weg: nichts sagen");
   assert.equal(abstandSatz("kumpel", { ...vor, trend: null }, null, () => 0), "Becker ist 1,2 vor dir.", "ohne Tendenz keine Behauptung");
   assert.match(abstandSatz("kumpel", { ...vor, trend: 0.01 }, null, () => 0)!, /Abstand bleibt gleich/);
@@ -729,7 +737,9 @@ test("Crash: Einschlag wird erkannt, Kurven und hartes Bremsen nicht; Schaden f�
 });
 
 test("Fahrer-Infos: iRating, Lizenz, X und Strafen; neuer Vorder-/Hintermann; eigene Strafe einmal", () => {
-  assert.equal(werMitInfo("Anna Beispiel", "27", { irating: 2345, lizenz: "A 4.99", vorfaelle: 3 }), "#27 Anna Beispiel (iRating 2345, A 4.99, 3 X)");
+  assert.equal(werMitInfo("Anna Beispiel", "27", { irating: 2345, lizenz: "A 4.99", vorfaelle: 3 }), "#27 Anna Beispiel, etwa 2.300 iRating, A-Lizenz mit Safety Rating 4,99, 3 X");
+  assert.equal(werMitInfo("Anna", "", { irating: 2345, lizenz: "A 4.99", vorfaelle: 3 }, "en"), "Anna, about 2,300 iRating, A licence, safety rating 4.99, 3 X");
+  assert.equal(werMitInfo("KI-Gegner", "10", { irating: 0, lizenz: "R 0.00", vorfaelle: 0 }), "#10 KI-Gegner", "ohne echte Angaben nur der Name");
   assert.equal(werMitInfo("Ben", "", null), "Ben");
   assert.equal(strafeAus(0x10000), "strafe");
   assert.equal(strafeAus(0x80000), "verwarnung");
@@ -1003,7 +1013,7 @@ test("Strategie (Fund 29.11. Oschersleben): Führender vor dir, letzte Runde, ro
   // letzte Runde, Sprit zu knapp: kein „rein“, sondern ehrlich sparen
   const letzte = planen({ ...lage, sprit: 0.59, restZeit: 0, runde: 10 })!;
   assert.equal(letzte.zuSpaet, true);
-  assert.match(planSatz(letzte, false), /zu spät.*0,5 Liter/);
+  assert.match(planSatz(letzte, false), /zu spät.*0,5 Liter.*% weniger pro Runde/);
   const w = new StrategieWaechter();
   const saetze = w.pruefen(letzte, 10, false).map((x) => x.text);
   assert.ok(!saetze.some((s) => /musst du rein/.test(s)), saetze.join(" | "));
@@ -1074,7 +1084,9 @@ test("Wetter (Wunsch 29.11.): Bericht, Regenreifen-Rat, keine Verwechslung mit R
   assert.match(reifenRat({ ...p, naesse: 6, nassErklaert: true } as Probe, ["Hard", "Wet"], false), /^Ja/);
   assert.match(reifenRat({ ...p, naesse: 1 } as Probe, ["Hard", "Wet"], false), /^Nein/);
   assert.match(reifenRat({ ...p, naesse: 6 } as Probe, ["Hard"], false), /keine Regenreifen/);
-  assert.ok(startSatz("de") && startSatz("en") && startSatz("fr") == null);
+  for (const s of ["de", "en", "fr", "ja", "mt"]) assert.ok(startSatz(s), s);
+  assert.equal(startSatz("xx"), null);
+  for (const f of ["Wie warm sind meine Reifen?", "Wie heiß ist der Motor?", "How hot are my tyres?"]) assert.equal(wetterFrage(f), null, f);
 });
 
 test("Kurvennummern wie auf dem Streckenplan: jede Richtungsänderung eine Kurve, Schikane = zwei, langer Bogen zählt", () => {
@@ -1217,6 +1229,12 @@ test("Strategie: Stopps, Box-Fenster, Sparen statt Stopp, Wiedereinstieg, Ansage
   assert.ok(muss[0].wichtig && /Diese Runde musst du rein/.test(muss[0].text));
   assert.equal(wa.pruefen(plan, 17, false).length, 0);
   assert.match(wa.pruefen({ ...plan, stopps: 0 }, 18, false)[0].text, /kein Stopp nötig/, "Plan geändert (z. B. durch Sparen)");
+  // Sparen reicht nicht mehr: nur das sagen, nicht den ganzen Plan noch einmal (Fund 22.12.)
+  const wb = new StrategieWaechter();
+  const mitSparen = { ...p, liter: 1, fensterVon: 10, fensterBis: 17, sparenL: 0.1, sparenProzent: 9 };
+  assert.match(wb.pruefen(mitSparen, 6, false)[0].text, /^Strategie: ein Stopp.*Oder du sparst/);
+  assert.equal(wb.pruefen({ ...mitSparen, sparenL: null }, 7, false)[0].text, "Sparen allein reicht nicht mehr. Box spätestens am Ende von Runde 17, etwa 1 Liter.");
+  assert.equal(wb.pruefen(mitSparen, 8, true)[0].text, "Saving works now: 0.1 litres less per lap and you make it without a stop.");
   // Fragen
   for (const f of ["Was ist die Strategie?", "Wann soll ich rein?", "Wie viele Stopps brauche ich?", "When should I pit?"]) assert.ok(istStrategieFrage(f), f);
   assert.ok(!istStrategieFrage("Wer ist vor mir?"));
@@ -1244,14 +1262,16 @@ test("iRating: Schätzung, Stärke des Felds, Rang, nur das Gefragte", () => {
   assert.equal(l.rang, 2);
   assert.equal(l.staerkster?.name, "Max Muster");
   assert.equal(iratingAntwort("staerkster", l, 2, false), "#12 Max Muster mit 4.512 iRating.");
-  assert.equal(iratingAntwort("rang", l, 2, false), "Vom iRating her bist du auf Rang 2 von 3 (2.100).");
-  assert.match(iratingAntwort("gewinn", l, 2, false), /^Schätzung: Auf Platz 2 etwa [+-]\d+ iRating, einen Platz weiter vorn [+-]\d+\.$/);
+  assert.equal(iratingAntwort("rang", l, 2, false), "Mit 2.100 iRating bist du auf Rang 2 von 3.");
+  assert.match(iratingAntwort("gewinn", l, 2, false), /^Auf Platz 2 (gewinnst|verlierst) du geschätzt \d+ iRating\. Einen Platz weiter vorn: (plus|minus) \d+\.$/);
   for (const [t, f] of [["Wie viel iRating kann ich gewinnen?", "gewinn"], ["Wer hat das meiste iRating?", "staerkster"], ["Auf welchem Rang bin ich vom iRating her?", "rang"], ["Wie stark ist das Feld, SOF?", "sof"]] as const) assert.equal(iratingFrage(t), f, t);
   assert.equal(iratingFrage("Wie viel iRating hat der vor mir?"), null, "das ist eine Detailfrage");
   // nur das Gefragte
   const d = detailFrage("Wie viel iRating hat der Fahrer vor mir?")!;
   assert.deepEqual(d, { wer: "vor", was: "irating" });
-  assert.equal(detailAntwort(d, { name: "Anna Beispiel", nummer: "27", irating: 2345, lizenz: "A 4.99", vorfaelle: 3 }, false), "#27 Anna Beispiel: 2.345 iRating.");
+  assert.equal(detailAntwort(d, { name: "Anna Beispiel", nummer: "27", irating: 2345, lizenz: "A 4.99", vorfaelle: 3 }, false), "#27 Anna Beispiel hat 2.345 iRating.");
+  assert.equal(detailAntwort({ wer: "ich", was: "lizenz" }, { name: "", nummer: "", lizenz: "R 2.53" }, false), "Du hast eine Rookie-Lizenz mit Safety Rating 2,53.");
+  assert.equal(detailAntwort({ wer: "vor", was: "lizenz" }, { name: "Anna", nummer: "7", lizenz: "A 4.99" }, true), "#7 Anna has a A licence, safety rating 4.99.");
   assert.deepEqual(detailFrage("Wie viele X habe ich?"), { wer: "ich", was: "x" });
   assert.equal(detailAntwort({ wer: "ich", was: "x" }, { name: "", nummer: "", vorfaelle: 6 }, false), "Du hast 6 X.");
   assert.deepEqual(detailFrage("Welches Safety Rating hat der hinter mir?"), { wer: "hinter", was: "lizenz" });
@@ -1282,7 +1302,17 @@ test("X je Vorfall, Einschlag aus Kollision, Schaden über die Fahrhöhe, Ausspr
   const bild = schadenBild({ zeit: 20, reparatur: 0, flaggen: 0 } as Probe, null, 20, a) as Record<string, any>;
   assert.deepEqual(bild.am_auto_gemessen.fahrhoehe_anders_mm, { vorne_links: -20 });
   // Aussprache
-  assert.match(zumSprechen("iRacing zeigt 2345 iRating", "de"), /Ei-Rehsing zeigt 2345 Ei-Rating/);
+  assert.match(zumSprechen("iRacing zeigt 2345 iRating", "de"), /Ei-Rehsing zeigt 2345 Ei-Rehting/);
+  // Fund 22.12.: „er sagt 5.3 und meinte das Safety Rating“ – jede Zahl sagt, was sie ist, und wird als eine Zahl gelesen
+  const sprich = (t: string, c = "de") => zumSprechen(t, c);
+  assert.equal(sprich("Becker: 2.345 iRating, A 4.99."), "Becker: 2345 Ei-Rehting, A-Lizenz mit Säifti-Rehting 4,99.");
+  assert.equal(zahlenAusschreiben(sprich("Du hast 2.345 iRating.")), "Du hast zweitausenddreihundertfünfundvierzig Ei-Rehting.");
+  assert.equal(sprich("Becker: 2,345 iRating, B 3.10.", "en"), "Becker: 2345 eye-rating, B licence, safety rating 3.10.");
+  assert.equal(sprich("Dein Safety Rating ist 4.99."), "Dein Säifti-Rehting ist 4,99.");
+  assert.equal(sprich("#10 Casey Seitz ist vor dir, #7 hat eine Strafe offen, 1x für dich, 3 X für Seitz."), "Casey Seitz ist vor dir, Nummer 7 hat eine Strafe offen, ein X für dich, 3 X für Seitz.");
+  assert.equal(sprich("Etwa +12 iRating, dann -5, ±0,29 s, 9 % weniger, Ø 0,24 s."), "Etwa plus 12 Ei-Rehting, dann minus 5, plus minus 0,29 Sekunden, 9 Prozent weniger, im Schnitt 0,24 Sekunden.");
+  assert.equal(sprich("In 1.200 m Kurve 5, Runde 3-5, 0,308 s."), "In 1200 Meter Kurve 5, Runde 3-5, 0,308 Sekunden.");
+  assert.equal(sprich("A 1.25 second gap", "en"), "A 1.25 second gap", "englisches „A“ ist keine Lizenz");
   assert.match(zumSprechen("iRacing", "en"), /eye-racing/);
 });
 
@@ -1338,10 +1368,14 @@ test("Kosten: nur passende Daten je Frage; unklare Fragen bekommen alles", () =>
   const lage = { anlass: "frage", phase: "rennen", strecke: "Spa", platz: 5, sprit_l: 20, verbrauch_pro_runde_l: 2.5, boxenstopp: {}, strategie: {},
     vor_mir: { name: "A" }, hinter_mir: { name: "B" }, ich: {}, schaden: "kein", letzte_runde_text: "2:18,1", gegen_schnellsten: {}, vergleich: {} };
   const sprit = lageFuer("Wie viel Sprit habe ich noch?", lage);
-  assert.ok("sprit_l" in sprit && "strategie" in sprit && "strecke" in sprit);
-  assert.ok(!("vor_mir" in sprit) && !("gegen_schnellsten" in sprit) && !("vergleich" in sprit), Object.keys(sprit).join(","));
+  // seit 22.12.: Der Kern geht immer mit (auch der Vordermann), nur große Listen bleiben weg
+  assert.ok("sprit_l" in sprit && "strategie" in sprit && "strecke" in sprit && "vor_mir" in sprit && "platz" in sprit);
+  assert.ok(!("gegen_schnellsten" in sprit) && !("vergleich" in sprit), Object.keys(sprit).join(","));
   const gegner = lageFuer("Wer ist hinter mir?", lage);
-  assert.ok("hinter_mir" in gegner && !("sprit_l" in gegner));
+  assert.ok("hinter_mir" in gegner && "sprit_l" in gegner && !("vergleich" in gegner));
+  const feld = { auszug: [{ platz: 9, wer: "Becker", danach_gefragt: true }] };
+  assert.ok("feld" in lageFuer("Wie viel Sprit hat Becker noch?", { ...lage, feld }), "nach einem Fahrer gefragt: Feld geht mit");
+  assert.deepEqual(ohneLeere({ a: null, b: "", c: [], d: { e: null }, f: 0, g: false, h: [null, 1], i: NaN }), { f: 0, g: false, h: [1] });
   assert.deepEqual(lageFuer("Erzähl mal was", lage), lage, "kein Thema: alles");
   assert.deepEqual([...themen("Wo verliere ich Zeit in Kurve 4?")], ["zeit"]);
   assert.ok(themen("Lohnt sich ein Boxenstopp für Reifen?").has("strategie"));
@@ -1377,8 +1411,8 @@ test("Online-Status (Fund 02.12.): nur bei Bedienung oder laufender Simulation, 
     assert.equal(spielName(""), null);
     assert.equal(spielName("x".repeat(60))?.length, 40);
   }
-  for (const s of ["de", "en"]) assert.ok((letzteRundeSatz(s) ?? "").length > 10, s);
-  assert.equal(letzteRundeSatz("fr"), null);
+  for (const s of ["de", "en", "fr"]) assert.ok((letzteRundeSatz(s) ?? "").length > 8, s);
+  assert.equal(letzteRundeSatz("xx"), null);
 });
 
 test("Runden zusammen abspielen und Randsteine (Wunsch 02.12.)", async () => {
@@ -1837,9 +1871,12 @@ test("Hundertstel (Wunsch 05.12.): feines Raster, Brems- und Gaspunkte genau, Ze
   assert.equal(zeitMarke(83.4, 1), "1:23");
   // KI: wird die Lage zu groß, fällt zuerst die Liste aller Kurven weg – der Rest bleibt
   const gross = { a: "x".repeat(7700), vergleich: { unterschied_s: 0.123, alle_kurven: ["Kurve 1: +0,100"] } };
-  const klein = lageBegrenzen(gross) as { vergleich: Record<string, unknown> };
+  const klein = lageBegrenzen(gross, JSON.stringify(gross).length - 1) as { vergleich: Record<string, unknown> };
   assert.equal(klein.vergleich.alle_kurven, undefined);
   assert.equal(klein.vergleich.unterschied_s, 0.123);
+  // reicht das nicht, fallen ganze Blöcke weg – die Antwort bleibt möglich (alter Server: 8.000 Zeichen)
+  assert.ok(JSON.stringify(lageBegrenzen({ platz: 3, feld: { x: "y".repeat(5000) }, letzte_runden: ["z".repeat(5000)] }, 7600)).length <= 7600);
+  assert.equal(lageBegrenzen({ platz: 3, feld: { x: "y".repeat(9000) } }, 7600).platz, 3);
   const passt = { vergleich: { alle_kurven: ["Kurve 1: +0,100"] } };
   assert.equal(lageBegrenzen(passt), passt, "klein genug: unverändert");
 });
@@ -2418,7 +2455,7 @@ test("Unter-/Übersteuern verständlich (Fund 06.12.): Titel, Einzelheiten, KI-F
   // Themen-Auswahl: die Frage nimmt die Fahrverhalten-Daten mit
   assert.ok(themen("Wo untersteuere ich?").has("fahrverhalten"));
   assert.ok("fahrverhalten" in lageFuer("Wo kommt das Heck?", { fahrverhalten: [1], sprit_l: 3 }));
-  assert.ok(!("sprit_l" in lageFuer("Wo kommt das Heck?", { fahrverhalten: [1], sprit_l: 3 })));
+  assert.ok(!("zweikaempfe" in lageFuer("Wo kommt das Heck?", { fahrverhalten: [1], zweikaempfe: [3] })));
 });
 
 test("Mitfahren mit Ansagen (Wunsch 06.12.): Meter früher/später, Bremsschild, wichtige oder alle Kurven", async () => {
@@ -3127,7 +3164,7 @@ test("Rennanalyse (Wunsch 07.12.): Verkehr gegenüber freier Fahrt – Runden ei
   assert.equal(rb.verkehr.runden().length, 0);
   // KI-Lage: wird es zu lang, fällt der Platzverlauf weg, die Zahlen bleiben
   const lang = { a: "x".repeat(7000), verkehr: { verlust_je_runde_s: 0.7, platz_nach_runde: Array.from({ length: 200 }, (_, i) => ({ runde: i, platz: i })) } };
-  const kurz = lageBegrenzen(lang) as { verkehr: Record<string, unknown> };
+  const kurz = lageBegrenzen(lang, 7600) as { verkehr: Record<string, unknown> };
   assert.deepEqual(kurz.verkehr, { verlust_je_runde_s: 0.7 });
 });
 test("Vergleich als Bild (Wunsch 07.12.): sichere Texte und Dateinamen, keine Namen, Zeichnen auch ohne Bilder", async () => {
@@ -3427,4 +3464,217 @@ test("Renningenieur: Die Server-Funktion verwirft keine Messwerte der App (Fund 
   assert.equal(Object.keys(stutzen(Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`f${i}`, 1])))).length, 48);
   assert.deepEqual(stutzen({ "Böse<script>": 1 }), {});
   assert.doesNotMatch(String(stutzen({ t: "</messwerte><frage>" }).t), /[<>]/);
+});
+
+test("Verstehen (Fund 21.12.): jede Frage landet an der richtigen Stelle", async () => {
+  const { zuordnen, glaetten, ruheBefehl } = await import("../src/verstehen.ts");
+  const erwartet: Record<string, string[]> = {
+    name: ["Wie heißt du?", "Wie heiß du", "Hey Kim, wie heisst du eigentlich?", "Wer bist du?", "What's your name?", "¿Cómo te llamas?", "Как тебя зовут?", "你叫什么名字？"],
+    funkcheck: ["Hörst du mich?", "Hey Kim, bist du da?"],
+    danke: ["Danke", "Okay, danke dir!", "Vielen Dank", "Thanks mate"],
+    verstanden: ["Okay", "Alles klar", "Verstanden.", "Copy that"],
+    ruhe: ["Sei leise", "Stopp", "Ruhe bitte", "Funk an", "Sei bitte ruhig", "Halt die Klappe", "Kim, sei mal still"],
+    briefing: ["Gib mir ein Briefing.", "Was steht heute an?", "Infos zum Rennen bitte", "Brief me"],
+    coach: ["Coach mich", "Live-Coaching aus", "Kannst du mich coachen"],
+    modus: ["Sag mir bei allen Kurven den Bremspunkt", "Nur piepen"],
+    mitfahren: ["Fahr eine Runde mit mir", "Piepton aus", "Wie mache ich den Piepton aus?", "Ich möchte nicht mehr mit dir gemeinsam fahren"],
+    irating: ["Wie viel iRating kann ich gewinnen?", "Wer hat das meiste Ei Rating?", "Wie stark ist das Feld, SOF?"],
+    detail: ["Wie viel iRating hat der vor mir?", "Wie viele X habe ich?", "Welche Lizenz hat der hinter mir?", "Wie viel eye rating habe ich?"],
+    schnellste: ["Wer hat die schnellste Runde?", "Wer ist am schnellsten?", "Wer fährt gerade die schnellste Runde?", "Who has the fastest lap?"],
+    strategie: ["Was ist die Strategie?", "Wann soll ich rein?", "Wie viele Stopps brauche ich?"],
+    auto: ["Welche Bremsbalance fahre ich?", "Wie warm sind meine Reifen?", "Auf was steht das ABS?", "Wie ist die Öltemperatur?"],
+    setup: ["Stell den Heckflügel höher", "Kannst du die Bremsbalance ändern?"],
+    boxfrage: ["Wie viel soll ich nachtanken?", "Reicht der Sprit bis ins Ziel?", "Lohnt sich ein Stopp?", "Was ist in der Box eingestellt?", "Reicht mein Sprint bis ins Ziel?"],
+    box: ["Box: 20 Liter, vier neue Reifen", "Bitte volltanken", "Regenreifen drauf", "Kein Fast Repair", "Hey Kim, neue Reifen vorne", "Box, nicht tanken", "Box 20 Liter, kein fest Ripper"],
+    wetter: ["Wie ist das Wetter?", "Regnet es?", "Wie heiß ist die Strecke?", "Soll ich auf Regenreifen?", "Wie heiß ist es?"],
+    ki: ["Wer fährt vor mir?", "Wo ist mein Bremspunkt in Kurve 3?", "Halt mich auf dem Laufenden", "Stopp in Runde 12?", "Wie verbessere ich mein Safety Rating?",
+      "Warum verliere ich in Kurve 4 Zeit?", "Die Reifen haben keinen Grip mehr", "Meine Reifen vorne sind total kalt", "Wer führt das Rennen?", "Wie weit ist der Führende weg?",
+      "Wie heißt der vor mir?", "Wie war meine letzte Runde?", "Was ist meine Bestzeit?", "Was ist meine schnellste Runde?", "Wer ist in Kurve 3 am schnellsten?", "Wie viele Runden noch?", "Soll ich attackieren oder Sprit sparen?", "Was kannst du alles?",
+      "Bin ich schneller als der hinter mir?", "Wie viel Sprit habe ich noch?", "Mir ist schlecht", "Das Heck kommt in Kurve 5", "Ich glaube der Sprit reicht nicht", "Wann muss ich bremsen in Kurve 1?",
+      "Was heißt Lift and Coast?", "How far is the leader?", "Und dahinter?", "Wie bremse ich richtig an?", "Bei welchem Schild soll ich bremsen?", "Ich hatte einen Unfall, ist was kaputt?"],
+  };
+  for (const [weg, liste] of Object.entries(erwartet)) for (const f of liste) assert.equal(zuordnen(f, "Kim").weg, weg, f);
+  // Erklärungen und mehrere Fragen auf einmal: Sache der KI, auch wenn ein Stichwort passt
+  for (const f of ["Wie ist das Wetter und wie viel Sprit habe ich noch?", "Warum regnet es?", "Wie viel Sprit brauche ich und wann soll ich rein?", "Wie bekomme ich mehr iRating?", "Wie wirkt sich die Streckentemperatur auf meine Reifen aus?"]) {
+    assert.ok(zuordnen(f, "Kim").besserKi, f);
+  }
+  // Hörfehler werden nur im passenden Zusammenhang geglättet
+  assert.equal(glaetten("Wie viel Sprint habe ich noch?"), "Wie viel Sprit habe ich noch?");
+  assert.equal(glaetten("Wie lange geht das Sprint Rennen noch?"), "Wie lange geht das Sprint Rennen noch?");
+  assert.equal(glaetten("Hey Kim, wie ist mein ei rating?", "Kim"), "wie ist mein iRating?");
+  assert.equal(ruheBefehl("Halt mich auf dem Laufenden"), null);
+  assert.equal(ruheBefehl("Funk wieder an"), "an");
+  // Sonderzeichen im Namen dürfen die Erkennung nicht zerlegen
+  assert.equal(zuordnen("Wie heißt du?", "K(im[").weg, "name");
+});
+
+test("Funksprüche nach der Runde: das Wichtigste in höchstens drei kurzen Sätzen, ohne Floskeln (Fund 21.12.)", async () => {
+  const { rundenFunk } = await import("../src/rundenfunk.ts");
+  const stelle = { kurve: { nr: 4, start: 1, scheitel: 2, ende: 3 }, verlust: 0.21, einfahrt: 0.1, ausfahrt: 0.11, bremsDiffM: 9, scheitelDiffKmh: -1, gasDiffM: 0, ursachen: [], tipp: "" } as never;
+  const basis = { zeit: "1:43,412", art: "langsamer" as const, unterschied: 0.308, stelle, rennen: false, vor: null, hinter: null, schnellster: null };
+  const vor = { name: "Tom Becker", nummer: "7", abstand: 1.2, trend: -0.3 }, hinter = { name: "Mia Schulz", nummer: "11", abstand: 0.8, trend: -0.2 };
+  const saetze = (t: string) => t.split(/(?<=[.!?])\s+/).length;
+  assert.match(rundenFunk(basis), /^1:43,412, 0,31 Sekunden über deiner Bestzeit\. .*Kurve 4, 0,21\. Du bremst dort 9 Meter früher als auf deiner Bestzeit\.$/);
+  assert.match(rundenFunk({ ...basis, zeit: "1:43.412" }, "kumpel", true), /^1:43\.412, 0\.31 seconds off your best\. .*Turn 4.*0\.21.* You're braking 9 metres earlier/);
+  const kampf = rundenFunk({ ...basis, rennen: true, vor, hinter });
+  assert.match(kampf, /Becker/);
+  assert.match(kampf, /Schulz/);
+  assert.doesNotMatch(kampf, /Kurve/, "im Zweikampf keine Kurvenanalyse");
+  assert.equal(rundenFunk({ ...basis, art: "best", unterschied: 0.21, stelle: null }), "Bestzeit, 1:43,412, 0,21 Sekunden schneller als vorher.");
+  assert.equal(rundenFunk({ ...basis, art: "erste", unterschied: null, stelle: null }), "1:43,412.");
+  for (const art of ["kumpel", "profi", "motivator", "knapp", "locker"]) for (const en of [false, true]) for (const rennen of [false, true]) for (const a of ["erste", "best", "langsamer"] as const) for (const v of [null, vor]) for (const h of [null, hinter]) {
+    const t = rundenFunk({ ...basis, art: a, rennen, vor: v, hinter: h, schnellster: { name: "Weber", rueckstand: 0.4, kurve: "3", verlust: 0.1 } }, art, en);
+    assert.ok(saetze(t) <= (art === "motivator" || art === "profi" ? 4 : 3), t);
+    assert.doesNotMatch(t, /undefined|null|NaN|Yo\b|auf geht|\.\./i, t);
+  }
+});
+
+test("Funk in allen 28 Sprachen: Name, Start, letzte Runde – nie deutsch in einer anderen Sprache", async () => {
+  const { FUNKSAETZE, funksatz } = await import("../src/funksaetze.ts");
+  const codes = "de en es fr pt it nl pl tr ru zh ja uk sv da fi cs sk sl hr hu ro bg el et lv lt mt".split(" ");
+  assert.deepEqual(Object.keys(FUNKSAETZE).sort(), [...codes].sort());
+  for (const c of codes) {
+    assert.ok(funksatz(c, "name", "Lars").includes("Lars"), c);
+    for (const s of Object.values(FUNKSAETZE[c])) {
+      assert.ok(s.trim().length > 2, c);
+      if (c !== "de") assert.doesNotMatch(s, /Renningenieur|Flagge|Runde|Gern\./, c);
+    }
+  }
+  assert.equal(funksatz("de", "name", "Kim"), "Ich bin Kim, dein Renningenieur.");
+});
+
+test("Faktencheck: erfundene Zahlen der KI werden nicht gesprochen (Fund 21.12.: „Hirngespinst“)", async () => {
+  const { unbelegteZahlen } = await import("../src/faktencheck.ts");
+  const lage = { zeit_s: 103.412, zeit_text: "1:43,412", hinter_bestzeit_s: 0.308, groesster_verlust: { stelle: "Kurve 4", verlust_s: 0.214 }, vor_mir: { name: "Becker", nummer: "27", abstand_s: 1.24 } };
+  for (const gut of ["1:43,4, drei Zehntel über deiner Bestzeit.", "1:43,412. In Kurve 4 lässt du 0,21 liegen.", "Die 27 ist 1,2 vor dir.", "Noch ein, zwei saubere Runden.", "0,3 langsamer."]) assert.deepEqual(unbelegteZahlen(gut, lage), [], gut);
+  for (const [schlecht, n] of [["1:42,9, stark.", 1], ["In Kurve 7 verlierst du 0,5.", 2], ["Noch 12 Runden, Platz 8.", 2]] as const) assert.equal(unbelegteZahlen(schlecht, lage).length, n, schlecht);
+});
+
+test("Ganzes Feld für den Renningenieur: Spitze, Umgebung und jeder, nach dem gefragt wird", async () => {
+  const { feldAuszug, gefragteFahrer, zeitAbstand } = await import("../src/feld-lage.ts");
+  const namen = ["Ich Selbst", "Mia Schulz", "Tom Becker", "Lena Weber", "Max Runde", "Jo Klein", "Udo Paul", "Ute Franz", "Ali Demir", "Bo Lind"];
+  const fahrer = namen.map((name, idx) => ({ idx, name, nummer: String(idx + 10), irating: 1500 + idx }));
+  // Auto 0 = ich auf Platz 6; Reihenfolge nach Strecke: 1,2,3,4,5,0,6,7,8,9
+  const reihe = [1, 2, 3, 4, 5, 0, 6, 7, 8, 9];
+  const strecke = fahrer.map((f) => 5.5 - reihe.indexOf(f.idx) * 0.05);
+  const feld = { zeit: 1, ich: 0, anteil: strecke.map((s) => s % 1), runde: strecke.map(Math.floor), platz: fahrer.map((f) => reihe.indexOf(f.idx) + 1), inBox: fahrer.map((f) => (f.idx === 7 ? 1 : 0)), letzte: fahrer.map(() => 100), beste: fahrer.map((f) => 99 + f.idx / 10) };
+  const o = { rennen: true, rundenzeit: 100, zeitText: (s: number) => s.toFixed(1) };
+  const a = feldAuszug(feld, fahrer, { ...o, frage: "Wo ist Demir?" })! as { autos: number; auszug: Array<Record<string, unknown>> };
+  assert.equal(a.autos, 10);
+  assert.deepEqual(a.auszug.map((x) => x.platz), [1, 2, 3, 4, 5, 6, 7, 8, 9], "Spitze, zwei davor und dahinter, dazu der Gefragte");
+  assert.equal(a.auszug[5].wer, "du");
+  assert.ok(Math.abs(Number(a.auszug[4].vor_dir_s) - 5) < 0.11 && Math.abs(Number(a.auszug[6].hinter_dir_s) - 5) < 0.11);
+  assert.equal(a.auszug[7].in_der_box, true);
+  assert.equal(a.auszug[8].danach_gefragt, true);
+  const platz = (p: number) => reihe[p - 1] ?? null;
+  const wer = (f: string) => gefragteFahrer(f, fahrer, platz, 0);
+  assert.deepEqual(wer("Wie weit ist Bäcker weg?"), [2], "kleiner Hörfehler im Namen");
+  assert.deepEqual(wer("Wo ist die 13?"), [3]);
+  assert.deepEqual(wer("Wer ist auf Platz 3?"), [3]);
+  assert.deepEqual(wer("Wie war meine letzte Runde?"), [], "„Runde“ ist hier kein Nachname");
+  assert.deepEqual(wer("Wie viele Runden noch, reicht die 20 Liter?"), []);
+  assert.equal(feldAuszug({ ...feld, ich: null }, fahrer, o), null);
+  // Zeitabstand folgt der Zeitkurve: erste Hälfte der Runde dauert 30 s, zweite 70 s
+  const kurve = (x: number) => (x < 0.5 ? x * 60 : 30 + (x - 0.5) * 140);
+  assert.ok(Math.abs(zeitAbstand(3.1, 3.2, 100, kurve) - 6) < 1e-9);
+  assert.ok(Math.abs(zeitAbstand(3.6, 3.7, 100, kurve) - 14) < 1e-9);
+  assert.ok(Math.abs(zeitAbstand(3.9, 4.1, 100, kurve) - 20) < 1e-9, "über die Ziellinie");
+  assert.ok(Math.abs(zeitAbstand(3.1, 3.2, 100) - 10) < 1e-9, "ohne Kurve gleichmäßig");
+});
+
+test("Gesprochenes Briefing: nur Bekanntes, passend zu Rennen oder Training", async () => {
+  const { briefingSatz, rennRunden, veranstaltungLage } = await import("../src/briefing.ts");
+  const briefing = { ort: "Lédenon", land: "France", boxTempoKmh: 60, stehend: false, vorfallGrenze: 17, fastRepairs: 1, klassen: 1, aktuell: 2, sitzungen: [{ nr: 0, art: "Practice", runden: null, sekunden: 600 }, { nr: 1, art: "Lone Qualify", runden: 2, sekunden: 480 }, { nr: 2, art: "Race", runden: 20, sekunden: 3600 }] };
+  const sitzung = { strecke: "Circuit de Lédenon", streckenlaengeM: 3150, fahrzeug: "GT4", sitzungsart: "Race", tankL: 40, briefing };
+  const l = { sitzung, platz: 5, autos: 22, vor: "Becker", hinter: "Schulz", wetter: "Wetter: 18 Grad Luft.", verbrauch: 2.4, rundenzeit: 95, bestzeit: "1:34,900" };
+  assert.equal(briefingSatz(l, false), "Briefing für Circuit de Lédenon: Rennen, 20 Runden. Du startest von Platz 5 von 22, vor dir Becker, hinter dir Schulz. Fliegender Start. Bei 2,4 Litern pro Runde brauchst du etwa 50 Liter, also ein Tankstopp. Bei 17 X ist Schluss, ein Fast Repair, Boxentempo 60 km/h. Wetter: 18 Grad Luft.");
+  const training = briefingSatz({ ...l, sitzung: { ...sitzung, sitzungsart: "Practice", briefing: { ...briefing, aktuell: 0 } } }, false)!;
+  assert.match(training, /Training, 10 Minuten\. Danach Qualifying mit 2 Runden und Rennen mit 20 Runden\. Deine Bestzeit hier ist 1:34,900\./);
+  assert.doesNotMatch(training, /startest|Tankstopp|Fast Repair/);
+  assert.match(briefingSatz(l, true)!, /^Briefing for Circuit de Lédenon: race, 20 laps\. You start P5 of 22/);
+  // ohne Angaben wird nichts behauptet
+  assert.equal(briefingSatz({ ...l, sitzung: null }, false), null);
+  const leer = briefingSatz({ sitzung: { ...sitzung, briefing: undefined }, platz: 3, autos: null, vor: null, hinter: null, wetter: null, verbrauch: null, rundenzeit: null, bestzeit: null }, false)!;
+  assert.equal(leer, "Briefing für Circuit de Lédenon: Rennen. Du startest von Platz 3.");
+  assert.equal(rennRunden({ nr: 0, art: "Race", runden: null, sekunden: 1200 }, 95), 14);
+  assert.equal(rennRunden({ nr: 0, art: "Race", runden: null, sekunden: 1200 }, null), null);
+  assert.deepEqual((veranstaltungLage(sitzung)!.ablauf as string[]), ["Training: 10 Minuten", "Qualifying: 2 Runden", "Rennen: 20 Runden (läuft gerade)"]);
+});
+
+test("Zustand des Autos: nur vorhandene Werte, Reifen ehrlich als Stand aus der Box", async () => {
+  const { autoAntwort, autoFrage, zustandKacheln, zustandLage } = await import("../src/zustand.ts");
+  const z = { bremsbalance: 54.5, tc: 4, abs: null, oelTemp: 98.4, wasserTemp: 88, spritKgH: null, reifensaetze: 255, abschleppen: 0, reifenRest: [0.88, 0.92, 0.95, null], reifenTemp: [82, 91, null, 83] };
+  assert.equal(autoAntwort("bremsbalance", z, false), "Die Bremsbalance steht auf 54,5.");
+  assert.match(autoAntwort("abs", z, false), /liefert iRacing für dieses Auto nicht/);
+  assert.match(autoAntwort("reifen", z, false), /vorne links mit 88 Prozent Profil, am heißesten ist vorne rechts mit 91 °C\. Das ist der Stand aus der Box/);
+  assert.match(autoAntwort("reifen", z, true), /front left with 88 percent/);
+  assert.match(autoAntwort("motor", null, false), /keine Werte/);
+  assert.equal(autoFrage("Kannst du die Bremsbalance ändern?"), null);
+  assert.deepEqual(zustandKacheln(z).map((k) => k.titel), ["Bremsbalance", "Traktion", "Öl", "Wasser", "Reifen"]);
+  assert.deepEqual(zustandKacheln({ ...z, bremsbalance: null, tc: null, oelTemp: null, wasserTemp: null, reifenRest: [], reifenTemp: [] }), []);
+  assert.equal((zustandLage(z)!.reifen as Record<string, { profil_prozent: number | null }>).vorne_links.profil_prozent, 88);
+  assert.equal(zumSprechen("Öl 98 °C.", "de"), "Öl 98 Grad.");
+});
+
+test("Gesprächsverlauf für die KI: das Gespräch zählt, nicht die eigenen Meldungen (Fund 22.12.)", async () => {
+  const { verlaufFuerKi } = await import("../src/chat.ts");
+  const jetzt = 1e9, vor = (min: number) => jetzt - min * 60_000;
+  const v = [{ wer: "fahrer" as const, text: "alt", zeit: vor(30) }, { wer: "fahrer" as const, text: "Wer ist vor mir?", zeit: vor(5) }, { wer: "ingenieur" as const, text: "Becker.", zeit: vor(5) },
+    ...Array.from({ length: 9 }, (_, i) => ({ wer: "ingenieur" as const, text: "Meldung " + i, meldung: true, zeit: vor(4 - i / 10) }))];
+  assert.deepEqual(verlaufFuerKi(v, jetzt).map((b) => b.text), ["Wer ist vor mir?", "Becker.", "Meldung 7", "Meldung 8"]);
+});
+
+test("Neue schnellste Runde im Feld (Wunsch 22.12.): von selbst, aber nicht im Sekundentakt", async () => {
+  const { feldEingefahren, ichBinSchnellster, SchnellsteWaechter, schnellsteImFeld } = await import("../src/schnellste-runde.ts");
+  const { FUNKSAETZE, schnellsteSatz } = await import("../src/funksaetze.ts");
+  const fahrer = [0, 1, 2, 3].map((idx) => ({ idx, name: "F" + idx, nummer: String(idx), klasse: idx === 3 ? 9 : 5 }));
+  const feld = (beste: Array<number | null>, runde = 5) => ({ zeit: 1, ich: 0, anteil: beste.map(() => 0.5), runde: beste.map(() => runde), platz: beste.map((_, i) => i + 1), inBox: beste.map(() => 0), beste });
+  // nur die eigene Klasse, ohne Auto ohne Zeit und ohne Fremde (Pace-Car = idx 4)
+  assert.deepEqual(schnellsteImFeld(feld([95, 94.5, -1, 80, 60]), fahrer), { idx: 1, zeit: 94.5 });
+  assert.equal(schnellsteImFeld(feld([-1, null, 0]), fahrer), null);
+  assert.equal(schnellsteImFeld({ ...feld([]), beste: undefined }, fahrer), null);
+  assert.equal(feldEingefahren(feld([95, 94], 2), true), false, "Rennen: erste Runden still");
+  assert.equal(feldEingefahren(feld([95, 94], 3), true), true);
+  assert.equal(feldEingefahren(feld([95, -1], 1), false), false);
+  const w = new SchnellsteWaechter();
+  const p = (t: number, idx: number, zeit: number, ok = true) => w.pruefen(t, { idx, zeit }, 0, ok);
+  assert.equal(p(0, 1, 95), null, "beim Einstieg still übernommen");
+  assert.equal(p(10, 2, 94.8), null, "erst drei Sekunden warten …");
+  assert.equal(p(12, 1, 94.6), null, "… inzwischen ist ein anderer noch schneller");
+  assert.deepEqual(p(15.1, 1, 94.6), { idx: 1, zeit: 94.6 });
+  assert.equal(p(16, 1, 94.6), null, "nur einmal");
+  assert.equal(p(20, 2, 94.5), null);
+  assert.equal(p(30, 2, 94.5), null, "höchstens alle 40 Sekunden");
+  assert.deepEqual(p(56, 2, 94.5), { idx: 2, zeit: 94.5 });
+  assert.equal(p(120, 0, 94.2), null, "die eigene kommt mit der Rundenzeit");
+  assert.equal(p(130, 0, 94.2), null);
+  assert.equal(p(140, 1, 94.4), null, "gestrichene Runde: langsamere Bestzeit ist keine neue");
+  assert.equal(p(150, 1, 94.4), null);
+  assert.equal(p(5, 1, 90), null, "neue Sitzung: wieder still übernehmen");
+  assert.equal(p(9, 1, 90), null);
+  // eigene Runde: erst wenn andere eine Zeit haben
+  assert.equal(ichBinSchnellster(94, feld([-1, 94.5, 96]), fahrer, true), true);
+  assert.equal(ichBinSchnellster(94.6, feld([-1, 94.5, 96]), fahrer, true), false);
+  assert.equal(ichBinSchnellster(94, feld([-1, -1, -1]), fahrer, true), false);
+  // Sätze: 28 Sprachen, keine Platzhalter, kein Deutsch
+  assert.equal(schnellsteSatz("de", "Becker", "1:34,212", 0.42), "Neue schnellste Runde: Becker, 1:34,212, 0,42 schneller als deine Bestzeit.");
+  assert.equal(schnellsteSatz("en", "Becker", "1:34.212", 0.42), "New fastest lap: Becker, 1:34.212, 0.42 quicker than your best.");
+  assert.equal(schnellsteSatz("de", "Becker", "1:34,212", null), "Neue schnellste Runde: Becker, 1:34,212.");
+  for (const c of Object.keys(FUNKSAETZE)) {
+    const s = schnellsteSatz(c, "Becker", "1:34,212", 0.4);
+    assert.ok(s.includes("Becker") && s.includes("1:34,212") && !/[{}]/.test(s), c + s);
+    assert.ok(FUNKSAETZE[c].schnellsteDu.length > 5, c);
+  }
+  const { rundenFunk } = await import("../src/rundenfunk.ts");
+  assert.equal(rundenFunk({ zeit: "1:34,000", art: "best", unterschied: 0.5, stelle: null, rennen: false, vor: null, hinter: null, schnellster: null, schnellsteImFeld: true }), "Bestzeit, 1:34,000, 0,50 Sekunden schneller als vorher. Das ist die schnellste Runde im Feld.");
+});
+
+test("Mehrere Fragen ohne KI einzeln; Briefing im laufenden Rennen nennt keinen Startplatz", async () => {
+  const { teilfragen } = await import("../src/verstehen.ts");
+  assert.deepEqual(teilfragen("Wie ist das Wetter und wie viel Sprit habe ich noch?"), ["Wie ist das Wetter", "wie viel Sprit habe ich noch?"]);
+  assert.deepEqual(teilfragen("Regnet es? Wer ist vor mir?"), ["Regnet es", "Wer ist vor mir?"]);
+  assert.equal(teilfragen("Wie sind Bremse und Gas?").length, 1);
+  const { briefingSatz } = await import("../src/briefing.ts");
+  const s = briefingSatz({ sitzung: { strecke: "Oschersleben", streckenlaengeM: 3600, fahrzeug: "GT4", sitzungsart: "Race" }, platz: 20, autos: 20, vor: "Seitz", hinter: null, wetter: null, verbrauch: 1, rundenzeit: 98, bestzeit: null, laeuft: true }, false);
+  assert.equal(s, "Briefing für Oschersleben: Rennen. Du bist auf Platz 20 von 20, vor dir Seitz.");
 });

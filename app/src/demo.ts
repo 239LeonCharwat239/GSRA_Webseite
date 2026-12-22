@@ -202,6 +202,8 @@ export class DemoFahrt {
     return {
       strecke: "GSRA-Testring (Demo)", streckenlaengeM: DEMO_LAENGE, fahrzeug: "Demo-GT3", sitzungsart: "Rennen",
       fahrer: [{ idx: 0, name: "Du", nummer: "1" }, ...DEMO_GEGNER.map((g) => ({ idx: g.idx, name: g.name, nummer: g.nummer }))],
+      tankL: 100,
+      briefing: { ort: null, land: null, boxTempoKmh: Math.round(BOXEN_TEMPO * 3.6), stehend: false, vorfallGrenze: 17, fastRepairs: 1, klassen: 1, aktuell: 0, sitzungen: [{ nr: 0, art: "Race", runden: 30, sekunden: null }] },
     };
   }
 
@@ -272,7 +274,8 @@ export class DemoFahrt {
     const fortschritt = anteil.map((a, i) => runde[i] + a);
     const platz = fortschritt.map((f) => 1 + fortschritt.filter((x) => x > f).length);
     const zeiten = [this.letzteRunde ?? -1, ...DEMO_GEGNER.map((x) => T * x.faktor)];
-    return { zeit: this.zeit, ich: 0, anteil, runde, platz, inBox: anteil.map(() => 0), letzte: zeiten, beste: zeiten };
+    return { zeit: this.zeit, ich: 0, anteil, runde, platz, inBox: anteil.map(() => 0), letzte: zeiten, beste: zeiten,
+      zustand: { bremsbalance: 54.5, tc: 4, abs: 3, oelTemp: 98, wasserTemp: 88, spritKgH: null, reifensaetze: null, abschleppen: null, reifenRest: [0.94, 0.92, 0.95, 0.94], reifenTemp: [82, 88, 79, 83] } };
   }
 
   /** Spotter wie in iRacing (CarLeftRight): Gegner mit ungerader Nummer kommen links, die anderen rechts vorbei */

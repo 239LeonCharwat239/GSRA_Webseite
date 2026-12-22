@@ -36,7 +36,7 @@ export type BoxLage = {
 };
 
 const FRAGE = /^\s*(hey\s+\w+[,!]?\s*)?(wie\s*viel|wieviel|wie\s+lange|reicht|soll\s+ich|muss\s+ich|brauch\w*\s+ich|lohnt|was\s+(meinst|sagst|empfiehlst)|how\s+much|do\s+i\s+need|should\s+i|is\s+it\s+worth|will\s+.*\s+last)/i;
-const BOX_THEMA = /\b(box\w*|pit\w*|tank\w*|sprit|benzin|fuel|liter\w*|litre\w*|reifen\w*|\w+reifen|tyres?|tires?|wets|slicks?|räder|fast\s*-?\s*repair|schnellreparatur|scheibe|abreißfolie|abreissfolie|tear\s*-?\s*off\w*|windscreen|windshield|reifendruck|luftdruck|pressure)\b/i;
+const BOX_THEMA = /\b(box\w*|pit\w*|(voll|nach|auf)?tank\w*|sprit|benzin|fuel|liter\w*|litre\w*|reifen\w*|\w+reifen|tyres?|tires?|wets|slicks?|räder|fast\s*-?\s*repair|schnellreparatur|scheibe|abreißfolie|abreissfolie|tear\s*-?\s*off\w*|windscreen|windshield|reifendruck|luftdruck|pressure)\b/i;
 
 const AUFTRAG = /\b(box\w*|pit\w*|stell\w*|einstell\w*|wechsel\w*|neue\w*|nimm|gib|mach\w*|(nach)?tank\w*|liter\w*|litre\w*|voll\w*|fast\s*-?\s*repair|schnellreparatur|scheibe|abrei\w*|tear|change|new|set|fill|give|put|keine?n?|ohne|no|clear|reset|nicht|lass\w*|drauf|rauf|außer|ausser|except|keep|leave|auf|zieh\w*|montier\w*|druck|bar|kpa|psi|bitte|please)\b/i;
 

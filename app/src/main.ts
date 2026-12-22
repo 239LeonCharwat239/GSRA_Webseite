@@ -35,22 +35,30 @@ import "../../src/hinweise.ts";
 import { bremspunkte, sparAuswerten, sparBasis, sparText, sparTipp, type Bremspunkt, type SparAuswertung, type SparBasis } from "./sparen.ts";
 import { Chat, pruefSatz, pruefSaetze } from "./chat.ts";
 import { Spotter, spotterSatz } from "./spotter.ts";
-import { abstandSatz, type Gegner } from "./vorlagen.ts";
+import { abstandSatz, rufname, type Gegner } from "./vorlagen.ts";
+import { istErklaerfrage, istMehrteilig, ruheBefehl, teilfragen, zuordnen, type Zuordnung } from "./verstehen.ts";
+import { funksatz, schnellsteSatz } from "./funksaetze.ts";
+import { feldEingefahren, ichBinSchnellster, SchnellsteWaechter, schnellsteImFeld } from "./schnellste-runde.ts";
+import { rundenFunk } from "./rundenfunk.ts";
+import { unbelegteZahlen } from "./faktencheck.ts";
+import { feldAuszug, zeitAbstand } from "./feld-lage.ts";
+import { briefingSatz, veranstaltungLage } from "./briefing.ts";
+import { autoAntwort, autoFrage, zustandKacheln, zustandLage } from "./zustand.ts";
 import { Feldrunden, deltaZu, verlustIn, type FeldRunde } from "./feldreferenz.ts";
 import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, schwererSchaden, VorfallZaehler, type Einschlag } from "./crash.ts";
-import { aenderung, iratingAntwort, iratingFrage, iratingLage } from "./irating.ts";
+import { aenderung, aenderungSatz, iratingAntwort, iratingFrage, iratingLage } from "./irating.ts";
 import { Aufzeichner, lesen, Wiedergabe, type Aufnahme } from "./aufzeichnung.ts";
-import { lageFuer } from "./lage-auswahl.ts";
+import { lageFuer, ohneLeere } from "./lage-auswahl.ts";
 import { waehle } from "./abwechslung.ts";
 import { hochladen as kontoHochladen, holen as kontoHolen, liste as kontoListe, loeschen as kontoLoeschen } from "./aufzeichnung-konto.ts";
 import { ANSAGE_MODI, ansageModusBefehl, bilanzSatz, bremsAnsage, bremsStellen, bremsStellenAusReferenz, kurveNachBremspunkt, Mitfahrer, mitfahrBefehl, wichtigeBremspunkte, type AnsageModus } from "./mitfahren.ts";
 import { coachBefehl, coachBilanz, coachBilanzSatz, coachingPlan, LiveCoach, type CoachHinweis } from "./live-coaching.ts";
 import { korrekturSatz, letzteRundeSatz, ortText, outlapSatz, startSatz, ungueltigSatz } from "./rundenansage.ts";
-import { funkCheckAntwort, istFunkCheck } from "./funkcheck.ts";
+import { funkCheckAntwort } from "./funkcheck.ts";
 import { boxPflicht, istStrategieFrage, pflichtSatz, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type BoxPflicht, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, setupAntwort, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
 import { referenzAnsicht } from "./referenz-ansicht.ts";
-import { detailAntwort, detailFrage, fahrerSatz, NachbarWaechter, StrafenWaechter, strafeAus, strafeSatz, werMitInfo, type Strafe } from "./fahrer-info.ts";
+import { detailAntwort, detailFrage, fahrerSatz, fahrerZusatz, lizenzText, NachbarWaechter, StrafenWaechter, strafeAus, strafeSatz, werMitInfo, type Strafe } from "./fahrer-info.ts";
 import { eigeneRundeTeilen, feldRundeTeilen, referenzenLaden, referenzLoeschen, type Referenz, type SitzungsInfo } from "./referenz.ts";
 import { namenErsetzen } from "./datenschutz.ts";
 import { karteBauen, karteZeichnen, verlustJeAbschnitt, type Karte, type KartenProjektion } from "./strecke.ts";
@@ -141,6 +149,14 @@ function platzJetzt(): number | null {
   return beobachter.platz;
 }
 const typischeRundenzeit = () => rundenzeitSchnitt(zaehler.runden) ?? zaehler.beste?.zeit ?? 90;
+/** Sekunden zwischen zwei Autos (Runde + Streckenanteil). Fund 22.12.: „Anteil mal Rundenzeit“ tut so, als wäre man
+ *  überall gleich schnell – auf der Geraden kamen zu große, in Kurven zu kleine Abstände heraus. Mit Bestzeit zählt die
+ *  Zeit, die du für genau dieses Stück brauchst. */
+const mitZeitkurve = () => (zaehler.beste?.punkte.length ?? 0) > 50;
+function sekundenZwischen(hinten: number, vorn: number): number {
+  const b = zaehler.beste;
+  return b && mitZeitkurve() ? zeitAbstand(hinten, vorn, b.zeit, (a) => zeitBei(b.punkte, a)) : zeitAbstand(hinten, vorn, typischeRundenzeit());
+}
 // Spotter: „Auto links/rechts“ sofort und ohne KI (Wunsch 25.11.)
 let letzteSeite: number | null = null;
 const spotter = new Spotter((s) => {
@@ -203,6 +219,7 @@ function feldAufnehmen(f: Feld) {
   feldRef.aufnehmen(f);
   feldRundeMelden(f);
   neueNachbarnMelden(f);
+  schnellsteRundeMelden(f);
   // neue Referenzrunde? Dann den Vergleich auffrischen
   const s = feldRef.schnellste();
   const kennung = s ? s.idx * 1e6 + Math.round(s.zeit * 1000) : 0;
@@ -222,9 +239,40 @@ function neueNachbarnMelden(f: Feld) {
     const x = n[seite];
     if (!x) continue;
     const code = ansageSprache();
-    const wer = werMitInfo(x.name, x.nummer, x);
+    const wer = werMitInfo(x.name, x.nummer, x, code);
     chat?.melden([fahrerSatz(code, seite === "vor" ? "neuVor" : "neuHinter", wer), strafeSatz(code, x.strafe, `#${x.nummer || x.idx}`)].filter(Boolean).join(" "));
   }
+}
+/** Neue schnellste Runde eines anderen (Wunsch 22.12.): Name, Zeit und wie viel schneller als deine Bestzeit */
+const schnellsteWaechter = new SchnellsteWaechter();
+const schnellsteAn = () => { try { return localStorage.getItem("gsra-schnellste") !== "0"; } catch { return true; } };
+const imRennen = () => istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null));
+function fahrerKurz(idx: number): string {
+  const x = (sitzung?.fahrer ?? []).find((f) => f.idx === idx);
+  return x ? rufname({ name: x.name, nummer: x.nummer, abstand: 0, trend: null }) : `Auto ${idx}`;
+}
+/** Deine Bestzeit laut iRacing, sonst die der App (iRacing löscht sie, wenn du die Strecke verlässt) */
+function meineBesteZeit(): number | null {
+  const x = letztesFeld?.ich != null ? letztesFeld.beste?.[letztesFeld.ich] : null;
+  return x != null && x > 5 ? x : zaehler.beste?.zeit ?? null;
+}
+function schnellsteRundeMelden(f: Feld) {
+  if (f.zeit == null) return;
+  const s = schnellsteWaechter.pruefen(f.zeit, schnellsteImFeld(f, sitzung?.fahrer ?? []), f.ich, feldEingefahren(f, imRennen()));
+  if (!s || !schnellsteAn() || zielGesagt || phase === "nachbesprechung") return;
+  const meine = meineBesteZeit();
+  const code = ansageSprache();
+  chat?.melden(schnellsteSatz(code, fahrerKurz(s.idx), zeitIn(code, s.zeit), meine != null ? meine - s.zeit : null));
+}
+/** „Wer hat die schnellste Runde?“ */
+function schnellsteAntwort(code: string): string | null {
+  const f = letztesFeld, s = schnellsteImFeld(f, sitzung?.fahrer ?? []);
+  if (!f || !s) return null;
+  if (s.idx === f.ich) return code === "de" ? `Du selbst, mit ${zeitIn(code, s.zeit)}.` : code === "en" ? `You do, with a ${zeitIn(code, s.zeit)}.` : null;
+  const meine = meineBesteZeit(), d = meine != null && meine > s.zeit ? meine - s.zeit : null;
+  const wer = fahrerKurz(s.idx), name = wer.charAt(0).toUpperCase() + wer.slice(1);
+  if (code === "de") return `${name} mit ${zeitIn(code, s.zeit)}${d != null ? `, das ist ${zahlIn(code, d, 2)} schneller als deine Bestzeit` : ""}.`;
+  return code === "en" ? `${name}, with a ${zeitIn(code, s.zeit)}${d != null ? `, ${zahlIn(code, d, 2)} quicker than your best` : ""}.` : null;
 }
 /** „Fahr eine Runde mit mir“: Piepton an den Bremspunkten (mitfahren.ts). Referenz: schnellste GSRA-Referenzrunde mit
  *  Pedalen, wenn sie schneller ist als deine Bestzeit – sonst deine Bestzeit */
@@ -590,13 +638,12 @@ function hinterMir(): Hintermann[] {
   const fahrer = sitzung?.fahrer ?? [];
   const fortschritt = (i: number) => (f.runde[i] ?? 0) + Math.max(0, f.anteil[i] ?? 0);
   const ich = fortschritt(f.ich);
-  const rz = typischeRundenzeit();
   return f.anteil.flatMap((a, i) => {
     if (i === f.ich || a == null || a < 0 || (f.platz[i] ?? 0) <= 0) return [];
     const d = ich - fortschritt(i);
     if (d <= 0 || d >= 1) return [];
     const info = fahrer.find((x) => x.idx === i);
-    return [{ name: info ? `${info.nummer ? `#${info.nummer} ` : ""}${info.name}` : `Auto ${i}`, abstand: d * rz }];
+    return [{ name: info ? `${info.nummer ? `#${info.nummer} ` : ""}${info.name}` : `Auto ${i}`, abstand: Math.max(0, sekundenZwischen(fortschritt(i), ich)) }];
   });
 }
 /** Box-Pflicht jetzt (Fund 07.12.): offene Strafe, Fleischball oder schwerer Schaden – geht jeder Sprit-Rechnung vor.
@@ -1069,9 +1116,11 @@ function neueSitzung(autoOderStrecke: boolean) {
   vorfallZaehler.zuruecksetzen();
   strafenWaechter.zuruecksetzen();
   nachbarWaechter.zuruecksetzen();
+  schnellsteWaechter.zuruecksetzen();
   zielGesagt = false;
   zielFlaggeGesehen = false;
   startGesagt = false;
+  briefingGesagt = false;
   vorDemStart = false;
   weisseFlagge = false;
   reparaturVorher = null;
@@ -1104,6 +1153,32 @@ function autoRepariert() {
 // Start (Wunsch 29.11.): „Los geht's!“, sobald im Rennen die grüne Flagge kommt – nur, wenn wir die Aufstellung bzw.
 // Einführungsrunde gesehen haben (nicht beim Einstieg mitten ins Rennen), einmal je Sitzung (Neustart = neue Sitzung)
 let startGesagt = false;
+// Briefing (briefing.ts, Wunsch 21.12.): einmal vor dem Rennen von selbst, sonst auf Zuruf „Briefing“
+let briefingGesagt = false;
+const briefingAn = () => { try { return localStorage.getItem("gsra-briefing") !== "0"; } catch { return true; } };
+function briefingText(code: string): string | null {
+  const en = code !== "de";
+  const { vor, hinter } = nachbarn();
+  const hier = coachArchiv?.runden ?? [];
+  const beste = [...hier, ...(zaehler.beste ? [zaehler.beste] : [])].reduce<number | null>((b, r) => (b == null || r.zeit < b ? r.zeit : b), null);
+  const w = wetterBericht(zaehler.jetzt, en);
+  return briefingSatz({
+    sitzung, platz: platzJetzt(), autos: sitzung?.fahrer?.length || null, vor: vor?.name ?? null, hinter: hinter?.name ?? null,
+    laeuft: (zaehler.jetzt?.sitzungStatus ?? 0) >= 4 || startGesagt || zielGesagt || (demo.laeuft && zaehler.runden.length > 0) || (ausWiedergabe && zaehler.runden.length > 0),
+    wetter: w ? w.replace(/^((?:[^.]|\.\d)*\.).*$/s, "$1") : null,
+    verbrauch: verbrauchProRunde(zaehler.runden), rundenzeit: rundenzeitSchnitt(zaehler.runden) ?? beste, bestzeit: beste ? zeitIn(code, beste) : null,
+  }, en);
+}
+function briefingVorDemRennen(p: Probe) {
+  if (briefingGesagt || !briefingAn() || p.zeit == null) return;
+  briefingGesagt = true;
+  // kurz warten: Startplätze und Wetter kommen einen Moment nach der Sitzung an
+  window.setTimeout(() => {
+    if (startGesagt || demo.laeuft || stillModus) return;
+    const s = briefingText(ansageSprache());
+    if (s) chat?.melden(s);
+  }, 6000);
+}
 let vorDemStart = false;
 /** Weiße Flagge: noch nicht gesehen, wartet auf deine Linie, schon gesagt */
 let weisseFlagge: false | "wartet" | "gesagt" = false;
@@ -1114,7 +1189,10 @@ function letzteRundeAnsagen() {
 function startPruefen(p: Probe) {
   if (startGesagt || !istRennen(sitzung?.sitzungsart ?? null)) return;
   const st = p.sitzungStatus ?? null;
-  if (st != null && st >= 1 && st <= 3) vorDemStart = true;
+  if (st != null && st >= 1 && st <= 3) {
+    vorDemStart = true;
+    briefingVorDemRennen(p);
+  }
   const gruen = ((p.flaggen ?? 0) & (0x0004 | 0x8000_0000)) !== 0; // grüne Flagge bzw. Startampel „los“
   if (!vorDemStart || st !== 4 || !gruen) return;
   startGesagt = true;
@@ -1251,6 +1329,7 @@ function rundenSatz(code: string, r: Runde, beste: Runde | null, gegner: { vor: 
       : beste ? ansage(code, "hinterBest", { zeit: zeitIn(code, r.zeit), d: zahlIn(code, r.zeit - beste.zeit, 3) })
       : ansage(code, "runde", { nr: r.nr, zeit: zeitIn(code, r.zeit) }),
   ];
+  if (r.gueltig && beste === r && ichBinSchnellster(r.zeit, letztesFeld, sitzung?.fahrer ?? [], imRennen())) teile.push(funksatz(code, "schnellsteDu"));
   const wer = (g: Gegner) => `${g.nummer ? `#${g.nummer} ` : ""}${g.name}`;
   if (gegner.vor && gegner.vor.abstand <= 3) teile.push(ansage(code, "vor", { wer: wer(gegner.vor), s: zahlIn(code, gegner.vor.abstand) }));
   if (gegner.hinter && gegner.hinter.abstand <= 1.5 && (gegner.hinter.trend == null || gegner.hinter.trend <= 0.05)) {
@@ -1317,48 +1396,60 @@ zaehler.nachtraeglich = (r) => {
   if (aktiverReiter === "runden") rundenZeigen();
 };
 
+/** Funkspruch nach der Runde auf Deutsch oder Englisch (rundenfunk.ts): das Wichtigste in höchstens drei kurzen Sätzen */
+function rundenText(r: Runde, beste: Runde | null, zweite: Runde | null, befund: Befund | undefined, gegner: { vor: Gegner | null; hinter: Gegner | null }, rennen: boolean, en: boolean, sparSatz: string | null): string {
+  const code = en ? "en" : "de", art = persoenlichkeit?.art ?? "kumpel";
+  if (sparSatz && !en) return [sparSatz, rennen ? abstandSatz(art, gegner.vor, gegner.hinter) : null].filter(Boolean).join(" ");
+  // ungültig, Outlap, Boxenrunde: ohne Rundennummer, mit Ort und X (rundenansage.ts, Fund 29.11.)
+  if (!r.gueltig) {
+    const grund = ungueltigSatz(r, ortFuer(r.abseitsBei, code), code) ?? (en ? "That lap doesn't count." : `Die Runde zählt nicht (${r.grund ?? "ungültig"}).`);
+    return [grund, rennen && !en ? abstandSatz(art, gegner.vor, gegner.hinter) : null].filter(Boolean).join(" ");
+  }
+  // Der Schnellste im Feld (Wunsch 27.11.) – im Training jede dritte Runde, sonst wird es ein Vortrag
+  const g = !rennen && r.nr % 3 === 0 ? gegenSchnellsten() : null;
+  const top = g?.verluste[0];
+  return rundenFunk({
+    zeit: zeitIn(code, r.zeit), art: beste === r ? (zweite ? "best" : "erste") : beste ? "langsamer" : "erste",
+    unterschied: beste === r ? (zweite ? zweite.zeit - r.zeit : null) : beste ? r.zeit - beste.zeit : null,
+    stelle: befund ?? null, rennen, vor: gegner.vor, hinter: gegner.hinter, schnellsteImFeld: beste === r && ichBinSchnellster(r.zeit, letztesFeld, sitzung?.fahrer ?? [], rennen),
+    schnellster: g ? { name: g.name.split(/\s+/).at(-1) ?? g.name, rueckstand: g.rueckstand, kurve: top ? top.kurve : null, verlust: top ? top.verlust : null } : null,
+  }, art, en);
+}
+/** Abstand mit Tendenz in Worten – „trend: -0,3“ hat die KI auch mal andersherum gedeutet (Fund 22.12.) */
+function gegnerLage(g: Gegner | null, vor: boolean): Record<string, unknown> | null {
+  if (!g) return null;
+  const t = g.trend;
+  return {
+    name: g.name, nummer: g.nummer || null, abstand_s: runden3(g.abstand),
+    tendenz: t == null ? null : Math.abs(t) <= 0.05 ? "Abstand bleibt gleich"
+      : `${vor ? (t < 0 ? "du holst auf" : "du verlierst") : t < 0 ? "kommt näher" : "du fährst weg"}: ${zahl(Math.abs(t), 2)} s pro Runde`,
+  };
+}
+
 function rundeFertig(r: Runde) {
   $("rundenAnzahl").textContent = String(zaehler.runden.length);
   offizielleKurvenAktualisieren(); // Kurvennummern wie auf dem Streckenplan, bevor der Funkspruch entsteht
   const beste = zaehler.beste;
-  let text: string;
   let befund: Befund | undefined;
-  // ungültig, Outlap, Boxenrunde: ohne Rundennummer, mit Ort und X (rundenansage.ts, Fund 29.11.)
-  if (!r.gueltig) text = ungueltigSatz(r, ortFuer(r.abseitsBei, "de"), "de") ?? `Runde ${r.nr} zählt nicht (${r.grund ?? "ungültig"}).`;
-  else if (beste === r) {
-    const zweite = zaehler.runden.filter((x) => x.gueltig && x !== r).reduce<Runde | null>((b, x) => (!b || x.zeit < b.zeit ? x : b), null);
-    text = `${waehle("bestzeit-anfang", ["Neue Bestzeit:", "Bestzeit!", "Das ist deine schnellste Runde:"])} ${zeitText(r.zeit)}${zweite ? ` – ${zahl(zweite.zeit - r.zeit, 3)} s schneller als vorher` : ""}. ${waehle("bestzeit-ende", ["Stark!", "Sauber!", "So geht das!", "Richtig gut!", "Weiter so!"])}`;
-  } else if (beste) {
+  let zweite: Runde | null = null;
+  if (r.gueltig && beste === r) zweite = zaehler.runden.filter((x) => x.gueltig && x !== r).reduce<Runde | null>((b, x) => (!b || x.zeit < b.zeit ? x : b), null);
+  else if (r.gueltig && beste) {
     const v = vergleichen(spur(beste), spur(r), laenge() ?? 4000);
     letzterVerlust = verlustJeAbschnitt(v.delta);
-    const b = v.befunde[0];
-    befund = b;
-    text = `${zeitText(r.zeit)} – ${zahl(r.zeit - beste.zeit, 3)} s hinter deiner Bestzeit.`;
-    if (b) {
-      const ursache = b.ursachen[0] ? `${b.ursachen[0].charAt(0).toUpperCase()}${b.ursachen[0].slice(1)}. ` : "";
-      text += ` Die meiste Zeit liegt in ${kurvenName(b.kurve, laenge() ?? 4000)} (${sekunden(b.verlust)}). ${ursache}${b.tipp}`;
-    }
-  } else text = `Runde ${r.nr}: ${zeitText(r.zeit)}.`;
+    befund = v.befunde[0];
+  }
   if (befund) letzterBefund = befund;
   else if (beste === r) letzterBefund = null;
   const sparSatz = sparRunde(r);
   // Abstände nach vorn/hinten mit Tendenz – als Vorlage, ohne KI (Thema „Abstände“)
   const gegner = gegnerMitTrend();
   const code = ansageSprache();
-  // Gegen den Schnellsten im Feld (Wunsch 27.11.: eigene Runden gegeneinander bringen wenig, der Schnellste zeigt, wo
-  // die echte Zeit liegt)
-  const g = r.gueltig ? gegenSchnellsten() : null;
-  const top = g?.verluste[0];
-  const schnellster = g && g.rueckstand > 0.05
-    ? `Auf den Schnellsten (${g.name.split(/\s+/).at(-1)}, ${zeitText(g.zeit)}) fehlen dir ${zahl(g.rueckstand, 2)} s${top && top.verlust > 0.02 ? ` – am meisten in Kurve ${top.kurve} (${zahl(top.verlust, 2)} s)` : ""}.`
-    : null;
-  const vorlage = code === "de"
-    ? [sparSatz ?? text, schnellster, abstandSatz(persoenlichkeit?.art ?? "kumpel", gegner.vor, gegner.hinter)].filter(Boolean).join(" ")
-    : rundenSatz(code, r, beste, gegner);
+  const rennen = istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null));
+  const vorlage = code === "de" || code === "en" ? rundenText(r, beste, zweite, befund, gegner, rennen, code === "en", sparSatz) : rundenSatz(code, r, beste, gegner);
   // KI nur, wenn die Runde etwas Besonderes hat (Kosten, Wunsch 29.11.) – sonst sofort der fertige Satz
   const besonders = beste === r || (befund != null && befund.verlust > 0.4)
     || (gegner.vor != null && gegner.vor.abstand <= 1) || (gegner.hinter != null && gegner.hinter.abstand <= 0.8) || r.nr % 5 === 0;
-  funkMelden(vorlage, { ...rundenLage(r, befund), vor_mir: gegner.vor, hinter_mir: gegner.hinter }, besonders);
+  funkMelden(vorlage, { ...rundenLage(r, befund), vor_mir: gegnerLage(gegner.vor, true), hinter_mir: gegnerLage(gegner.hinter, false) }, besonders);
   mitfahrenRunde(r, beste);
   coachRunde(r);
   if (zielFlaggeGesehen && istRennen(sitzung?.sitzungsart ?? null)) zielflagge(); // über die Linie unter Karierter
@@ -1438,6 +1529,7 @@ function rundenLage(r: Runde, b: Befund | undefined): Record<string, unknown> {
     bestzeit_s: runden3(beste?.zeit),
     bestzeit_text: beste ? zeitText(beste.zeit) : null,
     neue_bestzeit: beste === r,
+    schnellste_runde_im_feld: beste === r && r.gueltig && ichBinSchnellster(r.zeit, letztesFeld, sitzung?.fahrer ?? [], imRennen()) ? true : null,
     hinter_bestzeit_s: beste && beste !== r && r.gueltig ? runden3(r.zeit - beste.zeit) : null,
     groesster_verlust: b ? { stelle: kurvenName(b.kurve, laenge() ?? 4000), verlust_s: runden3(b.verlust), ursache: b.ursachen[0] ?? null, tipp: b.tipp } : null,
     sprit_l: runden3(sprit),
@@ -1463,9 +1555,13 @@ function funkMelden(vorlage: string, lage: Record<string, unknown>, besonders = 
     return;
   }
   quelle.textContent = "Renningenieur formuliert …";
-  void kiFragen("funk", kiLage(lage)).then((e) => {
+  // Faktencheck (Fund 21.12.: „Hirngespinst“): jede Zahl muss aus den Messwerten oder der Vorlage stammen, sonst bleibt es
+  // beim Satz der App. Und wer eine halbe Runde braucht, redet von gestern: nach 7 s spricht die Vorlage.
+  const spaet = new Promise<{ fehler: string }>((ok) => window.setTimeout(() => ok({ fehler: "zu spät" }), 7000));
+  const mitVorlage = ohneLeere({ ...lage, funkspruch_der_app: vorlage });
+  void Promise.race([kiFragen("funk", kiLage(mitVorlage)), spaet]).then((e) => {
     if (nr !== funkNr) return; // inzwischen neue Runde
-    if ("text" in e) {
+    if ("text" in e && !unbelegteZahlen(e.text, mitVorlage).length) {
       $("lFunkText").textContent = e.text;
       quelle.textContent = `KI-Renningenieur ${persoenlichkeit?.name ?? ""}`.trim();
       quelle.className = "quelle-ki";
@@ -1521,6 +1617,14 @@ function funkEinrichten() {
     try { localStorage.setItem("gsra-signaltoene", toeneFeld.checked ? "1" : "0"); } catch { /* egal */ }
     if (toeneFeld.checked) signalton("an", funkE);
   });
+  // Briefing vor dem Rennen (Wunsch 21.12.) – eigener Schalter, nur auf diesem PC gemerkt
+  const briefingFeld = $<HTMLInputElement>("fBriefing");
+  briefingFeld.checked = briefingAn();
+  briefingFeld.addEventListener("change", () => { try { localStorage.setItem("gsra-briefing", briefingFeld.checked ? "1" : "0"); } catch { /* egal */ } });
+  // Neue schnellste Runde im Feld ansagen (Wunsch 22.12.) – eigener Schalter, nur auf diesem PC gemerkt
+  const schnellsteFeld = $<HTMLInputElement>("fSchnellste");
+  schnellsteFeld.checked = schnellsteAn();
+  schnellsteFeld.addEventListener("change", () => { try { localStorage.setItem("gsra-schnellste", schnellsteFeld.checked ? "1" : "0"); } catch { /* egal */ } });
   // Referenzrunden aus dem Feld anonym teilen (SQL 060) – eigener Schalter, nur auf diesem PC gemerkt
   const teilenFeld = $<HTMLInputElement>("fFeldTeilen");
   teilenFeld.checked = feldTeilenAn();
@@ -1620,7 +1724,7 @@ function zielSatz(en: boolean): string | null {
   if (ende == null) return null;
   const l = iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null);
   const plus = l.ich?.irating ? aenderung(l.ich.irating, l.klasse.map((x) => x.irating as number), Math.min(ende, l.klasse.length || ende)) : null;
-  const ir = plus != null ? (en ? ` Estimate: about ${plus > 0 ? "+" : ""}${plus} iRating.` : ` Schätzung: etwa ${plus > 0 ? "+" : ""}${plus} iRating.`) : "";
+  const ir = plus != null ? ` ${aenderungSatz(plus, en)}` : "";
   const diff = start != null ? start - ende : 0;
   // Fund 29.11. (Oschersleben): Ohne Sprit vor dem Ziel stehen geblieben – dann nicht „sauber nach Hause gefahren“
   const p = zaehler.jetzt;
@@ -1628,8 +1732,8 @@ function zielSatz(en: boolean): string | null {
   if (liegengeblieben) {
     const ohneSprit = p.sprit != null && p.sprit < 0.1;
     return en
-      ? `The race is over – ${ohneSprit ? "you ran out of fuel just before the line" : "you stopped before the line"}, P${ende}.${ir} We'll look at the fuel plan in the debrief.`
-      : `Das Rennen ist vorbei – ${ohneSprit ? "der Sprit war kurz vor dem Ziel leer" : "du bist vor dem Ziel stehen geblieben"}, Platz ${ende}.${ir} Den Sprit-Plan schauen wir uns in der Nachbesprechung an.`;
+      ? `The race is over – ${ohneSprit ? "you ran out of fuel just before the line" : "you stopped before the line"}, P${ende}.${ir}${ohneSprit ? " We'll look at the fuel plan in the debrief." : ""}`
+      : `Das Rennen ist vorbei – ${ohneSprit ? "der Sprit war kurz vor dem Ziel leer" : "du bist vor dem Ziel stehen geblieben"}, Platz ${ende}.${ir}${ohneSprit ? " Den Sprit-Plan schauen wir uns in der Nachbesprechung an." : ""}`;
   }
   // mehrere Fassungen je Fall (abwechslung.ts) – klingt nicht jedes Mal gleich
   const fall = diff > 0 ? "vor" : diff < 0 ? "zurueck" : "gehalten";
@@ -1644,7 +1748,7 @@ function zielSatz(en: boolean): string | null {
   const kern = waehle(`ziel-de-${fall}`, {
     vor: [`Zielflagge! Starkes Rennen – du hast dich von Platz ${start} auf Platz ${ende} vorgearbeitet.`, `Das ist die Flagge! Platz ${ende}, ${diff} ${diff === 1 ? "Platz" : "Plätze"} gutgemacht – richtig stark.`, `Zielflagge – Platz ${ende}! Von ${start} nach vorne gekämpft, klasse gemacht.`],
     zurueck: [`Zielflagge! Platz ${ende} – heute lief nicht alles rund, aber genau dafür gibt es die Nachbesprechung.`, `Das ist die Flagge, Platz ${ende}. War ein zähes Rennen – wir schauen es uns gleich zusammen an.`, `Zielflagge. Platz ${ende} – ein paar Plätze verloren, aber daraus lernen wir.`],
-    gehalten: [`Zielflagge! Platz ${ende} gehalten – sauber nach Hause gefahren.`, `Das ist die Flagge – Platz ${ende}, die ganze Zeit gehalten. Solide.`, `Zielflagge, Platz ${ende}. Sauber gefahren und den Platz verteidigt.`, `Rennen zu Ende – super gemacht, Platz ${ende}!`],
+    gehalten: [`Zielflagge! Platz ${ende} gehalten – sauber nach Hause gefahren.`, `Das ist die Flagge – Platz ${ende}, die ganze Zeit gehalten. Solide.`, `Zielflagge, Platz ${ende}. Sauber gefahren und den Platz verteidigt.`],
   }[fall]);
   return `${kern}${ir} ${waehle("ziel-de-schluss", ["Gleich kommt die Nachbesprechung.", "Gleich sprechen wir drüber.", "Nachbesprechung kommt gleich."])}`;
 }
@@ -1685,7 +1789,8 @@ async function nachbesprechung(automatisch: boolean) {
     }
   }
   const b = berichtErstellen(zaehler.runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
-  const vorlage = b.saetze.join(" ");
+  // am Funk das Wichtigste, der ganze Bericht steht im Reiter „Bericht“ (Fund 22.12.: zwölf Sätze am Stück)
+  const vorlage = b.kurz.join(" ");
   try {
     if (angemeldet() && !ausWiedergabe && kiVerfuegbar("nachbesprechung")) {
       status.textContent = "Dein Renningenieur schaut sich die Sitzung an …";
@@ -1841,8 +1946,13 @@ type Nachbar = {
 
 // Abstände der letzten Runde je Auto – daraus die Tendenz („holt 0,3 pro Runde“)
 let letzteAbstaende = new Map<number, number>();
+let abstandMitKurve = false; // wechselt die Rechenart, ist der Unterschied zur Vorrunde keine echte Tendenz
 function gegnerMitTrend(): { vor: Gegner | null; hinter: Gegner | null } {
   const { vor, hinter } = nachbarn();
+  if (mitZeitkurve() !== abstandMitKurve) {
+    abstandMitKurve = mitZeitkurve();
+    letzteAbstaende.clear();
+  }
   const neu = new Map<number, number>();
   const mach = (n: Nachbar): Gegner | null => {
     if (!n || n.abstand_s == null) return null;
@@ -1864,7 +1974,8 @@ function nachbarn(): { vor: Nachbar; hinter: Nachbar } {
   const auto = (i: number | null): Nachbar => {
     if (i == null || i < 0) return null;
     const info = fahrer.find((x) => x.idx === i);
-    const abstand = Math.abs(fortschritt(i) - fortschritt(f.ich!)) * typischeRundenzeit();
+    const pi = fortschritt(i), pm = fortschritt(f.ich!);
+    const abstand = Math.max(0, sekundenZwischen(Math.min(pi, pm), Math.max(pi, pm)));
     return {
       idx: i, name: info?.name ?? `Auto ${i}`, nummer: info?.nummer ?? "", abstand_s: Number.isFinite(abstand) ? Math.round(abstand * 10) / 10 : null,
       irating: info?.irating ?? null, lizenz: info?.lizenz || null, vorfaelle: info?.vorfaelle ?? null, strafe: strafeAus(f.flaggen?.[i]),
@@ -1903,8 +2014,23 @@ const fahrverhaltenFuerKi = () => {
   return f?.kalibriert ? f.kurven.slice(0, 4).map(verhaltenFuerKi) : null;
 };
 
+/** Vorder- oder Hintermann für die KI: Abstand, Tendenz in Worten, Zeiten und Fahrerdaten */
+function nachbarLage(n: Nachbar, vor: boolean): Record<string, unknown> | null {
+  if (!n) return null;
+  const vorher = mitZeitkurve() === abstandMitKurve ? letzteAbstaende.get(n.idx) : undefined;
+  const letzte = letztesFeld?.letzte?.[n.idx], beste = letztesFeld?.beste?.[n.idx];
+  return {
+    ...gegnerLage({ name: n.name, nummer: n.nummer, abstand: n.abstand_s ?? NaN, trend: null }, vor),
+    // seit deiner letzten Zieldurchfahrt
+    seit_letzter_linie: vorher != null && n.abstand_s != null && Math.abs(n.abstand_s - vorher) >= 0.1
+      ? `Abstand ${n.abstand_s < vorher ? "kleiner" : "größer"} geworden um ${zahl(Math.abs(n.abstand_s - vorher), 1)} s` : null,
+    letzte_runde: letzte != null && letzte > 0 ? zeitText(letzte) : null, beste_runde: beste != null && beste > 0 ? zeitText(beste) : null,
+    irating: n.irating, lizenz: lizenzText(n.lizenz), vorfallpunkte_x: n.vorfaelle, strafe: n.strafe,
+  };
+}
+
 /** Alle Fakten für eine Rückfrage – nur Messwerte, keine Vermutungen */
-function chatLage(): Record<string, unknown> {
+function chatLage(frage = ""): Record<string, unknown> {
   const g = zaehler.runden.filter((r) => r.gueltig);
   const letzte = zaehler.runden.at(-1);
   const v = verbrauchProRunde(zaehler.runden);
@@ -1930,8 +2056,23 @@ function chatLage(): Record<string, unknown> {
     verbrauch_pro_runde_l: runden3(v),
     sprit_reicht_runden: v && sprit != null ? Math.floor((sprit / v) * 10) / 10 : null,
     platz: platzJetzt(),
-    vor_mir: vor,
-    hinter_mir: hinter,
+    klassenplatz: (sitzung?.briefing?.klassen ?? 1) > 1 && letztesFeld?.ich != null ? letztesFeld.klassenplatz?.[letztesFeld.ich] ?? null : null,
+    vor_mir: nachbarLage(vor, true),
+    hinter_mir: nachbarLage(hinter, false),
+    // das ganze Feld: Spitze, die Autos um dich herum und jeder, nach dem gefragt wird
+    feld: feldAuszug(letztesFeld, sitzung?.fahrer ?? [], {
+      rennen: istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null)), rundenzeit: mitZeitkurve() ? zaehler.beste!.zeit : typischeRundenzeit(),
+      zeitBei: mitZeitkurve() ? (a) => zeitBei(zaehler.beste!.punkte, a) : null, frage, zeitText, mischungen: sitzung?.reifenMischungen, strafe: strafeAus,
+    }),
+    schnellste_runde_im_feld: (() => {
+      const s = schnellsteImFeld(letztesFeld, sitzung?.fahrer ?? []), ich = letztesFeld?.ich, meine = meineBesteZeit();
+      if (!s) return null;
+      const x = (sitzung?.fahrer ?? []).find((y) => y.idx === s.idx);
+      return { wer: s.idx === ich ? "du" : x ? `${x.nummer ? `#${x.nummer} ` : ""}${x.name}` : `Auto ${s.idx}`, zeit_text: zeitText(s.zeit), schneller_als_deine_bestzeit_s: s.idx !== ich && meine != null ? runden3(meine - s.zeit) : null };
+    })(),
+    letzte_runden: zaehler.runden.slice(-6).map((r) => `Runde ${r.nr}: ${zeitText(r.zeit)}${r.gueltig ? "" : ` (zählt nicht: ${r.grund ?? "ungültig"})`}`),
+    auto_zustand: zustandLage(letztesFeld?.zustand),
+    veranstaltung: veranstaltungLage(sitzung),
     letzte_runde_groesster_verlust: letzterBefund ? { stelle: kurvenName(letzterBefund.kurve, laenge() ?? 4000), verlust_s: runden3(letzterBefund.verlust), ursachen: letzterBefund.ursachen.slice(0, 3), tipp: letzterBefund.tipp } : null,
     im_schnitt_verlust: b ? b.kurven.filter((k) => k.runden > 0 && k.schnitt > 0.005).slice(0, 3).map((k, i) => ({ kurve: kurveText(k.kurve), nr: k.kurve.nr, rang: i + 1, schnitt_verlust_s: runden3(k.schnitt), tipp: k.tipp || null })).sort((x, y) => x.nr - y.nr) : [],
     zweikaempfe: b ? b.kaempfe.slice(-3).map((k) => ({ gegner: k.name, runden: k.dauerRunden, knappster_abstand_s: runden3(k.minAbstand) })) : [],
@@ -1973,13 +2114,6 @@ function detailInfo(wer: "vor" | "hinter" | "ich") {
   if (!n) return null;
   const info = (sitzung?.fahrer ?? []).find((x) => x.idx === n.idx);
   return { name: n.name, nummer: n.nummer, irating: n.irating, lizenz: n.lizenz, vorfaelle: n.vorfaelle ?? info?.vorfaelleErgebnis ?? null };
-}
-/** „Stopp“, „sei ruhig“ → still; „Funk an“, „du darfst wieder“ → wieder melden (Wunsch 29.11.) */
-function ruheBefehl(frage: string): "still" | "an" | null {
-  const t = frage.toLowerCase().replace(/^\s*(hey\s+\w+[,!.]?\s*)/, "").trim();
-  if (/^(stopp?|halt|ruhe|still|leise|klappe|sei\s+(bitte\s+)?(mal\s+)?(ruhig|leise|still)|bitte\s+(ruhig|leise|still)|shut\s+up|be\s+quiet|quiet|silence|stop\s+talking)\b/.test(t)) return "still";
-  if (/(funk\s+(wieder\s+)?an|du\s+(darfst|kannst)\s+wieder|melde?\s+dich\s+wieder|sprich\s+wieder|wieder\s+reden|radio\s+on|you\s+can\s+talk\s+again)/.test(t)) return "an";
-  return null;
 }
 /** „Sei leise“ (Wunsch 02.12.): ganz still – kein Rundenfunk, keine Bestzeit, keine Strategie, keine Ansagen; nur
  *  Antworten auf deine eigenen Fragen. Bisher kam „Wichtiges“ weiter, und weil „Sei leise“ selbst gesprochen war, wurde
@@ -2040,7 +2174,7 @@ function meineFahrerLage(): Record<string, unknown> {
   const strafe = strafeAus(p?.flaggen);
   return {
     irating: info?.irating ?? null,
-    lizenz: info?.lizenz || null,
+    lizenz: lizenzText(info?.lizenz),
     // höchster Wert aus Telemetrie (eigener/Fahrer/Team-Zähler) und Fahrerliste der Sitzung
     vorfallpunkte_x: meineX(),
     letzte_vorfaelle: vorfallZaehler.liste.slice(-5).map((v) => `${v.x} X – ${v.text}`),
@@ -2048,7 +2182,7 @@ function meineFahrerLage(): Record<string, unknown> {
       const l = iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null);
       const pl = platzJetzt();
       const sch = l.ich?.irating && pl ? aenderung(l.ich.irating, l.klasse.map((x) => x.irating as number), Math.min(pl, l.klasse.length)) : null;
-      return l.klasse.length ? { staerke_des_felds: l.sof, mein_rang_nach_irating: l.rang, von: l.klasse.length, staerkster: l.staerkster ? `${l.staerkster.name} (${l.staerkster.irating})` : null, schaetzung_aenderung_auf_aktuellem_platz: sch } : null;
+      return l.klasse.length ? { staerke_des_felds: l.sof, mein_rang_nach_irating: l.rang, von: l.klasse.length, staerkster: l.staerkster ? `${l.staerkster.name} mit ${l.staerkster.irating} iRating` : null, schaetzung_aenderung_auf_aktuellem_platz: sch } : null;
     })(),
     // eigene Zählung der App (iRacing zählt X nicht in jeder Sitzungsart, z. B. nicht im Test Drive)
     ausfluege_neben_strecke_gezaehlt: fahrverhalten.ausfluege,
@@ -2062,15 +2196,23 @@ function meineFahrerLage(): Record<string, unknown> {
 function lokaleAntwort(frage: string): string | null {
   // In der Sprache der Antwort; erkannt wird die Frage in jeder Sprache (Stichwörter aus ansagen.ts)
   const code = ansageSprache(frage);
-  const coach = coachBefehl(frage);
-  if (coach) return coachUmschalten(coach === "an", frage);
-  const modus = ansageModusBefehl(frage);
-  if (modus) return mitfahrModusSetzen(modus, frage);
-  const befehl = mitfahrBefehl(frage);
-  if (befehl) return mitfahrenUmschalten(befehl === "an");
+  const z0 = zuordnen(frage, persoenlichkeit?.name ?? "");
+  // Mehrere Fragen auf einmal („Wie ist das Wetter und wie viel Sprit habe ich noch?“): jede einzeln beantworten
+  const teile = istMehrteilig(z0.text) ? teilfragen(z0.text) : [];
+  if (teile.length > 1) {
+    const antworten = teile.map((t) => { const z = zuordnen(t); return (z.weg === "ki" ? null : wegAntwort(z, t)) || lokaleAntwort(t); });
+    const gut = [...new Set(antworten.filter((x): x is string => Boolean(x)))];
+    if (gut.length) return gut.join(" ");
+  }
+  // Die KI wäre besser gewesen, ist aber nicht da: Dann hilft die Antwort der App zum erkannten Thema
+  if (z0.weg !== "ki" && z0.besserKi) {
+    const a = wegAntwort(z0, frage);
+    if (a) return a;
+  }
   // „Wo untersteuere ich?“ – auch ohne KI aus der letzten Runde
   if (VERHALTEN_FRAGE.test(frage)) return verhaltenAntwort(fahrverhaltenLetzte(), frage, code !== "de");
-  const a = absicht(frage, code);
+  // Erklärungen nie mit einer Zahl abspeisen („Warum verliere ich Zeit auf den vor mir?“ ist nicht „Vor dir Becker“)
+  const a = istErklaerfrage(z0.text) ? null : absicht(z0.text, code);
   if (!a) return null;
   const z = (x: number, stellen = 1) => zahlIn(code, x, stellen);
   if ((a === "vor" || a === "hinter") && phase === "nachbesprechung") return ansage(code, "nachbesprechung");
@@ -2079,8 +2221,9 @@ function lokaleAntwort(frage: string): string | null {
     if (!n) return ansage(code, "niemand");
     if (n.abstand_s == null) return ansage(code, "nochNichts");
     // mit iRating, Lizenz/SR und X (Wunsch 28.11.) und – falls offen – Strafe oder Verwarnung
-    const satz = ansage(code, a, { wer: werMitInfo(n.name, n.nummer, n), s: z(n.abstand_s) });
-    return [satz, strafeSatz(code, n.strafe, n.nummer ? `#${n.nummer}` : n.name)].filter(Boolean).join(" ");
+    // erst wer und wie weit, dann die Angaben zum Fahrer – in einem Satz verschluckte es den Abstand
+    const satz = ansage(code, a, { wer: werMitInfo(n.name, n.nummer, null), s: z(n.abstand_s) }), mehr = fahrerZusatz(n, code);
+    return [satz, mehr ? `${mehr.charAt(0) === "i" ? mehr : mehr.charAt(0).toUpperCase() + mehr.slice(1)}.` : null, strafeSatz(code, n.strafe, n.nummer ? `#${n.nummer}` : n.name)].filter(Boolean).join(" ");
   }
   if (a === "sprit") {
     const v = verbrauchProRunde(zaehler.runden);
@@ -2099,13 +2242,44 @@ function lokaleAntwort(frage: string): string | null {
   return p != null ? ansage(code, "platz", { p }) : ansage(code, "nochNichts");
 }
 
+/** Was die App selbst erledigt oder beantwortet (Zuordnung: verstehen.ts); null = Sache der KI */
+function wegAntwort(z: Zuordnung, frage: string): string | null {
+  const t = z.text, name = persoenlichkeit?.name ?? "Kim";
+  const code = ansageSprache(frage);
+  const en = persoenlichkeit?.sprache && persoenlichkeit.sprache !== "auto" ? persoenlichkeit.sprache !== "de" : boxEnglisch(t);
+  switch (z.weg) {
+    case "funkcheck": return funkCheckAntwort(code); // „Hörst du mich?“ – sofort (Wunsch 29.11.)
+    case "name": return funksatz(code, "name", name);
+    case "danke": return funksatz(code, "gern");
+    case "verstanden": return ""; // „Okay“ braucht am Funk keine Antwort
+    case "ruhe": return ruheUmschalten(ruheBefehl(t) === "still");
+    case "briefing": return briefingText(code) ?? (code === "de" ? "Für ein Briefing brauche ich die Daten der Sitzung. Steig in iRacing ins Auto, dann lege ich los." : code === "en" ? "I need the session data for a briefing. Get in the car in iRacing and I'll run through it." : null);
+    case "coach": return coachUmschalten(coachBefehl(t) === "an", frage);
+    case "modus": return mitfahrModusSetzen(ansageModusBefehl(t) ?? "wichtig", frage);
+    case "mitfahren": return mitfahrenUmschalten(mitfahrBefehl(t) === "an", /n(ä|ae)chste\w*\s+runde|next\s+lap/i.test(t));
+    // iRating- und Detailfragen: nur das Gefragte (Fund 29.11.: „er labert zu viel“)
+    case "irating": { const f = iratingFrage(t); return f && iratingAntwort(f, iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null), platzJetzt(), en); }
+    case "detail": { const f = detailFrage(t); return f && detailAntwort(f, detailInfo(f.wer), en); }
+    case "auto": { const f = autoFrage(t); return f && (code === "de" || code === "en") ? autoAntwort(f, letztesFeld?.zustand, code === "en") : null; }
+    case "schnellste": return schnellsteAntwort(code);
+    case "strategie": case "setup": case "boxfrage": case "box": return boxFunk(t);
+    case "wetter": return wetterAntwort(t);
+    default: return null;
+  }
+}
+
 let chat: Chat | null = null;
 /** Wer per Sprechtaste fragt, bekommt die Antwort auch gesprochen (Funk) – auch wenn „Vorlesen“ aus ist */
 let sprachfrageZeit = 0;
 function chatEinrichten() {
   chat = new Chat($("cListe"), {
     // nur die zur Frage passenden Messwerte (in der Nachbesprechung alles – da geht es um die ganze Sitzung)
-    lage: (frage) => kiLage(frage && phase !== "nachbesprechung" ? lageFuer(frage, chatLage()) : chatLage()),
+    lage: (frage) => {
+      const alles = ohneLeere(chatLage(frage));
+      // gesprochene Fragen: Die KI darf offensichtliche Hörfehler deuten, statt am Wort zu kleben
+      const gesprochen = Date.now() - sprachfrageZeit < 5000 ? { frage_wurde_gesprochen: true } : {};
+      return kiLage({ ...(frage && phase !== "nachbesprechung" ? lageFuer(zuordnen(frage).text, alles) : alles), ...gesprochen });
+    },
     // Fund 06.12.: Nach einer Wiedergabe hieß es bis zur nächsten echten Sitzung „Melde dich an“, obwohl angemeldet.
     // Wer selbst fragt, bekommt jetzt auch zur Wiedergabe eine Antwort; von selbst (Funk, Nachbesprechung) bleibt sie ohne KI.
     angemeldet,
@@ -2113,27 +2287,13 @@ function chatEinrichten() {
     art: () => persoenlichkeit?.art ?? "kumpel",
     name: () => persoenlichkeit?.name ?? "Renningenieur",
     lokal: lokaleAntwort,
-    befehl: (frage) => {
-      // „Hörst du mich?“ – sofort, ohne KI (Wunsch 29.11.)
-      if (istFunkCheck(frage, persoenlichkeit?.name ?? "")) {
-        const antwort = funkCheckAntwort(ansageSprache(frage));
-        if (antwort) return antwort;
-      }
-      const coach = coachBefehl(frage);
-      if (coach) return coachUmschalten(coach === "an", frage);
-      const modus = ansageModusBefehl(frage);
-      if (modus) return mitfahrModusSetzen(modus, frage);
-      const b = mitfahrBefehl(frage);
-      if (b) return mitfahrenUmschalten(b === "an", /n(ä|ae)chste\w*\s+runde|next\s+lap/i.test(frage));
-      const ruhe = ruheBefehl(frage);
-      if (ruhe) return ruheUmschalten(ruhe === "still");
-      const en = (persoenlichkeit?.sprache && persoenlichkeit.sprache !== "auto") ? persoenlichkeit.sprache !== "de" : boxEnglisch(frage);
-      // iRating-Fragen und Detailfragen: nur das Gefragte (Fund 29.11.: „er labert zu viel“)
-      const ir = iratingFrage(frage);
-      if (ir) return iratingAntwort(ir, iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null), platzJetzt(), en);
-      const detail = detailFrage(frage);
-      if (detail) return detailAntwort(detail, detailInfo(detail.wer), en);
-      return boxFunk(frage) ?? wetterAntwort(frage);
+    befehl: (frage, rueckfrage) => {
+      const z = zuordnen(frage, persoenlichkeit?.name ?? "");
+      // Hat der Renningenieur gerade selbst etwas gefragt, gehört ein „Okay“ zu seiner Frage – das versteht die KI
+      if (z.weg === "verstanden" && rueckfrage) return null;
+      // Erklärungen und mehrere Fragen auf einmal: an die KI, wenn sie da ist (sonst lokaleAntwort)
+      if (z.weg === "ki" || (z.besserKi && angemeldet() && kiVerfuegbar("frage"))) return null;
+      return z.besserKi ? lokaleAntwort(frage) : wegAntwort(z, frage);
     },
     sprache: (frage) => ansageSprache(frage),
     // „Moment, ich schau nach“ nur, wenn die Antwort auch gesprochen wird (Frage per Sprechtaste oder Vorlesen an)
@@ -2177,6 +2337,24 @@ function chatEinrichten() {
 }
 
 // ---------------------------------------------------------------- Live
+/** Bremsbalance, TC, ABS, Öl, Wasser, Reifen, Klassenplatz (Wunsch 21.12.) – nur, was das Auto liefert */
+let autoWerteStand = "";
+function autoWerteZeigen() {
+  const k = zustandKacheln(letztesFeld?.zustand);
+  const f = letztesFeld, kp = f?.ich != null && (sitzung?.briefing?.klassen ?? 1) > 1 ? f.klassenplatz?.[f.ich] : null;
+  if (kp != null && kp > 0) k.unshift({ titel: "Klasse", wert: `P${kp}` });
+  const stand = JSON.stringify(k);
+  if (stand === autoWerteStand) return;
+  autoWerteStand = stand;
+  const ziel = $("lAuto");
+  ziel.hidden = k.length === 0;
+  ziel.replaceChildren(...k.map((x) => {
+    const e = neu("div", "auto-wert");
+    e.append(neu("span", "titel", x.titel), neu("strong", "", x.wert));
+    if (x.mehr) e.append(neu("small", "", x.mehr));
+    return e;
+  }));
+}
 function live() {
   const p = zaehler.jetzt;
   const l = zaehler.laufend;
@@ -2221,6 +2399,7 @@ function live() {
   const feld = sitzung?.fahrer?.length ?? 0;
   $("lPlatz").textContent = platz != null ? `P${platz}` : "–";
   $("lPlatzInfo").textContent = platz != null ? (feld > 1 ? `von ${feld}` : "im Feld") : "nur im Rennen";
+  autoWerteZeigen();
   $("lDeltaInfo").textContent = !beste ? "Noch keine gültige Runde" : l?.grund ? `Diese Runde zählt nicht: ${l.grund}` : "Plus = langsamer als deine Bestzeit";
 
   const v = verbrauchProRunde(zaehler.runden);

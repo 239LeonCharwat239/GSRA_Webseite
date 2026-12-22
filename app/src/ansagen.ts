@@ -3,6 +3,7 @@
 // Bestzeit, Platz, Rundenmeldung und Hinweise. Dazu die Aufbereitung zum Vorlesen: Einheiten ausgeschrieben
 // („4 Liter“ statt „4 L“), Kommazahlen je Sprache („1.2“ im Englischen), Rundenzeiten wie am Funk („1 27,1“).
 // Die KI (mit Schlüssel) formuliert frei in der eingestellten Sprache; diese Sätze sind die Grundlage ohne KI.
+import { lizenzText } from "./fahrer-info.ts";
 
 export type Schluessel =
   | "probe" | "vor" | "hinter" | "niemand" | "sprit" | "letzte" | "beste" | "platz" | "nochNichts"
@@ -643,16 +644,31 @@ export function zumSprechen(text: string, code: string): string {
   let t = text
     // Aussprache (Fund 29.11.: „iRacing“ klang wie „E-Racing“): wie ein Simracer es sagt
     .replace(/\biRacing\b/gi, code === "de" ? "Ei-Rehsing" : "eye-racing")
-    .replace(/\bi-?Rating\b/gi, code === "de" ? "Ei-Rating" : "eye-rating")
-    .replace(/\bSafety[- ]?Rating\b/gi, code === "de" ? "Säifti-Rating" : "safety rating")
+    // Lizenz „A 4.99“ (auch in Antworten der KI) → „A-Lizenz mit Safety Rating 4,99“: die nackte Zahl versteht niemand
+    .replace(/(?<!Safety[- ]?Rating\s)\b(R|[A-D]|P)\s(\d)[.,](\d\d)\b(?!\s*(?:seconds?|litres?|laps?|Sekunden?|Liter|Runden?|s\b|l\b))/g, (alt, k: string, a: string, b: string) => (code === "de" || code === "en" ? lizenzText(`${k} ${a}.${b}`, code) ?? alt : alt))
+    // Tausender: „2.345 iRating“ las die Stimme als „zwei Punkt drei vier fünf“
+    .replace(s.punkt ? /\b([1-9]\d?),(\d{3})\b(?![,.]\d)/g : /\b([1-9]\d{0,2})\.(\d{3})\b(?![,.]\d)/g, "$1$2")
+    .replace(/\bi-?Ratings?\b/gi, code === "de" ? "Ei-Rehting" : "eye-rating")
+    .replace(/\bSafety[- ]?Rating\b/gi, code === "de" ? "Säifti-Rehting" : "safety rating")
     .replace(/\bFast Repair\b/gi, code === "de" ? "Fast-Ripär" : "fast repair")
-    .replace(/(\d+)\s?X\b/g, code === "de" ? "$1 X" : "$1 x")
+    .replace(/\b(\d+)\s?[xX]\b/g, (_, n: string) => (code === "de" ? `${n === "1" ? "ein" : n} X` : `${n} x`))
+    // „#10 Casey Seitz“ → nur der Name; ohne Namen „Nummer 10“ (vorher las die Stimme „Raute zehn“)
+    .replace(/#(\d{1,4})\s+(?=\p{Lu})/gu, "")
+    .replace(/#(\d{1,4})\b/g, code === "de" ? "Nummer $1" : code === "en" ? "number $1" : "$1")
+    .replace(/\s?°[CF]\b/g, code === "de" ? " Grad" : code === "en" ? " degrees" : "°")
     // Rundenzeit 1:27,120 → „1 27,1“ (so sagt man es am Funk)
     .replace(/\b(\d{1,2}):(\d{2})[,.](\d)\d{0,2}\b/g, (_, m: string, ss: string, z: string) => `${m} ${ss}${s.punkt ? "." : ","}${z}`)
     .replace(/(\d)\s?km\/h\b/g, `$1 ${kmh}`)
     .replace(/(\d)\s?l\b(?!\w)/gi, `$1 ${liter}`)
     .replace(/(\d)\s?s\b(?![\w'])/g, `$1 ${sekunden}`)
     .replace(/(\d)\s?m\b(?![\w'/])/g, `$1 ${meter}`);
+  if (code === "de" || code === "en") {
+    const de = code === "de";
+    t = t.replace(/(^|[\s(])\+(?=\d)/g, "$1plus ").replace(/(^|[\s(])[-−](?=\d)/g, "$1minus ").replace(/±\s?(?=\d)/g, de ? "plus minus " : "plus or minus ")
+      .replace(/Ø\s?(?=\d)/g, de ? "im Schnitt " : "on average ").replace(/(\d)\s?%/g, de ? "$1 Prozent" : "$1 percent");
+  }
+  // Kommazahlen in der Schreibweise der Sprache – die KI schreibt im Deutschen manchmal „4.99“
   if (s.punkt) t = t.replace(/(\d),(\d)/g, "$1.$2");
+  else t = t.replace(/(\d)\.(\d{1,2})\b(?!\.?\d)/g, "$1,$2");
   return t;
 }

@@ -50,9 +50,9 @@ export async function merkenSpeichern(liste: Merken[]): Promise<number> {
   return gespeichert;
 }
 
-/** Der Server nimmt höchstens 8.000 Zeichen Lage: wird es knapp, fällt zuerst die Liste aller Kurven des Vergleichs weg
- *  (die größten Verluste bleiben) – lieber etwas weniger Detail als gar keine Antwort */
-export function lageBegrenzen(lage: Record<string, unknown>, max = 7600): Record<string, unknown> {
+/** Der Server nimmt höchstens 12.000 Zeichen Lage (seit 22.12., vorher 8.000): wird es knapp, fällt zuerst die Liste
+ *  aller Kurven des Vergleichs weg (die größten Verluste bleiben) – lieber etwas weniger Detail als gar keine Antwort */
+export function lageBegrenzen(lage: Record<string, unknown>, max = 11_500): Record<string, unknown> {
   if (JSON.stringify(lage).length <= max) return lage;
   const v = lage.vergleich;
   if (v && typeof v === "object" && "alle_kurven" in v) {
@@ -66,11 +66,16 @@ export function lageBegrenzen(lage: Record<string, unknown>, max = 7600): Record
     const { platz_nach_runde: _p, ...rest } = vk as Record<string, unknown>;
     lage = { ...lage, verkehr: rest };
   }
+  // zuletzt ganze Blöcke, das Entbehrlichste zuerst
+  for (const k of ["veranstaltung", "letzte_runden", "im_schnitt_verlust", "vergleich", "zweikaempfe", "feld"]) {
+    if (JSON.stringify(lage).length <= max) break;
+    if (k in lage) { const { [k]: _w, ...rest } = lage; lage = rest; }
+  }
   return lage;
 }
 
-export async function kiFragen(art: KiArt, lageRoh: Record<string, unknown>, chat?: KiChat): Promise<KiErgebnis> {
-  const lage = lageBegrenzen(lageRoh);
+export async function kiFragen(art: KiArt, lageRoh: Record<string, unknown>, chat?: KiChat, max?: number): Promise<KiErgebnis> {
+  const lage = lageBegrenzen(lageRoh, max);
   if (!eingerichtet) return { fehler: "Der KI-Renningenieur ist noch nicht eingerichtet.", grund: "einrichtung" };
   if (!kiVerfuegbar(art)) return { fehler: "Kurze Pause.", grund: "grenze" };
   const { data } = await sb().auth.getSession();
@@ -85,11 +90,13 @@ export async function kiFragen(art: KiArt, lageRoh: Record<string, unknown>, cha
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(art === "funk" || art === "frage" ? 15_000 : 70_000),
+      signal: AbortSignal.timeout(art === "funk" ? 15_000 : art === "frage" ? 30_000 : 80_000),
     });
   } catch {
     return { fehler: "Keine Verbindung zum Renningenieur.", grund: "netz" };
   }
+  // Ist die Server-Funktion noch auf dem alten Stand (8.000 Zeichen), einmal mit weniger Daten versuchen
+  if (antwort.status === 413 && max == null) return kiFragen(art, lageRoh, chat, 7600);
   const daten = (await antwort.json().catch(() => ({}))) as { text?: unknown; fehler?: unknown; grund?: unknown; merken?: unknown };
   if (antwort.ok && typeof daten.text === "string" && daten.text.trim()) {
     const merken = Array.isArray(daten.merken)

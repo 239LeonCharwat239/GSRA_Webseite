@@ -20,7 +20,7 @@ const FRAGE_REIFEN = /soll\s+ich\s+(auf\s+)?(regen|slicks?|trocken|wets?|nass)|r
 const FRAGE_WETTER = /wetter|regnet|regnen|\bregen\b|niesel|schauer|gewitter|temperatur|wie\s+(warm|kalt|heiß|heiss|nass|feucht)(?![a-zäöüß])|\bwind(?!schatten)\w*|luftfeucht|bewölk|wolken|\bsonne|streckentemp|asphalt|ist\s+es\s+nass|wird\s+es\s+nass|nass\s+ist\s+die\s+strecke|trocknet|weather|\brain\w*|temperature|how\s+(hot|cold|warm|wet)|\bwindy\b|humid|cloud|sunny|track\s+temp|is\s+it\s+(wet|dry)|wet\s+is\s+the\s+track|forecast|vorhersage/i;
 // keine Wetterfragen: Reifen-, Brems-, Motortemperatur, Windschatten
 // „Wie heißt du?“ ist keine Wetterfrage (Fund 21.12.) – auch nicht, wenn die Spracherkennung „Wie heiß du“ versteht
-const KEIN_WETTER = /wie\s+hei(ß|ss)t?\s+(du|ihr|er|sie|der|die|das)(?![a-zäöüß])|reifen\w*\s*-?\s*temp|(tyre|tire)s?\s+temp|brems\w*\s*-?\s*temp|brake\s+temp|(öl|oel|wasser|motor|kühl)\w*\s*-?\s*temp|(oil|water|engine)\s+temp|windschatten|slipstream|draft/i;
+const KEIN_WETTER = /wie\s+hei(ß|ss)t?\s+(du|ihr|er|sie|der|die|das)(?![a-zäöüß])|(wie\s+(warm|heiß|heiss|kalt)|how\s+(hot|warm|cold)).{0,24}(reifen|bremse|motor|\böl\b|wasser|tyres|tires|brakes|engine|\boil\b)|reifen\w*\s*-?\s*temp|(tyre|tire)s?\s+temp|brems\w*\s*-?\s*temp|brake\s+temp|(öl|oel|wasser|motor|kühl)\w*\s*-?\s*temp|(oil|water|engine)\s+temp|windschatten|slipstream|draft/i;
 export const VORHERSAGE = /vorhersage|wird\s+es\s+(regnen|nass|trocken)|kommt\s+(noch\s+)?regen|forecast|will\s+it\s+(rain|dry)/i;
 
 /** Fragt jemand nach dem Wetter oder nach Regenreifen? (Box-Befehle wie „Regenreifen drauf“ gehen vorher an den Boxenfunk) */

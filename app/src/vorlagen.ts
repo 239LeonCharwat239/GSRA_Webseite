@@ -1,6 +1,7 @@
 // Vorlagen-Funk (Wunsch 25.11.): Häufige Ansagen wie „Wer ist vor mir, wie weit, holt er auf?“ kommen ohne KI –
-// sofort und kostenlos, aber abwechslungsreich formuliert und im Stil des Renningenieurs (Kumpel, Profi …), damit es
-// trotzdem wie ein Mensch am Funk klingt. Die Werte stammen direkt aus der Simulation.
+// sofort und kostenlos. Seit 22.12. so, wie man es am Funk wirklich sagt: ein ganzer, klarer Satz je Auto, der Stil des
+// Renningenieurs nur in der Wortwahl – kein „Yo“, kein „Tendenz minus“. Kommt der Vordermann in Reichweite, sagt er,
+// in wie vielen Runden (gerechnet aus der gemessenen Annäherung). Alle Werte stammen aus der Simulation.
 
 export type Gegner = {
   name: string;
@@ -18,9 +19,17 @@ export function rufname(g: Gegner): string {
   const nach = teile.length > 1 ? teile[teile.length - 1] : teile[0];
   return nach && !/^Auto \d+$/.test(g.name) ? nach : g.nummer ? `die ${g.nummer}` : "der Wagen";
 }
+const gross = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 type Art = "kumpel" | "profi" | "motivator" | "knapp" | "locker";
 const waehle = <T>(liste: T[], z: number) => liste[Math.min(liste.length - 1, Math.floor(z * liste.length))];
+
+/** In wie vielen Runden bist du bei der jetzigen Annäherung dran (Abstand unter einer halben Sekunde)? null = nicht bald */
+export function rundenBisDran(g: Gegner): number | null {
+  if (g.trend == null || g.trend > -0.1 || g.abstand <= 0.6) return null;
+  const r = Math.ceil((g.abstand - 0.5) / -g.trend);
+  return r >= 2 && r <= 8 ? r : null;
+}
 
 /** Satz zum Vordermann (bis 3 s) und – wenn er drückt – zum Hintermann (bis 1,5 s); null = nichts Wichtiges */
 export function abstandSatz(artRoh: string, vor: Gegner | null, hinter: Gegner | null, zufall: () => number = Math.random): string | null {
@@ -32,23 +41,22 @@ export function abstandSatz(artRoh: string, vor: Gegner | null, hinter: Gegner |
     const holt = t != null && t < -0.05 ? zahl(-t) : null;
     const weg = t != null && t > 0.05 ? zahl(t) : null;
     const gleich = t != null && !holt && !weg; // Tendenz erst ab der zweiten Runde bekannt
+    const dran = rundenBisDran(vor);
+    const bald = dran ? `, in etwa ${dran} Runden bist du dran` : "";
     const vorlagen: Record<Art, string[]> = {
       kumpel: [
-        `${n} ist ${a} vor dir${holt ? ` – du holst ${holt} pro Runde, das wird was` : weg ? `, er zieht gerade ${weg} pro Runde weg` : gleich ? ", Abstand bleibt gleich" : ""}.`,
-        `Vor dir fährt ${n}, ${a} Sekunden${holt ? `, und du bist ${holt} pro Runde schneller` : weg ? `, er ist im Moment ${weg} pro Runde schneller` : ""}.`,
+        `${gross(n)} ist ${a} vor dir${holt ? `, du holst ${holt} pro Runde${bald}` : weg ? `, der Abstand wächst um ${weg} pro Runde` : gleich ? ", der Abstand bleibt gleich" : ""}.`,
+        `Vor dir ${n} mit ${a} Sekunden${holt ? `, du bist ${holt} pro Runde schneller` : weg ? `, du verlierst ${weg} pro Runde` : gleich ? ", unverändert" : ""}.`,
       ],
       profi: [
-        `Abstand nach vorn ${a}, ${n}.${holt ? ` Tendenz minus ${holt} pro Runde.` : weg ? ` Tendenz plus ${weg} pro Runde.` : gleich ? " Stabil." : ""}`,
-        `${n} vor dir, ${a} Sekunden${holt ? `, du holst ${holt} je Runde` : weg ? `, verlierst ${weg} je Runde` : gleich ? ", konstant" : ""}.`,
+        `Abstand nach vorn ${a}, ${n}.${holt ? ` Du holst ${holt} pro Runde${bald}.` : weg ? ` Du verlierst ${weg} pro Runde.` : gleich ? " Abstand stabil." : ""}`,
       ],
       motivator: [
-        `Nur noch ${a} auf ${n}${holt ? ` – und du holst ${holt} pro Runde, hol ihn dir!` : weg ? ` – dranbleiben, er ist gerade ${weg} schneller!` : " – bleib dran!"}`,
-        `${n} ist ${a} vor dir${holt ? ` und du bist schneller – ${holt} pro Runde!` : "! Du kannst das!"}`,
+        `${gross(n)} ist ${holt ? "nur noch " : ""}${a} vor dir${holt ? `, und du holst ${holt} pro Runde${bald}` : weg ? ` und gerade ${weg} pro Runde schneller, bleib dran` : ", bleib dran"}.`,
       ],
-      knapp: [`Vorne ${n}, ${a}${holt ? `, minus ${holt}` : weg ? `, plus ${weg}` : ""}.`],
+      knapp: [`Vorne ${n}, ${a}${holt ? `, du holst ${holt}` : weg ? `, wächst ${weg}` : ""}.`],
       locker: [
-        `${n} ist ${a} vor dir${holt ? ` und du holst ${holt} pro Runde – der ist fällig` : weg ? `, der zieht grad ${weg} pro Runde weg` : gleich ? ", Abstand bleibt" : ""}.`,
-        `Yo, ${n} vorne, ${a} weg${holt ? ` – du bist ${holt} pro Runde schneller, easy` : ""}.`,
+        `${gross(n)} ist ${a} vor dir${holt ? ` und du holst ${holt} pro Runde, da geht was` : weg ? ` und zieht gerade ${weg} pro Runde weg` : gleich ? ", tut sich nichts" : ""}.`,
       ],
     };
     teile.push(waehle(vorlagen[art], zufall()));
@@ -57,11 +65,11 @@ export function abstandSatz(artRoh: string, vor: Gegner | null, hinter: Gegner |
     const n = rufname(hinter), a = zahl(hinter.abstand);
     const naeher = hinter.trend != null && hinter.trend < -0.05 ? zahl(-hinter.trend) : null;
     const vorlagen: Record<Art, string[]> = {
-      kumpel: [`Hinter dir ${n}, ${a}${naeher ? ` – er kommt ${naeher} pro Runde näher` : ""}.`],
-      profi: [`Nach hinten ${a}, ${n}${naeher ? `, kommt ${naeher} je Runde näher` : ""}.`],
-      motivator: [`${n} ist ${a} hinter dir – halt ihn dir vom Leib!`],
+      kumpel: [`Hinter dir ${n}, ${a}${naeher ? `, kommt ${naeher} pro Runde näher` : ""}.`],
+      profi: [`Nach hinten ${a}, ${n}${naeher ? `, kommt ${naeher} pro Runde näher` : ""}.`],
+      motivator: [`Hinter dir ${n}, ${a}${naeher ? `, kommt ${naeher} pro Runde näher` : ""}, fahr deine Linie.`],
       knapp: [`Hinten ${n}, ${a}.`],
-      locker: [`${n} hängt dir ${a} im Nacken${naeher ? `, kommt ${naeher} pro Runde ran` : ""} – bleib cool.`],
+      locker: [`${gross(n)} ist ${a} hinter dir${naeher ? ` und kommt ${naeher} pro Runde näher` : ""}.`],
     };
     teile.push(waehle(vorlagen[art], zufall()));
   }

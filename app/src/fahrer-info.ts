@@ -21,21 +21,37 @@ export function strafeAus(flaggen: number | null | undefined): Strafe {
   return null;
 }
 
-/** „iRating 2345, A 4.99, 3 X“ – Zahlen und Kürzel, die Simracer in jeder Sprache so sagen */
-export function fahrerZusatz(f: Info | null | undefined): string {
+/** „A 4.99“ → „A-Lizenz mit Safety Rating 4,99“ (Fund 22.12.: am Funk kam nur „vier Punkt neun neun“ an, und niemand
+ *  wusste, was gemeint ist). „R 0.00“ steht bei Fahrern ohne Lizenzdaten (KI-Gegner) – das ist keine Angabe: null */
+export function lizenzText(lizenz: string | null | undefined, code = "de"): string | null {
+  const m = lizenz?.trim().match(/^(Rookie|Pro|R|[A-D]|P|WC)\s*(\d)[.,](\d\d)$/i);
+  if (!m) return lizenz?.trim() || null;
+  if (m[2] === "0" && m[3] === "00") return null;
+  const klasse = /^r/i.test(m[1]) ? "Rookie" : /^(p|wc)/i.test(m[1]) ? "Pro" : m[1].toUpperCase();
+  if (code === "de") return `${klasse}-Lizenz mit Safety Rating ${m[2]},${m[3]}`;
+  if (code === "en") return `${klasse} licence, safety rating ${m[2]}.${m[3]}`;
+  return `Safety Rating ${klasse} ${m[2]}.${m[3]}`;
+}
+
+/** „etwa 2.300 iRating, A-Lizenz mit Safety Rating 4,99, 3 X“ – jede Zahl sagt, was sie ist; das iRating gerundet, wie man
+ *  es am Funk sagt (die genaue Zahl gibt es auf Nachfrage) */
+export function fahrerZusatz(f: Info | null | undefined, code = "de"): string {
   if (!f) return "";
+  const lizenz = lizenzText(f.lizenz, code);
+  const rund = f.irating ? Math.max(100, Math.round(f.irating / 100) * 100) : null;
   const teile = [
-    f.irating ? `iRating ${f.irating}` : null,
-    f.lizenz ? f.lizenz : null,
-    f.vorfaelle != null ? `${f.vorfaelle} X` : null,
+    rund ? (code === "de" ? `etwa ${rund.toLocaleString("de-DE")} iRating` : code === "en" ? `about ${rund.toLocaleString("en-US")} iRating` : `iRating ${rund}`) : null,
+    lizenz,
+    // „0 X“ allein sagt nichts
+    f.vorfaelle != null && (f.vorfaelle > 0 || f.irating || lizenz) ? `${f.vorfaelle} X` : null,
   ].filter(Boolean);
   return teile.join(", ");
 }
 
-/** „#27 Anna Beispiel (iRating 2345, A 4.99, 3 X)“ */
-export function werMitInfo(name: string, nummer: string, f: Info | null | undefined): string {
-  const z = fahrerZusatz(f);
-  return `${nummer ? `#${nummer} ` : ""}${name}${z ? ` (${z})` : ""}`;
+/** „#27 Anna Beispiel, etwa 2.300 iRating, A-Lizenz mit Safety Rating 4,99, 3 X“ (die Stimme lässt „#27“ weg) */
+export function werMitInfo(name: string, nummer: string, f: Info | null | undefined, code = "de"): string {
+  const z = fahrerZusatz(f, code);
+  return `${nummer ? `#${nummer} ` : ""}${name}${z ? `, ${z}` : ""}`;
 }
 
 type Saetze = { neuVor: string; neuHinter: string; strafe: string; verwarnung: string; duStrafe: string; duVerwarnung: string; duReparatur: string };
@@ -163,12 +179,13 @@ export function detailAntwort(f: DetailFrage, info: Kurzinfo, en: boolean): stri
   if (f.was === "irating") {
     if (!info.irating) return fehlt;
     const z = info.irating.toLocaleString(en ? "en-US" : "de-DE");
-    return ich ? (en ? `You have ${z} iRating.` : `Du hast ${z} iRating.`) : en ? `${name}: ${z} iRating.` : `${name}: ${z} iRating.`;
+    return ich ? (en ? `You have ${z} iRating.` : `Du hast ${z} iRating.`) : en ? `${name} has ${z} iRating.` : `${name} hat ${z} iRating.`;
   }
   if (f.was === "lizenz") {
-    if (!info.lizenz) return fehlt;
-    return ich ? (en ? `Your licence: ${info.lizenz}.` : `Deine Lizenz: ${info.lizenz}.`) : `${name}: ${info.lizenz}.`;
+    const l = lizenzText(info.lizenz, en ? "en" : "de");
+    if (!l) return fehlt;
+    return ich ? (en ? `You have a ${l}.` : `Du hast eine ${l}.`) : en ? `${name} has a ${l}.` : `${name} hat eine ${l}.`;
   }
   if (info.vorfaelle == null) return fehlt;
-  return ich ? (en ? `You have ${info.vorfaelle} x.` : `Du hast ${info.vorfaelle} X.`) : en ? `${name}: ${info.vorfaelle} x.` : `${name}: ${info.vorfaelle} X.`;
+  return ich ? (en ? `You have ${info.vorfaelle} x.` : `Du hast ${info.vorfaelle} X.`) : en ? `${name} has ${info.vorfaelle} x.` : `${name} hat ${info.vorfaelle} X.`;
 }

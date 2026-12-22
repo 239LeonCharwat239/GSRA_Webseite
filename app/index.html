@@ -260,6 +260,8 @@
         <div class="wert"><span class="titel">Sprit</span><strong id="lSprit">–</strong><small id="lSpritInfo">&nbsp;</small></div>
         <div class="wert"><span class="titel">Position</span><strong id="lPlatz">–</strong><small id="lPlatzInfo">im Rennen</small></div>
       </div>
+      <!-- Werte des Autos (zustand.ts): erscheint nur mit Daten -->
+      <div class="auto-reihe" id="lAuto" aria-label="Werte des Autos" hidden></div>
 
       <div class="zweispaltig">
         <div class="karte">
@@ -726,6 +728,7 @@
         <h2>Frag deinen Renningenieur <small id="cName">Einfaches beantwortet er sofort, Schwieriges schaut er sich kurz an</small></h2>
         <div class="chat-liste" id="cListe" aria-live="polite"></div>
         <div class="chat-schnell" id="cSchnellRennen" aria-label="Schnelle Fragen im Rennen">
+          <button type="button" class="knopf leise" data-frage="Gib mir ein Briefing.">Briefing</button>
           <button type="button" class="knopf leise" data-frage="Wer fährt vor mir?">Wer fährt vor mir?</button>
           <button type="button" class="knopf leise" data-frage="Reicht der Sprit bis ins Ziel?">Reicht der Sprit?</button>
           <button type="button" class="knopf leise" data-frage="Ich möchte Sprit sparen.">Ich möchte Sprit sparen</button>
@@ -805,6 +808,8 @@
         <div class="funk-leiste">
           <label class="schalter" title="Meldet sich nach jeder Runde – sonst nur auf Nachfrage"><input type="checkbox" id="fVorlesen"> Funk nach jeder Runde (Zeit, Bestzeit, Abstände)</label>
           <label class="schalter" title="Töne – hell: Mikrofon offen, tief: Frage angekommen"><input type="checkbox" id="fSignaltoene"> Signaltöne der Sprechtaste</label>
+            <label class="schalter" title="Startplatz, Länge, Sprit, Regeln und Wetter – einmal vor dem Start"><input type="checkbox" id="fBriefing"> Briefing vor dem Rennen</label>
+            <label class="schalter" title="Wer sie gefahren ist, die Zeit und dein Rückstand"><input type="checkbox" id="fSchnellste"> Neue schnellste Runde im Feld ansagen</label>
           <label class="feld-klein" title="Ab 5 ganzen Runden – per Knopf jederzeit">Nachbesprechung von selbst <select id="fNachbesprechung"><option value="rennen">nur nach Rennen</option><option value="immer">nach jeder Sitzung</option><option value="nie">nie</option></select></label>
           <label class="schalter"><input type="checkbox" id="fKlang"> Funk-Klang</label>
           <label class="schalter" title="Sagt „Auto links“, „Auto rechts“, „Frei“"><input type="checkbox" id="fSpotter"> Spotter</label>
