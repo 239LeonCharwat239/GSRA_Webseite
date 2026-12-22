@@ -1,43 +1,62 @@
 {
-  "gruppen": [["m-ruhig", "w-ruhig"], ["m-energisch", "w-energisch"], ["m-tief", "w-tief"], ["m-hell", "w-hell"]],
-  "versuche": 2,
+  "versuche": 5,
+  "behalten": 2,
   "stimmen": {
-    "m-ruhig": {
-      "beschreibung": "Male voice, around forty, warm baritone, native German speaker without regional accent. Calm, attentive and trustworthy, like an experienced race engineer talking to his driver over the radio. Natural conversational speech with small pauses, relaxed breathing, a hint of a smile. Not a narrator, not an announcer.",
-      "text": "Okay, ich bin bei dir. Fahr ganz in Ruhe deine Runden, ich hab die Daten im Blick. Wenn sich etwas ändert, sag ich dir sofort Bescheid."
+    "w-klar": {
+      "titel": "Klar",
+      "hz": [160, 225],
+      "beschreibung": "An ordinary adult woman of about thirty-five with a clear, natural voice in a medium-low register. Native German speaker, standard German. She talks to a colleague she has worked with for years: relaxed, friendly, completely unforced, with small natural pauses and quiet breaths. Realistic close microphone recording of a real conversation. Not acted, not a commercial, not an announcer, never high-pitched.",
+      "text": "Also, die Runde war schon richtig gut. In der letzten Kurve warst du ein bisschen früh auf der Bremse, sonst passt alles. Mach einfach so weiter."
+    },
+    "w-warm": {
+      "titel": "Warm",
+      "hz": [155, 220],
+      "beschreibung": "A woman of about forty-two with a warm, full, low speaking voice. Native German speaker, standard German. Calm and reassuring, she smiles slightly while talking, speaks slowly enough to be understood at once and means every word. Sounds like a real person on a headset, natural breathing, natural sentence melody. Not a meditation voice, not a narrator, never high-pitched.",
+      "text": "Alles gut, ich bin da. Du hast noch genug Sprit, und der Abstand nach hinten passt auch. Atme einmal durch und fahr deine Linie."
+    },
+    "w-nah": {
+      "titel": "Nah",
+      "hz": [170, 235],
+      "beschreibung": "A woman of about twenty-nine with a natural, medium-pitched everyday voice. Native German speaker, standard German. She sounds like someone recording a voice message for a good friend: casual, honest, a little quick, slight smile, normal small hesitations. Authentic and spontaneous, realistic home recording. Not acted, not cute, not childlike, not a commercial, never high-pitched.",
+      "text": "Du, das sah echt stark aus gerade. Der vor dir hat Probleme mit den Reifen, den kriegst du. Bleib einfach dran und warte auf seinen Fehler."
     },
     "w-ruhig": {
-      "beschreibung": "Female voice, around thirty-five, warm and clear alto, native German speaker without regional accent. Calm, attentive and trustworthy, like an experienced race engineer talking to her driver over the radio. Natural conversational speech with small pauses, relaxed breathing, a hint of a smile. Not a narrator, not an announcer.",
-      "text": "Okay, ich bin bei dir. Fahr ganz in Ruhe deine Runden, ich hab die Daten im Blick. Wenn sich etwas ändert, sag ich dir sofort Bescheid."
-    },
-    "m-energisch": {
-      "beschreibung": "Male voice, around thirty, bright baritone, native German speaker without regional accent. Energetic, motivated and direct, truly excited about the race but never shouting. Quick natural speech with lively intonation, like a race engineer who wants this position. Not an advertisement, not an announcer.",
-      "text": "Ja, genau so! Das war richtig stark im letzten Sektor. Der vor dir hat Probleme mit den Reifen, den holen wir uns. Bleib dran!"
-    },
-    "w-energisch": {
-      "beschreibung": "Female voice, around thirty, lively mezzo, native German speaker without regional accent. Energetic, confident and direct, truly excited about the race but never shouting. Quick natural speech with lively intonation, like a race engineer who wants this position. Not an advertisement, not an announcer.",
-      "text": "Ja, genau so! Das war richtig stark im letzten Sektor. Der vor dir hat Probleme mit den Reifen, den holen wir uns. Bleib dran!"
-    },
-    "m-tief": {
-      "beschreibung": "Male voice, around fifty-five, deep and slightly rough bass, native German speaker without regional accent. Dry, unhurried and experienced, few words, every word counts, like a veteran of the pit wall who has seen everything. Natural conversational speech. Not a movie trailer voice.",
-      "text": "Hör zu. Der Sprit reicht, die Reifen halten auch. Kein Grund zur Eile. Lass ihn kommen, der macht den Fehler schon von allein."
+      "titel": "Ruhig",
+      "hz": [150, 215],
+      "beschreibung": "A woman of about thirty-eight, low and steady speaking voice, precise and composed, like an experienced air traffic controller who stays calm under pressure. Native German speaker, standard German. Short clear sentences, matter-of-fact but kind, natural conversational melody. Real person speaking into a headset. Not robotic, not a narrator, not an announcer, never high-pitched.",
+      "text": "Okay, hör zu. Der Reifendruck passt jetzt, die Temperaturen auch. Vor dir ist frei, du kannst in den nächsten zwei Runden angreifen."
     },
     "w-tief": {
+      "titel": "Tief",
+      "hz": [140, 200],
       "beschreibung": "Female voice, around fifty, low and slightly smoky alto, native German speaker without regional accent. Dry, unhurried and experienced, few words, every word counts, like a veteran of the pit wall who has seen everything. Natural conversational speech. Not a narrator.",
       "text": "Hör zu. Der Sprit reicht, die Reifen halten auch. Kein Grund zur Eile. Lass ihn kommen, der macht den Fehler schon von allein."
     },
-    "m-hell": {
-      "beschreibung": "Young male voice, around twenty-four, light tenor, native German speaker without regional accent. Friendly, casual and a little cheeky, like a good friend helping you race online in the evening. Very natural everyday speech with small hesitations. Not an announcer, not a child.",
-      "text": "Na, das sah doch schon ganz gut aus! In der Vier bremst du noch ein bisschen früh, da ist was drin. Probier's einfach mal aus."
+    "m-klar": {
+      "titel": "Klar",
+      "hz": [90, 145],
+      "beschreibung": "An ordinary adult man of about thirty-six with a clear, natural baritone. Native German speaker, standard German. He talks to a colleague he has worked with for years: relaxed, friendly, completely unforced, with small natural pauses and quiet breaths. Realistic close microphone recording of a real conversation. Not acted, not a commercial, not an announcer, never high-pitched.",
+      "text": "Also, die Runde war schon richtig gut. In der letzten Kurve warst du ein bisschen früh auf der Bremse, sonst passt alles. Mach einfach so weiter."
     },
-    "w-hell": {
-      "beschreibung": "Young adult female voice, around twenty-five, bright and friendly soprano, native German speaker without regional accent. Casual and a little cheeky, like a good friend helping you race online in the evening. Very natural everyday speech with small hesitations. Not an announcer, not a child.",
-      "text": "Na, das sah doch schon ganz gut aus! In der Vier bremst du noch ein bisschen früh, da ist was drin. Probier's einfach mal aus."
+    "m-warm": {
+      "titel": "Warm",
+      "hz": [85, 140],
+      "beschreibung": "Male voice, around forty, warm baritone, native German speaker without regional accent. Calm, attentive and trustworthy, like an experienced race engineer talking to his driver over the radio. Natural conversational speech with small pauses, relaxed breathing, a hint of a smile. Low natural pitch. Not a narrator, not an announcer.",
+      "text": "Okay, ich bin bei dir. Fahr ganz in Ruhe deine Runden, ich hab die Daten im Blick. Wenn sich etwas ändert, sag ich dir sofort Bescheid."
+    },
+    "m-trocken": {
+      "titel": "Trocken",
+      "hz": [75, 130],
+      "beschreibung": "A man of about fifty-two with a low, slightly rough voice and dry humour. Native German speaker, standard German. Unhurried, says only what matters, sounds like he has done this job for twenty-five years. Real person on a headset, natural conversational melody, no growling. Not a movie trailer voice, not an announcer.",
+      "text": "So. Der Sprit reicht, die Reifen halten auch. Kein Grund zur Eile. Lass ihn kommen, der macht den Fehler schon von allein."
     }
   },
-  "probe": [
+  "funk": [
+    "Funkcheck. Ich höre dich laut und deutlich.",
+    "Der Reifendruck passt jetzt, du kannst angreifen.",
     "Der Sprit reicht noch für sieben Runden, wir holen dich in Runde dreiundzwanzig rein.",
-    "Neue schnellste Runde im Feld. Dir fehlen drei Zehntel, das meiste davon in Kurve vier.",
-    "Der Hintermann hat ein Safety Rating von vier Komma neun neun. Lass ihm Platz, der fährt sauber."
+    "Neue schnellste Runde im Feld! Das war richtig stark.",
+    "Dir fehlen drei Zehntel, das meiste davon in Kurve vier.",
+    "Weber ist eine Sekunde hinter dir. Lass ihm Platz, der fährt sauber."
   ]
 }

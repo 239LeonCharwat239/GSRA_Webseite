@@ -1,0 +1,95 @@
+# Die entworfenen Stimmen echte Funksprüche sprechen lassen – mit dem großen Modell selbst (Wunsch 22.12.).
+# In der ersten Runde sprach sie das kleine Modell der App nach: Der Klang litt, erste Laute fehlten („Eue Runde“).
+# Fertig aufgenommene Funksprüche kosten je Nutzer nichts und brauchen auf dem PC keine Rechenzeit.
+#
+# Die Spracherkennung der App schreibt jeden Satz mit. Ist er nicht ganz richtig, wird er neu aufgenommen.
+# Modell: Qwen3-TTS Base, Apache 2.0 – feste Fassung. Es spricht nur mit den hier erfundenen Stimmen.
+#
+# Aufruf: python funk.py <Stimme> <Ordner mit *_original.wav und entwurf.json>
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import sherpa_onnx
+import soundfile as sf
+
+from entwerfen import HIER, aufbereiten, modell_laden
+from pruefen import anfang_stimmt, verstanden
+
+BASE = ("Qwen/Qwen3-TTS-12Hz-1.7B-Base", "fd4b254389122332181a7c3db7f27e918eec64e3")
+PARAKEET = ("csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "ed5d745623472f97cfc2e6c2916ee248798fc5a8")
+AUFNAHMEN = 3  # höchstens so viele Versuche je Satz
+
+
+def erkenner() -> sherpa_onnx.OfflineRecognizer:
+    from huggingface_hub import snapshot_download
+
+    o = Path(snapshot_download(PARAKEET[0], revision=PARAKEET[1], allow_patterns=["*.onnx", "tokens.txt"]))
+    return sherpa_onnx.OfflineRecognizer.from_transducer(
+        encoder=str(o / "encoder.int8.onnx"),
+        decoder=str(o / "decoder.int8.onnx"),
+        joiner=str(o / "joiner.int8.onnx"),
+        tokens=str(o / "tokens.txt"),
+        model_type="nemo_transducer",
+        num_threads=4,
+    )
+
+
+def mitschreiben(asr: sherpa_onnx.OfflineRecognizer, ton: np.ndarray, rate: int) -> str:
+    rand = np.zeros(rate // 2, dtype=np.float32)  # Stille am Rand, damit die Erkennung selbst nichts verliert
+    s = asr.create_stream()
+    s.accept_waveform(rate, np.concatenate([rand, ton, rand]))
+    asr.decode_stream(s)
+    return s.result.text.strip()
+
+
+def main() -> None:
+    plan = json.loads((HIER / "stimmen.json").read_text(encoding="utf-8"))
+    name, ziel = sys.argv[1], Path(sys.argv[2])
+    werte = json.loads((ziel / "entwurf.json").read_text(encoding="utf-8"))
+    asr = erkenner()
+    torch, modell = modell_laden(BASE)
+    ergebnis = []
+    for fassung, w in werte.items():
+        ref, rate = sf.read(ziel / f"{fassung}_original.wav", dtype="float32")
+        stimme = modell.create_voice_clone_prompt(ref_audio=(ref, rate), ref_text=plan["stimmen"][name]["text"])
+        teile, quoten, gehoert, start = [], [], [], time.time()
+        for i, satz in enumerate(plan["funk"]):
+            bester = None
+            for versuch in range(AUFNAHMEN):
+                torch.manual_seed(100 * i + versuch + 7)
+                try:
+                    # höchstens 12 s je Satz
+                    toene, r = modell.generate_voice_clone(text=satz, language="German", voice_clone_prompt=stimme, max_new_tokens=150)
+                    ton = aufbereiten(toene[0], r)
+                except ValueError as e:
+                    print(f"{fassung} Satz {i + 1}: {e}", flush=True)
+                    continue
+                text = mitschreiben(asr, ton, r)
+                quote = verstanden(satz, text)
+                if bester is None or (anfang_stimmt(satz, text), quote) > bester[0]:
+                    bester = ((anfang_stimmt(satz, text), quote), ton, r, text)
+                if bester[0] == (True, 1.0):
+                    break
+            if bester is None:
+                break
+            (_, quote), ton, r, text = bester
+            quoten.append(quote)
+            gehoert.append(text)
+            teile += [ton, np.zeros(r * 6 // 10, dtype=np.float32)]
+        if len(quoten) < len(plan["funk"]):
+            print(f"{fassung}: stumm geblieben", flush=True)
+            continue
+        sf.write(ziel / f"{fassung}_funk.wav", np.concatenate(teile), r, subtype="PCM_16")
+        e = {"name": fassung, **w, "verstanden": round(sum(quoten) / len(quoten), 3), "gehoert": gehoert}
+        print(json.dumps(e, ensure_ascii=False), f"({time.time() - start:.0f} s)", flush=True)
+        ergebnis.append(e)
+    if not ergebnis:
+        raise SystemExit("Keine Stimme hat gesprochen.")
+    (ziel / f"ergebnis-{name}.json").write_text(json.dumps(ergebnis, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,5 +1,5 @@
 # GSRA – Stimmen-Werkstatt (Wunsch 22.12.: menschlichere Stimmen ohne Kosten je Nutzer)
-# Entwirft neue, frei erfundene Stimmen und lässt sie vorsprechen, wie sie später in der App klingen. Läuft nur, wenn sich
+# Entwirft neue, frei erfundene Stimmen und nimmt mit ihnen echte Funksprüche auf (großes Modell). Läuft nur, wenn sich
 # etwas im Ordner werkzeuge/stimmen/ ändert (oder per „Run workflow“). Ergebnis: Hörproben im Vorab-Release „stimmen-probe“.
 # Die App und der Installer-Link sind nicht betroffen: Vorab-Releases zählen dort nicht als neueste Fassung.
 # Absicherung: Der Teil mit den fremden Python-Paketen hat nur Leserechte und keinerlei Schlüssel. Veröffentlicht wird in
@@ -23,13 +23,13 @@ concurrency:
 
 jobs:
   entwerfen:
-    name: Stimmen entwerfen (${{ matrix.gruppe }})
+    name: Stimme (${{ matrix.stimme }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        gruppe: [0, 1, 2, 3]
+        stimme: [w-klar, w-warm, w-nah, w-ruhig, w-tief, m-klar, m-warm, m-trocken]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -37,19 +37,23 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
+      - name: Prüfregeln testen
+        run: python werkzeuge/stimmen/test_pruefen.py
       - name: Pakete (feste Fassungen)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq sox libsndfile1
           pip install -q torch==2.9.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/cpu
           pip install -q numpy==2.2.6 transformers==4.57.3 accelerate==1.12.0 librosa==0.11.0 soundfile==0.13.1 einops==0.8.1 onnxruntime==1.23.2 sox==1.5.0 huggingface-hub==0.36.0 sherpa-onnx==2.0.3
           pip install -q --no-deps qwen-tts==0.1.1
-      - name: Neue Stimmen entwerfen
-        run: python werkzeuge/stimmen/entwerfen.py ${{ matrix.gruppe }} stimmen
-      - name: Vorsprechen wie in der App
-        run: python werkzeuge/stimmen/vorsprechen.py stimmen
+      - name: Neue Stimme entwerfen
+        run: python werkzeuge/stimmen/entwerfen.py ${{ matrix.stimme }} stimmen
+      - name: Platz schaffen (das zweite Modell ist noch einmal so groß)
+        run: rm -rf ~/.cache/huggingface && df -h /
+      - name: Funksprüche aufnehmen
+        run: python werkzeuge/stimmen/funk.py ${{ matrix.stimme }} stimmen
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: stimmen-${{ matrix.gruppe }}
+          name: stimmen-${{ matrix.stimme }}
           path: stimmen/
           retention-days: 14
           if-no-files-found: error
@@ -71,7 +75,7 @@ jobs:
       - name: Nur erwartete Dateien
         run: |
           mkdir gut
-          find alles -maxdepth 1 -type f -size -8M -regextype posix-extended -regex '.*/([mw]-[a-z]+-[0-9]_(original|app)\.wav|ergebnis-[a-z]+\.json)' -exec cp {} gut/ \;
+          find alles -maxdepth 1 -type f -size -8M -regextype posix-extended -regex '.*/([mw]-[a-z]+-[0-9]_(original|funk)\.wav|ergebnis-[mw]-[a-z]+\.json)' -exec cp {} gut/ \;
           ls -l gut
           test -n "$(ls gut)"
       - name: Vorab-Release „stimmen-probe“ (ersetzt das vorige)
@@ -80,4 +84,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release delete stimmen-probe --yes --cleanup-tag || true
-          gh release create stimmen-probe gut/* --target "$GITHUB_SHA" --prerelease --latest=false --title "Stimmen-Probe" --notes "Hörproben frei erfundener KI-Stimmen für den Renningenieur. Entworfen mit Qwen3-TTS (Apache 2.0), gesprochen mit Kyutai Pocket TTS (CC BY 4.0). Keine App-Fassung."
+          gh release create stimmen-probe gut/* --target "$GITHUB_SHA" --prerelease --latest=false --title "Stimmen-Probe" --notes "Hörproben frei erfundener KI-Stimmen für den Renningenieur. Entworfen und gesprochen mit Qwen3-TTS (Apache 2.0). Keine App-Fassung."
