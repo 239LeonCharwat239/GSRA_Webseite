@@ -2,7 +2,8 @@
 #
 #   blender --background --factory-startup --python werkzeuge/autos/bauen.py -- <Name|alle> <Zielordner>
 #
-# formen.py: allgemeine Bauformen (Rückfall für Autos ohne eigenes Modell), originale.py: einzelne Autos nach ihrem Vorbild,
+# formen.py: allgemeine Bauformen (Rückfall für Autos ohne eigenes Modell), originale.py und modelle/: einzelne Autos nach
+# ihrem Vorbild (modelle/bmw_m4_gt3.py baut bmw-m4-gt3.auto), bausteine.py: was viele Rennwagen gemeinsam haben,
 # lenkraeder.py und felgen.py: Lenkräder und Räder. Jedes Auto ist eine kurze Beschreibung: ein paar Linien (Schweller, breiteste Stelle, Schulter, Gürtel,
 # Dachkante, Mitte) und Umrisse für Scheiben, Öffnungen, Leuchten und Fugen. Daraus entsteht hier
 #   1. ein Kontrollgitter, das Blender weich unterteilt (Catmull-Clark, Kanten nach Bedarf scharf),
@@ -10,6 +11,7 @@
 #   3. Anbauteile (Splitter, Diffusor, Flügel, Spiegel …),
 #   4. eine Schattentiefe je Ecke (wie viel Himmel die Stelle sieht) und eine kleine Datei für die App (auto-datei.ts).
 # Alles selbst gezeichnet, keine Markenzeichen und Schriftzüge. Maße in Metern: x rechts, y vorn, z oben, Mitte Auto = 0.
+import importlib
 import io
 import math
 import os
@@ -33,7 +35,7 @@ STOFFE = {
     "lack": (1, (1.0, 1.0, 1.0)), "glas": (4, (0.03, 0.034, 0.042)), "schwarz": (0, (0.028, 0.028, 0.031)), "rahmen": (0, (0.05, 0.05, 0.054)),
     "karbon": (11, (0.13, 0.13, 0.15)), "metall": (9, (0.6, 0.62, 0.66)), "dunkelmetall": (9, (0.2, 0.2, 0.22)), "led": (5, (0.93, 0.96, 1.0)),
     "rot": (5, (0.95, 0.12, 0.1)), "rotglas": (4, (0.3, 0.018, 0.016)), "reflektor": (9, (0.45, 0.47, 0.5)), "haken": (0, (0.75, 0.1, 0.06)),
-    "helm": (0, (0.86, 0.87, 0.9)), "spiegel": (9, (0.62, 0.66, 0.72)), "kaefig": (0, (0.5, 0.51, 0.53)), "mulde": (1, (1.0, 1.0, 1.0)), "reifen": (12, (0.07, 0.07, 0.075)), "bremse": (15, (0.4, 0.4, 0.42)), "felge": (9, (0.56, 0.57, 0.6)),
+    "helm": (0, (0.86, 0.87, 0.9)), "spiegel": (9, (0.62, 0.66, 0.72)), "kaefig": (0, (0.5, 0.51, 0.53)), "mulde": (1, (1.0, 1.0, 1.0)), "ledgelb": (5, (1.0, 0.82, 0.12)), "reifen": (12, (0.07, 0.07, 0.075)), "bremse": (15, (0.4, 0.4, 0.42)), "felge": (9, (0.56, 0.57, 0.6)), "felgedunkel": (9, (0.25, 0.255, 0.27)),
     # Lenkräder: Bezug, Gummi, Naht, Kappen der Taster
     "stoff": (0, (0.21, 0.21, 0.22)), "gummi": (0, (0.16, 0.16, 0.168)), "naht": (0, (0.8, 0.62, 0.05)), "weiss": (0, (0.82, 0.83, 0.85)), "schwarzglanz": (9, (0.09, 0.09, 0.1)), "ledaus": (4, (0.05, 0.06, 0.06)),
     "k-rot": (0, (0.72, 0.07, 0.05)), "k-blau": (0, (0.05, 0.2, 0.72)), "k-gruen": (0, (0.06, 0.45, 0.17)), "k-gelb": (0, (0.92, 0.68, 0.03)), "k-orange": (0, (0.9, 0.34, 0.04)),
@@ -745,12 +747,19 @@ class Rad(Lenkrad):
         Auto.flaeche(self, reihen, werkstoff, spiegeln)
 
 
+def modelle(welche):
+    """Autos aus modelle/ – nur das verlangte wird geladen"""
+    ordner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modelle")
+    namen = [d[:-3] for d in sorted(os.listdir(ordner)) if d.endswith(".py")]
+    return {n.replace("_", "-"): importlib.import_module(f"modelle.{n}").AUTO for n in namen if welche in ("alle", n.replace("_", "-"))}
+
+
 def los():
     arg = sys.argv[sys.argv.index("--") + 1:]
     welche, ziel = arg[0], arg[1]
     os.makedirs(ziel, exist_ok=True)
     bericht = []
-    for name, form in {**AUTOS, **ORIGINALE, **LENKRAEDER, **FELGEN}.items():
+    for name, form in {**AUTOS, **ORIGINALE, **modelle(welche), **LENKRAEDER, **FELGEN}.items():
         if welche not in ("alle", name):
             continue
         for o in list(bpy.data.objects):

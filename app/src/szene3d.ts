@@ -18,7 +18,7 @@
 // sichtbare 2D-Leinwand kopiert und dort mit Schrift (Kurvennummern, Namen) ergänzt. Ohne WebGL2 bleibt die bisherige
 // Canvas-Ansicht (ansicht3d.ts).
 import { RASTER } from "./analyse.ts";
-import { blickAnwenden, blickVeraendert, massstabFuer, type Blick } from "./blick-steuerung.ts";
+import { blickAnwenden, blickVeraendert, freieSicht, massstabFuer, type Blick } from "./blick-steuerung.ts";
 import { aufbau } from "./fahrzeug-bewegung.ts";
 import { tempoName, tempoWert } from "./einheiten.ts";
 import { eckenTeilen } from "./ecken-teilen.ts";
@@ -289,6 +289,7 @@ const drehY = (t: number): M4 => new Float32Array([Math.cos(t), 0, -Math.sin(t),
 const drehZ = (t: number): M4 => new Float32Array([Math.cos(t), Math.sin(t), 0, 0, -Math.sin(t), Math.cos(t), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const strecken = (x: number, y: number, z: number): M4 => new Float32Array([x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1]);
 type Lage = { x: number; y: number; z: number; h: number; steigung: number; quer: number };
+const ort = (l: { x: number; y: number; z: number }): V3 => [l.x, l.y, l.z + 0.6];
 /** Auto auf der Fahrbahn: Richtung, Steigung und Querneigung (rechte Seite höher = gegen den Uhrzeigersinn gekippt) */
 const aufStrasse = (l: Lage): M4 => { const m = autoMatrix(l.x, l.y, l.z, l.h, l.steigung); return l.quer ? mal(m, drehY(-Math.atan(l.quer))) : m; };
 /** Rad-Einschlag aus dem Lenkrad-Winkel (Bogenmaß, + = links) über die übliche Lenkübersetzung, höchstens ±0,55 */
@@ -1096,7 +1097,7 @@ export class Szene3d {
 
   /** Ein Bild der Szene in den gesetzten Bildbereich: Himmel, Strecke, Linien, Autos (fest, durchscheinend, Schatten).
    */
-  private malen(vp: M4, auge: V3, dichte: number, autos: Auto3d[], lagen: Array<{ x: number; y: number }>, matrizen: M4[], folgen: number,
+  private malen(vp: M4, auge: V3, dichte: number, autos: Auto3d[], lagen: Lage[], matrizen: M4[], folgen: number,
     o: { linie: Bild3d["linie"]; ideal?: Pfad | null; geteilt: boolean; imAuto: boolean; alleFest?: boolean }): void {
     const gl = this.gl, s = this.strecke!, imAuto = o.imAuto;
     const pano = this.himmel?.textur ?? null;
@@ -1182,8 +1183,10 @@ export class Szene3d {
     // feste Autos; im Cockpit statt des eigenen Autos der Innenraum mit Lenkrad; die Referenz einzeln durchscheinend.
     // Im Cockpit wird ein anderes Auto, das (fast) im eigenen steckt – gleichauf, z. B. am Start –, durchscheinend und
     // verschwindet unter 3 m ganz (sonst sähe man seine Lackflächen im eigenen Innenraum).
-    const nah = (k2: number) => this.naehe(k2, folgen, lagen, imAuto);
-    const geist = (k2: number) => this.geist(k2, folgen, autos.length, lagen, o);
+    // In der Verfolgeransicht verschwindet ein Auto, das zwischen Kamera und gezeigtem Auto fährt.
+    const sicht = lagen.map((l, k2) => (imAuto || o.alleFest || k2 === folgen ? 1 : freieSicht(auge, ort(lagen[folgen]), ort(l))));
+    const nah = (k2: number) => this.naehe(k2, folgen, lagen, imAuto) * sicht[k2];
+    const geist = (k2: number) => sicht[k2] < 1 || this.geist(k2, folgen, autos.length, lagen, o);
     // Räder: Halbmesser für die verwischte Felge
     // (Alpha 0 bei festen Autos: Maske für die Bewegungsunschärfe – ohne Mischen hat Alpha sonst keine Wirkung)
     const teilMalen = (t: Teil, farbe: number[], alpha: number, hell: number, typ?: AutoTyp) => {
@@ -1595,9 +1598,10 @@ export class Szene3d {
       c.clip();
       autos.forEach((a, k2) => {
         if (imAuto && k2 === b.folgen) return;
-        const staerke = bremsLicht(a) * kraft;
+        const m = matrizen[k2], g = matrizen[b.folgen];
+        const frei = imAuto || k2 === b.folgen ? 1 : freieSicht(pr.auge, [g[12], g[13], g[14] + 0.6], [m[12], m[13], m[14] + 0.6]);
+        const staerke = bremsLicht(a) * kraft * frei;
         if (staerke <= 0.02) return;
-        const m = matrizen[k2];
         // Blick von vorn: die Lichter zeigen weg
         const mitte = punktIn(m, [0, 0, 0.6]);
         const zumAuge = [pr.auge[0] - mitte[0], pr.auge[1] - mitte[1], pr.auge[2] - mitte[2]];
@@ -1774,7 +1778,9 @@ export class Szene3d {
       return r;
     };
     const marken: Treffer["marken"] = [];
-    for (const { vp, b } of projektionen) {
+    for (const { vp, b, auge } of projektionen) {
+      // ausgeblendet, weil es dem gezeigten Auto im Weg steht: dann auch kein Name und kein Keil
+      const frei = (k2: number) => (imAuto || k2 === b.folgen ? 1 : freieSicht(auge, ort(lagen[b.folgen]), ort(lagen[k2])));
       c.save();
       c.beginPath();
       c.rect(b.x / rp, b.y / rp, b.w / rp, b.h / rp);
@@ -1786,7 +1792,7 @@ export class Szene3d {
       };
       // Namen über den anderen Autos (das gezeigte nur von oben) – zuerst, sie sind am wichtigsten
       autos.forEach((a, k2) => {
-        if (k2 === b.folgen && o.kamera !== "oben") return;
+        if ((k2 === b.folgen && o.kamera !== "oben") || frei(k2) < 0.35) return;
         const l = lagen[k2], p = bild(l.x, l.y, l.z + (o.kamera === "oben" ? 0 : 2.4));
         if (!p || p.tiefe > 900) return;
         // von oben neben das Auto (sonst verdeckt das Schild das Auto), sonst darüber; passt es dort nicht, auf die andere Seite
@@ -1797,7 +1803,7 @@ export class Szene3d {
       });
       // Rutscht eine Achse, zeigt ein Keil am Boden, wohin das Auto wirklich fährt und wohin es zeigen will:
       // hinten (Übersteuern) zwischen Fahrzeug und Fahrspur, vorn (Untersteuern) zwischen Rädern und Fahrspur
-      if (!(imAuto)) autos.forEach((a, k2) => this.keilMalen(c, a, lagen[k2], bild, k2 === b.folgen || o.geteilt ? 1 : 0.6));
+      if (!(imAuto)) autos.forEach((a, k2) => this.keilMalen(c, a, lagen[k2], bild, (k2 === b.folgen || o.geteilt ? 1 : 0.6) * frei(k2)));
       // Kurvennummern über der Strecke (nur nahe und vor der Kamera; die nächsten zuerst) – anklickbar
       const kandidaten = (o.marken ?? []).flatMap((m) => {
         const i = wrap(Math.round(m.i * FEIN), s.n);

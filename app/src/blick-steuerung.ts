@@ -43,6 +43,20 @@ export function blickAnwenden(auge: V3, ziel: V3, b: Blick): { auge: V3; ziel: V
   return { auge: a, ziel: z };
 }
 
+/** Fährt ein anderes Auto zwischen Kamera und gezeigtem Auto, verdeckt es genau das, was man sehen will (Fund 22.12.: die
+ *  Referenz klebte dicht hinter dem eigenen Auto). 1 = steht nicht im Weg, 0 = ganz ausblenden. */
+export function freieSicht(auge: V3, eigenes: V3, anderes: V3): number {
+  const a = [eigenes[0] - auge[0], eigenes[1] - auge[1], eigenes[2] - auge[2]], weit = Math.hypot(a[0], a[1], a[2]);
+  if (weit < 0.5) return 1;
+  const b = [anderes[0] - auge[0], anderes[1] - auge[1], anderes[2] - auge[2]];
+  const laengs = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / weit;
+  const quer = Math.sqrt(Math.max(0, b[0] * b[0] + b[1] * b[1] + b[2] * b[2] - laengs * laengs));
+  const grenze = (x: number) => Math.max(0, Math.min(1, x));
+  // im Verhältnis zum Abstand der Kamera (weit herausgezoomt stört es nicht): übliche Verfolgeransicht (9 m) = ab 2 m
+  // dahinter langsam ausblenden, ab 5 m ganz; seitlich versetzt (über 2,6 m) bleibt es stehen
+  return Math.max(grenze((laengs / weit - 0.47) / 0.31), grenze(quer - 1.6));
+}
+
 /** Meter je Bildschirm-Pixel am Blickziel (für „verschieben“: der Boden bleibt unter dem Finger) */
 export function massstabFuer(auge: V3, ziel: V3, fov: number, hoeheCss: number): number {
   const D = Math.hypot(auge[0] - ziel[0], auge[1] - ziel[1], auge[2] - ziel[2]);

@@ -11,104 +11,8 @@
 # masse: vorn/hinten = Radmitte quer, längs, Halbmesser, Breite; halb = halbe Länge; auge = Fahrerauge; lenkrad = Mitte und
 # Neigung; innen = Armaturenbrett und Dach (siehe InnenMasse in cockpit.ts); tafel = Anzeige; seite, seiteX, dach = Startnummer;
 # lichter = Rücklichter; felge = Nummer der Felge (felgen.py).
-import math
-
-from formen import auspuff, diffusor, heckfluegel, kreis, lamellen, spiegel
-
-
-def drin(p, umriss):
-    x, y, innen = p[0], p[1], False
-    for (ax, ay), (bx, by) in zip(umriss, umriss[1:] + umriss[:1]):
-        if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
-            innen = not innen
-    return innen
-
-
-def waben(a, umriss, tiefe, von=1, weite=0.03, strich=0.0022, werkstoff="dunkelmetall"):
-    """Wabengitter in einer Öffnung vorn (von 1) oder hinten (−1); folgt der Haut in der Tiefe"""
-    s = weite / math.sqrt(3)  # Kantenlänge
-    e, f = [], []
-    xs, zs = [p[0] for p in umriss], [p[1] for p in umriss]
-    reihe, z = 0, min(zs) - weite
-    while z < max(zs) + weite:
-        x = min(xs) - weite + (weite / 2 if reihe % 2 else 0)
-        while x < max(xs) + weite:
-            for w in (30, 90, 150):
-                p0 = (x + math.cos(math.radians(w)) * s, z + math.sin(math.radians(w)) * s)
-                p1 = (x + math.cos(math.radians(w + 60)) * s, z + math.sin(math.radians(w + 60)) * s)
-                if not (drin(p0, umriss) and drin(p1, umriss)):
-                    continue
-                dx, dz = p1[0] - p0[0], p1[1] - p0[1]
-                l = math.hypot(dx, dz)
-                nx, nz = -dz / l * strich, dx / l * strich
-                ecken = []
-                for qx, qz in ((p0[0] - nx, p0[1] - nz), (p1[0] - nx, p1[1] - nz), (p1[0] + nx, p1[1] + nz), (p0[0] + nx, p0[1] + nz)):
-                    y = a.haut_y(qx, qz, von)
-                    if y is None:
-                        break
-                    ecken.append((qx, y - von * tiefe, qz))
-                if len(ecken) == 4:
-                    f.append(tuple(range(len(e), len(e) + 4)))
-                    e += ecken
-            x += weite
-        z += s * 1.5
-        reihe += 1
-    a.netz(e, f, werkstoff)
-
-
-def streifen(a, punkte, breite, sicht, tiefe, werkstoff, von=1, spiegeln=False, fein=0.03):
-    """schmales Band auf der Haut entlang eines Linienzugs (Lichtbänder, Kanten); breite in Metern"""
-    reihen = []
-    for (x0, y0), (x1, y1) in zip(punkte, punkte[1:]):
-        k = max(1, int(math.dist((x0, y0), (x1, y1)) / fein))
-        l = math.dist((x0, y0), (x1, y1))
-        qx, qy = -(y1 - y0) / l * breite / 2, (x1 - x0) / l * breite / 2
-        for i in range(k + ((x1, y1) == punkte[-1])):
-            x, y = x0 + (x1 - x0) * i / k, y0 + (y1 - y0) * i / k
-            paar = [a.auf(sicht, q, von) for q in ((x + qx, y + qy), (x - qx, y - qy))]
-            if all(p[0] is not None for p in paar):
-                reihen.append([tuple(p - n * tiefe) for p, n in paar])
-    a.flaeche(reihen, werkstoff, spiegeln)
-
-
-def kaefig(a, y_a, y_b, y_h, x_unten=0.62, innen=0.075):
-    """Überrollkäfig: an A-Säule und Dach entlang (von y_a), Hauptbügel bei y_b, Streben nach hinten bis y_h, Türkreuz"""
-    L = a.l
-    d = lambda y, e=innen: (L["dach"][0](y) - e, y, L["dach"][1](y) - e * 0.7)
-    r, w = 0.02, "kaefig"
-    a.rohr([(L["guertel"][0](y_a) - 0.1, y_a, 0.45), (L["guertel"][0](y_a) - 0.085, y_a - 0.02, L["guertel"][1](y_a) - 0.06)] + [d(y_a + (y_b - y_a) * t) for t in (0.3, 0.45, 0.6, 0.8, 1.0)], r, w, 8, True)
-    a.rohr([(x_unten + 0.06, y_b, 0.25), (x_unten + 0.09, y_b, 0.7), d(y_b), (0.0, y_b, L["mitte"][0](y_b) - 0.05)], r, w, 8, True)
-    a.rohr([d(y_b), (x_unten - 0.05, y_h, L["guertel"][1](y_h) - 0.12)], r, w, 8, True)
-    a.rohr([d(y_b), (-x_unten, y_b, 0.35)], r, w, 8)
-    a.rohr([d(y_a + (y_b - y_a) * 0.42), (0.0, y_a + (y_b - y_a) * 0.42, L["mitte"][0](y_a + (y_b - y_a) * 0.42) - 0.055)], r, w, 8, True)
-    y_t = min(y_a - 0.05, a.f["raeder"][0][0] - a.f["raeder"][0][2] - 0.05)  # hinter dem Vorderrad
-    for z0, z1 in ((0.3, 0.62), (0.62, 0.3)):
-        a.rohr([(x_unten + 0.1, y_t, z0), (x_unten + 0.13, (y_a + y_b) / 2, 0.46), (x_unten + 0.08, y_b, z1)], r, w, 8, True)
-
-
-def unterboden(a, y0, ende, halb, z1, finnen):
-    """Diffusor: ansteigende Fläche mit senkrechten Finnen bis fast zum Boden"""
-    k = lambda t: 0.082 + (z1 - 0.082) * t ** 1.5
-    a.flaeche([[(x, y0 + (ende - y0) * t / 8, k(t / 8)) for x in (-halb, halb)] for t in range(9)], "karbon")
-    rand = [(y0 + (ende - y0) * t / 8, k(t / 8)) for t in range(3, 9)]
-    for x in (*finnen, halb - 0.006):
-        a.platte([(rand[0][0], 0.078), (ende + 0.02, 0.078), (ende - 0.012, 0.115), (ende - 0.012, z1 + (0.02 if x == halb - 0.006 else 0))] + rand[::-1], "seite", x - 0.005, x + 0.005, "karbon", 0.0, True)
-
-
-def wischer(a, pkt):
-    a.rohr([(x, y, a.haut_z(x, y) + 0.008) for x, y in pkt], 0.0055, "schwarz", 5)
-
-
-def antennen(a, y, dach_y):
-    z = a.haut_z(0.0, y)
-    a.rohr([(0.0, y, z - 0.01), (0.0, y - 0.09, z + 0.2)], 0.0028, "schwarz", 5)
-    a.kissen((0.0, dach_y, a.haut_z(0.0, dach_y) + 0.005), (0.028, 0.05, 0.016), "schwarz")
-
-
-def schweller(a, x, vorn, hinten, z0=0.06, z1=0.078, auslauf=0.1):
-    """Schwellerbrett, hinten zum Rad hin hochgezogen"""
-    a.platte([(0.86, vorn + 0.03), (x - 0.03, vorn), (x, vorn - 0.12), (x + 0.012, hinten + 0.3), (x - 0.005, hinten + 0.06), (0.86, hinten)], "oben", z0, z1, "karbon", 0.003, True)
-    a.platte([(hinten + 0.02, z0), (hinten + 0.42, z0), (hinten + 0.2, z0 + auslauf * 0.45), (hinten + 0.03, z0 + auslauf)], "seite", x - 0.018, x - 0.006, "karbon", 0.0, True)
+from bausteine import antennen, glas, kaefig, schweller, streifen, unterboden, waben, wischer
+from formen import auspuff, heckfluegel, kreis, lamellen, spiegel
 
 
 # ---------------------------------------------------------------- Porsche 911 GT3 R (992)
@@ -215,10 +119,6 @@ FERRARI_LAMPE = [(0.44, 0.512), (0.6, 0.592), (0.87, 0.705), (0.89, 0.655), (0.8
 FERRARI_FENSTER = [([(0.56, 0.835), (0.16, 1.062), (-0.02, 1.092), (-0.2, 1.088), (-0.335, 1.05), (-0.325, 0.955), (-0.12, 0.85), (0.3, 0.828)], 0.42, 1.3)]
 PORSCHE_FENSTER = [([(0.43, 0.835), (0.1, 1.075), (-0.07, 1.108), (-0.32, 1.108), (-0.3, 0.872), (0.0, 0.848)], 0.42, 1.3),
                    ([(-0.4, 1.1), (-0.66, 1.072), (-0.88, 1.012), (-1.02, 0.95), (-0.9, 0.922), (-0.385, 0.886)], 0.42, 1.3)]
-
-
-def glas(vorn, hinten, seiten):
-    return {"umrisse": [(u, "oben", a, b) for u, a, b in vorn + hinten] + [(u, "seite", a, b) for u, a, b in seiten], "tiefe": 0.008, "r": 0.028, "boden": "glas", "wand": "schwarz"}
 
 
 ORIGINALE = {

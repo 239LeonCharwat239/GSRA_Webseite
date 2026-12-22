@@ -17,6 +17,16 @@ export type Bauform = "gt-front" | "gt-mitte" | "gt-heck" | "cup" | "prototyp" |
 const EINZELN = {
   "porsche-992-gt3r": /porsche.*gt3 r\b.*992/,
   "ferrari-296-gt3": /ferrari 296 gt3/,
+  "bmw-m4-gt3": /bmw m4.* gt3/,
+  "mercedes-amg-gt3": /mercedes.*amg gt3.*(2020|evo)/,
+  "audi-r8-gt3-evo2": /audi r8 lms.*evo ii/,
+  "lamborghini-huracan-gt3-evo": /lamborghini hurac.{1,2}n gt3/,
+  "mclaren-720s-gt3-evo": /mclaren 720s gt3/,
+  "corvette-z06-gt3r": /corvette z06 gt3/,
+  "aston-martin-vantage-gt3-evo": /aston martin vantage gt3/,
+  "ford-mustang-gt3": /ford mustang gt3/,
+  "acura-nsx-gt3-evo": /(acura|honda) nsx gt3/,
+  "lamborghini-temerario-gt3": /lamborghini temerario/,
 } as const satisfies Record<string, RegExp>;
 export type Einzelauto = keyof typeof EINZELN;
 export const EINZELAUTOS = Object.keys(EINZELN) as Einzelauto[];

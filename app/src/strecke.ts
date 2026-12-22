@@ -78,8 +78,8 @@ export type KartenOptionen = {
   punkt?: number | null;
   /** Ausschnitt (Raster-Stellen von–bis): nur diesen Teil der Strecke groß zeigen (Zoom auf eine Kurve) */
   ausschnitt?: { von: number; bis: number } | null;
-  /** Autos beim Abspielen: Stelle im Raster (mit Bruchteil), Farbe */
-  autos?: Array<{ i: number; farbe: string }>;
+  /** Autos beim Abspielen: Stelle im Raster (mit Bruchteil), Farbe, Name (steht neben dem Punkt) */
+  autos?: Array<{ i: number; farbe: string; name?: string }>;
   /** Randsteine (rot-weiß) und Ausflüge neben die Strecke (orange) einer Runde – Streckenanteil 0…1 */
   flaechen?: Array<{ art: "randstein" | "neben"; von: number; bis: number; seite?: 1 | -1 }>;
   /** nah heran (Ausschnitt): Rand der Strecke je Seite in Metern und die wirklich gefahrenen Linien (21.12.) */
@@ -278,6 +278,7 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
   }
 
   // Autos beim Abspielen (Referenz und Vergleich fahren gemeinsam)
+  const punkte: Array<{ x: number; y: number; farbe: string; name?: string }> = [];
   for (const a of o.autos ?? []) {
     if (!Number.isFinite(a.i)) continue;
     c.fillStyle = a.farbe;
@@ -290,6 +291,23 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
     c.arc(ax, ay, o.ausschnitt ? 8 : 6.5, 0, Math.PI * 2);
     c.fill();
     c.stroke();
+    punkte.push({ x: ax, y: ay, farbe: a.farbe, name: a.name });
   }
+  // Namen: links und rechts vom Punkt, damit sich beide Schilder nie überdecken, auch wenn die Autos gleichauf sind
+  c.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  const linker = punkte.length === 2 && punkte[1].x < punkte[0].x - 4 ? 1 : 0;
+  punkte.forEach((p, k) => {
+    if (!p.name) return;
+    const w = c.measureText(p.name).width + 12, links = punkte.length > 1 && k === linker;
+    const mitte = Math.max(w / 2 + 2, Math.min(breite - w / 2 - 2, p.x + (links ? -1 : 1) * (w / 2 + 13))), y = Math.max(11, Math.min(hoehe - 11, p.y));
+    c.fillStyle = p.farbe;
+    c.beginPath();
+    c.roundRect(mitte - w / 2, y - 9, w, 18, 6);
+    c.fill();
+    c.fillStyle = "#0a0e14";
+    c.fillText(p.name, mitte, y + 0.5);
+  });
   return { x: (i) => zwischen(i, X), y: (i) => zwischen(i, Y) };
 }

@@ -48,7 +48,7 @@ import { ibtLesen } from "../src/ibt.ts";
 import { linieFuer, profilBauen } from "../src/profil.ts";
 import { gleicheRunde } from "../src/ibt-import.ts";
 import { IBT_VARS, ibtSchreiben } from "../werkzeuge/ibt-schreiben.ts";
-import { BLICK_NULL, blickAnwenden, blickBegrenzen, blickVeraendert, massstabFuer } from "../src/blick-steuerung.ts";
+import { BLICK_NULL, blickAnwenden, blickBegrenzen, blickVeraendert, freieSicht, massstabFuer } from "../src/blick-steuerung.ts";
 import { HINTERRAD, koerperFuer, modellFuer, radFuer, RUECKLICHTER, VORDERRAD } from "../src/automodelle.ts";
 import { checkZeilen, kurveImBereich, kurvenWerte, type KurvenWerte } from "../src/kurven-check.ts";
 import { einheitenFuerTest, einheitenPruefen, mengeText, nachSprache, streckeText, tempDiffText, tempoAnsage, tempoText, tempText, VORGABEN, wegAnsage, wegText } from "../src/einheiten.ts";
@@ -2631,6 +2631,19 @@ test("3D-Blick frei drehen und verschieben (Wunsch 06.12.)", () => {
   assert.ok(massstabFuer([0, -40, 10], ziel, 1, 400) > massstabFuer(auge, ziel, 1, 400));
 });
 
+test("3D: Ein Auto zwischen Kamera und gezeigtem Auto verschwindet, alle anderen bleiben (Fund 22.12.)", () => {
+  const auge: [number, number, number] = [0, -9.1, 2.6], ich: [number, number, number] = [0, 0, 0.6];
+  assert.equal(freieSicht(auge, ich, [0, -6, 0.6]), 0, "sechs Meter dahinter steckt es fast in der Kamera");
+  const halb = freieSicht(auge, ich, [0, -3.5, 0.6]);
+  assert.ok(halb > 0.1 && halb < 0.9, `dazwischen weich: ${halb}`);
+  for (const [was, wo] of [["davor", [0, 8, 0.6]], ["gleichauf", [0, 0, 0.6]], ["knapp dahinter", [0.3, -1.5, 0.6]], ["daneben", [3, -5, 0.6]], ["hinter der Kamera daneben", [4, -20, 0.6]]] as const) {
+    assert.equal(freieSicht(auge, ich, [...wo]), 1, was);
+  }
+  assert.equal(freieSicht([0, -40, 9], ich, [0, -6, 0.6]), 1, "herausgezoomt bleiben beide zu sehen");
+  assert.equal(freieSicht([0, -9, 46], ich, [0, -6, 0.6]), 1, "von oben bleiben beide zu sehen");
+  assert.equal(freieSicht(ich, ich, [0, -6, 0.6]), 1, "ohne Abstand kein Fehler");
+});
+
 test("Autos: Räder einzeln (vorn lenken, alle drehen – Wunsch 06./07.12.), Rücklichter für den Bremsschein", () => {
   for (const typ of ["gt", "formel", "prototyp"] as const) {
     const raeder = ([1, -1] as const).reduce((n, s) => n + radFuer(typ, "vorn", s).ecken + radFuer(typ, "hinten", s).ecken, 0);
@@ -4343,11 +4356,18 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
   const { EINZELAUTOS, autoForm } = await import("../src/auto-datei.ts");
   const namen: Record<string, string> = {
     "Porsche 911 GT3 R (992)": "porsche-992-gt3r", "Ferrari 296 GT3": "ferrari-296-gt3",
+    "BMW M4 GT3 EVO": "bmw-m4-gt3", "Mercedes-AMG GT3 2020": "mercedes-amg-gt3", "Audi R8 LMS EVO II GT3": "audi-r8-gt3-evo2",
+    "Lamborghini Huracán GT3 EVO": "lamborghini-huracan-gt3-evo", "Lamborghini Hurac\u0061\u0301n GT3 EVO": "lamborghini-huracan-gt3-evo", "Lamborghini Temerario GT3": "lamborghini-temerario-gt3",
+    "McLaren 720S GT3 EVO": "mclaren-720s-gt3-evo", "Chevrolet Corvette Z06 GT3.R": "corvette-z06-gt3r", "Aston Martin Vantage GT3 EVO": "aston-martin-vantage-gt3-evo",
+    "Ford Mustang GT3": "ford-mustang-gt3", "Acura NSX GT3 EVO 22": "acura-nsx-gt3-evo",
     // andere Fassungen desselben Namens bekommen kein falsches Modell, sondern die passende Bauform
     "Porsche 911 GT3 R": "gt-heck", "Porsche 911 GT3 Cup (992)": "gt-heck", "Ferrari 488 GT3 Evo 2020": "gt-mitte", "Ferrari 296 Challenge": "gt-mitte",
+    "Mercedes-AMG GT3": "gt-front", "Mercedes-AMG GT4": "gt-front", "Audi R8 LMS": "gt-mitte", "BMW M4 GT4": "gt-front", "BMW Z4 GT3": "gt-front", "McLaren MP4-12C GT3": "gt-mitte", "McLaren 570S GT4": "gt-mitte",
+    "Ford Mustang GT4": "gt-front", "Aston Martin Vantage GT4": "gt-front", "Chevrolet Corvette C8.R": "gt-mitte",
   };
   for (const [name, form] of Object.entries(namen)) assert.equal(autoForm(name, "gt"), form, name);
   assert.equal(autoForm(null, "formel"), "formel");
+  for (const form of EINZELAUTOS) assert.ok(Object.values(namen).includes(form), `${form}: kein Name im Test`);
   for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS]) assert.ok(existsSync(new URL(`../src/autos/${form}.png`, import.meta.url)), `${form}: Bild fehlt (node werkzeuge/autobilder.ts)`);
   for (const form of EINZELAUTOS) {
     const m = (await autoDateiLesen(form)).m!, rad = (await autoDateiLesen(m.masse!.felge)).m;

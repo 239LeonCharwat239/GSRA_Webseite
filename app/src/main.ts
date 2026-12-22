@@ -4474,7 +4474,7 @@ function vKarteZeichnen() {
   h.textContent = ebene === "genau" ? "Gelber Punkt = Stelle unter der Maus im Diagramm." : "Rote Kreise = Kurven mit dem größten Zeitverlust.";
   const spielt = vAbspieler.laeuft || vAbspieler.zeit > 0;
   const autos = spielt && d.sr && d.sx
-    ? [{ i: stelleBeiZeit(d.sr, vAbspieler.zeit), farbe: "#4d8dff" }, { i: stelleBeiZeit(d.sx, vAbspieler.zeit), farbe: "#ffcc00" }]
+    ? [{ i: stelleBeiZeit(d.sr, vAbspieler.zeit), farbe: "#4d8dff", name: namenMitAuto()[0] }, { i: stelleBeiZeit(d.sx, vAbspieler.zeit), farbe: "#ffcc00", name: namenMitAuto()[1] }]
     : [];
   vProjektion = karteZeichnen(c, d.karte, {
     verlust: d.verlust, marken: d.marken, punkt: ebene === "genau" && !spielt ? vCursor : null,
