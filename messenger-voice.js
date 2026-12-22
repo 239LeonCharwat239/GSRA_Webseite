@@ -286,13 +286,12 @@ async function sendVoiceRecording() {
             voice_duration: Math.round(result.duration * 10) / 10,
             voice_waveform: result.waveform,
             transcript: result.transcript,
-            reply_to: replyingToId || null
+            reply_to: antwortFuer(rec.chatId)
         }]);
         if (error) throw error;
         await supabase.from("chats").update({ last_message: text }).eq("id", rec.chatId);
 
-        replyingToId = null;
-        if (replyPreviewBanner) replyPreviewBanner.style.display = "none";
+        eingabeErledigt(rec.chatId, true);
         markChatAsRead(rec.chatId);
         loadUserChats();
     } catch (err) {

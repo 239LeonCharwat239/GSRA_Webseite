@@ -383,14 +383,15 @@ function zeigen(p: Plan) {
       const rundenImTank = Math.max(0, Math.floor((p.live.sprit - p.reserve) / p.verbrauch));
       const zeilen = el("ul", "sp-live-liste");
       const z = (t: string) => zeilen.append(el("li", "", t));
-      z(`Sprit reicht noch für ${rundenImTank} Runde(n)${erster ? ` – bis Runde ${erster.startRunde + erster.runden}` : ""}.`);
+      z(`Sprit reicht noch für ${mehrzahl(rundenImTank, "Runde", "Runden")}${erster ? ` – bis Runde ${erster.startRunde + erster.runden}` : ""}.`);
       if (erster?.stopp) {
         const u = uhrzeit(p, erster.ende);
         z(`Nächster Stopp${u ? ` gegen ${u} Uhr` : ""} (Rennzeit ${dauerText(erster.ende)}): ${liter(erster.stopp.sprit)} nachtanken${erster.stopp.reifen ? ", Reifen wechseln" : ""}${erster.stopp.fahrerwechsel ? `, Fahrerwechsel zu ${live.stints[1]?.fahrer ?? "–"}` : ""}.`);
       } else z("Der Sprit reicht bis ins Ziel – kein weiterer Stopp nötig.");
-      z(`Noch ${Math.max(0, live.stints.length - 1)} Stopp(s) bis zum Ziel, insgesamt ${liter(live.sprit)} nachtanken.`);
+      const liveStopps = Math.max(0, live.stints.length - 1);
+      if (liveStopps) z(`Noch ${mehrzahl(liveStopps, "Stopp", "Stopps")} bis zum Ziel, insgesamt ${liter(live.sprit)} nachtanken.`);
       const planStopps = basis.stints.filter((s) => s.ende > ab.zeit && s.stopp).length;
-      if (planStopps !== live.stints.length - 1) z(`Abweichung vom Plan: ${live.stints.length - 1 > planStopps ? "ein Stopp mehr" : "ein Stopp weniger"} als ursprünglich geplant.`);
+      if (planStopps !== liveStopps) z(`Abweichung vom Plan: ${mehrzahl(Math.abs(liveStopps - planStopps), "Stopp", "Stopps")} ${liveStopps > planStopps ? "mehr" : "weniger"} als ursprünglich geplant.`);
       box.append(zeilen);
     }
     ziel.appendChild(box);
@@ -411,18 +412,18 @@ function zeigen(p: Plan) {
     const box = el("div", "sp-vergleich");
     const besser = p.modus === "runden" ? spar.rennzeit < basis.rennzeit : spar.runden > basis.runden;
     const gleich = p.modus === "runden" ? Math.abs(spar.rennzeit - basis.rennzeit) < 1 : spar.runden === basis.runden;
-    const diff = p.modus === "runden" ? dauerText(Math.abs(basis.rennzeit - spar.rennzeit)) : `${Math.abs(spar.runden - basis.runden)} Runde(n)`;
+    const diff = p.modus === "runden" ? dauerText(Math.abs(basis.rennzeit - spar.rennzeit)) : mehrzahl(Math.abs(spar.runden - basis.runden), "Runde", "Runden");
     box.append(el("h3", "", `Vergleich: ${komma(p.sparProzent)} % Sprit sparen (je Runde ${komma(p.sparVerlust)} s langsamer)`));
     const zeilen = el("div", "sp-vergleich-zeilen");
     const zeile = (titel: string, e: Ergebnis) => {
       const z = el("div", "sp-vergleich-zeile");
-      z.append(el("strong", "", titel), el("span", "", `${e.stints.length - 1} Stopps · ${e.runden} Runden · ${dauerText(e.rennzeit)}`));
+      z.append(el("strong", "", titel), el("span", "", `${mehrzahl(e.stints.length - 1, "Stopp", "Stopps")} · ${mehrzahl(e.runden, "Runde", "Runden")} · ${dauerText(e.rennzeit)}`));
       return z;
     };
     zeilen.append(zeile("Vollgas", basis), zeile("Sprit sparen", spar));
     const fazit = el("p", `sp-fazit${besser && !gleich ? " gut" : ""}`);
     fazit.textContent = gleich ? "Beide Varianten liegen gleichauf – Vollgas ist einfacher zu fahren."
-      : besser ? `Sprit sparen ist schneller: ${diff} Vorsprung, weil ${basis.stints.length - spar.stints.length} Stopp(s) weniger nötig sind.`
+      : besser ? `Sprit sparen ist schneller: ${diff} Vorsprung, weil ${mehrzahl(basis.stints.length - spar.stints.length, "Stopp", "Stopps")} weniger nötig ${basis.stints.length - spar.stints.length === 1 ? "ist" : "sind"}.`
       : `Vollgas ist schneller: ${diff} Vorsprung – der Zeitverlust beim Sparen wiegt den gesparten Stopp nicht auf.`;
     box.append(zeilen, fazit);
     ziel.appendChild(box);
@@ -485,7 +486,7 @@ function zeigen(p: Plan) {
     const liste = el("div", "sp-fahrerzeiten");
     for (const [name, e] of summe) {
       const z = el("div", "sp-fahrerzeit");
-      z.append(el("strong", "", name), el("span", "", `${e.stints} Stint(s) · ${e.runden} Runden · ${dauerText(e.zeit)} am Steuer`));
+      z.append(el("strong", "", name), el("span", "", `${mehrzahl(e.stints, "Stint", "Stints")} · ${mehrzahl(e.runden, "Runde", "Runden")} · ${dauerText(e.zeit)} am Steuer`));
       liste.appendChild(z);
     }
     ziel.append(el("h3", "sp-titel", "Fahrzeiten"), liste);
@@ -858,6 +859,11 @@ function messenEinrichten() {
 // ---------- Messwerte aus der GSRA-App übernehmen ----------
 // Der Anker wird gleich beim Start gelesen – beim Öffnen eines gespeicherten Plans ändert sich die Adresse.
 const ankerBeimStart = typeof location !== "undefined" ? location.hash : "";
+/** „1 Stopp“, „2 Stopps“ */
+function mehrzahl(n: number, eins: string, viele: string): string {
+  return `${n} ${n === 1 ? eins : viele}`;
+}
+
 async function messwerteAnbieten() {
   if (!/^#messwerte=/.test(ankerBeimStart)) return;
   const m = messwerteLesen(ankerBeimStart);

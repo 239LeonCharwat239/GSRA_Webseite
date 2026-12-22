@@ -135,13 +135,14 @@
     <h2 id="dsTitel">Datenschutz in der GSRA-App</h2>
     <h3>Bleibt auf deinem PC</h3>
     <ul>
-      <li>Alle Messwerte aus der Simulation: Runden, Tempo, Pedale, Sprit, Streckenkarte, Vergleiche, Rennbericht.</li>
+      <li>Ohne Anmeldung: alle Messwerte aus der Simulation – Runden, Tempo, Pedale, Sprit, Streckenkarte, Vergleiche, Rennbericht. Angemeldet geht nur das an die GSRA, was weiter unten steht.</li>
       <li>Der Stand der anderen Autos (Plätze, Abstände, Zweikämpfe, Referenz aus der Lobby) – nur während der Sitzung. Ausnahme: die Referenzrunde (siehe unten).</li>
       <li>Spotter, Ansagen ohne KI, Sprachausgabe und deine eigene Testaufnahme durch den Funk-Filter.</li>
       <li>Deine Einstellungen für Funk und Karte (nur in dieser App).</li>
       <li>Sprechtaste: Beim Halten und Antippen läuft das Mikrofon nur während deiner Frage (höchstens 30 Sekunden). Bei „Signalwort“ hört es dauerhaft mit, solange du diese Art gewählt hast – links unten steht dann „Mikro an“; Sätze ohne Signalwort werden sofort verworfen. Die Spracherkennung läuft auf deinem PC; dein Ton wird nie gespeichert und nie gesendet. Weiter geht – wie bei einer getippten Frage – nur der erkannte Text. Modelle: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0) und Silero VAD (MIT), ausgeführt mit sherpa-onnx.</li>
       <li>Knopf am Lenkrad: Die App liest nur, welcher Knopf gedrückt wird (keine Achsen, keine Tastatur) und nur, um deine Sprechtaste zu erkennen.</li>
-      <li>Welche Simulation läuft, erkennt die App am Namen des laufenden Programms – nur auf deinem PC.</li>
+      <li>Welche Simulation läuft, erkennt die App am Namen des laufenden Programms. Die Liste deiner Programme verlässt den PC nie.</li>
+      <li>Die Telemetrie-Dateien von iRacing selbst. Die App liest sie nur aus.</li>
       <li>Updates: Die App fragt beim Start und alle paar Stunden bei GitHub nach, ob es eine neue Version gibt (dabei sieht GitHub, wie bei jedem Seitenaufruf, deine IP-Adresse). Neue Versionen werden nur installiert, wenn sie mit dem Schlüssel der GSRA signiert sind.</li>
       <li>KI-Stimmen: künstlich erzeugte, frei erfundene Stimmen, keine echten Personen. Die Aufnahmen werden erst nach deinem Klick von GitHub geladen (dabei sieht GitHub, wie bei jedem Seitenaufruf, deine IP-Adresse) und nur mit richtiger Prüfsumme benutzt. Gesprochen wird auf deinem PC. Erzeugt mit Qwen3-TTS (Apache 2.0), freie Sätze mit Kyutai Pocket TTS (CC BY 4.0).</li>
       <li>Eigene Stimme: Die Aufnahme (höchstens 20 Sekunden) wird nur angenommen, wenn du bestätigst, dass die Person zugestimmt hat oder es deine eigene Stimme ist. Sie liegt nur im Datenordner der App auf diesem PC, wird nie hochgeladen und ist mit „Aufnahme löschen“ sofort weg. Die Stimme entsteht auf deinem PC (Kyutai Pocket TTS, CC BY 4.0, ausgeführt mit sherpa-onnx).</li>
@@ -149,6 +150,11 @@
     <h3>Geht an die GSRA (verschlüsselte Verbindung, Datenbank in Frankfurt)</h3>
     <ul>
       <li>Anmeldung: Die App meldet sich über die GSRA-Webseite an; sie sieht dein Passwort nie.</li>
+      <li>Runden im Konto (nur angemeldet, von Anfang an eingeschaltet): Nach jeder gespeicherten Runde sichert die App deine Messwerte dieser Runde – Strecke, Auto mit Lackierung und Startnummer, Zeit, Tempo, Pedale, Lenkung, Fahrlinie und Wetter – in deinem privaten Konto. Nur du siehst sie, höchstens 300 Runden, ohne Namen anderer Fahrer. Aus: „Vergleich“ › „Weitere“ › „Runden im Konto“; dort löschst du sie auch.</li>
+      <li>Aufzeichnungen im Konto: nur, wenn du eine Aufzeichnung selbst hochlädst. Sie enthält auch die Namen der Fahrer dieser Sitzung und ist nur für dich sichtbar.</li>
+      <li>Geteilte Vergleiche: nur, wenn du einen Link erstellst. Dann liegen beide Runden 30 Tage bei der GSRA, und wer den Link hat, kann sie ansehen – du kannst ihn jederzeit löschen.</li>
+      <li>Streckenprofil (nur angemeldet, abschaltbar im Dialog „Telemetrie-Datei“): Übernimmst du eine Telemetrie-Datei, teilt die App Verlauf, Höhen, Breite und Randsteine der Strecke mit allen – nie Fahrlinie, Zeiten oder deinen Namen.</li>
+      <li>Online-Status (nur angemeldet): dass du gerade da bist und welche Simulation du fährst – so, wie es im Messenger und im Profil steht.</li>
       <li>Nur wenn du angemeldet bist und den KI-Renningenieur nutzt: die Messwerte, die er für den Spruch braucht (z. B. Rundenzeit, Abstand, Kurve mit dem größten Verlust), deine Frage und deine Renningenieur-Einstellungen. Die GSRA speichert davon nur, wer wann eine Antwort bekommen hat (gegen Missbrauch, nach 2 Tagen gelöscht) – keine Inhalte.</li>
       <li>Was sich dein Renningenieur merkt (höchstens zwei Punkte pro Nachbesprechung) – du siehst und löschst es auf der Webseite unter „Renningenieur“.</li>
       <li>Referenzrunden (nur angemeldet): Ist „Schnellste Runden anonym teilen“ an (Funk &amp; Stimme), wird die schnellste geprüfte Runde eines anderen Fahrers mit deinem Auto gespeichert – nur Strecke, Auto, Rundenzeit und Zeitverlauf über die Runde, ohne Namen, Startnummer oder Kennung des Fahrers. Deine eigenen Runden teilst du nur per Knopf „Als Referenz teilen“ (dann auch Tempo, Gas und Bremse). Angezeigt werden alle Referenzrunden ohne Namen. Die GSRA hält je Strecke und Auto die 50 schnellsten. Eine geteilte Runde nimmst du mit demselben Knopf zurück; ältere löschen wir auf Anfrage, mit deinem Konto verschwinden alle, die du geteilt hast.</li>
@@ -316,7 +322,7 @@
             <button type="button" class="knopf leise" id="lAlleSpeichern" title="In Dokumente/GSRA speichern – enthält die Fahrernamen">Als Datei speichern</button>
           </div>
           <div class="alle-tabelle"><table><thead><tr><th>Name</th><th>Wert</th><th>Einheit</th><th>Bedeutung</th></tr></thead><tbody id="lAlleZeilen"></tbody></table></div>
-          <p class="hinweis" id="lAlleHinweis">Nur in der App mit laufendem iRacing. Alles bleibt auf deinem PC.</p>
+          <p class="hinweis" id="lAlleHinweis">Nur in der App mit laufendem iRacing. Diese Liste bleibt auf deinem PC.</p>
         </details>
       </details>
     </section>

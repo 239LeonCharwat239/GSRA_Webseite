@@ -3242,9 +3242,11 @@ if (istApp) {
     if (demo.laeuft || wiedergabe.laeuft) return;
     const strecke = sitzung?.strecke ?? null, verbunden = status?.verbunden === true;
     if (verbunden && strecke && vermessBasis?.strecke !== strecke) return void vermessBasisLaden(strecke);
+    if (zaehler.runden.length < vermessStart) vermessStart = 0; // neue Sitzung, die Rundenliste beginnt von vorn
+    const neueRunden = vermesser.selbst ? zaehler.runden.length - vermessStart : 0;
     const tat = vermesser.schritt({
       verbunden, strecke, imAuto: zaehler.jetzt?.aufStrecke === true, an: letztesFeld?.zustand?.aufzeichnungAn ?? null,
-      profilRunden: vermessBasis?.runden ?? 0, neueRunden: Math.max(0, zaehler.runden.length - vermessStart),
+      profilRunden: vermessBasis?.runden ?? 0, neueRunden,
     }, vermessenAn(), Date.now());
     if (!verbunden) vermessBasis = null; // nach der Fahrt kommt die neue Datei dazu
     if (!tat) return;
@@ -3254,6 +3256,7 @@ if (istApp) {
       return hinweis("Diese Strecke ist noch nicht ganz vermessen. Drück im Auto Alt+L, dann zeichnet iRacing sie auf.", "fehler");
     }
     if (tat === "ein") vermessStart = zaehler.runden.length;
+    else if (vermessBasis) vermessBasis.runden += neueRunden; // schon mitgeschrieben: beim nächsten Einsteigen nicht noch einmal
     void import("@tauri-apps/api/core").then(({ invoke }) => invoke("iracing_aufzeichnung", { an: tat === "ein" })).catch(() => { /* der Hinweis folgt von selbst */ });
   }, 1000);
 }
@@ -5099,7 +5102,7 @@ function feldRefZeigen() {
   if (verlust.length) saetze.push(`Am meisten verlierst du in ${verlust.map((v) => `Kurve ${v.kurve} (${zahl(v.verlust, 2)} s)`).join(", ")}.`);
   const gewinn = g.verluste.filter((v) => v.verlust < -0.02).slice(-2).reverse();
   if (gewinn.length) saetze.push(`Schneller als ${g.name.split(/\s+/).at(-1)} bist du in ${gewinn.map((v) => `Kurve ${v.kurve} (${zahl(-v.verlust, 2)} s)`).join(" und ")}.`);
-  if (g.auto) saetze.push(`Er fährt ein anderes Auto: ${kurzNamen(g.auto, sitzung?.fahrzeug ?? "")[0]} und ${kurzNamen(g.auto, sitzung?.fahrzeug ?? "")[1]} haben verschiedene Stärken – übernimm Linie und Rhythmus, nicht jeden Bremspunkt.`);
+  if (g.auto) saetze.push(`Anderes Auto: ${kurzNamen(g.auto, sitzung?.fahrzeug ?? "")[0]} und ${kurzNamen(g.auto, sitzung?.fahrzeug ?? "")[1]} haben verschiedene Stärken – übernimm Linie und Rhythmus, nicht jeden Bremspunkt.`);
   saetze.push("Tipp: Schau dir die rote Stelle im Reiter „Vergleich“ mit deinen eigenen Runden genauer an – Bremspunkt und Gas zeigen dir, WIE du die Zeit holst.");
   liste.replaceChildren(...saetze.map((s) => neu("li", "", s)));
   if (c) {
@@ -5700,7 +5703,7 @@ window.setInterval(async () => {
     tr.append(neu("td", "", w.name), neu("td", "", alleText(w)), neu("td", "", w.einheit), neu("td", "", w.beschreibung));
     return tr;
   }));
-  $("lAlleHinweis").textContent = passend.length > 400 ? `${passend.length} Treffer – die ersten 400 stehen hier, die Suche grenzt ein.` : "Alles bleibt auf deinem PC.";
+  $("lAlleHinweis").textContent = passend.length > 400 ? `${passend.length} Treffer – die ersten 400 stehen hier, die Suche grenzt ein.` : "Diese Liste bleibt auf deinem PC.";
 }, 1000);
 $("lAlleSpeichern").addEventListener("click", async () => {
   if (!istApp) return hinweis("Speichern geht in der App.", "fehler");

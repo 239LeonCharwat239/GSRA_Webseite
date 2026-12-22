@@ -28,6 +28,14 @@ let isMultiSelectMode = false;
 let selectedMessageIds = new Set();
 let messagesCacheMap = new Map();
 
+// Das Eingabefeld gehört immer zu genau einem Chat (Fund 22.12.2026: Beim Chatwechsel während des Hochladens landete die
+// Nachricht im falschen Chat). Beim Wechsel wird Angefangenes gemerkt – bis die Seite neu geladen wird.
+let eingabeChatId = null;
+/** @type {Map<string, { text: string, antwort: string | null, autor: string, zitat: string }>} */
+const chatEntwuerfe = new Map();
+/** Laufende Sendungen je Chat: Fortschritt als Text („40%“) oder "" @type {Map<string, string>} */
+const laufendeSendungen = new Map();
+
 let viewerItems = [];
 let viewerIndex = 0;
 
@@ -243,7 +251,7 @@ if (!multiDeleteBar && chatForm) {
         const choice = await showDialog({
             icon: "fa-trash",
             title: "Nachrichten löschen?",
-            message: `Wie möchtest du ${selectedMessageIds.size} ausgewählte Nachricht(en) löschen?`,
+            message: selectedMessageIds.size === 1 ? "Wie möchtest du die ausgewählte Nachricht löschen?" : `Wie möchtest du die ${selectedMessageIds.size} ausgewählten Nachrichten löschen?`,
             choices: socialReady
                 ? [{ value: "all", text: "Für alle löschen", danger: true }, { value: "me", text: "Für mich löschen" }]
                 : [{ value: "all", text: "Löschen", danger: true }],
@@ -260,6 +268,7 @@ if (!multiDeleteBar && chatForm) {
             const supabase = window.supabaseClient || window.supabase;
             if (!supabase) return;
 
+            let nichtGeloescht = 0;
             for (const msgId of selectedMessageIds) {
                 const deleteText = "Du hast diese Nachricht gelöscht";
                 const changes = {
@@ -271,8 +280,10 @@ if (!multiDeleteBar && chatForm) {
                 };
                 // Sprachnachrichten: Audiodatei und Transkript ebenfalls entfernen
                 if (messagesCacheMap.get(msgId)?.audio_url) Object.assign(changes, { audio_url: null, transcript: null, voice_duration: null, voice_waveform: null });
-                await supabase.from("messages").update(changes).eq("id", msgId);
+                const { data: geleert, error } = await supabase.from("messages").update(changes).eq("id", msgId).select("id");
+                if (error || !geleert?.length) nichtGeloescht++;
             }
+            if (nichtGeloescht) showToast(nichtGeloescht === 1 ? "Eine Nachricht konnte nicht gelöscht werden." : `${nichtGeloescht} Nachrichten konnten nicht gelöscht werden.`, "error");
 
             exitMultiSelectMode();
             await loadChatMessages(activeChatId);
@@ -715,18 +726,22 @@ function stopViewerVideo() {
     modalVideoFull.style.display = "none";
 }
 
+// Größte erlaubte Datei: Fotos 50 MB (Speicher, SQL 032); Videos bis 1 GB, sie werden vor dem Hochladen verkleinert
+function medienGrenze(file) {
+    return (file.type.startsWith("video/") && window.gsraMedienVorbereiten ? 1024 : 50) * 1024 * 1024;
+}
+
 // Fügt Fotos/Videos der aktuellen Auswahl hinzu (Dateiauswahl oder Drag & Drop) – bereits gewählte Dateien bleiben erhalten
 function addMediaFiles(newFiles) {
     if (!imageUploadInput) return;
-    const MAX_FILE_SIZE = 200 * 1024 * 1024;
     // Die bisherige Auswahl zählt nur, solange ihre Vorschau sichtbar ist (Senden und Entfernen blenden sie aus)
     if (!imagePreviewContainer || imagePreviewContainer.style.display !== "flex") selectedMediaFiles = [];
     const media = newFiles.filter(f => f.type.startsWith("image/") || f.type.startsWith("video/"));
 
     if (newFiles.length > 0 && media.length === 0) {
         showToast("Es können nur Fotos und Videos gesendet werden.", "error");
-    } else if (media.some(f => f.size > MAX_FILE_SIZE)) {
-        showToast("Dein Medium konnte nicht hochgeladen werden, da die Datei das Dateigrößenlimit überschreitet.", "error");
+    } else if (media.some(f => f.size > medienGrenze(f))) {
+        showToast("Diese Datei ist zu groß: Fotos bis 50 MB, Videos bis 1 GB.", "error");
     } else if (media.length > 0) {
         const fileKey = (f) => `${f.name}_${f.size}_${f.lastModified}`;
         const known = new Set(selectedMediaFiles.map(fileKey));
@@ -752,7 +767,7 @@ function addMediaFiles(newFiles) {
             previewThumbsList.appendChild(elem);
         });
     }
-    if (imagePreviewName) imagePreviewName.textContent = `${selectedMediaFiles.length} Datei(en) ausgewählt`;
+    if (imagePreviewName) imagePreviewName.textContent = `${selectedMediaFiles.length} ${selectedMediaFiles.length === 1 ? "Datei" : "Dateien"} ausgewählt`;
     if (imagePreviewContainer) imagePreviewContainer.style.display = "flex";
 }
 
@@ -965,15 +980,18 @@ async function toggleFavorite(chatId, event) {
 
     try {
         if (userFavorites.has(chatId)) {
-            await supabase.from("chat_favorites").delete().match({ user_id: currentUser.id, chat_id: chatId });
+            const { error } = await supabase.from("chat_favorites").delete().match({ user_id: currentUser.id, chat_id: chatId });
+            if (error) throw error;
             userFavorites.delete(chatId);
         } else {
-            await supabase.from("chat_favorites").insert([{ user_id: currentUser.id, chat_id: chatId }]);
+            const { error } = await supabase.from("chat_favorites").insert([{ user_id: currentUser.id, chat_id: chatId }]);
+            if (error) throw error;
             userFavorites.add(chatId);
         }
         renderChatsList();
     } catch (e) {
         console.error("Favoriten-Fehler:", e);
+        showToast("Der Favorit konnte nicht gespeichert werden.", "error");
     }
 }
 
@@ -1854,10 +1872,8 @@ function openForumChat(forumChat = null) {
     if (!isOfficialAnnouncement && chatObj) refreshGroupMembers(chatObj);
     if (isOfficialAnnouncement && !isAdminUser) {
         if (messageInput) { messageInput.disabled = true; messageInput.placeholder = "Nur Administratoren können im offiziellen Forum schreiben."; }
-        if (sendBtn) sendBtn.disabled = true;
     } else {
         if (messageInput) { messageInput.disabled = false; messageInput.placeholder = "Nachricht schreiben …"; }
-        if (sendBtn) sendBtn.disabled = false;
     }
 
     if (chatMessages) {
@@ -1865,6 +1881,61 @@ function openForumChat(forumChat = null) {
     }
     loadChatMessages(chatId);
     renderChatsList();
+}
+
+// Vor dem Laden eines Chats: Angefangenes des bisherigen Chats merken, das des neuen wieder einsetzen
+function eingabeWechseln(chatId) {
+    if (eingabeChatId !== chatId) {
+        if (eingabeChatId) {
+            const text = editingMessageId ? "" : (messageInput?.value || "");
+            if (text.trim() || replyingToId) chatEntwuerfe.set(eingabeChatId, { text, antwort: replyingToId, autor: replyBannerAuthor?.innerText || "", zitat: replyBannerText?.innerText || "" });
+            else chatEntwuerfe.delete(eingabeChatId);
+        }
+        eingabeChatId = chatId;
+        eingabeSetzen(chatEntwuerfe.get(chatId));
+    }
+    sendeknopfZeigen();
+}
+
+// Eingabefeld, Antwort- und Bearbeiten-Leiste und Dateiauswahl auf einen Stand bringen (ohne Angabe: leer)
+function eingabeSetzen(entwurf) {
+    editingMessageId = null;
+    if (editPreviewBanner) editPreviewBanner.style.display = "none";
+    if (messageInput) {
+        messageInput.value = entwurf?.text || "";
+        messageInput.style.height = "42px";
+        if (entwurf?.text) messageInput.style.height = Math.min(messageInput.scrollHeight, 140) + "px";
+    }
+    replyingToId = entwurf?.antwort || null;
+    if (replyBannerAuthor && replyBannerText && replyingToId) { replyBannerAuthor.innerText = entwurf.autor; replyBannerText.innerText = entwurf.zitat; }
+    if (replyPreviewBanner) replyPreviewBanner.style.display = replyingToId ? "flex" : "none";
+    if (imageUploadInput) imageUploadInput.value = "";
+    if (previewThumbsList) previewThumbsList.innerHTML = "";
+    if (imagePreviewContainer) imagePreviewContainer.style.display = "none";
+}
+
+// Antwort, die gerade zu diesem Chat gehört – auch wenn inzwischen ein anderer offen ist
+function antwortFuer(chatId) {
+    return (eingabeChatId === chatId ? replyingToId : chatEntwuerfe.get(chatId)?.antwort) || null;
+}
+
+// Nach dem Senden: nur aufräumen, was zu diesem Chat gehört
+function eingabeErledigt(chatId, nurAntwort = false) {
+    if (eingabeChatId !== chatId) {
+        const rest = chatEntwuerfe.get(chatId);
+        if (nurAntwort && rest?.text) chatEntwuerfe.set(chatId, { ...rest, antwort: null }); else chatEntwuerfe.delete(chatId);
+    } else if (nurAntwort) {
+        replyingToId = null;
+        if (replyPreviewBanner) replyPreviewBanner.style.display = "none";
+    } else eingabeSetzen();
+}
+
+// Senden-Knopf passend zum offenen Chat: gesperrt nur, solange dort gerade gesendet wird
+function sendeknopfZeigen() {
+    if (!sendBtn) return;
+    const stand = laufendeSendungen.get(activeChatId || "");
+    sendBtn.disabled = stand !== undefined || (activeChatId === officialForumChatId && !isAdminUser);
+    sendBtn.innerHTML = stand === undefined ? '<i class="fa-solid fa-paper-plane"></i>' : stand ? `<span class="send-progress">${escapeHtml(stand)}</span>` : '<i class="fa-solid fa-spinner fa-spin"></i>';
 }
 
 async function openChat(chatId, recipientName, chatTitle = null) {
@@ -1891,7 +1962,6 @@ async function openChat(chatId, recipientName, chatTitle = null) {
     if (messageInput) { messageInput.disabled = false; messageInput.placeholder = "Nachricht schreiben …"; }
     if (imageUploadInput) imageUploadInput.disabled = false;
     if (emojiToggleBtn) emojiToggleBtn.disabled = false;
-    if (sendBtn) sendBtn.disabled = false;
 
     loadChatMessages(chatId);
     renderChatsList();
@@ -2384,6 +2454,7 @@ async function showMessageWindow(supabase, chatId, messages, scroll = "bottom") 
 async function loadChatMessages(chatId) {
     const supabase = window.supabaseClient || window.supabase;
     if (!supabase || !chatId) return;
+    eingabeWechseln(chatId);
     if (typeof onChatOpened === "function") onChatOpened(chatId); // Häkchen & „gelesen“
 
     if (messageSubscription) {
@@ -3274,9 +3345,29 @@ if (editChatTitleBtn) {
     });
 }
 
+// Chat mit allen Nachrichten löschen. Die Datenbank entscheidet, ob das erlaubt ist – erst danach wird er geschlossen.
+async function chatEntfernen(chatId) {
+    const supabase = window.supabaseClient || window.supabase;
+    const { error: nachrichtenFehler } = await supabase.from("messages").delete().eq("chat_id", chatId);
+    await supabase.from("chat_favorites").delete().eq("chat_id", chatId);
+    const { error } = nachrichtenFehler ? { error: nachrichtenFehler } : await supabase.from("chats").delete().eq("id", chatId);
+    const { data: noch, error: leseFehler } = await supabase.from("chats").select("id").eq("id", chatId).maybeSingle();
+    if (error || leseFehler || noch) {
+        showToast("Der Chat konnte nicht gelöscht werden. Bitte versuche es später noch einmal.", "error");
+        return false;
+    }
+    chatEntwuerfe.delete(chatId);
+    if (eingabeChatId === chatId) { eingabeSetzen(); eingabeChatId = null; }
+    activeChatId = null;
+    closeChatInfo();
+    if (waWelcomeScreen) waWelcomeScreen.style.display = "flex";
+    if (waChatActivePane) waChatActivePane.style.display = "none";
+    await loadUserChats();
+    return true;
+}
+
 if (deleteChatBtn) {
     deleteChatBtn.addEventListener("click", async () => {
-        const supabase = window.supabaseClient || window.supabase;
         if (!activeChatId || isOfficialForum(activeChatId)) {
             showToast("Das offizielle Forum kann nicht gelöscht werden.", "error");
             return;
@@ -3294,16 +3385,7 @@ if (deleteChatBtn) {
             danger: true
         });
         if (confirmed) {
-            await supabase.from("messages").delete().eq("chat_id", activeChatId);
-            try { await supabase.from("chat_favorites").delete().eq("chat_id", activeChatId); } catch(e){}
-            await supabase.from("chats").delete().eq("id", activeChatId);
-            
-            activeChatId = null;
-            closeChatInfo();
-            if (waWelcomeScreen) waWelcomeScreen.style.display = "flex";
-            if (waChatActivePane) waChatActivePane.style.display = "none";
-
-            await loadUserChats();
+            if (!(await chatEntfernen(activeChatId))) return;
             showToast("Der Chat wurde gelöscht.", "success");
         }
     });
@@ -3311,7 +3393,6 @@ if (deleteChatBtn) {
 
 if (blockUserBtn) {
     blockUserBtn.addEventListener("click", async () => {
-        const supabase = window.supabaseClient || window.supabase;
         if (!activeChatId || isOfficialForum(activeChatId)) return;
 
         // Mit Datenbank-Erweiterung: richtig blockieren – der Chat wird nur für dich ausgeblendet und bleibt
@@ -3331,16 +3412,7 @@ if (blockUserBtn) {
             danger: true
         });
         if (confirmed) {
-            await supabase.from("messages").delete().eq("chat_id", activeChatId);
-            try { await supabase.from("chat_favorites").delete().eq("chat_id", activeChatId); } catch(e){}
-            await supabase.from("chats").delete().eq("id", activeChatId);
-            
-            activeChatId = null;
-            closeChatInfo();
-            if (waWelcomeScreen) waWelcomeScreen.style.display = "flex";
-            if (waChatActivePane) waChatActivePane.style.display = "none";
-
-            await loadUserChats();
+            if (!(await chatEntfernen(activeChatId))) return;
             showToast("Der Nutzer wurde blockiert.", "success");
         }
     });
@@ -3353,50 +3425,42 @@ if (chatForm) {
         const text = messageInput ? messageInput.value.trim() : "";
         const files = imageUploadInput ? Array.from(imageUploadInput.files) : [];
 
-        if ((!text && files.length === 0) || !activeChatId || !currentUser?.id || !supabase) return;
+        // Der Chat und die Antwort zum Zeitpunkt des Sendens – danach darf man in Ruhe den Chat wechseln
+        const zielChat = activeChatId, antwortAuf = replyingToId;
+        if ((!text && files.length === 0) || !zielChat || !currentUser?.id || !supabase || laufendeSendungen.has(zielChat)) return;
 
-        // Grenzen: Fotos höchstens 50 MB (Speicher, SQL 032); Videos bis 1 GB, sie werden vor dem Hochladen verkleinert
-        const MAX_FILE_SIZE = 50 * 1024 * 1024;
-        const MAX_VIDEO_INPUT = 1024 * 1024 * 1024;
         for (const file of files) {
-            const limit = file.type.startsWith("video/") && window.gsraMedienVorbereiten ? MAX_VIDEO_INPUT : MAX_FILE_SIZE;
-            if (file.size > limit) {
+            if (file.size > medienGrenze(file)) {
                 showToast(file.type.startsWith("video/") ? "Das Video ist zu groß. Bitte kürze es vor dem Senden." : "Die Datei ist größer als 50 MB und kann nicht gesendet werden.", "error");
                 return;
             }
         }
 
-        const isOfficialAnnouncement = (activeChatId === officialForumChatId);
-        if (isOfficialAnnouncement && !isAdminUser) {
+        if (zielChat === officialForumChatId && !isAdminUser) {
             showToast("Nur Administratoren können im offiziellen Forum schreiben.", "error");
             return;
         }
 
-        if (sendBtn) {
-            sendBtn.disabled = true;
-            sendBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i>`;
-        }
+        const sendeStand = (stand) => {
+            if (stand === null) laufendeSendungen.delete(zielChat); else laufendeSendungen.set(zielChat, stand);
+            sendeknopfZeigen();
+        };
+        sendeStand("");
 
         try {
             if (editingMessageId) {
-                const targetIdToEdit = editingMessageId;
-                editingMessageId = null;
-                if (editPreviewBanner) editPreviewBanner.style.display = "none";
-
-                await supabase.from("messages").update({ text: text, is_edited: true }).eq("id", targetIdToEdit);
-
-                if (messageInput) { messageInput.value = ""; messageInput.style.height = "42px"; }
-                if (imageUploadInput) imageUploadInput.value = "";
-                if (imagePreviewContainer) imagePreviewContainer.style.display = "none";
-
-                await loadChatMessages(activeChatId);
+                // Erst wenn die Datenbank die Änderung angenommen hat, verschwindet der Text aus dem Eingabefeld
+                const { data: geaendert, error: editError } = await supabase.from("messages").update({ text: text, is_edited: true }).eq("id", editingMessageId).select("id");
+                if (editError || !geaendert?.length) throw editError || new Error("Nachricht nicht geändert");
+                eingabeErledigt(zielChat);
+                if (activeChatId === zielChat) await loadChatMessages(zielChat);
                 await loadUserChats();
                 return;
             }
 
             let mediaUrls = [];
             const storage = supabase.storage.from("chat_attachments");
-            const pathFor = (name) => window.gsraChatMedia ? window.gsraChatMedia.uploadPath(activeChatId, currentUser.id, name) : name;
+            const pathFor = (name) => window.gsraChatMedia ? window.gsraChatMedia.uploadPath(zielChat, currentUser.id, name) : name;
             for (const [index, original] of files.entries()) {
                 // Fotos verkleinern (höchstens 1920 px, ohne Standortdaten)
                 let file = window.gsraShrinkImage ? await window.gsraShrinkImage(original, 1920) : original;
@@ -3404,17 +3468,13 @@ if (chatForm) {
                 let duration = null;
                 // Vorschaubild für Fotos und Videos, große Videos auf 720p verkleinern (src/medien-vorbereiten.ts)
                 if (window.gsraMedienVorbereiten) {
-                    const showProgress = (share) => {
-                        if (!sendBtn) return;
-                        const total = Math.round(((index + share) / files.length) * 100);
-                        sendBtn.innerHTML = `<span class="send-progress">${total}%</span>`;
-                    };
+                    const showProgress = (share) => sendeStand(`${Math.round(((index + share) / files.length) * 100)}%`);
                     if (file.type.startsWith("video/")) showToast("Das Video wird für den Versand verkleinert …", "info");
                     const prepared = await window.gsraMedienVorbereiten(file, showProgress);
                     file = prepared.datei;
                     thumb = prepared.vorschau;
                     duration = prepared.dauer;
-                    if (sendBtn) sendBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i>`;
+                    sendeStand("");
                 }
                 const ext = (file.type === "video/mp4" ? "mp4" : String(file.name.split(".").pop() || "")).toLowerCase();
                 const fileExt = /^[a-z0-9]{1,5}$/.test(ext) ? ext : "bin";
@@ -3437,38 +3497,29 @@ if (chatForm) {
             const finalMediaUrl = mediaUrls.length > 0 ? mediaUrls.join(",") : null;
 
             const { error: sendError } = await supabase.from("messages").insert([{
-                chat_id: activeChatId,
+                chat_id: zielChat,
                 sender_id: currentUser.id,
                 text: text || (finalMediaUrl ? "[Medien]" : ""),
                 image_url: finalMediaUrl,
-                reply_to: replyingToId || null
+                reply_to: antwortAuf || null
             }]);
             // Abgelehnt (z. B. Spam-Limit): Text bleibt im Eingabefeld, Hinweis statt stillem Verschwinden
             if (sendError) throw sendError;
 
             await supabase.from("chats").update({
                 last_message: text || "[Medien]"
-            }).eq("id", activeChatId);
+            }).eq("id", zielChat);
 
-            if (messageInput) { messageInput.value = ""; messageInput.style.height = "42px"; }
-            if (imageUploadInput) imageUploadInput.value = "";
-            if (imagePreviewContainer) imagePreviewContainer.style.display = "none";
-            if (emojiPickerWrapper) emojiPickerWrapper.style.display = "none";
-            
-            replyingToId = null;
-            if (replyPreviewBanner) replyPreviewBanner.style.display = "none";
-
-            markChatAsRead(activeChatId);
+            eingabeErledigt(zielChat);
+            if (emojiPickerWrapper && activeChatId === zielChat) emojiPickerWrapper.style.display = "none";
+            markChatAsRead(zielChat);
             loadUserChats();
         } catch (err) {
             console.error("Fehler beim Senden:", err);
             const ownMessage = /^Zu viele/.test(err?.message || "") || (window.gsraMedienFehler && err instanceof window.gsraMedienFehler);
-            showToast(ownMessage ? err.message : "Fehler beim Verarbeiten der Nachricht. Bitte versuche es erneut.", "error");
+            showToast(ownMessage ? err.message : editingMessageId ? "Die Änderung konnte nicht gespeichert werden. Bitte versuche es erneut." : "Die Nachricht konnte nicht gesendet werden. Bitte versuche es erneut.", "error");
         } finally {
-            if (sendBtn) {
-                sendBtn.disabled = false;
-                sendBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i>`;
-            }
+            sendeStand(null);
         }
     });
 }

@@ -640,6 +640,7 @@ function renderSetupCard(item) {
                 ${item.setup_type ? `<span class="sh-type">${escapeHtml(item.setup_type)}</span>` : ''}
                 ${item.is_pro ? '<span class="sh-pro"><i class="fa-solid fa-crown"></i> Pro</span>' : ''}
                 ${manual ? '<span class="sh-type"><i class="fa-solid fa-pen"></i> Werte</span>' : ''}
+                ${isOwner || isAdmin ? `<button type="button" data-action="delete" data-id="${id}" class="btn-delete sh-delete" title="Setup löschen" aria-label="Setup löschen"><i class="fa-solid fa-trash-can"></i></button>` : ''}
             </div>
             <h3 class="sh-car">${escapeHtml(item.car_model)}</h3>
             <div class="sh-track"><i class="fa-solid fa-route"></i> ${escapeHtml(item.track_name)}</div>
@@ -653,7 +654,6 @@ function renderSetupCard(item) {
                     ${downloads}
                 </div>
                 ${action}
-                ${isOwner || isAdmin ? `<button type="button" data-action="delete" data-id="${id}" class="btn-delete" title="Setup löschen"><i class="fa-solid fa-trash-can"></i></button>` : ''}
             </div>
         </article>`;
 }

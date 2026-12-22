@@ -27,6 +27,8 @@
   // Beispiel-Inhalte für alle Seiten (?leer=1 zeigt die Seiten ohne Inhalte)
   if (new URLSearchParams(location.search).get("leer")) sessionStorage.setItem("attrappe-leer", "1");
   if (new URLSearchParams(location.search).get("leer") === "0") sessionStorage.removeItem("attrappe-leer");
+  // ?abo=pole|alliance|paddock: Abo des Testkontos
+  if (new URLSearchParams(location.search).get("abo")) sessionStorage.setItem("attrappe-abo", new URLSearchParams(location.search).get("abo"));
   // ?langsam=3000 antwortet erst nach 3 s (Ladeanzeigen ansehen), ?langsam=0 wieder schnell
 if (new URLSearchParams(location.search).get("langsam")) sessionStorage.setItem("attrappe-langsam", new URLSearchParams(location.search).get("langsam"));
 const DAUER = Number(sessionStorage.getItem("attrappe-langsam")) || 5;
@@ -66,10 +68,12 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     home_posts: [{ id: ID(851), titel: "Die GSRA-App ist da", text: "Live-Telemetrie, Rundenvergleich und dein Renningenieur am Funk.", bilder: [], veroeffentlicht: true, angeheftet: true, created_at: vor(1200) }],
   });
   const rpc = {
-    is_site_admin: () => als === "admin", ensure_official_forum: () => ID(101), username_available: () => true, plan_of: () => "free", coaching_fee_percent: () => 10,
-    my_membership: () => ({ plan: "paddock" }), coaching_calendar_coaches: () => (leer ? [] : [ID(3)]), coaching_away_coaches: () => [],
+    is_site_admin: () => als === "admin", ensure_official_forum: () => ID(101), username_available: () => true, plan_of: () => sessionStorage.getItem("attrappe-abo") || "free", coaching_fee_percent: () => 10,
+    my_membership: () => ({ plan: sessionStorage.getItem("attrappe-abo") || "paddock" }), coaching_calendar_coaches: () => (leer ? [] : [ID(3)]), coaching_away_coaches: () => [],
     search_marketplace: (w) => (tabellen.marketplace ?? []).filter((a) => !w?._top_only || a.highlighted).map((item) => ({ item, distance_km: null, total: 6 })),
-    coaching_free_slots: () => [600, 660, 1500, 1560, 3000].map((m) => ({ slot: new Date(Math.ceil((Date.now() + 864e5) / 36e5) * 36e5 + m * 6e4).toISOString() })), my_support: () => [], supporter_badges: () => [], coach_license_status: () => null,
+    coaching_free_slots: () => ({ kalender: true, zeitzone: "Europe/Berlin", dauer: 60, slots: [600, 660, 1500, 1560, 3000].map((m) => new Date(Math.ceil((Date.now() + 864e5) / 36e5) * 36e5 + m * 6e4).toISOString()) }),
+    coaching_book_at: (w) => ({ id: ID(990), total_cents: (tabellen.coaching_offers ?? []).find((o) => o.id === w?._offer_id)?.price_cents ?? 0 }),
+    coaching_book: (w) => ({ id: ID(991), total_cents: (tabellen.coaching_offers ?? []).find((o) => o.id === w?._offer_id)?.price_cents ?? 0 }), my_support: () => [], supporter_badges: () => [], coach_license_status: () => null,
   };
   const aufrufe = [];
   const wert = (z, feld) => feld.split("->").reduce((o, f) => o?.[f.replace(/^>/, "")], z);

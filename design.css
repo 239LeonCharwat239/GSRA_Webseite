@@ -95,7 +95,7 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
 .gsra-dialog-btn { padding: 12px 20px; }
 .gsra-dialog-btn.secondary { border: 0; background: var(--rand); }
 .gsra-setup-btn { padding: 8px 18px; }
-.sp-btn { padding: 10px 20px; }
+.sp-btn { padding: 10px 20px; text-decoration: none; }
 .ut-btn { padding: 12px 22px; }
 .ut-btn.primaer { padding: 13px 24px; }
 .home-events-btn { padding: 10px 24px; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; }
@@ -485,3 +485,8 @@ main a:not([class]) { color: var(--gsra-blue-light); }
     .mk-card:hover, .co-card:hover, .sh-card:hover, .home-event:hover, .kal-event:hover, .marketplace-card-clickable:hover, .dash-own-item:hover, .co-pro-teaser:hover,
     .sh-teaser:hover, .wa-quick-tile:hover, .gsra-attach-tile:hover, #modalSellerBox:hover, .home-bereich:hover { transform: none; }
 }
+
+/* Kleine Aufräumarbeiten (22.12.) */
+.sh-card-tags .sh-delete { margin-left: auto; padding: 5px 9px; font-size: 12px; }
+/* Karriere-Vorschau: ohne Stationen keinen leeren Kasten zeigen */
+.career-vorschau-rahmen:has(> #careerVorschau[hidden]) { display: none; }

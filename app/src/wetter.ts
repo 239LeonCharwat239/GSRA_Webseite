@@ -51,7 +51,7 @@ export function wetterLage(p: Probe | null | undefined, mehr: { uhr?: string | n
     nebel_prozent: prozent(mehr.nebel) ? Math.round(prozent(mehr.nebel) as number) : null,
     luftdichte_kg_m3: mehr.dichte != null ? Math.round(mehr.dichte * 1000) / 1000 : null,
     uhrzeit_an_der_strecke: mehr.uhr ?? null,
-    sonne: q.sonneHoehe == null ? null : q.sonneHoehe < 0 ? "untergegangen" : q.sonneHoehe < 0.17 ? "steht sehr tief" : "scheint hoch genug",
+    sonne: q.sonneHoehe == null ? null : q.sonneHoehe < 0 ? "untergegangen" : q.sonneHoehe < 0.17 ? "steht sehr tief" : "steht hoch am Himmel",
     gummi_auf_der_strecke: mehr.gummi || null,
     hinweis: "iRacing liefert keine Wettervorhersage – nur den Stand jetzt.",
   };

@@ -734,7 +734,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             if (f.status === 'pending' && !isSender) {
                 div.querySelector(".accept-btn").addEventListener("click", async () => {
-                    await client.from("friendships").update({ status: 'accepted' }).eq("id", f.id);
+                    const { error } = await client.from("friendships").update({ status: 'accepted' }).eq("id", f.id);
+                    if (error) showToast("Die Anfrage konnte nicht angenommen werden. Bitte versuche es erneut.", "error");
                     loadFriends();
                 });
             }

@@ -12365,7 +12365,7 @@ header .gsra-account-menu #logoutBtn i { color: #ff8080; }
 .ut-btn.primaer { font-size: 15px; padding: 13px 18px; }
 .ut-btn:disabled { opacity: 0.6; cursor: wait; }
 .ut-hinweis { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
-.ut-hinweis a { color: var(--gsra-yellow); }
+.ut-hinweis a { color: #8fb4ff; }
 .ut-liste { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .ut-liste li { display: flex; gap: 12px; align-items: flex-start; }
 .ut-liste li > i { flex-shrink: 0; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: rgba(0, 85, 255, 0.14); color: #6f9bff; }
