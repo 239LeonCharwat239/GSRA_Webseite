@@ -82,15 +82,16 @@ export function ungueltigSatz(r: Runde, ort: string | null, sprache: string): st
 
 /** Outlap vorbei: ab jetzt zählt jede Runde */
 export function outlapSatz(sprache: string): string | null {
-  if (sprache === "en") return waehle("outlap-en", ["Out lap done – every lap counts from here.", "That's the out lap. Your first timed lap starts now.", "Out lap complete – let's go, timed lap now."]);
-  if (sprache === "de") return waehle("outlap-de", ["Outlap geschafft – ab jetzt zählt jede Runde.", "Das war die Outlap. Jetzt läuft deine erste gezeitete Runde.", "Outlap vorbei – los geht's, ab hier wird gezeitet."]);
+  if (sprache === "en") return waehle("outlap-en", ["Out lap done – every lap counts from here.", "That's the out lap. Your first timed lap starts now.", "Out lap complete. The clock is running now."]);
+  if (sprache === "de") return waehle("outlap-de", ["Outlap geschafft – ab jetzt zählt jede Runde.", "Das war die Outlap. Jetzt läuft deine erste gezeitete Runde.", "Outlap vorbei. Ab jetzt läuft die Zeit."]);
   return null;
 }
 
-/** Grüne Flagge zum Start (Wunsch 29.11.) – kurz, mit Abwechslung */
+/** Grüne Flagge zum Start (Wunsch 29.11.) – sagt nur, was ist; ohne Anfeuern (Fund 21.12.: „Es ist grün, auf geht's“
+ *  ergab am Funk keinen Sinn) */
 export function startSatz(sprache: string): string | null {
-  if (sprache === "de") return waehle("start-de", ["Grün, grün, grün – los geht's!", "Und los – grüne Flagge!", "Auf geht's, das Rennen läuft!", "Grüne Flagge – jetzt gilt's!"]);
-  if (sprache === "en") return waehle("start-en", ["Green, green, green – go, go, go!", "And we're racing – green flag!", "Green flag – let's go!", "Here we go, the race is on!"]);
+  if (sprache === "de") return waehle("start-de", ["Grüne Flagge, das Rennen läuft.", "Das Rennen ist freigegeben."]);
+  if (sprache === "en") return waehle("start-en", ["Green flag, the race is on.", "Green, green, green."]);
   return null;
 }
 

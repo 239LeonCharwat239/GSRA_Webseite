@@ -34,8 +34,11 @@ function kopf(herkunft: string | null): Record<string, string> {
 }
 
 // ---------------------------------------------------------------- Eingaben stutzen
-// Nur einfache Werte, begrenzte Tiefe/Länge; Schlüssel nur aus Kleinbuchstaben und _.
-const TEXT_MAX = 60, LISTE_MAX = 12, FELDER_MAX = 24, TIEFE_MAX = 4;
+// Nur einfache Werte, begrenzte Tiefe/Länge; Schlüssel nur aus Kleinbuchstaben, Ziffern und _.
+// Fund 22.12.: Mit 24 Feldern, 60 Zeichen je Text und 24 Zeichen je Schlüssel gingen still Daten verloren – Strategie,
+// Boxenstopp, Wetter, Vergleich, Fahrverhalten und die eigenen Werte kamen nie bei der KI an, Sätze brachen mitten im
+// Wort ab. Die Grenzen passen jetzt zu dem, was die App schickt (Test in app/tests/app.test.ts).
+const TEXT_MAX = 240, LISTE_MAX = 16, FELDER_MAX = 48, TIEFE_MAX = 4, LAGE_MAX = 12_000;
 function textSauber(t: string, max = TEXT_MAX): string {
   return t.replace(/[\u0000-\u001F\u007F<>`{}\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
@@ -52,7 +55,7 @@ function stutzen(wert: unknown, tiefe = 0): unknown {
   if (Array.isArray(wert)) return wert.slice(0, LISTE_MAX).map((w) => stutzen(w, tiefe + 1));
   const aus: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(wert as Record<string, unknown>).slice(0, FELDER_MAX)) {
-    if (/^[a-z_]{1,24}$/.test(k)) aus[k] = stutzen(v, tiefe + 1);
+    if (/^[a-z][a-z0-9_]{0,47}$/.test(k)) aus[k] = stutzen(v, tiefe + 1);
   }
   return aus;
 }
@@ -279,7 +282,7 @@ Deno.serve(async (req) => {
   const art = ARTEN.find((a) => a === daten?.art) ?? null;
   if (!art || !daten.lage || typeof daten.lage !== "object") return antwort({ fehler: "Ungültige Anfrage." }, 400);
   const lage = JSON.stringify(stutzen(daten.lage));
-  if (lage.length > 8000) return antwort({ fehler: "Anfrage zu groß." }, 413);
+  if (lage.length > LAGE_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
   // Rückfrage: die Frage selbst und höchstens 8 vorherige Beiträge (Fahrer ↔ Renningenieur), alles bereinigt
   const chat = art === "frage" || art === "analyse";
   const frage = chat && typeof daten.frage === "string" ? textMehrzeilig(daten.frage, 7000) : "";

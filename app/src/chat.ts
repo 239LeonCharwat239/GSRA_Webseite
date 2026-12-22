@@ -49,7 +49,7 @@ const PRUEF_SAETZE: Record<string, string[]> = {
   profi: ["Verstanden. Wir prüfen das.", "Copy. Ich analysiere die Daten.", "Verstanden, Rückmeldung folgt."],
   motivator: ["Ich check das sofort für dich!", "Bin dran, gleich weißt du mehr!", "Moment, ich hol dir die Antwort!"],
   knapp: ["Copy. Prüfe.", "Moment.", "Prüfe."],
-  locker: ["Sekunde, ich check das kurz.", "Yo, ich schau mir das an – gib mir 'nen Moment.", "Okay, ich digg mich kurz in die Daten."],
+  locker: ["Sekunde, ich check das kurz.", "Ich schau mir das an, gib mir kurz.", "Moment, ich schau in die Daten."],
 };
 
 /** Alle „Wir schauen uns das an“-Sätze einer Art (für die eigene Stimme vorab erzeugt) */

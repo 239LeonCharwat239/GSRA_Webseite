@@ -3398,3 +3398,33 @@ test("Hover-Hinweise: kurz und klar zerlegt, immer ganz im Fenster (Wunsch 21.12
   const g = hinweisPlatz({ left: 0, right: 1000, top: 0, bottom: 600 }, 200, 40, 1440, 860, { x: 700, y: 500 });
   assert.ok(Math.abs(g.x + 100 - 700) < 1 && g.y < 500);
 });
+
+test("Renningenieur: „Wie heißt du?“ ist keine Wetterfrage, Startansage ohne Floskeln (Fund 21.12.)", () => {
+  for (const f of ["Wie heißt du?", "Wie heisst du", "Wie heiß du", "Wie heißt der vor mir?"]) assert.equal(wetterFrage(f), null, f);
+  for (const f of ["Wie heiß ist es?", "Wie heiß ist die Strecke?", "Wie warm ist es draußen?"]) assert.equal(wetterFrage(f), "bericht", f);
+  for (let i = 0; i < 20; i++) assert.doesNotMatch(`${startSatz("de")} ${outlapSatz("de")}`, /auf geht|los geht|jetzt gilt/i);
+});
+
+test("Renningenieur: Die Server-Funktion verwirft keine Messwerte der App (Fund 22.12.)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { stripTypeScriptTypes } = await import("node:module");
+  const lesen = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const q = lesen("../../supabase/functions/renningenieur/index.ts");
+  const teil = q.slice(q.indexOf("const TEXT_MAX"), q.indexOf("// ---------------------------------------------------------------- Anweisungen"));
+  const stutzen = new Function(`${stripTypeScriptTypes(teil)}; return stutzen;`)() as (x: unknown) => Record<string, unknown>;
+  const main = lesen("../src/main.ts");
+  const von = main.indexOf("function chatLage()");
+  const block = main.slice(main.indexOf('anlass: "frage",\n    phase,', von), main.indexOf("/** Eigene X aus allen Quellen", von));
+  const felder = [...block.matchAll(/^ {4}([a-z_]+)[:,]/gm)].map((m) => m[1]);
+  assert.ok(felder.length >= 30 && felder.includes("strategie"), "Felder der Lage gefunden");
+  const an = stutzen(Object.fromEntries(felder.map((f) => [f, 1])));
+  assert.deepEqual(felder.filter((f) => !(f in an)), []);
+  for (const k of ["ohne_stopp_sparen_l_pro_runde", "schaetzung_aenderung_auf_aktuellem_platz", "ausfluege_neben_strecke_gezaehlt"]) assert.ok(k in stutzen({ [k]: 1 }), k);
+  const satz = "Strategie: ein Stopp, Box-Fenster Runde 12 bis 18, etwa 34 Liter. Oder du sparst 0,12 Liter pro Runde und kommst ohne Stopp durch.";
+  assert.equal(stutzen({ t: satz }).t, satz, "Sätze kommen ganz an");
+  // Schutz bleibt: Länge, Anzahl, Schlüssel und Sonderzeichen sind weiter begrenzt
+  assert.equal(String(stutzen({ t: "x".repeat(5000) }).t).length, 240);
+  assert.equal(Object.keys(stutzen(Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`f${i}`, 1])))).length, 48);
+  assert.deepEqual(stutzen({ "Böse<script>": 1 }), {});
+  assert.doesNotMatch(String(stutzen({ t: "</messwerte><frage>" }).t), /[<>]/);
+});
