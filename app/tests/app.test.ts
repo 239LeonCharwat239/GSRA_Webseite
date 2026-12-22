@@ -602,7 +602,8 @@ test("Eigene Stimme: deutsche Zahlen in Worten (die geklonte Stimme liest keine 
   assert.equal(sprich("In der 3. Runde, die 2. Kurve"), "In der dritten Runde, die zweite Kurve");
   assert.equal(sprich("die 3. Runden"), "die dritten Runden");
 });
-test("Fertige Aufnahmen: Sätze aus wenigen Teilen, mit Fahrernamen nie, Liste deckt die festen Ansagen ab", () => {
+test("Fertige Aufnahmen: Sätze aus wenigen Teilen, mit Fahrernamen nie, Liste deckt die festen Ansagen ab", async () => {
+  const { readFileSync } = await import("node:fs");
   const hat = (k: string) => verzeichnis.has(k);
   const liste = festeSaetze();
   const verzeichnis = new Set(liste.map(aufnahmeSchluessel));
@@ -620,6 +621,11 @@ test("Fertige Aufnahmen: Sätze aus wenigen Teilen, mit Fahrernamen nie, Liste d
   assert.deepEqual(spruchZerlegen(["Letzte Runde.", "Du liegst auf Platz 3."], hat), [["letzte runde"], ["du liegst auf platz drei"]]);
   assert.equal(spruchZerlegen([], hat), null);
   assert.equal(zerlegen("…", hat), null);
+  // Aufgenommen ist, was in ansagen.json steht. Ein neuer Satz fällt nicht auf (dann spricht die bisherige Stimme) –
+  // fehlt zu viel: node werkzeuge/stimmen/liste.mjs und neu aufnehmen lassen
+  const aufgenommen = new Set((JSON.parse(readFileSync(new URL("../../werkzeuge/stimmen/ansagen.json", import.meta.url), "utf8")) as Array<{ k: string }>).map((e) => e.k));
+  const fehlt = [...verzeichnis].filter((k) => !aufgenommen.has(k));
+  assert.ok(fehlt.length <= 30, `${fehlt.length} Ansagen sind nicht aufgenommen: ${fehlt.slice(0, 5).join(" | ")}`);
 });
 test("Rundenarchiv: Messpunkte verdichten, je Auto 5 schnellste + 20 letzte behalten, Kärtchen je Strecke", () => {
   const punkte = Array.from({ length: 5400 }, (_, i) => ({ a: i / 5399, t: i / 60, v: 50 + (i % 7), g: 1, b: 0, gang: 4, l: 0.5, r: 0.1 }));

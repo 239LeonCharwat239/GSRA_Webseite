@@ -878,6 +878,8 @@ body.hoert .led { background: var(--rot); box-shadow: 0 0 10px var(--rot); }
 .sprech-einstellung .hinweis { margin: 0 0 10px; }
 .sprech-installation { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .sprech-installation .balken { width: 220px; }
+.ki-auswahl { margin-bottom: 12px; }
+.ki-auswahl input:disabled + span { opacity: 0.55; cursor: default; }
 .sprech-art { border: 0; padding: 0; margin: 4px 0 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .sprech-art legend, .re-feld legend { font-family: var(--anzeige); font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--leise); margin-bottom: 8px; padding: 0; }
 .sprech-art label, .re-chips label { position: relative; cursor: pointer; }

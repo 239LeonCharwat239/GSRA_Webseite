@@ -2,7 +2,7 @@
 # Läuft nur bei GitHub (.github/workflows/stimmen.yml), nie in der App: Das große Modell braucht etwa 9 GB Speicher.
 #
 # Die Stimmen werden aus einer Beschreibung neu erfunden (stimmen.json), es wird keine echte Person nachgebildet.
-# Behalten werden nur Entwürfe, deren Tonhöhe zu einem erwachsenen Menschen passt (pruefen.py).
+# Behalten werden Entwürfe, deren Tonhöhe zu einem erwachsenen Menschen passt und die lebendig sprechen (pruefen.py).
 # Modell: Qwen3-TTS VoiceDesign, Apache 2.0 – feste Fassung, nur safetensors (keine ausführbaren Modelldateien).
 # Python statt TypeScript, weil es die Modelle nur dafür gibt.
 #
@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from pruefen import abstand, tonhoehe
+from pruefen import abstand, melodie, raender, tempo, tonhoehe
 
 VOICEDESIGN = ("Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", "5ecdb67327fd37bb2e042aab12ff7391903235d3")
 HIER = Path(__file__).resolve().parent
@@ -32,15 +32,7 @@ def modell_laden(modell: tuple[str, str]):
 
 
 def aufbereiten(ton: np.ndarray, rate: int) -> np.ndarray:
-    """Stille am Rand weg, gleichmäßige Lautstärke"""
-    ton = np.asarray(ton, dtype=np.float32).reshape(-1)
-    fenster = max(1, rate // 50)
-    laut = [i for i in range(0, len(ton), fenster) if np.sqrt(np.mean(ton[i : i + fenster] ** 2)) > 0.01]
-    if not laut:
-        raise ValueError("nur Stille")
-    ton = ton[max(0, laut[0] - 5 * fenster) : laut[-1] + 6 * fenster]
-    rms = float(np.sqrt(np.mean(ton**2)))
-    return ton * min(0.1 / rms, 0.95 / float(np.max(np.abs(ton))))
+    return np.asarray(raender(np.asarray(ton, dtype=np.float32).reshape(-1).tolist(), rate), dtype=np.float32)
 
 
 def main() -> None:
@@ -64,18 +56,26 @@ def main() -> None:
             continue
         dauer = len(ton) / rate
         mitte, hoch = tonhoehe(ton.tolist(), rate)
-        print(f"{name}-{nr}: {dauer:.1f} s Ton in {time.time() - start:.0f} s, {mitte:.0f} Hz (bis {hoch:.0f})", flush=True)
+        bewegt, schnell = melodie(ton.tolist(), rate), tempo(ton.tolist(), rate, s["text"])
+        print(
+            f"{name}-{nr}: {dauer:.1f} s Ton in {time.time() - start:.0f} s, {mitte:.0f} Hz (bis {hoch:.0f}), "
+            f"Melodie {bewegt:.1f}, {schnell:.1f} Silben/s",
+            flush=True,
+        )
         if 4 <= dauer <= 16 and mitte:
-            entwuerfe.append((abstand(mitte, s["hz"]), nr, ton, rate, mitte, hoch))
+            # 0 = alles passt; sonst, wie viel fehlt (10 Hz zählen so viel wie ein Halbton Melodie oder eine Silbe)
+            weg = abstand(mitte, s["hz"]) / 10 + max(0, plan["melodie"] - bewegt) + max(0, plan["tempo"] - schnell)
+            w = {"hz": round(mitte), "hz_hoch": round(hoch), "melodie": round(bewegt, 1), "tempo": round(schnell, 1), "natuerlich": weg == 0}
+            entwuerfe.append((weg, nr, ton, rate, w))
         if sum(e[0] == 0 for e in entwuerfe) >= plan["behalten"]:
-            break  # genug natürliche Stimmen beisammen
+            break  # genug lebendige Stimmen beisammen
     if not entwuerfe:
         raise SystemExit("Keine brauchbare Stimme entstanden.")
-    # passende zuerst, sonst die, die dem gewünschten Bereich am nächsten kommen
+    # passende zuerst, sonst die, denen am wenigsten fehlt
     werte = {}
-    for weg, nr, ton, rate, mitte, hoch in sorted(entwuerfe, key=lambda e: e[:2])[: plan["behalten"]]:
+    for _, nr, ton, rate, w in sorted(entwuerfe, key=lambda e: e[:2])[: plan["behalten"]]:
         sf.write(ziel / f"{name}-{nr}_original.wav", ton, rate, subtype="PCM_16")
-        werte[f"{name}-{nr}"] = {"hz": round(mitte), "hz_hoch": round(hoch), "natuerlich": weg == 0}
+        werte[f"{name}-{nr}"] = w
     (ziel / "entwurf.json").write_text(json.dumps(werte), encoding="utf-8")
 
 

@@ -1,6 +1,6 @@
 # GSRA – Stimmen-Werkstatt (Wunsch 22.12.: menschlichere Stimmen ohne Kosten je Nutzer)
 # Entwirft neue, frei erfundene Stimmen und nimmt mit ihnen echte Funksprüche auf (großes Modell). Läuft nur, wenn sich
-# etwas im Ordner werkzeuge/stimmen/ ändert (oder per „Run workflow“). Ergebnis: Hörproben im Vorab-Release „stimmen-probe“.
+# an den Entwürfen in werkzeuge/stimmen/ ändert (oder per „Run workflow“). Ergebnis: Hörproben im Vorab-Release „stimmen-probe“.
 # Die App und der Installer-Link sind nicht betroffen: Vorab-Releases zählen dort nicht als neueste Fassung.
 # Absicherung: Der Teil mit den fremden Python-Paketen hat nur Leserechte und keinerlei Schlüssel. Veröffentlicht wird in
 # einem zweiten, getrennten Schritt, der nur geprüfte Dateinamen annimmt. Aktionen, Pakete und Modelle in fester Fassung.
@@ -10,7 +10,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "werkzeuge/stimmen/**"
+      - "werkzeuge/stimmen/stimmen.json"
+      - "werkzeuge/stimmen/entwerfen.py"
+      - "werkzeuge/stimmen/funk.py"
       - ".github/workflows/stimmen.yml"
   workflow_dispatch:
 
@@ -28,8 +30,9 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      max-parallel: 3 # GitHub lässt 20 Rechner gleichzeitig zu – Platz für die Pakete und die App lassen
       matrix:
-        stimme: [w-klar, w-warm, w-nah, w-ruhig, w-tief, m-klar, m-warm, m-trocken]
+        stimme: [w-locker, w-herzlich, w-wach, w-rau, w-frisch]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

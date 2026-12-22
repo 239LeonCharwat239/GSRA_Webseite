@@ -12,6 +12,7 @@ mod satzanfang;
 mod simulation;
 mod sprache;
 mod stimme;
+mod stimmpaket;
 mod systemstimme;
 mod telemetriedateien;
 mod webbereich;
@@ -36,6 +37,7 @@ fn main() {
         .manage(sprache::Sprache::default())
         .manage(lenkrad::Lenkrad::default())
         .manage(stimme::Stimme::default())
+        .manage(stimmpaket::Stimmpakete::default())
         .invoke_handler(tauri::generate_handler![
             live::status,
             live::telemetrie_alle,
@@ -70,6 +72,11 @@ fn main() {
             stimme::stimme_sprechen,
             stimme::stimme_vorbereiten,
             stimme::stimme_abbrechen,
+            stimmpaket::stimmpakete,
+            stimmpaket::stimmpaket_installieren,
+            stimmpaket::stimmpaket_oeffnen,
+            stimmpaket::stimmpaket_schliessen,
+            stimmpaket::stimmpaket_ton,
             systemstimme::systemstimme,
             boxenfunk::box_befehle,
             telemetriedateien::ibt_liste,

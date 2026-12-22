@@ -143,6 +143,7 @@
       <li>Knopf am Lenkrad: Die App liest nur, welcher Knopf gedrückt wird (keine Achsen, keine Tastatur) und nur, um deine Sprechtaste zu erkennen.</li>
       <li>Welche Simulation läuft, erkennt die App am Namen des laufenden Programms – nur auf deinem PC.</li>
       <li>Updates: Die App fragt beim Start und alle paar Stunden bei GitHub nach, ob es eine neue Version gibt (dabei sieht GitHub, wie bei jedem Seitenaufruf, deine IP-Adresse). Neue Versionen werden nur installiert, wenn sie mit dem Schlüssel der GSRA signiert sind.</li>
+      <li>KI-Stimmen: künstlich erzeugte, frei erfundene Stimmen, keine echten Personen. Die Aufnahmen werden erst nach deinem Klick von GitHub geladen (dabei sieht GitHub, wie bei jedem Seitenaufruf, deine IP-Adresse) und nur mit richtiger Prüfsumme benutzt. Gesprochen wird auf deinem PC. Erzeugt mit Qwen3-TTS (Apache 2.0), freie Sätze mit Kyutai Pocket TTS (CC BY 4.0).</li>
       <li>Eigene Stimme: Die Aufnahme (höchstens 20 Sekunden) wird nur angenommen, wenn du bestätigst, dass die Person zugestimmt hat oder es deine eigene Stimme ist. Sie liegt nur im Datenordner der App auf diesem PC, wird nie hochgeladen und ist mit „Aufnahme löschen“ sofort weg. Die Stimme entsteht auf deinem PC (Kyutai Pocket TTS, CC BY 4.0, ausgeführt mit sherpa-onnx).</li>
     </ul>
     <h3>Geht an die GSRA (verschlüsselte Verbindung, Datenbank in Frankfurt)</h3>
@@ -823,6 +824,17 @@
           <label class="knopf leise datei" title="Bleibt auf deinem PC">Eigene Aufnahme durch den Funk
             <input type="file" id="fAufnahme" accept="audio/*,.ogg,.opus,.m4a,.mp3,.wav"></label>
         </div>
+        <details class="sprech-einstellung" id="kiBereich" open hidden>
+          <summary>KI-Stimmen für den Renningenieur (Deutsch)</summary>
+          <p class="hinweis">Künstlich erzeugte, frei erfundene Stimmen – keine echten Personen. Feste Ansagen und Rundenzeiten sind fertig aufgenommen und kommen sofort, freie Sätze spricht dieselbe Stimme direkt auf deinem PC. Andere Sprachen sprechen weiter mit der Windows-Stimme.</p>
+          <div class="re-chips ki-auswahl" id="kiAuswahl" role="radiogroup" aria-label="KI-Stimme"></div>
+          <div class="sprech-installation">
+            <button type="button" class="knopf leise" id="kiLaden" hidden>Stimme laden</button>
+            <button type="button" class="knopf leise" id="kiProbe" disabled>Probe hören</button>
+            <div class="balken" id="kiBalken" hidden><i id="kiBalkenWert"></i></div>
+            <span class="hinweis" id="kiStand" role="status"></span>
+          </div>
+        </details>
         <details class="sprech-einstellung" id="esBereich">
           <summary>Eigene Stimme für den Renningenieur (Deutsch)</summary>
           <p class="hinweis">Aus einer kurzen Aufnahme (5 bis 20 Sekunden, nur eine Person, ohne Musik) spricht dein Renningenieur mit dieser Stimme – komplett auf deinem PC, ohne Kosten. Die Aufnahme bleibt hier gespeichert, wird nie hochgeladen und lässt sich jederzeit löschen. Erst einmal nur Deutsch; andere Sprachen sprechen weiter mit der Windows-Stimme.</p>

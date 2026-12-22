@@ -9,3 +9,6 @@ privat-testdaten/
 *.opus
 *.m4a
 *.wav
+# Ausnahme: ausgewählte, frei erfundene KI-Stimmen für die Ansagen (keine echten Personen)
+!werkzeuge/stimmen/gewaehlt/*.wav
+__pycache__/

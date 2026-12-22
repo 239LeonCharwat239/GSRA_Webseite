@@ -2,7 +2,7 @@
 # In der ersten Runde sprach sie das kleine Modell der App nach: Der Klang litt, erste Laute fehlten („Eue Runde“).
 # Fertig aufgenommene Funksprüche kosten je Nutzer nichts und brauchen auf dem PC keine Rechenzeit.
 #
-# Die Spracherkennung der App schreibt jeden Satz mit. Ist er nicht ganz richtig, wird er neu aufgenommen.
+# Die Spracherkennung der App schreibt jeden Satz mit. Von den richtigen Aufnahmen gewinnt die mit der lebendigsten Melodie.
 # Modell: Qwen3-TTS Base, Apache 2.0 – feste Fassung. Es spricht nur mit den hier erfundenen Stimmen.
 #
 # Aufruf: python funk.py <Stimme> <Ordner mit *_original.wav und entwurf.json>
@@ -16,11 +16,11 @@ import sherpa_onnx
 import soundfile as sf
 
 from entwerfen import HIER, aufbereiten, modell_laden
-from pruefen import anfang_stimmt, verstanden
+from pruefen import anfang_stimmt, melodie, mit_nachsatz, pausen_vor_nachsatz, richtig, verstanden
 
 BASE = ("Qwen/Qwen3-TTS-12Hz-1.7B-Base", "fd4b254389122332181a7c3db7f27e918eec64e3")
 PARAKEET = ("csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "ed5d745623472f97cfc2e6c2916ee248798fc5a8")
-AUFNAHMEN = 3  # höchstens so viele Versuche je Satz
+AUFNAHMEN = 3  # Versuche je Satz
 
 
 def erkenner() -> sherpa_onnx.OfflineRecognizer:
@@ -45,6 +45,19 @@ def mitschreiben(asr: sherpa_onnx.OfflineRecognizer, ton: np.ndarray, rate: int)
     return s.result.text.strip()
 
 
+def nur_der_satz(asr: sherpa_onnx.OfflineRecognizer, ton: np.ndarray, rate: int, satz: str) -> np.ndarray | None:
+    """Aufnahme ohne den Nachsatz (pruefen.py); None, wenn danach nicht genau der Satz übrig bleibt"""
+    ton = np.asarray(ton, dtype=np.float32).reshape(-1)
+    for stelle in pausen_vor_nachsatz(ton.tolist(), rate)[:3]:
+        try:
+            stueck = aufbereiten(ton[:stelle], rate)
+        except ValueError:
+            continue
+        if richtig(satz, mitschreiben(asr, stueck, rate)):
+            return stueck
+    return None
+
+
 def main() -> None:
     plan = json.loads((HIER / "stimmen.json").read_text(encoding="utf-8"))
     name, ziel = sys.argv[1], Path(sys.argv[2])
@@ -62,20 +75,23 @@ def main() -> None:
                 torch.manual_seed(100 * i + versuch + 7)
                 try:
                     # höchstens 12 s je Satz
-                    toene, r = modell.generate_voice_clone(text=satz, language="German", voice_clone_prompt=stimme, max_new_tokens=150)
-                    ton = aufbereiten(toene[0], r)
+                    toene, r = modell.generate_voice_clone(text=mit_nachsatz(satz), language="German", voice_clone_prompt=stimme, max_new_tokens=150)
+                    ton = nur_der_satz(asr, toene[0], r, satz)
+                    if ton is None and (bester or versuch + 1 < AUFNAHMEN):
+                        continue
+                    if ton is None:  # lieber ein Satz mit „Ja“ am Ende als gar keine Hörprobe
+                        ton = aufbereiten(toene[0], r)
                 except ValueError as e:
                     print(f"{fassung} Satz {i + 1}: {e}", flush=True)
                     continue
                 text = mitschreiben(asr, ton, r)
                 quote = verstanden(satz, text)
-                if bester is None or (anfang_stimmt(satz, text), quote) > bester[0]:
-                    bester = ((anfang_stimmt(satz, text), quote), ton, r, text)
-                if bester[0] == (True, 1.0):
-                    break
+                wertung = (anfang_stimmt(satz, text), quote, melodie(ton.tolist(), r))
+                if bester is None or wertung > bester[0]:
+                    bester = (wertung, ton, r, text)
             if bester is None:
                 break
-            (_, quote), ton, r, text = bester
+            (_, quote, _), ton, r, text = bester
             quoten.append(quote)
             gehoert.append(text)
             teile += [ton, np.zeros(r * 6 // 10, dtype=np.float32)]

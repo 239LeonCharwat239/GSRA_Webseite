@@ -1,0 +1,123 @@
+# GSRA – Ansagen der App aufnehmen (Wunsch 22.12.: menschliche Stimmen im Renningenieur, ohne Kosten je Nutzer)
+# Nimmt alle festen Ansagen und Rundenzeiten (etwa 1.400 je Stimme) mit den ausgewählten, frei erfundenen Stimmen auf und
+# packt sie zu einer Datei je Stimme. Dauert mehrere Stunden und läuft deshalb nur, wenn sich die Auswahl oder die
+# Aufnahme selbst ändert (oder per „Run workflow“) – nicht bei jeder neuen Hörprobe.
+# Jeder Lauf legt ein eigenes Vorab-Release „stimmen-paket-<Nummer>“ an und ändert nie ein altes: Die App lädt nur Pakete
+# mit fest eingetragener Größe und Prüfsumme.
+# Absicherung wie in stimmen.yml: fremde Python-Pakete nur mit Leserechten, veröffentlicht wird getrennt davon.
+name: Stimmen-Pakete
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "werkzeuge/stimmen/gewaehlt/**"
+      - "werkzeuge/stimmen/gewaehlt.json"
+      - "werkzeuge/stimmen/ansagen.json"
+      - "werkzeuge/stimmen/aufnehmen.py"
+      - "werkzeuge/stimmen/packen.py"
+      - ".github/workflows/stimmen-paket.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stimmen-paket
+  cancel-in-progress: true
+
+jobs:
+  aufnehmen:
+    name: ${{ matrix.stimme }}, Teil ${{ matrix.teil }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 15 # GitHub lässt 20 Rechner gleichzeitig zu – Platz für die App und die Prüfungen lassen
+      matrix:
+        stimme: [w-klar-1, w-klar-3, m-klar-2, m-warm-2, m-trocken-1]
+        teil: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Prüfregeln testen
+        run: python werkzeuge/stimmen/test_pruefen.py
+      - name: Pakete (feste Fassungen)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq sox libsndfile1
+          pip install -q torch==2.9.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy==2.2.6 transformers==4.57.3 accelerate==1.12.0 librosa==0.11.0 soundfile==0.13.1 einops==0.8.1 onnxruntime==1.23.2 sox==1.5.0 huggingface-hub==0.36.0 sherpa-onnx==2.0.3
+          pip install -q --no-deps qwen-tts==0.1.1
+      - name: Ansagen aufnehmen
+        run: python werkzeuge/stimmen/aufnehmen.py ${{ matrix.stimme }} ${{ matrix.teil }} 4 werkzeuge/stimmen/ansagen.json ansagen
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ansagen-${{ matrix.stimme }}-${{ matrix.teil }}
+          path: ansagen/
+          retention-days: 14
+          if-no-files-found: error
+
+  packen:
+    name: Paket ${{ matrix.stimme }}
+    needs: aufnehmen
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        stimme: [w-klar-1, w-klar-3, m-klar-2, m-warm-2, m-trocken-1]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ansagen-${{ matrix.stimme }}-*
+          path: ansagen
+          merge-multiple: true
+      - name: Verkleinern (Opus, 24 kbit/s) und packen
+        shell: bash # bricht auch ab, wenn ein Teil vor dem „|“ scheitert
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq opus-tools
+          mkdir opus fertig
+          find ansagen -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9]{4}\.wav' -printf '%f\n' | sed 's/\.wav$//' \
+            | xargs -P 4 -I{} opusenc --quiet --bitrate 24 --discard-comments --discard-pictures ansagen/{}.wav opus/{}.opus
+          python3 werkzeuge/stimmen/packen.py ${{ matrix.stimme }} werkzeuge/stimmen/ansagen.json opus fertig/${{ matrix.stimme }}.stimme | tee fertig/${{ matrix.stimme }}.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: paket-${{ matrix.stimme }}
+          path: fertig/
+          retention-days: 14
+          if-no-files-found: error
+
+  bereitstellen:
+    name: Pakete bereitstellen
+    needs: packen
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: paket-*
+          path: alles
+          merge-multiple: true
+      - name: Nur erwartete Dateien
+        run: |
+          mkdir gut
+          find alles -maxdepth 1 -type f -size -40M -regextype posix-extended -regex '.*/[mw]-[a-z]+-[0-9]\.(stimme|json)' -exec cp {} gut/ \;
+          ls -l gut
+          test -n "$(ls gut)"
+      - name: Eigenes Vorab-Release für diesen Lauf
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "stimmen-paket-$GITHUB_RUN_NUMBER" gut/* --target "$GITHUB_SHA" --prerelease --latest=false --title "Stimmen-Paket $GITHUB_RUN_NUMBER" --notes "Ansagen für den Renningenieur, gesprochen von frei erfundenen KI-Stimmen. Erzeugt mit Qwen3-TTS (Apache 2.0). Keine App-Fassung."

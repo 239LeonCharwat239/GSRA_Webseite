@@ -242,16 +242,16 @@ fn referenz(app: &AppHandle) -> Result<Arc<(Vec<f32>, i32)>, String> {
     Ok(r)
 }
 
-/// Text mit der eigenen Stimme sprechen. Antwort: 4 Byte Abtastrate + f32-Werte (Little Endian); abgespielt wird in
-/// der Oberfläche – so läuft die Stimme durch den echten Funk-Filter.
+/// Text mit der eigenen Stimme sprechen („ki“: mit der gewählten KI-Stimme, stimmpaket.rs). Antwort: 4 Byte Abtastrate +
+/// f32-Werte (Little Endian); abgespielt wird in der Oberfläche – so läuft die Stimme durch den echten Funk-Filter.
 #[tauri::command]
-pub async fn stimme_sprechen(app: AppHandle, text: String) -> Result<tauri::ipc::Response, String> {
+pub async fn stimme_sprechen(app: AppHandle, text: String, ki: bool) -> Result<tauri::ipc::Response, String> {
     let text = text_vorbereiten(&text).ok_or_else(|| "Kein Text.".to_string())?;
     let abbruch = app.state::<Stimme>().abbruch.clone();
     let nr = abbruch.load(Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         let tts = tts(&app)?;
-        let r = referenz(&app)?;
+        let r = if ki { crate::stimmpaket::vorlage(&app)? } else { referenz(&app)? };
         let s = app.state::<Stimme>();
         let _einer = s.erzeugung.lock().map_err(|_| "Interner Fehler.".to_string())?;
         if abbruch.load(Ordering::SeqCst) != nr {

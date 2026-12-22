@@ -1,6 +1,6 @@
 // Alles, was für den Renningenieur fertig aufgenommen wird (aufnahmen.ts): feste deutsche Sätze, Satzteile und
 // Rundenzeiten. Die Liste kommt direkt aus den Vorlagen der App – ändert sich dort ein Satz, ändert sie sich mit.
-// Aufgenommen wird in der Stimmen-Werkstatt (werkzeuge/stimmen), sobald eine Stimme ausgewählt ist.
+// Aufgenommen wird in der Stimmen-Werkstatt nach der festen Liste werkzeuge/stimmen/ansagen.json (liste.mjs schreibt sie neu).
 import { ansage, nichtVerstanden, nochDran, zahlenAusschreiben, zumSprechen } from "./ansagen.ts";
 import type { Schluessel } from "./ansagen.ts";
 import { CRASH_VARIANTEN, variieren } from "./abwechslung.ts";

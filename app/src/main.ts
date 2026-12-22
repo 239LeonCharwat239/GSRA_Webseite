@@ -77,6 +77,7 @@ import { reEinstellungenEinrichten } from "./re-einstellungen.ts";
 import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten } from "./kopf.ts";
 import { aktualisierungEinrichten } from "./aktualisierung.ts";
 import { eigeneStimmeEinrichten } from "./eigene-stimme.ts";
+import { kiStimmenEinrichten } from "./ki-stimmen.ts";
 import { ablegen, alleRunden, alsRunde, lackFelder, profilLaden, rundenDerStrecke, streckeLoeschen, streckenKarten, type ArchivRunde, type StreckenKarte } from "./rundenarchiv.ts";
 import { abstandZurIdeallinie, asphaltProfil, ideallinie, linientreue, TREFFER_M, treueSatz, type Linientreue } from "./ideallinie.ts";
 import { mitBreiten, randsteineFinden, zusammenfassen, type Streckenprofil, type Ursprung } from "./profil.ts";
@@ -5485,7 +5486,9 @@ void sprechtaste.then((s) => {
 
 // Eigene Stimme (geklont aus einer Aufnahme mit Zustimmung, nur auf dem PC)
 void eigeneStimmeEinrichten(istApp, hinweis, () => funkE, () => persoenlichkeit?.name ?? "Kim",
-  () => [...pruefSaetze(persoenlichkeit?.art ?? "kumpel"), nichtVerstanden("de"), nochDran("de")]).catch(() => undefined);
+  () => [...pruefSaetze(persoenlichkeit?.art ?? "kumpel"), nichtVerstanden("de"), nochDran("de")]).catch(() => undefined)
+  // danach die fertigen KI-Stimmen (immer nur eine von beiden spricht)
+  .then(() => kiStimmenEinrichten(istApp, hinweis, () => funkE, () => persoenlichkeit?.name ?? "Kim")).catch(() => undefined);
 
 // Renningenieur einstellen (unten im Bereich Renningenieur)
 const reEinstellungen = reEinstellungenEinrichten({

@@ -2,11 +2,11 @@
 // nur mit bestätigter Zustimmung, nur auf dem PC. Hier: Bedienung (Modell laden, Aufnahme wählen, an/aus, Probe).
 // Die Aufnahme wird im Browser-Teil nur gelesen, auf eine Spur gemischt, auf 24 kHz gebracht und als 16-Bit-Werte an
 // die App gegeben; gespeichert wird sie nur im Datenordner der App.
-import { eigeneStimmeSetzen, type FunkEinstellungen, sprechen, vorwaermen } from "./funk.ts";
+import { type EigeneStimme, eigeneStimmeSetzen, type FunkEinstellungen, sprechen, vorwaermen } from "./funk.ts";
 
-type Aufruf = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-interface Stand { installiert: boolean; laedt: boolean; groesse_mb: number; fehlt_mb: number; referenz_s: number | null }
-interface Fortschritt { prozent: number; fertig: boolean; fehler: string | null }
+export type Aufruf = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+export interface Stand { installiert: boolean; laedt: boolean; groesse_mb: number; fehlt_mb: number; referenz_s: number | null }
+export interface Fortschritt { prozent: number; fertig: boolean; fehler: string | null }
 
 const RATE = 24_000;
 const MAX_S = 20;
@@ -18,6 +18,19 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
   if (!e) throw new Error(`Element #${id} fehlt`);
   return e as T;
 };
+
+/** Das kleine Stimm-Modell der App spricht: mit der eigenen Aufnahme oder (ki) mit der gewählten KI-Stimme */
+export const stimmeAusApp = (aufrufen: Aufruf, ki: boolean): EigeneStimme => ({
+  sprache: "de",
+  erzeugen: async (text) => {
+    const roh = await aufrufen<ArrayBuffer>("stimme_sprechen", { text, ki });
+    const rate = new DataView(roh).getInt32(0, true);
+    return { rate, ton: new Float32Array(roh, 4, (roh.byteLength - 4) / 4) };
+  },
+  abbrechen: () => { void aufrufen("stimme_abbrechen").catch(() => undefined); },
+});
+/** Es spricht immer nur eine: Wer eingeschaltet wird, sagt der anderen Bescheid (ki-stimmen.ts) */
+export const stimmeGewaehlt = (wer: "eigene" | "ki") => document.dispatchEvent(new CustomEvent("gsra-stimme", { detail: wer }));
 
 /** Audiodatei → eine Spur, 24 kHz, höchstens 20 s, als 16-Bit-Werte */
 export async function aufnahmeVorbereiten(datei: File): Promise<{ ton: number[]; sekunden: number; gekuerzt: boolean }> {
@@ -66,15 +79,8 @@ export async function eigeneStimmeEinrichten(istApp: boolean, hinweis: (t: strin
     const schluessel = aktiv ? `an|${stand.referenz_s}` : "aus";
     if (schluessel === gesetzt) return;
     gesetzt = schluessel;
-    eigeneStimmeSetzen(aktiv ? {
-      sprache: "de",
-      erzeugen: async (text) => {
-        const roh = await aufrufen<ArrayBuffer>("stimme_sprechen", { text });
-        const rate = new DataView(roh).getInt32(0, true);
-        return { rate, ton: new Float32Array(roh, 4, (roh.byteLength - 4) / 4) };
-      },
-      abbrechen: () => { void aufrufen("stimme_abbrechen").catch(() => undefined); },
-    } : null);
+    if (aktiv) stimmeGewaehlt("eigene"); // KI-Stimme aus
+    eigeneStimmeSetzen(aktiv ? stimmeAusApp(aufrufen, false) : null);
     if (!aktiv) return;
     // Modell laden und die häufigsten kurzen Sätze vorab erzeugen („Moment …“, „Nicht verstanden …“) – kommen dann sofort
     void aufrufen("stimme_vorbereiten");
@@ -107,7 +113,7 @@ export async function eigeneStimmeEinrichten(istApp: boolean, hinweis: (t: strin
     } else if (e.payload.fertig) {
       stand = await aufrufen<Stand>("stimme_status");
       zeigen();
-      hinweis("Stimm-Modell geladen. Jetzt eine Aufnahme wählen.", "ok");
+      hinweis("Stimm-Modell geladen.", "ok");
     } else $("esStand").textContent = `Wird geladen … ${e.payload.prozent} %`;
   });
   $("esInstallieren").addEventListener("click", async () => {
@@ -145,6 +151,12 @@ export async function eigeneStimmeEinrichten(istApp: boolean, hinweis: (t: strin
   });
   an.addEventListener("change", () => {
     try { localStorage.setItem(SPEICHER, an.checked ? "1" : "0"); } catch { /* egal */ }
+    zeigen();
+  });
+  document.addEventListener("gsra-stimme", (e) => {
+    if ((e as CustomEvent<string>).detail !== "ki" || !an.checked) return;
+    an.checked = false;
+    try { localStorage.setItem(SPEICHER, "0"); } catch { /* egal */ }
     zeigen();
   });
   $("esProbe").addEventListener("click", () => {
