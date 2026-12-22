@@ -9,7 +9,7 @@ import { abtasten, kurvenFinden, vergleichen, zeitBei, RASTER } from "../src/ana
 import { bisZiel, verbrauchProRunde, rundenzeitSchnitt } from "../src/sprit.ts";
 import { DemoFahrt, DEMO_KURVEN, DEMO_LAENGE, DEMO_BOXENSTOPP_ALLE, idealeFahrweise, profil, type Profil } from "../src/demo.ts";
 import type { Probe } from "../src/typen.ts";
-import { karteBauen, verlustJeAbschnitt } from "../src/strecke.ts";
+import { karteBauen, schilderLegen, verlustJeAbschnitt } from "../src/strecke.ts";
 import { Rennbeobachter, berichtErstellen } from "../src/rennbericht.ts";
 import type { Feld } from "../src/typen.ts";
 import { messwerteKodieren, messwerteLesen } from "../../src/stint-messwerte.ts";
@@ -2629,6 +2629,25 @@ test("3D-Blick frei drehen und verschieben (Wunsch 06.12.)", () => {
   assert.ok(b.neigung <= 1.45 && b.rechts === 0 && b.vor >= -250);
   // Maßstab: weiter weg = mehr Meter je Pixel
   assert.ok(massstabFuer([0, -40, 10], ziel, 1, 400) > massstabFuer(auge, ziel, 1, 400));
+});
+
+test("Karte: Namensschilder überdecken sich nie und bleiben in der Karte, auch auf schmaler Fläche (Fund 22.12.)", () => {
+  // genau der Fall aus der Handybreite: beide Autos am linken Rand, die Schilder lagen übereinander
+  const eng = schilderLegen([{ x: 100, y: 180, w: 122 }, { x: 101, y: 180, w: 88 }], 261, 320);
+  assert.ok(Math.abs(eng[0].y - eng[1].y) >= 20, "übereinander statt aufeinander");
+  // mit Platz stehen sie links und rechts, auf Höhe der Punkte
+  const weit = schilderLegen([{ x: 400, y: 180, w: 122 }, { x: 402, y: 181, w: 88 }], 800, 400);
+  assert.ok(weit[0].mitte < 400 && weit[1].mitte > 402 && weit[0].y === 180 && weit[1].y === 181);
+  for (const [breite, hoehe] of [[261, 320], [400, 300], [900, 500]])
+    for (let i = 0; i < 4000; i++) {
+      const z = (n: number, max: number) => ((i * 7919 + n * 104729) % 1000) / 1000 * max;
+      const x = z(1, breite), y = z(2, hoehe), nah = i % 2 ? 30 : breite;
+      const p = [{ x, y, w: 122 }, { x: Math.max(0, Math.min(breite, x + z(3, nah) - nah / 2)), y: Math.max(0, Math.min(hoehe, y + z(4, nah) - nah / 2)), w: 88 }];
+      const [a, b] = schilderLegen(p, breite, hoehe);
+      assert.ok(Math.abs(a.mitte - b.mitte) >= (122 + 88) / 2 || Math.abs(a.y - b.y) >= 18, `überdeckt: ${JSON.stringify({ p, a, b })}`);
+      for (const [s, w] of [[a, 122], [b, 88]] as const) assert.ok(s.mitte - w / 2 >= 0 && s.mitte + w / 2 <= breite && s.y >= 9 && s.y <= hoehe - 9);
+    }
+  assert.deepEqual(schilderLegen([], 200, 200), []);
 });
 
 test("3D: Ein Auto zwischen Kamera und gezeigtem Auto verschwindet, alle anderen bleiben (Fund 22.12.)", () => {

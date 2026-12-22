@@ -83,6 +83,8 @@ class Pruefen(unittest.TestCase):
             ("Die dritte Runde zählt nicht.", "Die 3. Runde zählt nicht."),
             ("Du liegst auf Platz einundzwanzig.", "Du liegst auf Platz 21."),
             ("Jetzt kommt die Outlap, bring die Reifen auf Temperatur.", "Jetzt kommt die Outlab, bring die Reifen auf Temperatur."),
+            ("Du liegst auf Platz vier.", "Du liegt auf Platz 4."),
+            ("Ich hör dich. Alles gut, leg los.", "Ich höre dich, alles gut, leg los."),
         ]:
             self.assertTrue(richtig(soll, ist), f"{soll} | {ist} {woerter(ist)}")
         for soll, ist in [
@@ -91,6 +93,10 @@ class Pruefen(unittest.TestCase):
             ("Neue Bestzeit.", "Eue Bestzeit."),
             ("Jetzt kommt die Outlap, bring die Reifen auf Temperatur.", "Jetzt kommt die Outlap."),
             ("Stark!", ""),
+            ("Du liegst auf Platz vier.", "Du liegst auf Platz 5."),
+            ("Tanken und Reifen.", "Tanken und Reife."),
+            ("Box, diese Runde.", "Box, die Runde."),
+            ("Letzte Runde.", "Letzte Rund."),
         ]:
             self.assertFalse(richtig(soll, ist), f"{soll} | {ist}")
 

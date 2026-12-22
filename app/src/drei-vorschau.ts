@@ -47,14 +47,17 @@ const TESTS: Record<string, () => Streckenprofil> = {
 
 /** alle Bauformen nebeneinander (?blatt=alle&dreh=148) */
 const ALLE: Array<[AutoTyp, AutoForm, string]> = [["gt", "gt-front", "#f4b400"], ["gt", "gt-mitte", "#c81e1e"], ["gt", "gt-heck", "#e9ebee"], ["cup", "cup", "#1f6fe0"], ["prototyp", "prototyp", "#1d2a44"], ["formel", "formel", "#ff6a13"]];
+/** die aktuelle GT3-Klasse nebeneinander (?blatt=gt3) */
+const GT3: typeof ALLE = ([["porsche-992-gt3r", "#e9ebee"], ["ferrari-296-gt3", "#c4161c"], ["bmw-m4-gt3", "#2f6fd0"], ["mercedes-amg-gt3", "#9aa3ad"], ["audi-r8-gt3-evo2", "#d8dde3"], ["lamborghini-huracan-gt3-evo", "#5fae2e"],
+  ["mclaren-720s-gt3-evo", "#ff7a12"], ["corvette-z06-gt3r", "#ffcc00"], ["aston-martin-vantage-gt3-evo", "#0f6a5b"], ["ford-mustang-gt3", "#1d3f8f"], ["acura-nsx-gt3-evo", "#b3202a"], ["lamborghini-temerario-gt3", "#f2a900"]] as Array<[AutoForm, string]>).map(([b, f]) => ["gt", b, f]);
 /** Modellblatt (?blatt=1): das Auto allein aus sechs Richtungen, Kamera kreist um die Wagenmitte. [Drehung, Höhe, Abstand] */
 function blatt(szene: Szene3d, a: Auto3d, typen: AutoTyp[], bau: AutoForm[]) {
-  const alle = q.get("blatt") === "alle";
-  if (alle) { typen = ALLE.map((x) => x[0]); bau = ALLE.map((x) => x[1]); }
+  const liste = q.get("blatt") === "gt3" ? GT3 : ALLE, alle = q.get("blatt") === "alle" || liste === GT3;
+  if (alle) { typen = liste.map((x) => x[0]); bau = liste.map((x) => x[1]); }
   const eins = q.get("blatt") === "eins";
-  const ansichten = eins ? [[zahl("dreh", 148), zahl("hoch", 9), zahl("weit", 5)]] : alle ? ALLE.map(() => [zahl("dreh", 148), zahl("hoch", 11), zahl("weit", 7)]) : (q.get("blatt") === "2" ? [[180, 4, 7.5], [0, 6, 7.5], [90, 3, 8.5], [160, 62, 8.5], [130, 6, 4.2], [38, 10, 4.2]] : [[148, 11, 7.2], [32, 11, 7.2], [90, 3, 8.5], [215, 22, 7.2], [128, 5, 4.6], [-20, 24, 6]]);
+  const ansichten = eins ? [[zahl("dreh", 148), zahl("hoch", 9), zahl("weit", 5)]] : alle ? liste.map(() => [zahl("dreh", 148), zahl("hoch", 11), zahl("weit", 7)]) : (q.get("blatt") === "2" ? [[180, 4, 7.5], [0, 6, 7.5], [90, 3, 8.5], [160, 62, 8.5], [130, 6, 4.2], [38, 10, 4.2]] : [[148, 11, 7.2], [32, 11, 7.2], [90, 3, 8.5], [215, 22, 7.2], [128, 5, 4.6], [-20, 24, 6]]);
   const altes = document.getElementById("bild")!, feld = document.createElement("div");
-  feld.style.cssText = `display:grid;grid-template-columns:repeat(${eins ? 1 : 3},1fr);grid-template-rows:repeat(${eins ? 1 : 2},1fr);gap:2px;width:100vw;height:100vh`;
+  feld.style.cssText = `display:grid;grid-template-columns:repeat(${eins ? 1 : liste === GT3 ? 4 : 3},1fr);grid-template-rows:repeat(${eins ? 1 : liste === GT3 ? 3 : 2},1fr);gap:2px;width:100vw;height:100vh`;
   altes.replaceWith(feld);
   const bilder = ansichten.map(() => { const c = document.createElement("canvas"); c.style.cssText = "display:block;width:100%;height:100%;min-width:0;min-height:0"; feld.append(c); return c; });
   const innen = szene as unknown as { kamera: (a: Auto3d) => unknown; lage: (a: Auto3d) => { x: number; y: number; z: number; h: number } };
@@ -65,7 +68,7 @@ function blatt(szene: Szene3d, a: Auto3d, typen: AutoTyp[], bau: AutoForm[]) {
       if (i >= 4 && !alle) { const v = q.get("blatt") === "2" ? 0 : i === 4 ? 1.5 : 0.2; ziel[0] += Math.sin(l.h) * v; ziel[1] += Math.cos(l.h) * v; }
       return { auge: [ziel[0] - Math.sin(w) * Math.cos(n) * weit, ziel[1] - Math.cos(w) * Math.cos(n) * weit, ziel[2] + Math.sin(n) * weit], ziel, oben: [0, 0, 1], fov: 0.62, dichte: 0.0015 };
     };
-    szene.zeichnen(bilder[i], [alle ? { ...a, typ: ALLE[i][0], bau: ALLE[i][1], farbe: ALLE[i][2], ...(a.lack ? { lack: { ...a.lack, farben: [hexRgb(ALLE[i][2])!, a.lack.farben[1], a.lack.farben[2]] } } : {}) } : a], { kamera: "verfolger", geteilt: false, folgen: 0, linie: "renn", karte: false, zoom: 1, blick: { drehung: 0, neigung: 0, rechts: 0, vor: 0 } });
+    szene.zeichnen(bilder[i], [alle ? { ...a, typ: liste[i][0], bau: liste[i][1], farbe: liste[i][2], ...(a.lack ? { lack: { ...a.lack, farben: [hexRgb(liste[i][2])!, a.lack.farben[1], a.lack.farben[2]] } } : {}) } : a], { kamera: "verfolger", geteilt: false, folgen: 0, linie: "renn", karte: false, zoom: 1, blick: { drehung: 0, neigung: 0, rechts: 0, vor: 0 } });
   });
   const warten = () => { if (szene.bereitFuer(typen, bau)) { malen(); malen(); document.title = "fertig"; } else setTimeout(warten, 100); };
   warten();

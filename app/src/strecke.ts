@@ -90,6 +90,23 @@ export type KartenOptionen = {
 /** Lage auf dem Bildschirm (für Klicks auf Kurvennummern): Raster-Stelle → x/y in CSS-Pixeln */
 export type KartenProjektion = { x: (i: number) => number; y: (i: number) => number };
 
+/** Wohin die Namensschilder (18 px hoch) neben den Autos kommen: links und rechts vom Punkt. Ist dafür kein Platz – schmale
+ *  Karte, Auto am Rand –, dann über und unter die Punkte: Kein Schild verdeckt das andere oder ragt aus der Karte. */
+export function schilderLegen(punkte: ReadonlyArray<{ x: number; y: number; w: number }>, breite: number, hoehe: number): Array<{ mitte: number; y: number }> {
+  const hoch = (y: number) => Math.max(11, Math.min(hoehe - 11, y));
+  const linker = punkte.length === 2 && punkte[1].x < punkte[0].x - 4 ? 1 : 0;
+  const lage = punkte.map((p, k) => {
+    const seite = punkte.length > 1 && k === linker ? -1 : 1;
+    return { mitte: Math.max(p.w / 2 + 2, Math.min(breite - p.w / 2 - 2, p.x + seite * (p.w / 2 + 13))), y: hoch(p.y) };
+  });
+  if (lage.length === 2 && Math.abs(lage[0].mitte - lage[1].mitte) < (punkte[0].w + punkte[1].w) / 2 + 2 && Math.abs(lage[0].y - lage[1].y) < 20) {
+    const oben = punkte[0].y <= punkte[1].y ? 0 : 1;
+    lage[1 - oben].y = Math.max(31, hoch(punkte[1 - oben].y + 21));
+    lage[oben].y = Math.min(lage[1 - oben].y - 20, hoch(punkte[oben].y - 21));
+  }
+  return lage;
+}
+
 /** Zeichnet die Karte passend in die Fläche (Norden oben); liefert die Projektion für Klicks */
 export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOptionen = {}): KartenProjektion | null {
   const dpr = window.devicePixelRatio || 1;
@@ -293,15 +310,14 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
     c.stroke();
     punkte.push({ x: ax, y: ay, farbe: a.farbe, name: a.name });
   }
-  // Namen: links und rechts vom Punkt, damit sich beide Schilder nie überdecken, auch wenn die Autos gleichauf sind
+  // Namen neben den Punkten, ohne dass sich zwei Schilder überdecken (schilderLegen)
   c.font = "700 11px 'Segoe UI', system-ui, sans-serif";
   c.textAlign = "center";
   c.textBaseline = "middle";
-  const linker = punkte.length === 2 && punkte[1].x < punkte[0].x - 4 ? 1 : 0;
-  punkte.forEach((p, k) => {
-    if (!p.name) return;
-    const w = c.measureText(p.name).width + 12, links = punkte.length > 1 && k === linker;
-    const mitte = Math.max(w / 2 + 2, Math.min(breite - w / 2 - 2, p.x + (links ? -1 : 1) * (w / 2 + 13))), y = Math.max(11, Math.min(hoehe - 11, p.y));
+  const schilder = punkte.flatMap((p) => p.name ? [{ x: p.x, y: p.y, w: c.measureText(p.name).width + 12, farbe: p.farbe, name: p.name }] : []);
+  const lage = schilderLegen(schilder, breite, hoehe);
+  schilder.forEach((p, k) => {
+    const { mitte, y } = lage[k], w = p.w;
     c.fillStyle = p.farbe;
     c.beginPath();
     c.roundRect(mitte - w / 2, y - 9, w, 18, 6);

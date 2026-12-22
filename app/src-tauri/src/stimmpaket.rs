@@ -20,7 +20,14 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Fertige Stimmen: Datei „<Name>.stimme“ und wie sie in der App heißt. Größe und Prüfsumme stehen nach der Aufnahme im
 /// Vorab-Release „stimmen-paket-<Nummer>“ (<Name>.json). Solange die Liste leer ist, zeigt die App die Auswahl nicht.
-const PAKETE: &[(Datei, &str)] = &[];
+const PAKETE: &[(Datei, &str)] = &[
+    (("w-klar-1.stimme", 9_016_927, "aac85d69cf5c1a585465c660f194ad48ef4e33aeba49ab5f5ef75b071d721168", RELEASE), "Klar 1 (Frau)"),
+    (("w-klar-3.stimme", 9_893_191, "49a37d8c26419d3ddffe5666e835a0490d9203d890992b536b79590018e8bb5d", RELEASE), "Klar 2 (Frau)"),
+    (("m-klar-2.stimme", 8_435_090, "0eede0c2006a9e16400f5f26d6504696396258a4911404b196b5245a9e042ec7", RELEASE), "Klar (Mann)"),
+    (("m-warm-2.stimme", 10_180_452, "b41a5b299670a6f68fea56d75830b37f78ed557dcd6f97cb68084c20beb99d89", RELEASE), "Warm (Mann)"),
+    (("m-trocken-1.stimme", 8_877_238, "436fe2ee7e52a2e09384e2c00b119822c32f9688d7670de3c77560847f9936b4", RELEASE), "Trocken (Mann)"),
+];
+const RELEASE: &str = "https://github.com/239LeonCharwat239/GSRA_Webseite/releases/download/stimmen-paket-1";
 const ENDUNG: &str = ".stimme";
 const EREIGNIS: &str = "gsra://stimmpaket-laden";
 const VORLAGE: &str = "@vorlage";
@@ -204,6 +211,7 @@ mod tests {
 
     #[test]
     fn pakete_sind_fest_angegeben() {
+        assert_eq!(PAKETE.len(), 5, "zwei Frauen- und drei Männerstimmen");
         for (d, titel) in PAKETE {
             assert!(d.1 > 1_000_000 && d.1 < 40_000_000, "{}", d.0);
             assert!(d.2.len() == 64 && d.2.chars().all(|c| c.is_ascii_hexdigit()));

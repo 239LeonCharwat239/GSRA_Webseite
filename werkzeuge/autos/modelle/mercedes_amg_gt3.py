@@ -21,7 +21,7 @@ def anbauteile(a):
         a.auflegen(kreis(x, z, 0.018, 10), "vorn", 0.016, "led", 1, 0.004, True, 0.05)
     a.auflegen(LAMPE, "vorn", 0.003, "glas", 1, 0.004, True, 0.05)
     # große hochgezogene Ecken am Splitter
-    a.platte([(2.2, 0.075), (1.92, 0.075), (1.86, 0.33), (1.93, 0.32), (2.08, 0.2)], "seite", 1.0, 1.012, "karbon", 0.002, True)
+    a.platte([(1.95, 0.07), (1.86, 0.07), (1.8, 0.36), (1.86, 0.35), (1.925, 0.2)], "seite", 0.99, 1.002, "karbon", 0.002, True)
     for x, y in ((0.36, 2.05), (0.42, 1.0)):
         a.niete(x, y, 0.018, "dunkelmetall")
     # Auspuff im Schweller: ovales Endrohr vor dem Hinterrad

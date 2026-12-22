@@ -55,9 +55,12 @@ def richtig(soll: str, ist: str) -> bool:
     a, b = "".join(woerter(soll)), "".join(woerter(ist))
     if re.sub(r"\D", "", a) != re.sub(r"\D", "", b):
         return False
-    if len(a) < 25:
-        return a == b
-    return a[:3] == b[:3] and difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.95
+    if a == b:
+        return True
+    # Ein Buchstabe anders („liegt“ statt „liegst“) ist ab 14 Buchstaben erlaubt – Anfang und Ende müssen trotzdem sitzen.
+    # Vorher galt das erst ab 25; deshalb fehlen in stimmen-paket-1 viele „Du liegst auf Platz …“.
+    genug = 0.95 if len(a) >= 25 else 0.93
+    return len(a) >= 14 and a[:3] == b[:3] and a[-3:] == b[-3:] and difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= genug
 
 
 def anfang_stimmt(soll: str, ist: str) -> bool:
