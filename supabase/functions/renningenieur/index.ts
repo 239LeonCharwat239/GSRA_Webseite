@@ -240,7 +240,7 @@ function merkenLesen(text: string): { rest: string; merken: Array<{ art: string;
 }
 
 type Einstellungen = { name: string; rufname: string | null; art: string; gespraechig: string; stimme: string; sprache: string; themen: Record<string, boolean> };
-type Freigabe = { erlaubt: boolean; grund?: string; einstellungen?: Einstellungen; gedaechtnis?: Array<{ art: string; text: string; quelle?: string }> };
+type Freigabe = { erlaubt: boolean; grund?: string; /** großes Modell erlaubt (SQL 070; fehlt vorher) */ gross?: boolean; einstellungen?: Einstellungen; gedaechtnis?: Array<{ art: string; text: string; quelle?: string }> };
 
 function persoenlichkeit(e: Einstellungen, merk: Freigabe["gedaechtnis"]): string {
   const themen = { sprit: true, abstaende: true, flaggen: true, reifen: true, coaching: true, wetter: true, ...(e.themen || {}) };
@@ -313,9 +313,11 @@ type Beitrag = { role: "user" | "assistant"; content: string };
 type KiAntwort = { text: string; abgebrochen: boolean } | { abgelehnt: boolean };
 
 /** Die Stufen der Reihe nach fragen. Protokolliert werden nur Zahlen, nie Inhalte */
-async function kiAntwort(schluessel: string, art: keyof typeof STUFEN, system: Anweisung, messages: Beitrag[]): Promise<KiAntwort> {
+async function kiAntwort(schluessel: string, art: keyof typeof STUFEN, system: Anweisung, messages: Beitrag[], gross = true): Promise<KiAntwort> {
   let abgelehnt = false;
   for (const s of STUFEN[art]) {
+    // Kostenrahmen (SQL 070): außerhalb antwortet gleich das günstige Modell – die Person merkt davon nichts
+    if (!gross && s.modell === "sonnet") continue;
     try {
       const ki = new Anthropic({ apiKey: schluessel, maxRetries: 0, timeout: s.ms });
       const n = await ki.messages.create({
@@ -426,7 +428,7 @@ Deno.serve(async (req) => {
       const eintraege = (freigabe.gedaechtnis || []).slice(0, 100).map((m) => ({
         art: textSauber(m.art, 12), quelle: m.quelle === "renningenieur" ? "renningenieur" : "fahrer", text: textSauber(m.text, 300),
       }));
-      const v = await kiAntwort(schluessel, "gedaechtnis", GEDAECHTNIS_AUFTRAG, [{ role: "user", content: `<eintraege>\n${JSON.stringify(eintraege)}\n</eintraege>` }]);
+      const v = await kiAntwort(schluessel, "gedaechtnis", GEDAECHTNIS_AUFTRAG, [{ role: "user", content: `<eintraege>\n${JSON.stringify(eintraege)}\n</eintraege>` }], freigabe.gross !== false);
       // abgebrochen heißt: Einträge könnten fehlen – dann lieber alles lassen, wie es ist
       const neu = "text" in v && !v.abgebrochen ? eintraegeLesen(v.text) : [];
       if (!neu.length) return antwort({ fehler: "Gedächtnis bleibt wie es ist.", grund: "leer" }, 502);
@@ -441,7 +443,7 @@ Deno.serve(async (req) => {
     ];
     const danach = chat && (daten.lage as { phase?: unknown }).phase === "nachbesprechung" ? `\n${DANACH}` : "";
     const inhalt = `<messwerte>\n${lage}\n</messwerte>${chat ? `\n<frage>\n${frage}\n</frage>` : ""}\n<auftrag>\n${AUFTRAG[art]}${danach}\n</auftrag>`;
-    const ki = await kiAntwort(schluessel, art, system, [...verlauf, { role: "user", content: inhalt }]);
+    const ki = await kiAntwort(schluessel, art, system, [...verlauf, { role: "user", content: inhalt }], freigabe.gross !== false);
     if (!("text" in ki)) {
       return ki.abgelehnt ? antwort({ fehler: "Dazu sagt der Renningenieur nichts.", grund: "abgelehnt" }, 422)
         : antwort({ fehler: "Der Renningenieur ist gerade nicht erreichbar.", grund: "leer" }, 502);

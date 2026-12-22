@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL] =
-    Array.from({ length: 69 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 69);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL] =
+    Array.from({ length: 70 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 70);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -5078,6 +5078,74 @@ if (RE_MERKEN_SQL && RE_CHAT_SQL) {
           delete from auth.mfa_factors where user_id in ('${Z}', '${MOD}'); delete from auth.users where id in ('${K}', '${N}', '${Z}', '${MOD}')`);
     } else {
         check("069 fehlt im Ordner supabase/migrations", false);
+    }
+}
+
+// --- 070: Kostenrahmen für den KI-Renningenieur (22.12.) – darüber antwortet das günstige Modell, abgelehnt wird nichts ---
+{
+    const A = "70000000-0000-0000-0000-000000000701", B = "70000000-0000-0000-0000-000000000702", S = "70000000-0000-0000-0000-000000000703";
+    await db.exec(`insert into auth.users (id) values ('${A}'), ('${B}'), ('${S}');
+      insert into public.profiles (id, username) values ('${A}', 'V70 Anton'), ('${B}', 'V70 Berta'), ('${S}', 'V70 Gesperrt');`);
+    const turn = async (uid, art) => { const r = await as(uid, () => q(`select public.race_engineer_turn('${art}') as r`)); return r.error ? { fehler: r.error } : r.rows[0]?.r; };
+    const ruhe = (uid) => db.exec(`update public.race_engineer_usage set created_at = created_at - interval '5 minutes' where user_id = '${uid}'`);
+    // Vorher: 60 große Auswertungen an einem Tag gehen durch, ohne dass etwas die Kosten bremst
+    let durch = 0;
+    for (let i = 0; i < 60; i++) { if (i % 15 === 0) await ruhe(A); const r = await turn(A, "analyse"); if (r?.erlaubt && r.gross === undefined) durch++; }
+    check("Vor 070: 60 große Auswertungen am Tag ohne Kostenrahmen (Lücke nachgewiesen)", durch === 60, String(durch));
+    await db.exec(`delete from public.race_engineer_usage where user_id = '${A}'; delete from public.race_engineer_monthly where user_id = '${A}'`);
+    if (KI_KOSTEN_SQL) {
+        await db.exec(readFileSync(KI_KOSTEN_SQL, "utf8"));
+        const ctl70 = await db.exec(readFileSync(KI_KOSTEN_SQL, "utf8")); // zweiter Lauf
+        const rows70 = ctl70[ctl70.length - 1].rows;
+        console.log("Kontrolle 070:\n  " + rows70.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 070: bereit, Gäste ausgeschlossen", rows70.map(r => r.ergebnis).join(",") === "bereit,ja", rows70.map(r => r.ergebnis).join(", "));
+        const zahl = async (uid) => await one(`select anzahl, gross from public.race_engineer_monthly where user_id = '${uid}'`);
+        // erlaubt
+        for (const art of ["funk", "frage"]) {
+            const r = await turn(A, art);
+            check(`070: ${art} immer mit dem günstigen Modell`, r?.erlaubt === true && r.gross === false, JSON.stringify(r));
+        }
+        for (const art of ["analyse", "nachbesprechung"]) {
+            const r = await turn(A, art);
+            check(`070: ${art} mit dem großen Modell`, r?.erlaubt === true && r.gross === true && r.einstellungen?.name === "Kim", JSON.stringify(r));
+        }
+        const z = await zahl(A);
+        check("070: gezählt werden alle (4) und davon die großen (2)", z.anzahl === 4 && z.gross === 2, JSON.stringify(z));
+        // je Person 25 am Tag: danach weiter eine Antwort, nur vom günstigen Modell
+        let gross = 0, klein = 0, nein = 0;
+        for (let i = 0; i < 40; i++) { if (i % 15 === 0) await ruhe(A); const r = await turn(A, "analyse"); if (!r?.erlaubt) nein++; else if (r.gross) gross++; else klein++; }
+        check("070: 25 große am Tag, danach antwortet das günstige Modell – nichts abgelehnt", gross === 23 && klein === 17 && nein === 0, JSON.stringify({ gross, klein, nein }));
+        // je Person 150 im Monat
+        await db.exec(`delete from public.race_engineer_usage where user_id = '${A}'; update public.race_engineer_monthly set gross = 149 where user_id = '${A}'`);
+        const m1 = await turn(A, "analyse"), m2 = await turn(A, "nachbesprechung");
+        check("070: 150 große im Monat, die 151. übernimmt das günstige Modell", m1?.gross === true && m2?.erlaubt === true && m2.gross === false && (await zahl(A)).gross === 150, JSON.stringify([m1?.gross, m2]));
+        const b1 = await turn(B, "analyse");
+        check("070: andere Mitglieder bleiben davon unberührt", b1?.gross === true, JSON.stringify(b1));
+        // Notbremse für alle zusammen
+        await db.exec(`update public.race_engineer_daily set gross = 4000`);
+        const b2 = await turn(B, "analyse");
+        check("070: Notbremse 4.000 am Tag für alle – Antwort kommt trotzdem", b2?.erlaubt === true && b2.gross === false, JSON.stringify(b2));
+        await db.exec(`update public.race_engineer_daily set gross = 0`);
+        // bisherige Grenzen gelten weiter
+        await db.exec(`update public.race_engineer_monthly set anzahl = 6000 where user_id = '${B}'`);
+        const voll = await turn(B, "funk");
+        check("070: Monatsgrenze aus 052 gilt weiter", voll?.erlaubt === false && voll.grund === "monat", JSON.stringify(voll));
+        const zuWenig = await turn(A, "gedaechtnis");
+        check("070: Gedächtnis unter 10 Einträgen „nicht nötig“ (062) gilt weiter", zuWenig?.grund === "nicht_noetig", JSON.stringify(zuWenig));
+        // verboten
+        await db.exec(`insert into public.user_bans (user_id, reason) values ('${S}', 'Test')`);
+        for (const [text, uid, art] of [["Gast", null, "funk"], ["Gesperrter", S, "analyse"], ["unbekannte Art", A, "alles"]]) {
+            const r = await turn(uid, art);
+            check(`070 verboten: ${text}`, Boolean(r?.fehler), JSON.stringify(r));
+        }
+        for (const [text, sql] of [["Zähler lesen", "select * from public.race_engineer_monthly"], ["Zähler zurücksetzen", `update public.race_engineer_monthly set gross = 0 where user_id = '${A}' returning gross`],
+            ["Gesamtzähler ändern", "update public.race_engineer_daily set gross = 0 returning gross"]]) {
+            const r = await as(A, () => q(sql));
+            check(`070 verboten: Mitglied – ${text}`, r.error !== null || r.rows.length === 0, r.error || "durchgelassen!");
+        }
+        await db.exec(`delete from auth.users where id in ('${A}', '${B}', '${S}')`);
+    } else {
+        check("070 fehlt im Ordner supabase/migrations", false);
     }
 }
 
