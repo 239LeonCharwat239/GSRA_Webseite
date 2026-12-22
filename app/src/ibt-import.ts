@@ -77,7 +77,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
   const schonDa = !!profil && d.runden.every((r) => vorhanden.some((a) => !!a.linie && gleicheRunde(a, { fahrzeug: d.fahrzeug, zeit: r.zeit, datum: r.datum })));
   if (d.mitGps && !schonDa) {
     await melden("Streckenprofil wird berechnet …");
-    const laeufe = d.runden.filter((r) => r.geo).map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig }));
+    const laeufe = d.runden.filter((r) => r.geo).map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig, quer: r.quer }));
     const neu = profilBauen(strecke, laeufe, d.laengeM, profil);
     if (neu) {
       await profilSpeichern(neu);
@@ -104,7 +104,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
     const runde: Runde = {
       nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund, sprit: null, spritEnde: null, inBox: false, punkte: r.punkte, flaechen: r.flaechen,
       linie: r.geo && profil ? linieFuer(r.geo, profil.ursprung) : undefined,
-      ...(r.bedingungen ? { bedingungen: r.bedingungen } : {}),
+      ...(r.bedingungen ? { bedingungen: r.bedingungen } : {}), ...(r.quer ? { quer: r.quer } : {}),
     };
     if (await ablegen(runde, { strecke, fahrzeug: d.fahrzeug, laengeM: d.laengeM, sitzung: "Telemetrie-Datei", datum: r.datum, lack: d.lack, nummer: d.nummer })) neu++;
   }

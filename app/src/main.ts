@@ -21,7 +21,8 @@ import { angemeldet, anmeldeText, beiKontoWechsel, hinweis, kontoOffline, kontoS
 import { istDemoRunde } from "./konto-runden.ts";
 import { aboLaden, beiAboAenderung, hatPole, poleKasten } from "./abo.ts";
 import { fairness, inAnzeige, setupVergleich, type Merkmal } from "./setup-vergleich.ts";
-import { beiEinheiten, mengeName, mengeWert, streckeText, tempoFaktor, tempoName, tempoText, wegText } from "./einheiten.ts";
+import { beiEinheiten, mengeName, mengeWert, streckeText, tempoFaktor, tempoName, tempoText, tempText, wegText } from "./einheiten.ts";
+import { FAHRBAHN_NAME, fahrbahnVon, gemischt, gruppe, istRegenreifen, nassStufe, nassZusatz, ohneRat, regenProzent, regenWort, rundenWetter, schnellsteBei, SitzungsWetter, wetterBei, wetterMeldung, type Fahrbahn } from "./naesse.ts";
 import { anzeigeEinrichten } from "./anzeige-einstellungen.ts";
 import { BLICK_NULL, blickVeraendert, gestenEinrichten, type Blick } from "./blick-steuerung.ts";
 import { checkZeilen, kurveImBereich, kurvenWerte } from "./kurven-check.ts";
@@ -41,9 +42,11 @@ import { funksatz, schnellsteSatz } from "./funksaetze.ts";
 import { feldEingefahren, ichBinSchnellster, SchnellsteWaechter, schnellsteImFeld } from "./schnellste-runde.ts";
 import { rundenFunk } from "./rundenfunk.ts";
 import { unbelegteZahlen } from "./faktencheck.ts";
-import { feldAuszug, zeitAbstand } from "./feld-lage.ts";
+import { feldAuszug, feldZeit, zeitAbstand } from "./feld-lage.ts";
+import { BoxMesser } from "./box-messung.ts";
+import { GENUG_RUNDEN, messStand, Vermesser, vermessenAn, vermessenSetzen } from "./vermessen.ts";
 import { briefingSatz, veranstaltungLage } from "./briefing.ts";
-import { autoAntwort, autoFrage, zustandKacheln, zustandLage } from "./zustand.ts";
+import { autoAntwort, autoFrage, simUhr, zustandKacheln, zustandLage } from "./zustand.ts";
 import { Feldrunden, deltaZu, verlustIn, type FeldRunde } from "./feldreferenz.ts";
 import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, schwererSchaden, VorfallZaehler, type Einschlag } from "./crash.ts";
 import { aenderung, aenderungSatz, iratingAntwort, iratingFrage, iratingLage } from "./irating.ts";
@@ -80,6 +83,7 @@ import { aktualisierungEinrichten } from "./aktualisierung.ts";
 import { eigeneStimmeEinrichten } from "./eigene-stimme.ts";
 import { kiStimmenEinrichten } from "./ki-stimmen.ts";
 import { ablegen, alleRunden, alsRunde, lackFelder, profilLaden, rundenDerStrecke, streckeLoeschen, streckenKarten, type ArchivRunde, type StreckenKarte } from "./rundenarchiv.ts";
+import { querMitteln } from "./querneigung.ts";
 import { abstandZurIdeallinie, asphaltProfil, ideallinie, linientreue, TREFFER_M, treueSatz, type Linientreue } from "./ideallinie.ts";
 import { anUntergrundAnpassen, mitBreiten, randsteineFinden, zusammenfassen, type Streckenprofil, type Ursprung } from "./profil.ts";
 import { eintraege, nachStrecke, passt, type Eintrag } from "./rundenwahl.ts";
@@ -129,6 +133,12 @@ const liter = (l: number | null | undefined, stellen = 1) => (l == null || !Numb
 
 // ---------------------------------------------------------------- Zustand
 const zaehler = new Rundenzaehler();
+// Trocken, feucht, nass (Frage 22.12.): Verglichen wird von selbst nur mit Runden bei ähnlicher Nässe (naesse.ts)
+const sitzungsWetter = new SitzungsWetter();
+const jetztGruppe = (): Fahrbahn => sitzungsWetter.fahrbahn ?? "trocken";
+const besteFuer = (g: Fahrbahn = jetztGruppe()): Runde | null => schnellsteBei(zaehler.runden, g);
+/** „ (nass)“ hinter Zeiten und Quellen – leer, wenn trocken */
+const nassKlammer = (g: Fahrbahn, en = false) => (g === "trocken" ? "" : en ? ` (${g === "nass" ? "wet" : "damp"})` : ` (${g})`);
 let sitzung: Sitzung | null = null;
 let status: Status | null = null;
 /** meldet der Sprechtaste, ob iRacing läuft (Signalwort hört nur dann mit – Fund 05.12., Musik am Laptop) */
@@ -151,14 +161,15 @@ function platzJetzt(): number | null {
   }
   return beobachter.platz;
 }
-const typischeRundenzeit = () => rundenzeitSchnitt(zaehler.runden) ?? zaehler.beste?.zeit ?? 90;
+const typischeRundenzeit = () => rundenzeitSchnitt(zaehler.runden.filter((r) => gruppe(r) === jetztGruppe())) ?? rundenzeitSchnitt(zaehler.runden) ?? zaehler.beste?.zeit ?? 90;
 /** Sekunden zwischen zwei Autos (Runde + Streckenanteil). Fund 22.12.: „Anteil mal Rundenzeit“ tut so, als wäre man
  *  überall gleich schnell – auf der Geraden kamen zu große, in Kurven zu kleine Abstände heraus. Mit Bestzeit zählt die
  *  Zeit, die du für genau dieses Stück brauchst. */
-const mitZeitkurve = () => (zaehler.beste?.punkte.length ?? 0) > 50;
+const kurvenRunde = (): Runde | null => [besteFuer(), zaehler.beste].find((r) => (r?.punkte.length ?? 0) > 50) ?? null;
+const mitZeitkurve = () => kurvenRunde() != null;
 function sekundenZwischen(hinten: number, vorn: number): number {
-  const b = zaehler.beste;
-  return b && mitZeitkurve() ? zeitAbstand(hinten, vorn, b.zeit, (a) => zeitBei(b.punkte, a)) : zeitAbstand(hinten, vorn, typischeRundenzeit());
+  const b = kurvenRunde();
+  return b ? zeitAbstand(hinten, vorn, b.zeit, (a) => zeitBei(b.punkte, a)) : zeitAbstand(hinten, vorn, typischeRundenzeit());
 }
 // Spotter: „Auto links/rechts“ sofort und ohne KI (Wunsch 25.11.)
 let letzteSeite: number | null = null;
@@ -208,6 +219,7 @@ function feldRundeMelden(f: Feld) {
   const auto = s ? (sitzung?.fahrer ?? []).find((x) => x.idx === s.idx)?.fahrzeug : null;
   if (!s || !istApp || demo.laeuft || ausWiedergabe || !angemeldet() || !feldTeilenAn() || s.idx === f.ich) return;
   if (!sitzung?.strecke || !sitzung.fahrzeug || !auto || auto !== sitzung.fahrzeug) return; // nur sicher gleiches Auto
+  if (jetztGruppe() !== "trocken") return; // Referenzrunden gelten für trockene Strecke
   const kennung = `${sitzung.strecke}|${auto}|${s.zeit.toFixed(3)}`;
   if (geteilt.has(kennung)) return;
   geteilt.add(kennung);
@@ -288,13 +300,15 @@ function mitfahrVorlage(en: boolean): { stellen: number[]; quelle: string; art: 
   const L = laenge();
   if (!L) return null;
   // deine Bestzeit – oder (Fund 29.11.: im Rennen ist wegen X oft keine Runde „gültig“) die schnellste ganze Runde
-  const ganz = zaehler.runden.filter((r) => r.punkte.length > 10 && !r.inBox && (r.gueltig || /Strecke|Vorfall/.test(r.grund ?? "")));
-  const eigene = zaehler.beste && zaehler.beste.punkte.length > 10 ? zaehler.beste : ganz.reduce<Runde | null>((b, r) => (!b || r.zeit < b.zeit ? r : b), null);
-  const ref = referenzen.find((r) => r.bremse);
+  // – immer bei ähnlicher Nässe: trockene Bremspunkte wären im Regen gefährlich spät (22.12.)
+  const g = jetztGruppe(), beste = besteFuer(g);
+  const ganz = zaehler.runden.filter((r) => r.punkte.length > 10 && !r.inBox && gruppe(r) === g && (r.gueltig || /Strecke|Vorfall/.test(r.grund ?? "")));
+  const eigene = beste && beste.punkte.length > 10 ? beste : ganz.reduce<Runde | null>((b, r) => (!b || r.zeit < b.zeit ? r : b), null);
+  const ref = g === "trocken" ? referenzen.find((r) => r.bremse) : undefined;
   if (ref?.bremse && (!eigene || ref.zeit < eigene.zeit)) {
     return { stellen: bremsStellenAusReferenz(ref.bremse, L), quelle: `${en ? "the GSRA reference lap" : "der GSRA-Referenzrunde"} ${zeitText(ref.zeit)}`, art: "referenz" };
   }
-  if (eigene) return { stellen: bremsStellen(eigene.punkte.map((x) => x.a), eigene.punkte.map((x) => x.b), L), quelle: `${en ? "your best lap" : "deiner Bestzeit"} ${zeitText(eigene.zeit)}`, art: "eigene" };
+  if (eigene) return { stellen: bremsStellen(eigene.punkte.map((x) => x.a), eigene.punkte.map((x) => x.b), L), quelle: `${g === "trocken" ? (en ? "your best lap" : "deiner Bestzeit") : en ? `your best ${g === "nass" ? "wet" : "damp"} lap` : `deiner schnellsten Runde bei ${g === "nass" ? "Nässe" : "feuchter Strecke"}`} ${zeitText(eigene.zeit)}`, art: "eigene" };
   return null;
 }
 // Ansagen beim Mitfahren (Wunsch 06.12.): vor den Bremspunkten „Kurve 4: 10 Meter später bremsen – etwa beim
@@ -439,10 +453,41 @@ function mitfahrenRunde(r: Runde, beste: Runde | null) {
     const v = mitfahrVorlage(en);
     if (v?.art === "eigene" && v.stellen.length) {
       mitfahrenStarten(v);
-      satz.push(en ? "New best lap – I'm using its braking points from now on." : "Neue Bestzeit – ab jetzt piepe ich an ihren Bremspunkten.");
+      const nass = gruppe(r) !== "trocken";
+      satz.push(en ? `${nass ? "Your quickest in these conditions" : "New best lap"} – I'm using its braking points from now on.` : `${nass ? "Deine schnellste bei dieser Nässe" : "Neue Bestzeit"} – ab jetzt piepe ich an ihren Bremspunkten.`);
     }
   }
   if (satz.length) chat?.melden(satz.join(" "));
+}
+
+/** Die Strecke ist nasser oder trockener geworden: Referenzen neu wählen – sonst käme der Piepton aus der falschen Runde */
+let letzteGruppe: Fahrbahn = "trocken";
+function gruppeGewechselt(): string {
+  feldRef.zuruecksetzen();
+  feldRefBekannt = 0;
+  letzterBefund = null;
+  letzterVerlust = null;
+  coachPlanen();
+  if (!mitfahrer) return "";
+  const en = ansageSprache() !== "de", v = mitfahrVorlage(en);
+  if (v?.stellen.length) {
+    mitfahrenStarten(v);
+    return en ? `The beep now follows ${v.quelle}.` : `Der Piepton kommt jetzt aus ${v.quelle}.`;
+  }
+  mitfahrer = null;
+  mitfahrQuelle = null;
+  mitfahrenGeplant = true;
+  mitfahrenWartet = true;
+  mitfahrenAnzeigen();
+  return en ? "The beep pauses until you've done a clean lap in these conditions." : "Der Piepton macht Pause, bis du bei dieser Nässe eine saubere Runde hast.";
+}
+function wetterPruefen(p: Probe) {
+  const e = sitzungsWetter.aufnehmen(p);
+  const g = jetztGruppe(), neu = sitzungsWetter.fahrbahn != null && g !== letzteGruppe;
+  const dazu = neu ? gruppeGewechselt() : "";
+  if (neu) letzteGruppe = g;
+  const satz = [e ? wetterMeldung(e, ansageSprache() !== "de") : "", dazu].filter(Boolean).join(" ");
+  if (satz) chat?.melden(satz, "", true);
 }
 
 // ---------------------------------------------------------------- Live-Coaching per Sprache (Wunsch 05.12.)
@@ -477,7 +522,7 @@ async function coachArchivLaden(strecke: string, fahrzeug: string | null, schlue
   coachArchiv = { schluessel, runden: [] };
   const liste = await rundenDerStrecke(strecke).catch(() => [] as ArchivRunde[]);
   if (coachArchiv?.schluessel !== schluessel) return; // inzwischen andere Strecke
-  coachArchiv.runden = liste.filter((a) => a.gueltig && (a.fahrzeug ?? null) === fahrzeug && a.daten.length >= 400).slice(0, 30).map(alsRunde);
+  coachArchiv.runden = liste.filter((a) => a.gueltig && (a.fahrzeug ?? null) === fahrzeug && a.daten.length >= 400).slice(0, 40).map(alsRunde);
   const vorher = coachStand;
   coachPlanen();
   if (coachAn && !vorher && coachStand && liveCoach.plan.length) {
@@ -499,8 +544,9 @@ function coachPlanen() {
   if (!coachAn || !strecke) return leer();
   const schluessel = `${strecke}|${fahrzeug ?? ""}`;
   if (!demo.laeuft && coachArchiv?.schluessel !== schluessel) void coachArchivLaden(strecke, fahrzeug, schluessel);
-  const sitzungsRunden = zaehler.runden.filter((r) => r.gueltig && !r.inBox && r.punkte.length > 50);
-  const gespeichert = coachArchiv?.schluessel === schluessel ? coachArchiv.runden : [];
+  const g = jetztGruppe(); // nur Runden bei ähnlicher Nässe
+  const sitzungsRunden = zaehler.runden.filter((r) => r.gueltig && !r.inBox && r.punkte.length > 50 && gruppe(r) === g);
+  const gespeichert = coachArchiv?.schluessel === schluessel ? coachArchiv.runden.filter((r) => gruppe(r) === g) : [];
   const du = sitzungsRunden.at(-1) ?? gespeichert[0] ?? null; // gespeichert: neueste zuerst
   const alle = [...sitzungsRunden, ...gespeichert];
   coachFehlen = Math.max(0, 2 - alle.length);
@@ -508,10 +554,10 @@ function coachPlanen() {
   const beste = alle.reduce((b, r) => (r.zeit < b.zeit ? r : b));
   const o = alle.length >= 2 ? optimaleRunde(alle, kurvenFinden(spur(beste), L)) : null;
   let ref: Runde = beste;
-  let stand = { de: `deine Bestzeit ${zeitText(beste.zeit)}`, en: `your best lap ${zeitText(beste.zeit).replace(",", ".")}` };
+  let stand = { de: `deine Bestzeit ${zeitText(beste.zeit)}${nassKlammer(g)}`, en: `your best lap ${zeitText(beste.zeit).replace(",", ".")}${nassKlammer(g, true)}` };
   if (o && o.gewinn > 0.0005) {
     ref = { nr: 0, zeit: o.zeit, gueltig: true, grund: null, sprit: null, spritEnde: null, inBox: false, punkte: o.punkte, flaechen: [] };
-    stand = { de: `deine Geist-Runde ${zeitText(o.zeit)}`, en: `your ghost lap ${zeitText(o.zeit).replace(",", ".")}` };
+    stand = { de: `deine Geist-Runde ${zeitText(o.zeit)}${nassKlammer(g)}`, en: `your ghost lap ${zeitText(o.zeit).replace(",", ".")}${nassKlammer(g, true)}` };
   }
   if (ref === du) {
     liveCoach.planSetzen([]);
@@ -993,6 +1039,8 @@ function allesZuruecksetzen() {
   spotter.zuruecksetzen();
   feldRef.zuruecksetzen();
   feldRefBekannt = 0;
+  sitzungsWetter.zuruecksetzen();
+  letzteGruppe = "trocken";
   if (spar.aktiv) sparBeenden();
   spar.runden = [];
   sparZeigen();
@@ -1103,6 +1151,7 @@ function sitzungUebernehmen(neu: Sitzung) {
   sitzung = neu;
   // Live-Coaching: andere Strecke oder anderes Auto (oder App-Start) → Plan aus den gespeicherten Runden von hier
   if (coachAn && (!alt || alt.strecke !== neu.strecke || alt.fahrzeug !== neu.fahrzeug)) coachPlanen();
+  if (alt && (alt.strecke !== neu.strecke || alt.fahrzeug !== neu.fahrzeug)) boxMesser.zuruecksetzen();
 }
 
 /** Neue Sitzung (Fund 29.11.: Schaden und Topspeed aus der alten Sitzung bzw. dem alten Auto wurden Runde für Runde
@@ -1163,7 +1212,7 @@ function briefingText(code: string): string | null {
   const en = code !== "de";
   const { vor, hinter } = nachbarn();
   const hier = coachArchiv?.runden ?? [];
-  const beste = [...hier, ...(zaehler.beste ? [zaehler.beste] : [])].reduce<number | null>((b, r) => (b == null || r.zeit < b ? r.zeit : b), null);
+  const beste = [...hier, ...(zaehler.beste ? [zaehler.beste] : [])].filter((r) => gruppe(r) === jetztGruppe()).reduce<number | null>((b, r) => (b == null || r.zeit < b ? r.zeit : b), null);
   const w = wetterBericht(zaehler.jetzt, en);
   return briefingSatz({
     sitzung, platz: platzJetzt(), autos: sitzung?.fahrer?.length || null, vor: vor?.name ?? null, hinter: hinter?.name ?? null,
@@ -1283,8 +1332,10 @@ function proben(liste: Probe[]) {
       weisseFlagge = (p.anteil ?? 1) < 0.15 ? "gesagt" : "wartet";
       if (weisseFlagge === "gesagt") letzteRundeAnsagen();
     }
+    if (!demo.laeuft) boxMesser.aufnehmen(p, (a, b) => (mitZeitkurve() ? sekundenZwischen(a, b) : null));
     const strafe = demo.laeuft ? null : strafenWaechter.pruefen(p.flaggen);
     if (strafe) chat?.melden(fahrerSatz(ansageSprache(), strafe === "strafe" ? "duStrafe" : strafe === "verwarnung" ? "duVerwarnung" : "duReparatur"), "", true);
+    wetterPruefen(p);
     const r = zaehler.aufnehmen(p);
     if (p.meter != null && p.meter > groessterMeter && p.meter < 100_000) groessterMeter = p.meter;
     verlauf.tempo.push(p.tempo ?? 0);
@@ -1308,6 +1359,7 @@ function proben(liste: Probe[]) {
  *  oder weiterfährt; höchstens einmal pro Minute */
 const crashWaechter = new CrashWaechter();
 const fahrverhalten = new Fahrverhalten(); // Schaden aus dem Fahrverhalten (schiefe Lenkung, Topspeed) und eigene Ausflug-Zählung
+const boxMesser = new BoxMesser(); // Verlust durch die Boxengasse und Tankgeschwindigkeit, an den eigenen Stopps gemessen
 const vorfallZaehler = new VorfallZaehler(); // X je Vorfall aus iRacings Vorfall-Protokoll (PlayerIncidents)
 // Ergebnis der Schadensmessung nach einem Einschlag von selbst ansagen (einmal je Ergebnis, alle 2 s geprüft)
 const schadenGesagt = new Set<string>();
@@ -1328,8 +1380,8 @@ function nachEinschlag(e: Einschlag) {
 function rundenSatz(code: string, r: Runde, beste: Runde | null, gegner: { vor: Gegner | null; hinter: Gegner | null }): string {
   const teile = [
     !r.gueltig ? (ungueltigSatz(r, ortFuer(r.abseitsBei, code), code) ?? ansage(code, "rundeUngueltig", { nr: r.nr }))
-      : beste === r ? ansage(code, "neueBestzeit", { zeit: zeitIn(code, r.zeit) })
-      : beste ? ansage(code, "hinterBest", { zeit: zeitIn(code, r.zeit), d: zahlIn(code, r.zeit - beste.zeit, 3) })
+      : zaehler.beste === r ? ansage(code, "neueBestzeit", { zeit: zeitIn(code, r.zeit) })
+      : beste && beste !== r && gruppe(r) === "trocken" ? ansage(code, "hinterBest", { zeit: zeitIn(code, r.zeit), d: zahlIn(code, r.zeit - beste.zeit, 3) })
       : ansage(code, "runde", { nr: r.nr, zeit: zeitIn(code, r.zeit) }),
   ];
   if (r.gueltig && beste === r && ichBinSchnellster(r.zeit, letztesFeld, sitzung?.fahrer ?? [], imRennen())) teile.push(funksatz(code, "schnellsteDu"));
@@ -1414,7 +1466,7 @@ function rundenText(r: Runde, beste: Runde | null, zweite: Runde | null, befund:
   return rundenFunk({
     zeit: zeitIn(code, r.zeit), art: beste === r ? (zweite ? "best" : "erste") : beste ? "langsamer" : "erste",
     unterschied: beste === r ? (zweite ? zweite.zeit - r.zeit : null) : beste ? r.zeit - beste.zeit : null,
-    stelle: befund ?? null, rennen, vor: gegner.vor, hinter: gegner.hinter, schnellsteImFeld: beste === r && ichBinSchnellster(r.zeit, letztesFeld, sitzung?.fahrer ?? [], rennen),
+    fahrbahn: gruppe(r), stelle: befund ?? null, rennen, vor: gegner.vor, hinter: gegner.hinter, schnellsteImFeld: beste === r && ichBinSchnellster(r.zeit, letztesFeld, sitzung?.fahrer ?? [], rennen),
     schnellster: g ? { name: g.name.split(/\s+/).at(-1) ?? g.name, rueckstand: g.rueckstand, kurve: top ? top.kurve : null, verlust: top ? top.verlust : null } : null,
   }, art, en);
 }
@@ -1432,10 +1484,14 @@ function gegnerLage(g: Gegner | null, vor: boolean): Record<string, unknown> | n
 function rundeFertig(r: Runde) {
   $("rundenAnzahl").textContent = String(zaehler.runden.length);
   offizielleKurvenAktualisieren(); // Kurvennummern wie auf dem Streckenplan, bevor der Funkspruch entsteht
-  const beste = zaehler.beste;
+  // Regenreifen: iRacing nennt die Mischung mit Namen (Sitzungsinfo)
+  const mischung = zaehler.jetzt?.reifenMischung;
+  if (r.bedingungen && mischung != null && istRegenreifen(sitzung?.reifenMischungen?.[mischung])) r.bedingungen.regenreifen = true;
+  // verglichen wird mit der schnellsten Runde bei ähnlicher Nässe
+  const g = gruppe(r), beste = besteFuer(g);
   let befund: Befund | undefined;
   let zweite: Runde | null = null;
-  if (r.gueltig && beste === r) zweite = zaehler.runden.filter((x) => x.gueltig && x !== r).reduce<Runde | null>((b, x) => (!b || x.zeit < b.zeit ? x : b), null);
+  if (r.gueltig && beste === r) zweite = zaehler.runden.filter((x) => x.gueltig && x !== r && gruppe(x) === g).reduce<Runde | null>((b, x) => (!b || x.zeit < b.zeit ? x : b), null);
   else if (r.gueltig && beste) {
     const v = vergleichen(spur(beste), spur(r), laenge() ?? 4000);
     letzterVerlust = verlustJeAbschnitt(v.delta);
@@ -1513,7 +1569,7 @@ function schadenLage(): Record<string, unknown> | string | null {
 
 /** Nur gemessene Fakten nach einer Runde – daraus formuliert die KI den Funkspruch */
 function rundenLage(r: Runde, b: Befund | undefined): Record<string, unknown> {
-  const beste = zaehler.beste;
+  const beste = besteFuer(gruppe(r)); // bei ähnlicher Nässe
   const v = verbrauchProRunde(zaehler.runden);
   const sprit = zaehler.jetzt?.sprit ?? null;
   return {
@@ -1529,6 +1585,9 @@ function rundenLage(r: Runde, b: Befund | undefined): Record<string, unknown> {
     zeit_s: runden3(r.zeit),
     // fertig geschriebene Zeiten (Fund 27.11.: aus 103,4 s machte die KI „1,3“ statt „1:43,4“)
     zeit_text: zeitText(r.zeit),
+    fahrbahn_in_dieser_runde: gruppe(r),
+    wetter_in_dieser_runde: rundenWetter(r.bedingungen, (a) => ortFuer(a, "de")),
+    bestzeit_gilt_fuer: gruppe(r) === "trocken" ? null : `nur Runden bei ${gruppe(r) === "nass" ? "nasser" : "feuchter"} Strecke`,
     bestzeit_s: runden3(beste?.zeit),
     bestzeit_text: beste ? zeitText(beste.zeit) : null,
     neue_bestzeit: beste === r,
@@ -1978,7 +2037,7 @@ function nachbarn(): { vor: Nachbar; hinter: Nachbar } {
     if (i == null || i < 0) return null;
     const info = fahrer.find((x) => x.idx === i);
     const pi = fortschritt(i), pm = fortschritt(f.ich!);
-    const abstand = Math.max(0, sekundenZwischen(Math.min(pi, pm), Math.max(pi, pm)));
+    const abstand = Math.max(0, mitZeitkurve() ? sekundenZwischen(Math.min(pi, pm), Math.max(pi, pm)) : feldZeit(f, pi < pm ? i : f.ich!, pi < pm ? f.ich! : i, typischeRundenzeit()));
     return {
       idx: i, name: info?.name ?? `Auto ${i}`, nummer: info?.nummer ?? "", abstand_s: Number.isFinite(abstand) ? Math.round(abstand * 10) / 10 : null,
       irating: info?.irating ?? null, lizenz: info?.lizenz || null, vorfaelle: info?.vorfaelle ?? null, strafe: strafeAus(f.flaggen?.[i]),
@@ -2006,7 +2065,7 @@ function fahrverhaltenLetzte(): Lenkverhalten | null {
     if (!ref || !x || ref === x) return null;
     return verhaltenFuer(x, vergleichen(spurFein(ref), spurFein(x), vLaenge()).kurven, ref);
   }
-  const ref = coachStand?.ref && coachStand.ref !== du ? coachStand.ref : g.reduce((b, r) => (r.zeit < b.zeit ? r : b));
+  const ref = coachStand?.ref && coachStand.ref !== du && gruppe(du) === jetztGruppe() ? coachStand.ref : schnellsteBei(g, gruppe(du)) ?? du;
   if (verhaltenLetzte?.du === du && verhaltenLetzte.ref === ref) return verhaltenLetzte.f;
   const f = lenkverhaltenErkennen(du.punkte, kurvenFinden(spur(ref), L), RASTER, ref !== du ? ref.punkte : undefined, lenkModellFuer(du), lenkModellFuer(ref));
   verhaltenLetzte = { du, ref, f };
@@ -2054,6 +2113,7 @@ function chatLage(frage = ""): Record<string, unknown> {
     bestzeit_text: zaehler.beste ? zeitText(zaehler.beste.zeit) : null,
     letzte_runde_gueltig: letzte?.gueltig ?? null,
     bestzeit_s: runden3(zaehler.beste?.zeit),
+    bestzeit_bei_jetziger_naesse_text: jetztGruppe() === "trocken" ? null : besteFuer() ? zeitText(besteFuer()!.zeit) : "noch keine",
     schnitt_s: runden3(rundenzeitSchnitt(zaehler.runden)),
     sprit_l: runden3(sprit),
     verbrauch_pro_runde_l: runden3(v),
@@ -2064,8 +2124,8 @@ function chatLage(frage = ""): Record<string, unknown> {
     hinter_mir: nachbarLage(hinter, false),
     // das ganze Feld: Spitze, die Autos um dich herum und jeder, nach dem gefragt wird
     feld: feldAuszug(letztesFeld, sitzung?.fahrer ?? [], {
-      rennen: istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null)), rundenzeit: mitZeitkurve() ? zaehler.beste!.zeit : typischeRundenzeit(),
-      zeitBei: mitZeitkurve() ? (a) => zeitBei(zaehler.beste!.punkte, a) : null, frage, zeitText, mischungen: sitzung?.reifenMischungen, strafe: strafeAus,
+      rennen: istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null)), rundenzeit: kurvenRunde()?.zeit ?? typischeRundenzeit(),
+      zeitBei: ((k) => (k ? (a: number) => zeitBei(k.punkte, a) : null))(kurvenRunde()), frage, zeitText, mischungen: sitzung?.reifenMischungen, strafe: strafeAus,
     }),
     schnellste_runde_im_feld: (() => {
       const s = schnellsteImFeld(letztesFeld, sitzung?.fahrer ?? []), ich = letztesFeld?.ich, meine = meineBesteZeit();
@@ -2073,7 +2133,7 @@ function chatLage(frage = ""): Record<string, unknown> {
       const x = (sitzung?.fahrer ?? []).find((y) => y.idx === s.idx);
       return { wer: s.idx === ich ? "du" : x ? `${x.nummer ? `#${x.nummer} ` : ""}${x.name}` : `Auto ${s.idx}`, zeit_text: zeitText(s.zeit), schneller_als_deine_bestzeit_s: s.idx !== ich && meine != null ? runden3(meine - s.zeit) : null };
     })(),
-    letzte_runden: zaehler.runden.slice(-6).map((r) => `Runde ${r.nr}: ${zeitText(r.zeit)}${r.gueltig ? "" : ` (zählt nicht: ${r.grund ?? "ungültig"})`}`),
+    letzte_runden: zaehler.runden.slice(-6).map((r) => `Runde ${r.nr}: ${zeitText(r.zeit)}${r.gueltig ? "" : ` (zählt nicht: ${r.grund ?? "ungültig"})`}${nassKlammer(gruppe(r))}`),
     auto_zustand: zustandLage(letztesFeld?.zustand),
     veranstaltung: veranstaltungLage(sitzung),
     letzte_runde_groesster_verlust: letzterBefund ? { stelle: kurvenName(letzterBefund.kurve, laenge() ?? 4000), verlust_s: runden3(letzterBefund.verlust), ursachen: letzterBefund.ursachen.slice(0, 3), tipp: letzterBefund.tipp } : null,
@@ -2085,7 +2145,7 @@ function chatLage(frage = ""): Record<string, unknown> {
     ich: meineFahrerLage(),
     boxenstopp: boxenstoppLage(),
     strategie: strategieLageKi(),
-    wetter: wetterLage(zaehler.jetzt),
+    wetter: ((w) => (w ? { ...w, ...sitzungsWetter.lage() } : null))(wetterLage(zaehler.jetzt, { uhr: simUhr(letztesFeld?.zustand?.uhrzeit), gummi: sitzung?.gummi, nebel: letztesFeld?.zustand?.nebel, dichte: letztesFeld?.zustand?.luftDichte })),
     vergleich: vergleichFuerKi,
     // Unter-/Übersteuern der letzten Runde je Kurve (Art, Phase, Pedal, Fahrweise oder Setup, kurzer Rat)
     fahrverhalten: fahrverhaltenFuerKi(),
@@ -2166,6 +2226,8 @@ function boxenstoppLage(): Record<string, unknown> | null {
     tank_l: l.tank, rest_zeit_s: l.restZeit != null ? Math.round(l.restZeit) : null,
     fast_repair_frei: p?.fastRepairFrei ?? null,
     stopp_kostet_s: l.boxVerlust,
+    // an deinen eigenen Stopps gemessen (box-messung.ts)
+    boxengasse_kostet_s: runden3(boxMesser.werte().gasse), tanken_l_pro_s: runden3(boxMesser.werte().tankrate),
   };
 }
 
@@ -2346,6 +2408,9 @@ function autoWerteZeigen() {
   const k = zustandKacheln(letztesFeld?.zustand);
   const f = letztesFeld, kp = f?.ich != null && (sitzung?.briefing?.klassen ?? 1) > 1 ? f.klassenplatz?.[f.ich] : null;
   if (kp != null && kp > 0) k.unshift({ titel: "Klasse", wert: `P${kp}` });
+  // Regen und Nässe, sobald es nicht einfach trocken ist (22.12.)
+  const fb = fahrbahnVon(zaehler.jetzt?.naesse), regen = regenProzent(zaehler.jetzt?.regen) ?? 0;
+  if (fb && (fb !== "trocken" || regen >= 2)) k.unshift({ titel: "Strecke", wert: FAHRBAHN_NAME[fb], mehr: regen >= 2 ? `${regenWort(regen)}, ${Math.round(regen)} %` : "kein Regen" });
   const stand = JSON.stringify(k);
   if (stand === autoWerteStand) return;
   autoWerteStand = stand;
@@ -2361,7 +2426,7 @@ function autoWerteZeigen() {
 function live() {
   const p = zaehler.jetzt;
   const l = zaehler.laufend;
-  const beste = zaehler.beste;
+  const nass = jetztGruppe(), beste = besteFuer(nass); // Delta nur gegen eine Runde bei ähnlicher Nässe
   // Spotter-Anzeige: 2 links, 3 rechts, 4 beidseitig, 5 zwei links, 6 zwei rechts
   const s = letzteSeite ?? 1;
   $("spotterLinks").classList.toggle("an", s === 2 || s === 4 || s === 5);
@@ -2380,7 +2445,7 @@ function live() {
   $("lRundenzeit").textContent = l ? zeitText(l.t) : "Warte auf die Ziellinie";
   const letzte = zaehler.runden[zaehler.runden.length - 1];
   $("lLetzte").textContent = letzte ? zeitText(letzte.zeit) : "–";
-  $("lBeste").textContent = beste ? `Beste: ${zeitText(beste.zeit)}` : " ";
+  $("lBeste").textContent = beste ? `Beste${nassKlammer(nass)}: ${zeitText(beste.zeit)}` : " ";
 
   // Live-Delta: aktuelle Rundenzeit gegen die Bestzeit an derselben Stelle der Strecke
   const deltaEl = $("lDelta");
@@ -2403,7 +2468,7 @@ function live() {
   $("lPlatz").textContent = platz != null ? `P${platz}` : "–";
   $("lPlatzInfo").textContent = platz != null ? (feld > 1 ? `von ${feld}` : "im Feld") : "nur im Rennen";
   autoWerteZeigen();
-  $("lDeltaInfo").textContent = !beste ? "Noch keine gültige Runde" : l?.grund ? `Diese Runde zählt nicht: ${l.grund}` : "Plus = langsamer als deine Bestzeit";
+  $("lDeltaInfo").textContent = !beste ? (nass === "trocken" ? "Noch keine gültige Runde" : "Noch keine gültige Runde bei dieser Nässe") : l?.grund ? `Diese Runde zählt nicht: ${l.grund}` : nass === "trocken" ? "Plus = langsamer als deine Bestzeit" : "Plus = langsamer als deine schnellste bei dieser Nässe";
 
   const v = verbrauchProRunde(zaehler.runden);
   $("lSprit").textContent = liter(p?.sprit);
@@ -2420,7 +2485,7 @@ function rundenZeigen() {
   const runden = zaehler.runden;
   const beste = zaehler.beste;
   // schnellste Runde ohne Sperre (neben der Strecke, Vorfallpunkte) – nur die darf Referenz werden
-  const besteSauber = zaehler.runden.filter((x) => x.gueltig && !x.sperre && x.punkte.length > 10).reduce<Runde | null>((b, x) => (!b || x.zeit < b.zeit ? x : b), null);
+  const besteSauber = zaehler.runden.filter((x) => x.gueltig && !x.sperre && x.punkte.length > 10 && gruppe(x) === "trocken").reduce<Runde | null>((b, x) => (!b || x.zeit < b.zeit ? x : b), null);
   $("rundenAnzahl").textContent = String(runden.length);
   $("rLeer").hidden = runden.length > 0;
   $("rTabelle").hidden = runden.length === 0;
@@ -2441,30 +2506,36 @@ function rundenZeigen() {
   const zeilen = [...runden].reverse().slice(0, 200).map((r) => {
     const tr = neu("tr", r === beste ? "beste" : r.gueltig ? "" : "ungueltig");
     tr.append(neu("td", "", String(r.nr)), neu("td", "zeit", zeitText(r.zeit)));
-    // Abstand zur Besten als Balken (volle Breite = 2 s)
-    const abstand = neu("td", "r-abstand");
-    if (beste && r.gueltig && r !== beste) {
-      const d = r.zeit - beste.zeit;
+    // Abstand zur Besten bei ähnlicher Nässe als Balken (volle Breite = 2 s)
+    const abstand = neu("td", "r-abstand"), eigen = r === beste ? beste : besteFuer(gruppe(r));
+    if (eigen && r.gueltig && r !== eigen) {
+      const d = r.zeit - eigen.zeit;
       const balken = neu("span", "r-balken");
       const fuell = neu("i");
       fuell.style.width = `${Math.min(100, (d / 2) * 100)}%`;
       balken.append(fuell);
       abstand.append(neu("span", "r-abstand-zahl", `+${zahl(d, 3)}`), balken);
-    } else abstand.append(neu("span", r === beste ? "r-abstand-zahl beste" : "r-abstand-zahl", r === beste ? "Bestzeit" : "–"));
+    } else abstand.append(neu("span", r === eigen ? "r-abstand-zahl beste" : "r-abstand-zahl", r === beste ? "Bestzeit" : r === eigen ? `Schnellste${nassKlammer(gruppe(r))}` : "–"));
     tr.append(abstand);
     tr.append(neu("td", "", liter(r.sprit, 2)));
     const zustand = neu("td");
     zustand.append(neu("span", `etikett ${r.gueltig ? "ok" : "warn"}`, r.gueltig ? "gültig" : (r.grund ?? "ungültig")));
+    if (gruppe(r) !== "trocken") {
+      const e = neu("span", "etikett nass", FAHRBAHN_NAME[gruppe(r)]);
+      e.title = rundenWetter(r.bedingungen, (a) => ortFuer(a, "de")) ?? "";
+      zustand.append(" ", e);
+    }
     tr.append(zustand);
     const td = neu("td", "r-aktionen");
     // Teilen nur für die schnellste SAUBERE Runde (Wunsch 28.11.: ungültige Runden blockieren – neben der Strecke,
     // Vorfallpunkte); ist die Bestzeit selbst nicht sauber, steht dort der Grund
     const teilbar = istApp && !demo.laeuft && !ausWiedergabe && angemeldet() && Boolean(sitzung?.strecke && sitzung.fahrzeug);
-    if (teilbar && r === beste && r.sperre && r !== besteSauber) {
+    const nichtTeilbar = r.sperre ?? (gruppe(r) !== "trocken" ? "geteilte Referenzen gelten für trockene Strecke" : null);
+    if (teilbar && r === beste && nichtTeilbar && r !== besteSauber) {
       const gesperrt = neu("button", "knopf leise", "Nicht teilbar");
       gesperrt.type = "button";
       gesperrt.disabled = true;
-      gesperrt.title = `Nicht teilbar – ${r.sperre}${besteSauber ? `. Teilbar ist Runde ${besteSauber.nr}` : ""}`;
+      gesperrt.title = `Nicht teilbar – ${nichtTeilbar}${besteSauber ? `. Teilbar ist Runde ${besteSauber.nr}` : ""}`;
       td.append(gesperrt);
     }
     if ((r === besteSauber || geteilteRunden.has(r)) && teilbar && r.gueltig && !r.sperre && r.punkte.length > 10 && sitzung?.strecke && sitzung.fahrzeug) {
@@ -2546,7 +2617,7 @@ let diagrammFaktor = 1;
 let diagrammX = (i: number) => String(i);
 let zoom: { von: number; bis: number } | null = null;
 
-const rundenName = (r: Runde, beste: Runde | null) => `Runde ${r.nr} · ${zeitText(r.zeit)}${r === beste ? " · Bestzeit" : ""}${r.gueltig ? "" : ` · ${r.grund ?? "ungültig"}`}`;
+const rundenName = (r: Runde, beste: Runde | null) => `Runde ${r.nr} · ${zeitText(r.zeit)}${r === beste ? " · Bestzeit" : ""}${nassZusatz(r) && ` · ${nassZusatz(r)}`}${r.gueltig ? "" : ` · ${r.grund ?? "ungültig"}`}`;
 const datumKurz = (iso: string) => new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 // Gespeicherte Runden der gewählten Strecke (Rundenarchiv) – zusätzlich zu den Runden dieser Sitzung
@@ -2644,9 +2715,11 @@ function profilMitBreiten(profil: Streckenprofil | null, lokal: Streckenprofil |
   const schluessel = `${lokal ? "l" : "-"}|${mitLinie.map((r) => archiv.info.get(r)?.id ?? `s${r.nr}`).join(",")}`;
   const e = breitenCache.get(profil);
   if (e && e.schluessel === schluessel) return e.p;
+  // gemessene Querneigung: aus dem Profil, sonst aus allen Runden, die sie kennen
+  const quer = profil.quer ?? querMitteln([...new Set(runden)].map((r) => r.quer));
   const gemessen = mitLinie.flatMap((r) => { const a = r.linie ? undefined : spur?.abstand.get(r); return a ? [{ r, a }] : []; });
   const p = mitBreiten({
-    ...profil,
+    ...profil, ...(quer ? { quer } : {}),
     flaechen: gemessen.length ? zusammenfassen([...profil.flaechen, ...gemessen.flatMap(({ r, a }) => randsteineFinden(r.flaechen ?? [], (i) => a[i] + (profil.versatz?.[i] ?? 0)).map(({ art, von, bis, seite }) => ({ art, von, bis, seite })))]) : profil.flaechen,
   }, mitLinie.map((r) => ({ linie: r.linie ? linieFuerAnzeige(r.linie, lokal, profil) : linieNeben(profil, spur!.abstand.get(r)!), flaechen: r.flaechen })));
   breitenCache.set(profil, { schluessel, p });
@@ -2704,6 +2777,10 @@ function vLaenge(): number {
   return a?.laengeM ?? laenge() ?? 4000;
 }
 const rundeBeschreiben = (r: Runde) => {
+  const text = rundeOhneWetter(r), nass = nassZusatz(r);
+  return nass ? `${text}, ${nass}` : text;
+};
+const rundeOhneWetter = (r: Runde) => {
   if (geteilterVergleich && r === geteilterVergleich.ref) return `geteilt: ${geteilterVergleich.v.refInfo}`;
   if (geteilterVergleich && r === geteilterVergleich.du) return `geteilt: ${geteilterVergleich.v.duInfo}`;
   if (optimal && r === optimal.runde) return `optimale Runde: deine besten Abschnitte aus ${optimal.o.aus} Runden${optimal.fahrzeug ? ` (${optimal.fahrzeug})` : ""}`;
@@ -2717,12 +2794,18 @@ function auswahlFuellen() {
   const archivBeste = archiv.runden.filter((r) => r.gueltig).reduce<Runde | null>((b, r) => (!b || r.zeit < b.zeit ? r : b), null);
   // optimale Runde für das Auto der gewählten Runde (sonst das der Bestzeit) – vor der Prüfung, ob die Auswahl noch passt
   const autoVon = (r: Runde | null) => (r && r !== optimal?.runde ? archiv.info.get(r)?.fahrzeug ?? null : null);
-  optimalAktualisieren(autoVon(auswahl.x) ?? autoVon(archivBeste));
+  // … und bei der Nässe deiner Runde (noch keine gewählt: deiner neuesten)
+  const neueste = [...sitzungRunden].reverse().find((r) => r.gueltig) ?? archiv.runden.find((r) => r.gueltig) ?? null;
+  const vorgabe = auswahl.x ?? neueste, g = gruppe(vorgabe);
+  optimalAktualisieren(autoVon(auswahl.x) ?? autoVon(archivBeste), g);
+  // von selbst nur zwei Runden bei ähnlicher Nässe nebeneinander – gibt es keine zweite, gilt die Bestzeit (mit Hinweis)
+  const gleich = [...archiv.runden, ...sitzungRunden].filter((r) => r.gueltig && gruppe(r) === g);
+  const besteGleich = gleich.length >= 2 ? schnellsteBei(archiv.runden, g) ?? schnellsteBei(sitzungRunden, g) : null;
   const alle = [...sitzungRunden, ...archiv.runden, ...(optimal ? [optimal.runde] : []), ...(geteilterVergleich ? [geteilterVergleich.ref, geteilterVergleich.du] : [])];
-  if (!auswahl.ref || !alle.includes(auswahl.ref)) auswahl.ref = archivBeste ?? beste ?? sitzungRunden[0] ?? archiv.runden[0] ?? null;
+  if (!auswahl.ref || !alle.includes(auswahl.ref)) auswahl.ref = besteGleich ?? archivBeste ?? beste ?? sitzungRunden[0] ?? archiv.runden[0] ?? null;
   if (!auswahl.x || !alle.includes(auswahl.x) || auswahl.x === auswahl.ref) {
     const kandidaten = [...[...sitzungRunden].reverse(), ...archiv.runden];
-    auswahl.x = kandidaten.find((r) => r !== auswahl.ref && r.gueltig) ?? kandidaten.find((r) => r !== auswahl.ref) ?? null;
+    auswahl.x = kandidaten.find((r) => r !== auswahl.ref && r.gueltig && gruppe(r) === gruppe(auswahl.ref)) ?? kandidaten.find((r) => r !== auswahl.ref && r.gueltig) ?? kandidaten.find((r) => r !== auswahl.ref) ?? null;
   }
   const option = (wert: string, text: string, an: boolean) => {
     const o = neu("option", "", text);
@@ -2749,7 +2832,7 @@ function auswahlFuellen() {
       g.label = `Gespeichert – ${archiv.strecke ?? ""}`;
       g.append(...archiv.runden.map((r, i) => {
         const a = archiv.info.get(r);
-        return option(`a:${i}`, `${a ? datumKurz(a.datum) : ""} · ${zeitText(r.zeit)}${a?.fahrzeug ? ` · ${a.fahrzeug.slice(0, 32)}` : ""}${r === archivBeste ? " · Bestzeit" : ""}${r.gueltig ? "" : " · ungültig"}`, r === gewaehlt);
+        return option(`a:${i}`, `${a ? datumKurz(a.datum) : ""} · ${zeitText(r.zeit)}${a?.fahrzeug ? ` · ${a.fahrzeug.slice(0, 32)}` : ""}${r === archivBeste ? " · Bestzeit" : ""}${nassZusatz(r) && ` · ${nassZusatz(r)}`}${r.gueltig ? "" : " · ungültig"}`, r === gewaehlt);
       }));
       teile.push(g);
     }
@@ -2771,7 +2854,7 @@ function auswahlFuellen() {
   // Umschalter Geist ↔ echte Bestzeit (Wunsch 06.12.: ohne Suchen im Menü)
   const geist = $<HTMLButtonElement>("vGeist");
   const geistDa = Boolean(optimal && optimal.o.gewinn > 0.0005);
-  const echteBeste = archivBeste ?? beste;
+  const echteBeste = schnellsteBei(archiv.runden, gruppe(optimal?.runde)) ?? archivBeste ?? beste;
   geist.hidden = !geistDa || !echteBeste;
   const istGeist = Boolean(optimal && auswahl.ref === optimal.runde);
   geist.setAttribute("aria-pressed", String(istGeist));
@@ -2782,9 +2865,9 @@ function auswahlFuellen() {
 }
 
 /** Optimale Runde (neu) zusammensetzen, wenn sich Strecke, Auto oder die gespeicherten Runden geändert haben */
-function optimalAktualisieren(fahrzeug: string | null) {
-  const gueltig = trainingsRunden(fahrzeug).filter((r) => r.gueltig && r.punkte.length > 50);
-  const schluessel = `${archiv.strecke ?? ""}|${fahrzeug ?? ""}|${gueltig.map((r) => archiv.info.get(r)?.id ?? r.zeit).join(",")}`;
+function optimalAktualisieren(fahrzeug: string | null, g: Fahrbahn) {
+  const gueltig = trainingsRunden(fahrzeug, g).filter((r) => r.gueltig && r.punkte.length > 50);
+  const schluessel = `${archiv.strecke ?? ""}|${fahrzeug ?? ""}|${g}|${gueltig.map((r) => archiv.info.get(r)?.id ?? r.zeit).join(",")}`;
   if (optimal?.schluessel === schluessel) return;
   const alt = optimal?.runde ?? null;
   optimal = null;
@@ -2796,6 +2879,7 @@ function optimalAktualisieren(fahrzeug: string | null) {
       const runde: Runde = {
         nr: 0, zeit: o.zeit, gueltig: true, grund: null, sprit: null, spritEnde: null, inBox: false, punkte: o.punkte, linie: o.linie,
         flaechen: (beste.flaechen ?? []).filter((f) => f.art === "randstein"),
+        ...(g !== "trocken" ? { bedingungen: { sprit: null, streckeTemp: null, luftTemp: null, reifenRunden: null, naesse: nassStufe(beste.bedingungen) ?? undefined } } : {}),
       };
       // wie eine gespeicherte Runde dieser Strecke (Länge, Auto, Profil) – mit eigener Kennung, nie im Archiv
       archiv.info.set(runde, { ...info, id: -1, sitzung: "Optimal", nr: 0, zeit: o.zeit, gueltig: true, grund: null, daten: new Float32Array(0) });
@@ -2808,9 +2892,9 @@ function optimalAktualisieren(fahrzeug: string | null) {
     if (auswahl.x === alt) auswahl.x = null;
   }
 }
-/** Gespeicherte Runden dieser Strecke mit einem Auto (Training: optimale Runde, Konstanz, Übungsplan) */
-function trainingsRunden(fahrzeug: string | null): Runde[] {
-  return archiv.runden.filter((r) => (archiv.info.get(r)?.fahrzeug ?? null) === fahrzeug);
+/** Gespeicherte Runden dieser Strecke mit einem Auto bei gleicher Nässe (Training: optimale Runde, Konstanz, Übungsplan) */
+function trainingsRunden(fahrzeug: string | null, g: Fahrbahn): Runde[] {
+  return archiv.runden.filter((r) => (archiv.info.get(r)?.fahrzeug ?? null) === fahrzeug && gruppe(r) === g);
 }
 
 // Strecken und Runden finden (Wunsch 04.12.: Suchfeld, zuletzt gefahren mit Datum, Strecke und Bestzeit, „≡“ mit allen
@@ -2879,7 +2963,7 @@ function zuletztZeigen() {
     b.title = "Mit der Bestzeit vergleichen";
     b.setAttribute("aria-current", String(e.id === xId));
     b.append(neu("span", "zuletzt-datum", datumKurz(e.datum)), neu("strong", "", e.strecke), neu("span", "zuletzt-zeit", zeitText(e.zeit)),
-      neu("small", e.bestzeit ? "bestzeit" : e.gueltig ? "" : "ungueltig", e.bestzeit ? "Bestzeit" : e.gueltig ? e.fahrzeug ?? "" : "ungültig"));
+      neu("small", e.bestzeit ? "bestzeit" : e.gueltig ? "" : "ungueltig", [e.bestzeit ? "Bestzeit" : e.gueltig ? e.fahrzeug ?? "" : "ungültig", e.nass].filter(Boolean).join(" · ")));
     b.addEventListener("click", () => void rundeAusArchiv(e.strecke, e.id, "x"));
     const li = neu("li");
     li.append(b);
@@ -3015,6 +3099,7 @@ function rundenDialogFuellen() {
       const info = neu("span", "runden-info");
       info.append(neu("strong", "", zeitText(e.zeit)), neu("small", "", `${datumKurz(e.datum)}${e.fahrzeug ? ` · ${e.fahrzeug}` : ""}`));
       li.append(info);
+      if (e.nass) li.append(neu("span", "marke nass", e.nass));
       if (e.bestzeit) li.append(neu("span", "marke bestzeit", "Bestzeit"));
       else if (!e.gueltig) li.append(neu("span", "marke ungueltig", "ungültig"));
       li.append(wahl("Referenz", "ref", e.id === refId, e), wahl("Du", "du", e.id === xId, e));
@@ -3055,6 +3140,7 @@ async function streckeWaehlen(strecke: string | null) {
     // Streckenprofil aus einer Telemetrie-Datei (Höhen, Randsteine, Breite) – falls schon übernommen
     archiv.profil = await profilLaden(strecke).catch(() => null);
   }
+  messStandZeigen();
   auswahl = { ref: null, x: null };
   zoom = null;
   void streckenZeigen();
@@ -3114,6 +3200,62 @@ if (istApp) {
   });
   ibtAuto.start();
 }
+// Strecke von selbst vermessen (vermessen.ts): Aufzeichnung in iRacing einschalten, bis die Strecke gut gemessen ist
+const vermesser = new Vermesser();
+let vermessBasis: { strecke: string; runden: number } | null = null, vermessStart = 0, vermessLaedt = false, vermessHinweis = false;
+/** Runden im gespeicherten Profil – Profile ohne Querneigung (vor 22.12.) dürfen noch einmal ergänzt werden */
+async function vermessBasisLaden(strecke: string) {
+  if (vermessLaedt) return;
+  vermessLaedt = true;
+  const p = await profilLaden(strecke).catch(() => null);
+  vermessBasis = { strecke, runden: p ? (p.quer || p.runden >= 2 * GENUG_RUNDEN ? p.runden : Math.min(p.runden, GENUG_RUNDEN / 2)) : 0 };
+  vermessLaedt = false;
+}
+const vermessText = (): string => {
+  const z = letztesFeld?.zustand;
+  if (z?.aufzeichnungAn == null) return "– (liefert iRacing nicht)";
+  return `${z.aufzeichnungAn ? (z.aufzeichnungLaeuft ? "wird geschrieben" : "eingeschaltet") : "aus"}${vermesser.selbst ? " – von der App" : ""}`;
+};
+if (istApp) {
+  window.setInterval(() => {
+    if (demo.laeuft || wiedergabe.laeuft) return;
+    const strecke = sitzung?.strecke ?? null, verbunden = status?.verbunden === true;
+    if (verbunden && strecke && vermessBasis?.strecke !== strecke) return void vermessBasisLaden(strecke);
+    const tat = vermesser.schritt({
+      verbunden, strecke, imAuto: zaehler.jetzt?.aufStrecke === true, an: letztesFeld?.zustand?.aufzeichnungAn ?? null,
+      profilRunden: vermessBasis?.runden ?? 0, neueRunden: Math.max(0, zaehler.runden.length - vermessStart),
+    }, vermessenAn(), Date.now());
+    if (!verbunden) vermessBasis = null; // nach der Fahrt kommt die neue Datei dazu
+    if (!tat) return;
+    if (tat === "hinweis") {
+      vermessHinweis = true;
+      messStandZeigen();
+      return hinweis("Diese Strecke ist noch nicht ganz vermessen. Drück im Auto Alt+L, dann zeichnet iRacing sie auf.", "fehler");
+    }
+    if (tat === "ein") vermessStart = zaehler.runden.length;
+    void import("@tauri-apps/api/core").then(({ invoke }) => invoke("iracing_aufzeichnung", { an: tat === "ein" })).catch(() => { /* der Hinweis folgt von selbst */ });
+  }, 1000);
+}
+/** Unter den Strecken: wie gut ist die gewählte Strecke gemessen? */
+function messStandZeigen() {
+  const e = document.getElementById("vMessStand");
+  if (!e) return;
+  const profil = vKarteDaten?.profil && vKarteDaten.profil.strecke === archiv.strecke ? vKarteDaten.profil : archiv.profil;
+  const text = messStand(profil);
+  const fehlt = !profil && archiv.strecke ? "Höhen und genaue Form dieser Strecke fehlen noch." : "";
+  const weg = !istApp ? "" : vermessHinweis || !vermessenAn() ? "Schalte im Auto mit Alt+L die Aufzeichnung ein, dann misst die App den Rest." : "Beim nächsten Fahren misst die App den Rest von selbst.";
+  const fertig = profil?.quer && (profil.seiten?.gemessen ?? 0) > 0.9;
+  e.textContent = [text || fehlt, (text || fehlt) && !fertig ? weg : ""].filter(Boolean).join(" ");
+  e.hidden = !e.textContent;
+}
+const ibtVermessen = document.getElementById("ibtVermessen") as HTMLInputElement | null;
+if (ibtVermessen) {
+  ibtVermessen.checked = vermessenAn();
+  ibtVermessen.addEventListener("change", () => {
+    vermessenSetzen(ibtVermessen.checked);
+    messStandZeigen();
+  });
+}
 // Entwicklung: ?ibt=datei.ibt übernimmt eine Telemetrie-Datei aus privat-testdaten/
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
   const name = new URLSearchParams(location.search).get("ibt");
@@ -3129,11 +3271,16 @@ function archivKarte(r: Runde): Karte | null {
 
 // Renningenieur erklärt den Vergleich (Wunsch 26.11.) – im Chat, danach sind Rückfragen möglich
 let vergleichFuerKi: Record<string, unknown> | null = null;
+/** Vergleich zweier Runden; bei verschiedener Nässe ohne Ursachen und Ratschläge (naesse.ts) */
+function rundenVergleich(ref: Runde, x: Runde, l: number): Vergleich {
+  const v = vergleichen(spurFein(ref), spurFein(x), l), misch = gemischt(ref, x);
+  return misch ? ohneRat(v, misch) : v;
+}
 function vergleichLage(): Record<string, unknown> | null {
   const { ref, x } = auswahl;
   if (!ref || !x || ref === x) return null;
-  const l = vLaenge();
-  const v = vergleichen(spurFein(ref), spurFein(x), l);
+  const l = vLaenge(), misch = gemischt(ref, x);
+  const v = rundenVergleich(ref, x, l);
   // je Kurve in Hundertsteln (Wunsch 05.12.): wo genau – beim Bremsen bis zum Scheitel oder am Ausgang – und warum
   const genau = (b: Befund) => ({
     einfahrt_s: runden3(b.einfahrt), ausfahrt_s: runden3(b.ausfahrt),
@@ -3143,8 +3290,9 @@ function vergleichLage(): Record<string, unknown> | null {
   });
   return {
     strecke: archiv.info.get(ref)?.strecke ?? sitzung?.strecke ?? null,
-    referenz: { runde: rundeBeschreiben(ref), zeit_s: runden3(ref.zeit), gueltig: ref.gueltig },
-    deine_runde: { runde: rundeBeschreiben(x), zeit_s: runden3(x.zeit), gueltig: x.gueltig },
+    ...(misch ? { nicht_vergleichbar: `${misch.titel}. Zeitunterschiede kommen vom Wetter: keine Fahrtipps daraus ableiten.` } : {}),
+    referenz: { runde: rundeBeschreiben(ref), zeit_s: runden3(ref.zeit), gueltig: ref.gueltig, wetter: rundenWetter(ref.bedingungen, (a) => ortFuer(a, "de")) },
+    deine_runde: { runde: rundeBeschreiben(x), zeit_s: runden3(x.zeit), gueltig: x.gueltig, wetter: rundenWetter(x.bedingungen, (a) => ortFuer(a, "de")) },
     unterschied_s: runden3(x.zeit - ref.zeit),
     zusammenfassung: v.zusammenfassung.slice(0, 400),
     groesste_verluste: v.befunde.slice(0, 4).map((b) => ({ stelle: kurvenName(b.kurve, l), verlust_s: runden3(b.verlust), ...genau(b), ursachen: b.ursachen.slice(0, 2), tipp: b.tipp.slice(0, 180) })),
@@ -3215,7 +3363,7 @@ for (const id of ["vRef", "vX"] as const) {
 $("vGeist").addEventListener("click", () => {
   if (!optimal) return;
   if (auswahl.ref === optimal.runde) {
-    auswahl.ref = archiv.runden.filter((r) => r.gueltig).reduce<Runde | null>((b, r) => (!b || r.zeit < b.zeit ? r : b), null) ?? zaehler.beste;
+    auswahl.ref = schnellsteBei(archiv.runden, gruppe(optimal.runde)) ?? schnellsteBei(archiv.runden, "trocken") ?? zaehler.beste;
   } else auswahl.ref = optimal.runde;
   if (auswahl.x === auswahl.ref) auswahl.x = null;
   zoom = null;
@@ -3375,7 +3523,7 @@ function kurvenCheckZeigen(k: Kurve | null) {
         rat.append(ul);
       }
       // ohne klare Ursache verweist der Tipp sonst auf „Genau hinsehen“ – hier sind wir schon
-      rat.append(neu("p", "", b.ursachen.length ? b.tipp
+      rat.append(neu("p", "", b.ursachen.length || gemischt(c.ref, c.x) ? b.tipp
         : "Kein einzelner Punkt sticht heraus: Schau in der Tabelle, wo du kleine Unterschiede hast, und in den Diagrammen darunter, wo die gelbe Linie von der blauen abweicht – meist bei Tempo und Lenkung in der Kurvenmitte."));
     } else if (b && b.verlust < -0.04) {
       rat.append(neu("p", "", "Hier bist du schneller als die Referenz – genau so weitermachen."));
@@ -3461,22 +3609,22 @@ function planSpeichern(p: UebungsPlan) {
   speicherSchreiben(PLAENE, Object.fromEntries([...alle].slice(-50)));
 }
 
-type TrainingDaten = { strecke: string; fahrzeug: string | null; runden: TrainingsRunde[]; konstanz: KurvenKonstanz[]; opt: OptimaleRunde | null };
+type TrainingDaten = { strecke: string; fahrzeug: string | null; fahrbahn: Fahrbahn; runden: TrainingsRunde[]; konstanz: KurvenKonstanz[]; opt: OptimaleRunde | null };
 let trainingCache: { schluessel: string; d: TrainingDaten } | null = null;
 /** Runden, Konstanz und optimale Runde für das Auto der Vergleichsrunde (nur gespeicherte Runden dieser Strecke) */
 function trainingDaten(x: Runde, kurven: Kurve[]): TrainingDaten | null {
   const strecke = archiv.strecke;
   if (!strecke) return null;
   const fahrzeug = x === optimal?.runde ? optimal.fahrzeug : archiv.info.get(x)?.fahrzeug ?? (sitzung?.strecke === strecke ? sitzung?.fahrzeug ?? null : null);
-  const runden = trainingsRunden(fahrzeug);
+  const g = gruppe(x), runden = trainingsRunden(fahrzeug, g);
   if (!runden.length) return null;
-  const schluessel = `${strecke}|${fahrzeug ?? ""}|${runden.map((r) => archiv.info.get(r)?.id ?? r.zeit).join(",")}|${kurvenZeichen(kurven)}|${optimal?.schluessel ?? ""}`;
+  const schluessel = `${strecke}|${fahrzeug ?? ""}|${g}|${runden.map((r) => archiv.info.get(r)?.id ?? r.zeit).join(",")}|${kurvenZeichen(kurven)}|${optimal?.schluessel ?? ""}`;
   if (trainingCache?.schluessel === schluessel) return trainingCache.d;
   const tr: TrainingsRunde[] = runden.map((r) => ({ punkte: r.punkte, zeit: r.zeit, gueltig: r.gueltig, linie: r.linie, datum: archiv.info.get(r)?.datum }));
   const d: TrainingDaten = {
-    strecke, fahrzeug, runden: tr,
+    strecke, fahrzeug, fahrbahn: g, runden: tr,
     konstanz: konstanzJeKurve(tr, kurven, vLaenge()),
-    opt: optimal && optimal.fahrzeug === fahrzeug ? optimal.o : null,
+    opt: optimal && optimal.fahrzeug === fahrzeug && gruppe(optimal.runde) === g ? optimal.o : null,
   };
   trainingCache = { schluessel, d };
   return d;
@@ -3698,9 +3846,9 @@ function trainingZeigen(v: Vergleich, x: Runde) {
   box.hidden = false;
   // ohne gespeicherte Runden dieser Strecke (22.12.: der Reiter war dann leer): zeigen, was die Runde selbst hergibt
   for (const id of ["tPlan", "tKonstanz", "tOptimal"]) $(id).hidden = !d;
-  $("vTrainingText").textContent = d ? "Aus all deinen gültigen Runden mit diesem Auto auf dieser Strecke – nicht nur aus den zwei Runden oben."
+  $("vTrainingText").textContent = d ? `Aus all deinen gültigen Runden mit diesem Auto auf dieser Strecke${d.fahrbahn === "trocken" ? "" : ` bei ${d.fahrbahn === "nass" ? "Nässe" : "feuchter Fahrbahn"}`} – nicht nur aus den zwei Runden oben.`
     : "Optimale Runde, Konstanz und Übungsplan kommen dazu, sobald Runden dieser Strecke auf diesem Gerät gespeichert sind.";
-  const eigene = d ? trainingsRunden(d.fahrzeug) : zaehler.runden.includes(x) ? zaehler.runden : [];
+  const eigene = d ? trainingsRunden(d.fahrzeug, d.fahrbahn) : zaehler.runden.includes(x) ? zaehler.runden.filter((r) => gruppe(r) === gruppe(x)) : [];
   idealKachel(x, eigene.filter((r) => r.gueltig && r.punkte.length > 400));
   verhaltenKachel(verhaltenFuer(x, v.kurven, auswahl.ref), v.alle);
   if (!d) return;
@@ -3762,7 +3910,7 @@ function trainingZeigen(v: Vergleich, x: Runde) {
 
   // 3) Übungsplan mit Abzeichen
   const p = kachel("tPlan", "Übungsplan", d.fahrzeug ?? "");
-  const schluessel = `${d.strecke}|${d.fahrzeug ?? ""}`;
+  const schluessel = `${d.strecke}|${d.fahrzeug ?? ""}${d.fahrbahn === "trocken" ? "" : `|${d.fahrbahn}`}`;
   let plan = plaeneLesen().get(schluessel) ?? null;
   if (!plan) {
     plan = planErstellen(schluessel, d.konstanz, d.opt, new Date());
@@ -4178,6 +4326,10 @@ function vKarteZeichnen() {
     }
     if (sz && s3) {
       sz.streckeSetzen(s3);
+      // Sonnenstand, Himmel und Nässe deiner Runde (sonst der Referenz)
+      // Regen und Nässe so, wie iRacing sie an dieser Stelle der Runde gemeldet hat
+      const wetterRunde = [auswahl.x, auswahl.ref].find((r) => r?.bedingungen?.sonne || r?.bedingungen?.himmel != null);
+      sz.wetterSetzen(wetterRunde ? { ...wetterRunde.bedingungen, ...wetterBei(wetterRunde.bedingungen, (wetterRunde === auswahl.x ? ix : ir) / RASTER) } : null);
       sz.spurenSetzen(gummiLinien(d, s3));
       // jedes Auto fährt auf seiner eigenen, wirklich gefahrenen Linie (Wunsch 04.12., Fund 21.12.): GPS aus der
       // Telemetrie-Datei, sonst aus den Fahrdaten; nur wenn das nicht geht, die Mitte (Referenz links, du rechts)
@@ -4814,9 +4966,9 @@ function schnellsteGleichesAuto(): FeldRunde | null {
 function gegenSchnellsten(): GegenSchnellsten | null {
   // Schnellster im Feld (gleiches Auto) – oder die schnellste GSRA-Referenzrunde, wenn sie noch schneller ist
   const lobby = schnellsteGleichesAuto();
-  const ref = referenzen[0];
+  const ref = jetztGruppe() === "trocken" ? referenzen[0] : undefined;
   const s: FeldRunde | null = ref && (!lobby || ref.zeit < lobby.zeit - 0.0005) ? { idx: -1, runde: 0, zeit: ref.zeit, t: ref.t } : lobby;
-  const beste = zaehler.beste;
+  const beste = besteFuer();
   if (!s || !beste || beste.punkte.length < 10) return null;
   const L = laenge() ?? 4000;
   const meine = spur(beste);
@@ -4890,8 +5042,8 @@ teilenEinrichten(() => {
   const { ref, x } = auswahl;
   if (!ref || !x || ref === x) return null;
   const sr = spurFein(ref), sx = spurFein(x);
-  const v = vergleichen(sr, sx, vLaenge());
-  const mitTipp = pole();
+  const v = rundenVergleich(ref, x, vLaenge());
+  const mitTipp = pole() && !gemischt(ref, x);
   const sichtbar = (id: string) => {
     const c = document.getElementById(id);
     return c instanceof HTMLCanvasElement && c.offsetParent !== null && c.width > 0 && c.height > 0 ? c : null;
@@ -5012,6 +5164,34 @@ geteiltAnsicht = geteiltEinrichten({
   if (start) void geteiltAnsicht.oeffnen(start);
 }
 
+/** Über dem Vergleich (22.12.): verschiedene Nässe deutlich sagen, mit einem Klick zur passenden Referenz; sonst bei
+ *  Regen eine Zeile, wann und wie stark es in den beiden Runden geregnet hat */
+function nassHinweisZeigen(ref: Runde | null, x: Runde | null) {
+  const box = $("vNassHinweis"), misch = ref && x ? gemischt(ref, x) : null;
+  const ort = (a: number) => ortFuer(a, "de"), wr = ref && rundenWetter(ref.bedingungen, ort), wx = x && rundenWetter(x.bedingungen, ort);
+  const regen = [ref, x].some((r) => r && (gruppe(r) !== "trocken" || r.bedingungen?.verlauf));
+  box.hidden = !misch && !regen;
+  if (box.hidden) return;
+  box.classList.toggle("achtung", !!misch);
+  const teile: HTMLElement[] = [neu("strong", "", misch ? misch.titel : "Beide Runden bei ähnlicher Nässe")];
+  if (misch) teile.push(neu("p", "", misch.text));
+  teile.push(neu("p", "nass-wetter", [`Referenz: ${wr ?? "keine Angabe"}`, `Deine Runde: ${wx ?? "keine Angabe"}`].join(" · ")));
+  const passend = misch && x ? schnellsteBei([...archiv.runden, ...zaehler.runden].filter((r) => r !== x && r.punkte.length > 10), gruppe(x)) : null;
+  if (passend) {
+    const b = neu("button", "knopf leise", `Mit ${zeitText(passend.zeit)} vergleichen (${gruppe(passend)})`);
+    b.type = "button";
+    b.title = "Deine schnellste Runde bei ähnlicher Nässe als Referenz";
+    b.addEventListener("click", () => {
+      auswahl.ref = passend;
+      zoom = null;
+      vergleichZeigen();
+      zuletztZeigen();
+    });
+    teile.push(b);
+  } else if (misch) teile.push(neu("p", "nass-wetter", "Bei dieser Nässe hast du hier noch keine zweite Runde gespeichert."));
+  box.replaceChildren(...teile);
+}
+
 function vergleichZeigen() {
   auswahlFuellen();
   feldRefZeigen();
@@ -5033,6 +5213,7 @@ function vergleichZeigen() {
     u.className = d > 0.0005 ? "langsamer" : d < -0.0005 ? "schneller" : "";
     $("vUnterschiedInfo").textContent = d > 0.0005 ? "langsamer als die Referenz" : d < -0.0005 ? "schneller als die Referenz" : "gleich schnell";
   }
+  nassHinweisZeigen(bereit ? ref : null, bereit ? x : null);
   $("vKurz").hidden = !bereit || ebene !== "kurz";
   $("vGenau").hidden = !bereit || ebene !== "genau";
   $("vTrainingSeite").hidden = !bereit || ebene !== "training";
@@ -5041,7 +5222,7 @@ function vergleichZeigen() {
   const l = vLaenge();
   const sr = spurFein(ref);
   const sx = spurFein(x);
-  const v = vergleichen(sr, sx, l);
+  const v = rundenVergleich(ref, x, l), misch = gemischt(ref, x);
   // Karte: rot, wo die Vergleichsrunde Zeit verliert; die teuersten Kurven hervorgehoben
   const neuesPaar = vKarteDaten?.sr !== sr || vKarteDaten?.sx !== sx;
   // Streckenprofil aus einer Telemetrie-Datei, wenn es zur Strecke der Referenz passt (auch für Runden dieser Sitzung)
@@ -5067,6 +5248,7 @@ function vergleichZeigen() {
     alle: v.alle, zusammenfassung: v.zusammenfassung, paar: `${ref.zeit}|${x.zeit}|${archiv.info.get(ref)?.id ?? "s"}|${archiv.info.get(x)?.id ?? "s"}`,
     verhalten: verhaltenFuer(x, v.kurven, ref).kurven, ideal: ideallinie(profil),
   };
+  messStandZeigen();
   linieBewerten = (r) => {
     if (!profil) return null;
     const z = linieVonRunde(r, profil, lokal, basisProfil, spur);
@@ -5084,10 +5266,10 @@ function vergleichZeigen() {
   abspielenZeigen();
 
   if (ebene === "kurz") {
-    $("vZusammen").textContent = v.zusammenfassung;
+    $("vZusammen").textContent = gemischt(ref, x) ? "Verschiedene Nässe – der Unterschied ist kein Maß für deine Fahrweise." : v.zusammenfassung; // das Warum steht im Hinweis darüber
     const fv = verhaltenFuer(x, v.kurven, ref);
     // ohne Pole-Abo: wo die Zeit liegt (Kurve und Zeit), aber nicht der Rat dazu (Wunsch 07.12.)
-    const befunde: HTMLElement[] = pole()
+    const befunde: HTMLElement[] = pole() && !misch
       ? v.befunde.map((b) => befundKarte(b, false, fv.kurven.find((k) => k.kurve.nr === b.kurve.nr)))
       : v.befunde.length ? [(() => {
         const liste = neu("div", "staerken-reihe verlust-reihe");
@@ -5100,7 +5282,7 @@ function vergleichZeigen() {
           liste.append(k);
         }
         return liste;
-      })(), poleKasten("Warum du dort Zeit verlierst und was du anders machst – Bremspunkt, Scheiteltempo, Gas, Unter- und Übersteuern.", aboOeffnen)] : [];
+      })(), ...(misch ? [] : [poleKasten("Warum du dort Zeit verlierst und was du anders machst – Bremspunkt, Scheiteltempo, Gas, Unter- und Übersteuern.", aboOeffnen)])] : [];
     if (!befunde.length && v.gesamt > 0) befunde.push(neu("p", "hinweis", "Keine einzelne Kurve sticht heraus – der Unterschied verteilt sich über die Runde."));
     $("vBefunde").replaceChildren(...befunde);
     const st = $("vStaerken");
@@ -5284,7 +5466,15 @@ $("sStintKnopf").addEventListener("click", async () => {
     return;
   }
   const echt = !demo.laeuft && status?.verbunden === true;
+  // alles, was iRacing nennt oder an eigenen Stopps gemessen wurde (Wunsch 22.12.) – nur Vorhandenes
+  const p = zaehler.jetzt, box = boxMesser.werte(), rennen = sitzung?.briefing?.sitzungen.find((x) => /race|rennen/i.test(x.art)) ?? null;
+  const dauer = rennen?.sekunden != null && rennen.sekunden > 60 ? rennen.sekunden : null;
+  const laeuft = echt && imRennen() && p?.sitzungStatus === 4 && dauer != null && p.restZeit != null && p.restZeit > 0 && p.restZeit < dauer && p.sprit != null;
   const daten = messwerteKodieren({
+    tank: sitzung?.tankL ?? null, gasse: box.gasse, tankrate: box.tankrate,
+    rennenMinuten: dauer != null ? dauer / 60 : null, rennenRunden: dauer == null ? rennen?.runden ?? null : null,
+    live: laeuft ? { minuten: (dauer! - p!.restZeit!) / 60, runde: Math.max(0, (p!.runde ?? 1) - 1), sprit: p!.sprit! } : null,
+    luft: p?.luftTemp ?? null, asphalt: p?.streckeTemp ?? null,
     rundenzeit, verbrauch, runden: Math.min(5, gueltige.length),
     simulation: echt ? "iRacing" : "",
     strecke: sitzung?.strecke ?? "", fahrzeug: sitzung?.fahrzeug ?? "",
@@ -5348,6 +5538,15 @@ window.setInterval(() => {
     ["Reifen jetzt / nächster Stopp", p?.reifenMischung != null ? `${sitzung?.reifenMischungen?.[p.reifenMischung] ?? `Mischung ${p.reifenMischung}`} / ${p.boxMischung != null ? (sitzung?.reifenMischungen?.[p.boxMischung] ?? `Mischung ${p.boxMischung}`) : "–"}` : "–"],
     ["Reifenmischungen des Autos", sitzung?.reifenMischungen?.length ? sitzung.reifenMischungen.join(", ") : "–"],
     ["Kurven (iRacing / erkannt)", `${sitzung?.kurvenAnzahl ?? "–"} / ${offizielleKurven.length || "–"}`],
+    ["Reifen (Mitte der Lauffläche)", letztesFeld?.zustand?.reifenTemp.some((x) => x != null) ? `${letztesFeld.zustand.reifenTemp.map((x) => (x == null ? "–" : tempText(x))).join(" / ")} (Stand Box)` : "–"],
+    ["Verstellbar im Auto", letztesFeld?.zustand?.einstellungen?.length ? `${letztesFeld.zustand.einstellungen.length} Werte` : "–"],
+    ["Sonne", p?.sonneHoehe != null ? `${zahl((p.sonneHoehe * 180) / Math.PI, 0)}° hoch, Uhrzeit ${simUhr(letztesFeld?.zustand?.uhrzeit) ?? "–"}` : "–"],
+    ["Gummi auf der Strecke", sitzung?.gummi ?? "–"],
+    ["Wanken / Drehrate", p?.wanken != null ? `${zahl((p.wanken * 180) / Math.PI, 1)}° / ${zahl(((p.drehrate ?? 0) * 180) / Math.PI, 0)}° je s` : "–"],
+    ["Räder auf dem Randstein", p?.randsteinRaeder != null ? (["VL", "VR", "HL", "HR"].filter((_, i) => (p.randsteinRaeder! >> i) & 1).join(", ") || "keins") : "–"],
+    ["Boxengasse (gemessen)", boxMesser.werte().gasse != null ? `${zahl(boxMesser.werte().gasse!, 1)} s Verlust` : "noch kein Stopp"],
+    ["Tanken (gemessen)", boxMesser.werte().tankrate != null ? `${zahl(boxMesser.werte().tankrate!, 2)} l pro s` : "noch nicht getankt"],
+    ["Telemetrie-Datei von iRacing", vermessText()],
     ["Sitzungskennung", p?.sitzungId != null ? String(p.sitzungId) : "–"],
     ["Aufzeichnung", wiedergabe.laeuft ? `Wiedergabe ${wiedergabeName}: ${Math.round(wiedergabe.stand * 100)} %`
       : aufzeichner ? `läuft – ${Math.round(aufzeichner.anzahl / 60 / 6) / 10} min, wird beim Sitzungsende gespeichert` : aufzeichnungAn() ? "wartet auf iRacing" : "aus"],

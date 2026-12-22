@@ -355,6 +355,7 @@
             <button type="button" class="knopf leise" id="vStreckenAuf" aria-expanded="true" aria-controls="vZuletzt vStrecken"><span id="vStreckenAufText">Strecken ausblenden</span> <span class="auf-pfeil" aria-hidden="true">▾</span></button>
           </div>
         </div>
+        <p class="mess-stand" id="vMessStand" hidden></p>
         <div class="zuletzt" id="vZuletzt" hidden></div>
         <div class="strecken-karten" id="vStrecken" role="list"></div>
       </div>
@@ -371,7 +372,8 @@
       <!-- Telemetrie-Datei (.ibt) übernehmen (Wunsch 04.12.): echte Höhen, Randsteine und Fahrlinie für die 3D-Ansicht -->
       <dialog id="ibtDialog" class="dialog ibt-dialog" aria-labelledby="ibtTitel">
         <h2 id="ibtTitel">Telemetrie-Dateien</h2>
-        <p>Mit eingeschalteter Aufzeichnung (im Auto <kbd>Alt</kbd>+<kbd>L</kbd>) schreibt iRacing je Sitzung eine .ibt-Datei nach „Dokumente\iRacing\telemetry“. Daraus holt die App Höhenmeter, Randsteine und deine echte Fahrlinie für die 3D-Ansicht und legt die Runden ins Archiv. Die Datei bleibt auf deinem PC.</p>
+        <p>In diesen Dateien von iRacing stehen Höhenmeter, Querneigung, Randsteine und deine echte Fahrlinie. Daraus baut die App die 3D-Strecke und legt deine Runden ins Archiv. Die Dateien bleiben auf deinem PC („Dokumente\iRacing\telemetry“).</p>
+        <label class="ibt-auto"><input type="checkbox" id="ibtVermessen" checked> <span><strong>Neue Strecken von selbst vermessen</strong><small>die App schaltet die Aufzeichnung in iRacing ein, bis die Strecke gut gemessen ist (rund 12 Runden), danach wieder aus – aus wie an geht auch mit <kbd>Alt</kbd>+<kbd>L</kbd> im Auto</small></span></label>
         <label class="ibt-auto"><input type="checkbox" id="ibtAuto" checked> <span><strong>Neue Dateien automatisch übernehmen</strong><small>sobald iRacing sie fertig geschrieben hat – nie während du fährst</small></span></label>
         <label class="ibt-auto"><input type="checkbox" id="ibtTeilen" checked> <span><strong>Streckenprofil mit allen teilen</strong><small>nur Strecke, Höhenmeter und Randsteine (angemeldet) – nie Fahrlinie, Zeiten oder Name. So entsteht für jede Strecke ein gemeinsames Profil.</small></span></label>
         <ul class="ibt-liste" id="ibtListe"></ul>
@@ -514,6 +516,8 @@
         <div class="wert"><span class="titel">Deine Runde</span><strong id="vXZeit">–</strong><small id="vXInfo">&nbsp;</small></div>
         <div class="wert wert-gross"><span class="titel">Unterschied</span><strong id="vUnterschied">–</strong><small id="vUnterschiedInfo">&nbsp;</small></div>
       </div>
+      <!-- Nässe (22.12.): trocken gegen nass deutlich sagen, sonst wann und wie stark es geregnet hat -->
+      <div class="nass-hinweis" id="vNassHinweis" role="note" hidden></div>
       <div class="vergleich-raster" id="vRaster" hidden>
         <div class="vergleich-inhalt">
           <div id="vKurz" hidden>

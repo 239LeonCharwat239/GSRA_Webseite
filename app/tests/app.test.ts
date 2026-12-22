@@ -3908,7 +3908,7 @@ test("Server-Funktion Renningenieur: richtiges Modell je Anfrage, Auftrag steht 
   assert.ok(letzte.indexOf("<messwerte>") < letzte.indexOf("<frage>") && letzte.indexOf("<frage>") < letzte.indexOf("<auftrag>"));
   // fester Teil für alle gleich (sonst greift der Zwischenspeicher nicht), ohne übernehmbare Rundenzeiten
   const fest = s.anfragen.map((a) => (a.system as Array<{ text: string }>)[0].text);
-  assert.ok(fest.every((f) => f === fest[0]) && fest[0].length < 12_000, String(fest[0].length));
+  assert.ok(fest.every((f) => f === fest[0]) && fest[0].length < 13_000, String(fest[0].length));
   assert.doesNotMatch(fest[0], /\d:\d\d[.,]\d/);
   assert.match(fest[0], /iRating und Safety Rating nennst du nie als\s+nackte Zahl/);
   // Felder, die die App schickt und die ohne Erklärung falsch verstanden würden
@@ -3989,4 +3989,257 @@ test("Server-Funktion Renningenieur: Gespräch, Merken und Schutz (22.12.)", asy
   assert.deepEqual([(await zu.fragen({ art: "funk", lage: {} })).status, zu.anfragen.length], [403, 0]);
   const voll = await renningenieurServer(() => kiText("x"), { freigabe: { erlaubt: false, grund: "minute" } });
   assert.deepEqual([(await voll.fragen({ art: "funk", lage: {} })).status, voll.anfragen.length], [429, 0]);
+});
+
+test("Querneigung der Fahrbahn: aus Wanken und Fahrhöhe, in jeder Vorzeichen-Lesart, nie erfunden", async () => {
+  const { querneigungRechnen, querMitteln, querAlsText, querAusText } = await import("../src/querneigung.ts");
+  // Ovale Teststrecke: Geraden mit 3 % nach rechts oben, Rechtskurven mit 18 % nach innen (links hoch = −0,18)
+  const L = 3000, kurve = (a: number) => (a > 0.2 && a < 0.45) || (a > 0.7 && a < 0.95), wahr = (a: number) => (kurve(a) ? -0.18 : 0.03);
+  const kr = (a: number) => (kurve(a) ? Math.PI / (0.25 * L) : 0);
+  const fahrt = (vA: 1 | -1, vR: 1 | -1, fehler = 1) => {
+    const punkte: { a: number; t: number; v: number; g: number; b: number; gang: number; l: number; r: number }[] = [], roh: never[] = [];
+    let h = 0.4, t = 0;
+    for (let s = 0; s < L; ) {
+      const a = s / L, v = kr(a) ? 48 : 62, dt = 1 / 60, dreh = v * kr(a), beta = Math.atan(-wahr(a));
+      const quer = v * dreh, phi = -Math.min(0.03, 0.0016 * quer); // Aufbau neigt sich nach außen (links tiefer)
+      const wank = beta + phi, sensor = quer * Math.cos(wank) - 9.81 * Math.sin(wank);
+      punkte.push({ a, t, v, g: 1, b: 0, gang: 5, l: 0, r: Math.atan2(Math.sin(h), Math.cos(h)) });
+      roh.push([v, 0, 0, 0, 0, vR * wank * fehler, vA * sensor, NaN, 1.6 * Math.tan(phi), 0] as never);
+      h += dreh * dt; t += dt; s += v * dt;
+    }
+    return querneigungRechnen(punkte, roh);
+  };
+  for (const vA of [1, -1] as const) for (const vR of [1, -1] as const) {
+    const q = fahrt(vA, vR)!;
+    assert.ok(q, `berechnet (${vA}/${vR})`);
+    for (const a of [0.1, 0.32, 0.6, 0.85]) assert.ok(Math.abs(q[Math.round(a * RASTER)] - wahr(a)) < 0.006, `${a}: ${q[Math.round(a * RASTER)]} statt ${wahr(a)}`);
+  }
+  assert.equal(fahrt(1, 1, 3), null, "Neigung passt nicht zur Schwerkraft: lieber keine");
+  assert.equal(querneigungRechnen([], []), null);
+  const q = fahrt(1, 1)!, zurueck = querAusText(querAlsText(q))!;
+  assert.ok(zurueck.every((x, i) => Math.abs(x - q[i]) < 1e-4), "gespeichert und gelesen");
+  for (const x of ["", "<b>", "AAAA", null, "A".repeat(5000)]) assert.equal(querAusText(x), undefined);
+  assert.equal(querMitteln([null, undefined]), undefined);
+  assert.ok(Math.abs(querMitteln([q, q, Float32Array.from(q, (x) => x + 0.3)])![320] - q[320]) < 1e-6, "ein Ausreißer zählt nicht");
+});
+
+test("Randstein je Rad: die Seite steht fest, die Mitte des Autos bleibt auf Asphalt", async () => {
+  const { belagUnter, flaecheAnhaengen } = await import("../src/runden.ts"), { anUntergrundAnpassen, randsteineFinden } = await import("../src/profil.ts");
+  assert.deepEqual(belagUnter(1, 2 + 8), { art: "randstein", seite: 1 });
+  assert.deepEqual(belagUnter(1, 1), { art: "randstein", seite: -1 });
+  assert.equal(belagUnter(1, 1 + 2), null, "beide Seiten: quer über einen Randstein, keine Seite");
+  assert.equal(belagUnter(1, 0), null);
+  assert.deepEqual(belagUnter(12, 2), { art: "randstein" }, "Mitte des Autos auf dem Randstein");
+  assert.deepEqual(belagUnter(16, 0), { art: "neben" });
+  const l: { art: "randstein" | "neben"; von: number; bis: number; seite?: 1 | -1 }[] = [];
+  for (const [a, s] of [[0.1, 1], [0.101, 1], [0.102, -1], [0.103, 1], [0.2, 1]] as const) flaecheAnhaengen(l, { art: "randstein", seite: s }, a, a);
+  assert.deepEqual(l.map((f) => [f.seite, f.von, f.bis]), [[1, 0.1, 0.103], [-1, 0.102, 0.102], [1, 0.2, 0.2]]);
+  // die Seite aus den Rädern gilt
+  const f = randsteineFinden([{ art: "randstein", von: 0.3, bis: 0.31, seite: 1 }], () => 4, RASTER);
+  assert.equal(f.length, 1);
+  assert.equal(f[0].seite, 1);
+  // Fahrlinie: rechte Räder auf dem Randstein → die Mitte steht rund 0,6 m vor dem Rand, nicht darüber
+  const n = RASTER, x = Float32Array.from({ length: n + 1 }, (_, i) => 500 * Math.sin((2 * Math.PI * i) / n)), y = Float32Array.from({ length: n + 1 }, (_, i) => 500 * Math.cos((2 * Math.PI * i) / n));
+  const linie = new Float32Array((n + 1) * 3);
+  for (let i = 0; i <= n; i++) { linie[i * 3] = x[i] * (493 / 500); linie[i * 3 + 1] = y[i] * (493 / 500); } // 7 m rechts der Mitte
+  const neu = anUntergrundAnpassen(linie, { x, y, breite: 12 }, [{ art: "randstein", von: 0.4, bis: 0.6, seite: 1 }]);
+  const lage = (i: number) => 500 - Math.hypot(neu[i * 3], neu[i * 3 + 1]);
+  assert.ok(Math.abs(lage(n / 2) - 5.4) < 0.15, String(lage(n / 2)));
+  assert.ok(Math.abs(lage(n / 10) - 5) < 0.15, "ohne Randstein steht das ganze Auto auf Asphalt");
+});
+
+test("3D-Szene: schräge Fahrbahn, Boden darunter, Sonne und Wetter aus der Runde", async () => {
+  const { streckeAusProfil, wetterFuerBild } = await import("../src/szene3d.ts"), { hoeheQuer, streckenBauen, M } = await import("../src/strecken-bau.ts");
+  const n = RASTER, R = 220, x = new Float32Array(n + 1), y = new Float32Array(n + 1), z = new Float32Array(n + 1).fill(20), quer = new Float32Array(n + 1).fill(-0.25);
+  for (let i = 0; i <= n; i++) { x[i] = R * Math.sin((2 * Math.PI * i) / n); y[i] = R * Math.cos((2 * Math.PI * i) / n); }
+  const p = { strecke: "x", datum: "", ursprung: { lat: 0, lon: 0 }, x, y, z, breite: 12, flaechen: [], runden: 1, laengeM: 2 * Math.PI * R };
+  const s = streckeAusProfil({ ...p, quer });
+  assert.ok(Math.abs(hoeheQuer(s, 40, 6) - 18.5) < 0.02 && Math.abs(hoeheQuer(s, 40, -6) - 21.5) < 0.02, "rechts (innen) tiefer");
+  assert.equal(streckeAusProfil(p).quer, undefined, "nicht gemessen: eben");
+  // versetzte Fahrlinie: die gemessene Höhe gilt dort, wo gefahren wurde
+  const v = streckeAusProfil({ ...p, quer, versatz: new Float32Array(n + 1).fill(4) });
+  assert.ok(Math.abs(hoeheQuer(v, 40, 4) - 20) < 0.02);
+  const g = streckenBauen(s, 60, 0).boden;
+  let asphaltMin = Infinity, asphaltMax = -Infinity, ueber = 0;
+  for (let i = 0; i < g.length; i += 10) {
+    const r = Math.hypot(g[i], g[i + 1]);
+    if (g[i + 9] === M.asphalt) { asphaltMin = Math.min(asphaltMin, g[i + 2]); asphaltMax = Math.max(asphaltMax, g[i + 2]); }
+    else if (g[i + 9] === M.gras && r > R - 5.5 && r < R + 5.5 && g[i + 2] > 20 - 0.25 * (R - r) - 0.3) ueber++;
+  }
+  assert.ok(Math.abs(asphaltMin - 18.5) < 0.05 && Math.abs(asphaltMax - 21.5) < 0.05, `${asphaltMin} ${asphaltMax}`);
+  assert.equal(ueber, 0, "kein Gras über der schrägen Fahrbahn");
+  const sued = wetterFuerBild({ sonne: [0.8, Math.PI], himmel: 0, naesse: 1 });
+  assert.ok(sued.sonne[1] < -0.6 && Math.abs(sued.sonne[0]) < 1e-9 && sued.nass === 0);
+  const regen = wetterFuerBild({ himmel: 3, naesse: 7 });
+  assert.ok(regen.nass === 1 && regen.licht[0] < 0.6);
+  assert.deepEqual(wetterFuerBild({ sonne: [-0.4, 1] }).sonne, wetterFuerBild(null).sonne, "nachts bleibt das Tageslicht");
+});
+
+test("Trocken, feucht, nass (22.12.): Regen je Runde mitgeschrieben, Runden nach Nässe getrennt", async () => {
+  const N = await import("../src/naesse.ts");
+  const z = new Rundenzaehler();
+  const p = (zeit: number, anteil: number, regen: number, naesse: number): Probe => ({ tick: 0, zeit, runde: 1, anteil, meter: null, tempo: 50, drehzahl: null, gang: 3, gas: 1, bremse: 0, lenkung: 0, sprit: 30, rundenzeit: null, letzteRunde: null, besteRunde: null, aufStrecke: true, inBox: false, richtung: null, regen, naesse });
+  z.aufnehmen(p(0, 0.99, 0, 1));
+  for (let i = 0; i <= 98; i++) z.aufnehmen(p(1 + i, 0.005 + i * 0.01, i < 40 ? 0 : i < 80 ? 0.35 : 0, i < 45 ? 1 : i < 60 ? 2 : i < 90 ? 4 : 3)); // Regen von 40 % bis 80 % der Runde
+  const r = z.aufnehmen(p(100, 0.004, 0, 3))!;
+  assert.ok(r.gueltig, String(r.grund));
+  assert.deepEqual(r.bedingungen!.verlauf, [[0, 0, 1], [0.405, 35, 1], [0.455, 35, 2], [0.605, 35, 4], [0.805, 0, 4], [0.905, 0, 3]]);
+  assert.equal(N.fahrbahnDer(r), "feucht", "die nasseste Stufe zählt");
+  assert.equal(N.rundenWetter(r.bedingungen, (a) => `${Math.round(a * 1000) / 10} %`), "mäßiger Regen ab 40.5 % bis 80.5 % (bis 35 %), Strecke erst trocken, am Ende ganz leicht feucht");
+  // an der Stelle: hält bis zur nächsten Änderung (nichts dazuerfunden), springt aber nicht
+  assert.deepEqual(N.wetterBei(r.bedingungen, 0.2), { naesse: 1, regen: 0 });
+  assert.deepEqual(N.wetterBei(r.bedingungen, 0.7), { naesse: 4, regen: 35 });
+  assert.ok(Math.abs(N.wetterBei(r.bedingungen, 0.4).regen - 17.5) < 0.1);
+  // trockene Runde: kein Verlauf gespeichert, alte Runde ohne Angabe zählt als trocken, sagt es aber ehrlich
+  const v: Array<[number, number, number]> = [];
+  for (let i = 0; i < 100; i++) N.wetterPunktDazu(v, i / 100, 0, 1);
+  assert.deepEqual([v.length, N.verlaufPruefen(v)], [1, undefined]);
+  assert.deepEqual([N.fahrbahnDer({}), N.gruppe({}), N.gruppe(null)], [null, "trocken", "trocken"]);
+  // Speicher und Datei: nur saubere Verläufe
+  for (const x of ["<b>", [["a", 1, 2]], [[0, 0, 9]], [[0.5, 10, 3], [0.2, 10, 3]], [[0, 500, 3]], [[0, 1]], null]) assert.equal(N.verlaufPruefen(x), undefined);
+  assert.equal(N.verlaufPruefen(Array.from({ length: 500 }, (_, i) => [i / 500, (i % 2) * 50, 3]))!.length, 60);
+  assert.deepEqual(bedingungenPruefen({ naesse: 6, verlauf: [[0, 80, 6]], regenreifen: true, boese: 1 }), { sprit: null, streckeTemp: null, luftTemp: null, reifenRunden: null, naesse: 6, verlauf: [[0, 80, 6]], regenreifen: true });
+  // schnellste je Gruppe
+  const runde = (zeit: number, naesse?: number, gueltig = true) => ({ zeit, gueltig, bedingungen: naesse ? { sprit: null, streckeTemp: null, luftTemp: null, reifenRunden: null, naesse } : undefined });
+  const liste = [runde(90), runde(89, 1), runde(104, 6), runde(103, 6, false), runde(105, 5), runde(95, 3)];
+  assert.deepEqual([N.schnellsteBei(liste, "trocken")?.zeit, N.schnellsteBei(liste, "nass")?.zeit, N.schnellsteBei(liste, "feucht")?.zeit, N.schnellsteBei([], "nass")], [89, 104, 95, null]);
+  assert.deepEqual(["Wet", "Rain", "Hard", "Sweet", null].map(N.istRegenreifen), [true, true, false, false, false]);
+});
+
+test("Trocken gegen nass (22.12.): von Hand erlaubt, aber ohne Ratschläge und deutlich gesagt", async () => {
+  const { gemischt, ohneRat } = await import("../src/naesse.ts");
+  const { fairness } = await import("../src/setup-vergleich.ts");
+  const b = (naesse?: number, mehr = {}) => ({ sprit: 40, streckeTemp: 20, luftTemp: 15, reifenRunden: 5, ...(naesse ? { naesse } : {}), ...mehr });
+  const trocken = { bedingungen: b(1) }, nass = { bedingungen: b(6, { verlauf: [[0, 60, 6]] as Array<[number, number, number]>, regenreifen: true as const }) };
+  assert.equal(gemischt(trocken, { bedingungen: b(2) }), null);
+  const m = gemischt(trocken, nass)!;
+  assert.equal(m.titel, "Referenz trocken, deine Runde nass");
+  assert.match(m.text, /kommt vor allem vom Wetter.*kein Fahrfehler/);
+  assert.match(gemischt(nass, trocken)!.text, /noch kein Fortschritt/);
+  assert.match(gemischt({ bedingungen: b() }, nass)!.titel, /Referenz ohne Angabe/);
+  const { z } = fahren(new DemoFahrt(3), 4), g = z.runden.filter((r) => r.gueltig);
+  const v = ohneRat(vergleichen(abtasten(g[0].punkte), abtasten(g[1].punkte), DEMO_LAENGE), m);
+  assert.ok(v.alle.length > 3 && v.alle.every((x) => !x.ursachen.length && /nichts über deine Fahrweise/.test(x.tipp)));
+  assert.match(v.zusammenfassung, /^Referenz trocken, deine Runde nass\./);
+  const f = fairness(trocken.bedingungen, nass.bedingungen);
+  assert.equal(f.fair, false);
+  assert.deepEqual(f.zeilen.slice(0, 3).map((x) => [x.titel, x.ref, x.du]), [["Fahrbahn", "trocken", "sehr nass"], ["Regen", "0 %", "60 %"], ["Reifenart", "normal", "Regenreifen"]]);
+  assert.ok(f.hinweise.some((h) => /Regenreifen/.test(h)));
+  assert.equal(fairness(trocken.bedingungen, b(1)).fair, true);
+});
+
+test("Wetter der Sitzung (22.12.): Regenbeginn, Ende und Nässe-Wechsel – ohne Hin und Her, ohne Vorhersage", async () => {
+  const { SitzungsWetter, wetterMeldung } = await import("../src/naesse.ts");
+  const w = new SitzungsWetter(), auf = (zeit: number, runde: number, regen: number, naesse: number) => w.aufnehmen({ zeit, runde, regen, naesse });
+  const bis = (von: number, ende: number, runde: number, regen: number, naesse: number) => { const l = []; for (let t = von; t < ende; t++) { const e = auf(t, runde, regen, naesse); if (e) l.push(e); } return l; };
+  assert.deepEqual(bis(0, 600, 1, 0, 1), []);
+  assert.equal(w.lage().regen_in_dieser_sitzung, "bisher keiner");
+  assert.deepEqual(bis(600, 605, 5, 0.3, 1), [], "fünf Sekunden Niesel sind noch keine Meldung");
+  assert.deepEqual(bis(605, 700, 5, 0, 1), []);
+  assert.deepEqual(bis(700, 800, 6, 0.4, 1), [{ art: "regen_beginnt" }]);
+  assert.deepEqual(bis(800, 1000, 7, 0.4, 3), [{ art: "fahrbahn", von: "trocken", nach: "feucht" }]);
+  assert.equal(w.fahrbahn, "feucht");
+  assert.deepEqual([w.lage().es_regnet_seit_min, w.lage().regen_begann_in_runde, w.lage().strecke_wird], [5, 6, "nasser"]);
+  // springt zwischen zwei Stufen: bleibt bei der nasseren
+  for (let i = 0; i < 20; i++) assert.deepEqual(bis(1000 + i * 20, 1020 + i * 20, 8, 0.4, i % 2 ? 3 : 2), []);
+  assert.deepEqual(bis(1400, 1500, 10, 0, 3), [{ art: "regen_endet" }]);
+  assert.deepEqual(bis(1500, 1600, 11, 0, 2), [{ art: "fahrbahn", von: "feucht", nach: "trocken" }]);
+  assert.deepEqual([w.lage().letzter_regen_von_runde, w.lage().letzter_regen_bis_runde, w.lage().strecke_wird], [6, 10, "trockener"]);
+  assert.match(wetterMeldung({ art: "fahrbahn", von: "trocken", nach: "feucht" }, false)!, /nur noch mit Runden bei ähnlicher Nässe/);
+  auf(5, 1, 0, 6); // neue Sitzung
+  assert.equal(w.fahrbahn, "nass");
+  assert.equal(w.lage().letzter_regen_von_runde, undefined);
+  // ohne Wetterdaten (andere Simulation, Demo): still
+  const leer = new SitzungsWetter();
+  assert.deepEqual([leer.aufnehmen({ zeit: 1, runde: 1 }), leer.fahrbahn, leer.lage()], [null, null, {}]);
+});
+
+test("Boxenstopp messen (22.12.): Verlust durch die Gasse ohne Standzeit, Liter je Sekunde", async () => {
+  const { BoxMesser } = await import("../src/box-messung.ts");
+  const m = new BoxMesser(), p = (zeit: number, anteil: number, tempo: number, sprit: number, inBox: boolean) => ({ zeit, anteil, tempo, sprit, inBox, aufStrecke: true }) as unknown as Probe;
+  const strecke = (a: number, b: number) => (b - a) * 100; // 100-s-Runde
+  const stopp = (t0: number, tanken = true) => {
+    m.aufnehmen(p(t0, 0.949, 60, 20, false), strecke);
+    // 0,95 → 0,97 rollen (10 s), 20 s stehen, davon 15 s tanken (2,5 l/s), 0,97 → 0,03 rollen (20 s)
+    for (let t = 0.1; t < 50.05; t += 0.1) {
+      const a = t < 10 ? 0.95 + t * 0.002 : t < 30 ? 0.97 : (0.97 + (t - 30) * 0.003) % 1;
+      m.aufnehmen(p(t0 + t, a, t >= 10 && t < 30 ? 0 : 20, 20 + (tanken ? Math.max(0, Math.min(15, t - 12)) * 2.5 : 0), true), strecke);
+    }
+    return m.aufnehmen(p(t0 + 50.1, 0.031, 40, 57, false), strecke);
+  };
+  const s = stopp(100)!;
+  assert.ok(Math.abs(s.gasse! - 22) < 0.5, `Gasse ${s.gasse}`); // 50 s − 20 s Stand − 8 s Strecke
+  assert.ok(Math.abs(s.tankrate! - 2.5) < 0.05 && Math.abs(s.liter - 37.5) < 0.3, `${s.tankrate} ${s.liter}`);
+  assert.equal(stopp(300, false)!.tankrate, null);
+  assert.equal(m.werte().stopps, 2);
+  // aus der Garage heraus: zählt nicht
+  m.zuruecksetzen();
+  m.aufnehmen(p(500, 0.95, 0, 20, false), strecke);
+  m.aufnehmen(p(500.1, 0.95, 0, 20, true), strecke);
+  assert.equal(m.aufnehmen(p(501, 0.03, 40, 20, false), strecke), null);
+  assert.deepEqual(m.werte(), { gasse: null, tankrate: null, stopps: 0 });
+});
+
+test("Strecke von selbst vermessen (22.12.): schaltet nur Eigenes wieder ab, respektiert dein Ausschalten", async () => {
+  const { Vermesser, messStand, GENUG_RUNDEN } = await import("../src/vermessen.ts");
+  const lage = { verbunden: true, imAuto: true, an: false as boolean | null, strecke: "Monza", profilRunden: 0, neueRunden: 0 };
+  const neu = () => { const v = new Vermesser(); v.schritt(lage, true, 0); return v; };
+  let v = neu();
+  assert.equal(v.schritt({ ...lage, imAuto: false }, true, 1000), null, "in der Garage nie");
+  assert.equal(v.schritt(lage, false, 1000), null, "Schalter aus");
+  assert.equal(v.schritt({ ...lage, an: null }, true, 1000), null, "iRacing meldet nichts");
+  assert.equal(v.schritt(lage, true, 1000), "ein");
+  assert.equal(v.schritt({ ...lage, an: true, neueRunden: 3 }, true, 2000), null);
+  assert.equal(v.schritt({ ...lage, an: true, neueRunden: GENUG_RUNDEN }, true, 3000), "aus");
+  // du schaltest selbst aus: bleibt aus
+  v = neu();
+  v.schritt(lage, true, 1000);
+  v.schritt({ ...lage, an: true }, true, 2000);
+  assert.equal(v.schritt(lage, true, 3000), null);
+  assert.equal(v.schritt(lage, true, 90_000), null);
+  // du hattest sie schon an: nie abschalten
+  v = neu();
+  assert.equal(v.schritt({ ...lage, an: true, neueRunden: 50 }, true, 1000), null);
+  // klappt das Einschalten nicht: ein Hinweis, dann Ruhe
+  v = neu();
+  v.schritt(lage, true, 1000);
+  assert.equal(v.schritt(lage, true, 5000), null);
+  assert.equal(v.schritt(lage, true, 12_000), "hinweis");
+  assert.equal(v.schritt(lage, true, 13_000), null);
+  // aus dem Auto: nach 20 s aus
+  v = neu();
+  v.schritt(lage, true, 1000);
+  v.schritt({ ...lage, an: true }, true, 2000);
+  assert.equal(v.schritt({ ...lage, an: true, imAuto: false }, true, 3000), null);
+  assert.equal(v.schritt({ ...lage, an: true, imAuto: false }, true, 24_000), "aus");
+  // ehrlicher Stand
+  assert.equal(messStand(null), "");
+  assert.match(messStand({ ausRunden: { mitHoehe: false } }), /Höhen fehlen noch.*Querneigung fehlt noch.*noch nicht gemessen \(typische Breite\)/);
+  assert.match(messStand({ quer: [1], seiten: { gemessen: 0.42 } }), /Höhen gemessen, Querneigung gemessen, Fahrbahnrand an 42 % gemessen/);
+});
+
+test("Alle Werte aus iRacing (22.12.): Stint-Planer-Link, Auto-Einstellungen, Abstände ohne Bestzeit", async () => {
+  const { feldZeit } = await import("../src/feld-lage.ts");
+  const { einstellungenLage, simUhr, zustandLage } = await import("../src/zustand.ts");
+  const m = { rundenzeit: 108.4, verbrauch: 3.21, runden: 8, simulation: "iRacing", strecke: "Monza", fahrzeug: "GT3", tank: 104, gasse: 27.44, tankrate: 2.61, rennenMinuten: 360, rennenRunden: null, live: { minuten: 122, runde: 61, sprit: 44.2 }, luft: 21, asphalt: 33 };
+  const l = messwerteLesen(`#messwerte=${messwerteKodieren(m)}`)!;
+  assert.deepEqual([l.tank, l.gasse, l.tankrate, l.rennenMinuten, l.rennenRunden, l.live, l.luft, l.asphalt], [104, 27.4, 2.61, 360, null, m.live, 21, 33]);
+  // gebaute Links: Unsinn fällt weg, der Rest bleibt
+  const link = (o: object) => `#messwerte=${Buffer.from(JSON.stringify({ v: 1, rz: 90, vb: 3, ...o })).toString("base64url")}`;
+  const x = messwerteLesen(link({ tk: 9999, bg: "<b>", tr: -1, rm: 1e9, lm: 5, lr: 2, st: 400 }))!;
+  assert.deepEqual([x.tank, x.gasse, x.tankrate, x.rennenMinuten, x.live, x.asphalt], [null, null, null, null, null, null]);
+  // Abstand aus iRacings Zeitschätzung; andere Klasse oder Ausreißer → gleichmäßiger Schnitt
+  const f = { zeit: 1, ich: 0, anteil: [0.5, 0.52, 0.52], runde: [3, 3, 3], platz: [2, 1, 3], inBox: [0, 0, 0], klasse: [1, 1, 2], schaetzZeit: [50, 51.1, 60] } as unknown as Parameters<typeof feldZeit>[0];
+  assert.ok(Math.abs(feldZeit(f, 0, 1, 100) - 1.1) < 1e-9);
+  assert.ok(Math.abs(feldZeit(f, 0, 2, 100) - 2) < 1e-9);
+  assert.ok(Math.abs(feldZeit({ ...f, schaetzZeit: [50, 95, 60] }, 0, 1, 100) - 2) < 1e-9);
+  // Einstellungen: nur bekannte Namen, Uhrzeit der Simulation
+  assert.deepEqual(einstellungenLage([["dcBrakeBias", 54.321], ["dcUnbekannt", 1], ["dcABS", Number.NaN]]), { bremsbalance: 54.32 });
+  assert.equal(einstellungenLage([]), null);
+  assert.deepEqual([simUhr(52_500), simUhr(null), simUhr(-5)], ["14:35", null, null]);
+  const z = { bremsbalance: 54, tc: null, abs: null, oelTemp: null, wasserTemp: null, spritKgH: null, reifensaetze: null, abschleppen: 0, reifenRest: [0.9, 0.9, 0.9, 0.9], reifenTemp: [80, 81, 82, 83],
+    reifenTempZonen: [78, 80, 85, ...Array(9).fill(80)], reifenDruck: [165, 165, 170, 170], oelDruck: 5.23, boxOffen: false } as unknown as Parameters<typeof zustandLage>[0];
+  const lage = zustandLage(z) as Record<string, any>;
+  assert.deepEqual(lage.reifen.vorne_links.temperatur_links_mitte_rechts, [78, 80, 85]);
+  assert.deepEqual([lage.reifen.hinten_links.druck_kalt_kpa, lage.oeldruck_bar, lage.boxengasse_offen, "spannung_v" in lage], [170, 5.2, false, false]);
 });

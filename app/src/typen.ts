@@ -75,6 +75,20 @@ export type Probe = {
   tempoLinks?: number | null;
   tempoHoch?: number | null;
   neigung?: number | null;
+  /** Neigung quer (Bogenmaß) und Drehrate (rad/s) – Vorzeichen siehe querneigung.ts */
+  wanken?: number | null;
+  drehrate?: number | null;
+  /** Räder auf dem Randstein (Bitfeld: 1 VL, 2 VR, 4 HL, 8 HR) */
+  randsteinRaeder?: number | null;
+  /** Kupplung (1 = geschlossen), Handbremse 0…1, ABS greift ein, Kraft an der Lenksäule (Nm), Beschleunigung hoch (m/s²) */
+  kupplung?: number | null;
+  handbremse?: number | null;
+  absGreift?: boolean | null;
+  lenkMoment?: number | null;
+  hochBeschl?: number | null;
+  /** Stand der Sonne in der Simulation (Bogenmaß): Höhe, Richtung ab Nord im Uhrzeigersinn */
+  sonneHoehe?: number | null;
+  sonneRichtung?: number | null;
 };
 
 /** Zustand des eigenen Autos (viermal je Sekunde); fehlt, was das Auto nicht hat. Reifen: VL, VR, HL, HR – iRacing
@@ -84,6 +98,22 @@ export type Zustand = {
   oelTemp: number | null; wasserTemp: number | null; spritKgH: number | null;
   reifensaetze: number | null; abschleppen: number | null;
   reifenRest: Array<number | null>; reifenTemp: Array<number | null>;
+  /** seit 22.12. (fehlt bei älteren Ständen): Temperatur je Reifen links/Mitte/rechts (12 Werte), Drücke (bar), Spannung,
+   *  Kühlwasser/Öl (Liter), kalter Reifendruck (kPa), Meter je Reifen */
+  reifenTempZonen?: Array<number | null>;
+  oelDruck?: number | null; benzinDruck?: number | null; spannung?: number | null; wasserStand?: number | null; oelStand?: number | null;
+  reifenDruck?: Array<number | null>; reifenMeter?: Array<number | null>;
+  /** Luftdruck (Pa), Luftdichte (kg/m³), Nebel, Uhrzeit in der Simulation (Sekunden seit Mitternacht) */
+  luftDruck?: number | null; luftDichte?: number | null; nebel?: number | null; uhrzeit?: number | null;
+  /** Zusatzgewicht (kg), Leistungsanpassung (%), Abstand zur eigenen Bestzeit / besten Runde der Sitzung (s, + = langsamer) */
+  zusatzGewicht?: number | null; leistung?: number | null; deltaBeste?: number | null; deltaSitzung?: number | null;
+  boxOffen?: boolean | null; boxArbeit?: boolean | null; fuehrung?: number | null;
+  /** Telemetrie-Aufzeichnung von iRacing: eingeschaltet, schreibt gerade */
+  aufzeichnungAn?: boolean | null; aufzeichnungLaeuft?: boolean | null;
+  batterie?: number | null; p2p?: number | null; schaltDrehzahl?: number | null; blitzDrehzahl?: number | null;
+  vornM?: number | null; hintenM?: number | null;
+  /** alle Einstellungen im Auto, wie iRacing sie nennt: ["dcAntiRollFront", 3] */
+  einstellungen?: Array<[string, number]>;
 };
 
 /** Eckdaten der Veranstaltung für das Briefing; fehlende Angaben = unbekannt oder unbegrenzt */
@@ -101,6 +131,8 @@ export type FahrerInfo = {
   irating?: number | null; lizenz?: string; vorfaelle?: number | null;
   /** Fahrzeugklasse (iRating wird je Klasse gewertet) und X laut Ergebnisliste der Sitzung */
   klasse?: number | null; vorfaelleErgebnis?: number | null;
+  /** Name der Klasse („GT3 Class“), Ordnername des Autos („ferrari296gt3“), geschätzte Rundenzeit der Klasse hier (s) */
+  klasseName?: string; autoPfad?: string; klasseZeit?: number | null;
   /** Lackierung (iRacing CarDesignStr, geprüft: „Muster,rrggbb,…“) – leer/fehlt = unbekannt; siehe lackierung.ts */
   lack?: string;
 };
@@ -123,6 +155,14 @@ export type Sitzung = {
   nummer?: string;
   /** fehlt bei älteren Ständen */
   briefing?: Briefing;
+  /** seit 22.12.: Ordnername des Autos, Variante und Lage der Strecke, Gummi auf der Strecke, typische Rundenzeit, Drehzahlen */
+  autoPfad?: string;
+  variante?: string | null;
+  ort?: { lat: number; lon: number; hoeheM: number | null; nord: number | null } | null;
+  gummi?: string | null;
+  rundenzeitTypisch?: number | null;
+  drehzahlMax?: number | null;
+  schaltDrehzahl?: number | null;
 };
 
 /** Stand aller Autos (Index = Auto im Feld der Simulation); viermal pro Sekunde */
@@ -143,6 +183,21 @@ export type Feld = {
   klassenplatz?: Array<number | null>;
   mischung?: Array<number | null>;
   zustand?: Zustand;
+  /** seit 22.12.: Zeit bis zur jetzigen Stelle (s), Rückstand auf den Führenden (s), Gang, Drehzahl, Lenkung, Lage (wie
+   *  Probe.lage), Belag, Klasse, Nummer der besten Runde, Fast Repairs, Push-to-Pass, Reifen im Qualifying */
+  schaetzZeit?: Array<number | null>;
+  rueckstand?: Array<number | null>;
+  gang?: Array<number | null>;
+  drehzahl?: Array<number | null>;
+  lenkung?: Array<number | null>;
+  lage?: Array<number | null>;
+  belag?: Array<number | null>;
+  klasse?: Array<number | null>;
+  besteNr?: Array<number | null>;
+  fastRepairs?: Array<number | null>;
+  p2pAn?: Array<number | null>;
+  p2p?: Array<number | null>;
+  qualiMischung?: Array<number | null>;
 };
 
 export type Status = {

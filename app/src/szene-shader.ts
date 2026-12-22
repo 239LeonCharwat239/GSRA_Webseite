@@ -88,7 +88,9 @@ uniform sampler2D uAnzeige; uniform vec4 uRadhaus; uniform float uGlut; uniform 
 out vec4 farbe;
 ${LICHT_GLSL}
 ${PANO_GLSL}
-const vec3 SONNE_LICHT = vec3(1.0, 0.9, 0.76) * 3.0;
+// Farbe und Kraft der Sonne nach ihrem Stand und der Bewölkung; Nässe der Strecke 0…1 (beides aus der Runde)
+uniform vec3 uSonnenLicht; uniform float uNass;
+#define SONNE_LICHT uSonnenLicht
 vec3 himmelBild(vec3 d, float stufe) {
   return uMitPano > 0.5 ? min(textureLod(uPano, panoUv(d), stufe).rgb, vec3(6.0)) : himmelFarbe(d, uLicht);
 }
@@ -462,6 +464,10 @@ void main() {
 #endif
   vec3 cs = c;
   c = linear(c) * faktor;
+#ifdef BODEN
+  // nasser Asphalt ist dunkler
+  if (m == 2 || m == 7 || m == 13) c *= 1.0 - 0.5 * uNass;
+#endif
   float sicht = m == 5 ? 1.0 : sonnenSicht(vWelt, n);
   // Schatten ziehender Wolken: große, weiche Flecken über dem Land (nur leicht)
 #ifdef BODEN
@@ -513,6 +519,8 @@ void main() {
   if (m == 2 || m == 7 || m == 13) {
     // Straße: flach gesehen spiegelt sie den Himmel, gegen die Sonne ein matter Glanz – auf der Gummispur stärker
     float F = 0.04 + 0.3 * fres;
+    // Wasserfilm: der Himmel spiegelt sich, je nasser, desto klarer
+    if (uNass > 0.0) col += umgebung(normalize(r + vec3(0.0, 0.0, 0.03)), mix(0.6, 0.16, uNass)) * (0.03 + 0.72 * fres) * uNass;
     col += umgebung(normalize(r + vec3(0.0, 0.0, 0.05)), 0.75) * F * (0.3 + 0.45 * gummi) + sonneG * min(glanzGgx(nh, lh, rauheit * rauheit), 1.6) * F * (0.1 + 0.22 * gummi);
   } else if (m == 3 || m == 16) {
     // Halme lassen Licht durch: gegen die Sonne leuchtet die Wiese
@@ -586,3 +594,41 @@ void main() {
   }
   farbe = vec4(uHdr > 0.5 ? c : abbilden(c), 1.0);
 }`;
+
+/**
+ * Regen (Wunsch 22.12.: „er zeigt den Regen an, wie er gefallen ist“). Tropfen in einem Kasten um die Kamera, die an ihrem
+ * Platz in der Welt fallen (7,5 m/s, wie mittelgroße Tropfen) – weil die Kamera mitfährt, kommen sie bei Tempo schräg von
+ * vorn. Jeder Strich ist so lang wie der Weg in einer Fünfzigstelsekunde. Die Anzahl kommt aus iRacings Regenstärke.
+ */
+export const VS_REGEN = `#version 300 es
+precision highp float;
+precision highp int;
+uniform mat4 uVP; uniform vec3 uAuge; uniform vec3 uFahrt; uniform float uZeit; uniform float uNah; uniform vec2 uPixel;
+out float vQuer; out float vStark;
+uint misch(uint x) { x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; x ^= x >> 16u; return x; }
+float zufall(uint n) { return float(misch(n) >> 8u) / 16777215.0; }
+const vec3 KASTEN = vec3(28.0, 28.0, 16.0);
+const float FALL = 7.5;
+void main() {
+  uint n = uint(gl_VertexID / 6);
+  int e = gl_VertexID % 6;
+  vec3 h = vec3(zufall(n * 3u + 1u), zufall(n * 3u + 2u), zufall(n * 3u + 3u));
+  vec3 p = uAuge + mod(h * KASTEN - vec3(0.0, 0.0, FALL * uZeit) - uAuge, KASTEN) - KASTEN * 0.5;
+  vec3 weg = (vec3(0.0, 0.0, -FALL) - uFahrt) * 0.01;
+  vec4 a = uVP * vec4(p - weg, 1.0), b = uVP * vec4(p + weg, 1.0);
+  float d = length(p - uAuge);
+  vStark = smoothstep(uNah, uNah + 1.2, d) * (1.0 - smoothstep(8.0, 13.5, d)) * (0.55 + 0.45 * h.x);
+  vQuer = (e == 0 || e == 2 || e == 3) ? -1.0 : 1.0;
+  if (a.w < 0.2 || b.w < 0.2 || vStark <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec2 r = (b.xy / b.w - a.xy / a.w) / uPixel;
+  r = r / max(length(r), 0.001);
+  vec4 q = (e == 0 || e == 1 || e == 4) ? a : b;
+  float breit = clamp(5.0 / d, 0.7, 1.9);
+  gl_Position = q + vec4(vec2(-r.y, r.x) * vQuer * breit * uPixel * q.w, 0.0, 0.0);
+}`;
+export const FS_REGEN = `#version 300 es
+precision highp float;
+in float vQuer; in float vStark;
+uniform vec3 uFarbe;
+out vec4 farbe;
+void main() { farbe = vec4(uFarbe, vStark * (1.0 - vQuer * vQuer) * 0.42); }`;

@@ -7,6 +7,7 @@
 import { sb, serverMeldung } from "./konto.ts";
 import { lackFelder, linieOk, type ArchivRunde } from "./rundenarchiv.ts";
 import { bewegungAlsText, bewegungAusText } from "./bewegung.ts";
+import { querAlsText, querAusText } from "./querneigung.ts";
 import { bedingungenPruefen, type Bedingungen, type Flaeche } from "./runden.ts";
 
 const SPEICHER = "runden";
@@ -80,16 +81,16 @@ const flaechenPruefen = (f: unknown): Flaeche[] =>
   Array.isArray(f)
     ? f.slice(0, 200).filter((x): x is Flaeche => !!x && typeof x === "object" && ((x as Flaeche).art === "randstein" || (x as Flaeche).art === "neben")
         && Number.isFinite((x as Flaeche).von) && Number.isFinite((x as Flaeche).bis) && (x as Flaeche).von >= 0 && (x as Flaeche).bis <= 1.0001 && (x as Flaeche).von <= (x as Flaeche).bis)
-      .map((x) => ({ art: x.art, von: x.von, bis: x.bis }))
+      .map((x) => ({ art: x.art, von: x.von, bis: x.bis, ...(x.seite === 1 || x.seite === -1 ? { seite: x.seite } : {}) }))
     : [];
 
 /** Runde → gepackte Datei: Kopf (Kennung, Anzahl Werte, Linie, Zusatz), Messpunkte, Linie, Zusatz (JSON) */
-export async function rundeKodieren(a: Pick<ArchivRunde, "daten" | "bewegung" | "linie" | "flaechen" | "grund" | "bedingungen" | "lack" | "nummer">): Promise<Uint8Array> {
+export async function rundeKodieren(a: Pick<ArchivRunde, "daten" | "bewegung" | "linie" | "flaechen" | "grund" | "bedingungen" | "quer" | "lack" | "nummer">): Promise<Uint8Array> {
   const n = Math.floor(a.daten.length / 8) * 8;
   if (n / 8 < 50 || n / 8 > MAX_KONTO_PUNKTE) throw new Error("Die Runde hat zu wenige oder zu viele Messpunkte.");
   const linie = linieOk(a.linie) ? a.linie : null;
   const bewegung = a.bewegung?.length === n / 4 ? bewegungAlsText(a.bewegung) : undefined;
-  const zusatz = new TextEncoder().encode(JSON.stringify({ flaechen: flaechenPruefen(a.flaechen ?? []), grund: (a.grund ?? "").slice(0, 80) || null, bedingungen: bedingungenPruefen(a.bedingungen) ?? null, ...lackFelder(a), ...(bewegung ? { bewegung } : {}) }));
+  const zusatz = new TextEncoder().encode(JSON.stringify({ flaechen: flaechenPruefen(a.flaechen ?? []), grund: (a.grund ?? "").slice(0, 80) || null, bedingungen: bedingungenPruefen(a.bedingungen) ?? null, ...lackFelder(a), ...(bewegung ? { bewegung } : {}), ...(a.quer ? { quer: querAlsText(a.quer) } : {}) }));
   const roh = new Uint8Array(KOPF + n * 4 + (linie?.length ?? 0) * 4 + zusatz.length);
   const kopf = new DataView(roh.buffer);
   kopf.setUint32(0, MAGIC, true);
@@ -106,7 +107,7 @@ export async function rundeKodieren(a: Pick<ArchivRunde, "daten" | "bewegung" | 
 const bewegungFeld = (b: Float32Array | undefined): { bewegung?: Float32Array } => (b ? { bewegung: b } : {});
 
 /** Gepackte Datei → Messpunkte, Linie, Randsteine. Wirft bei allem, was nicht genau passt. */
-export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float32Array; bewegung?: Float32Array; linie?: Float32Array; flaechen: Flaeche[]; grund: string | null; bedingungen?: Bedingungen; lack?: string; nummer?: string }> {
+export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float32Array; bewegung?: Float32Array; linie?: Float32Array; flaechen: Flaeche[]; grund: string | null; bedingungen?: Bedingungen; quer?: Float32Array; lack?: string; nummer?: string }> {
   if (datei.length > MAX_DATEI) throw new Error("Die Rundendatei ist zu groß.");
   const roh = await strom(datei, new DecompressionStream("gzip"), MAX_ENTPACKT);
   if (roh.length < KOPF) throw new Error("Die Rundendatei ist beschädigt.");
@@ -128,14 +129,15 @@ export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float
     else throw new Error("Die Rundendatei enthält ungültige Werte.");
   }
   const linie = nl ? new Float32Array(kopie.buffer, n * 4, nl).slice() : undefined;
-  let zusatz: { flaechen?: unknown; grund?: unknown; bedingungen?: unknown; lack?: unknown; nummer?: unknown; bewegung?: unknown } = {};
+  let zusatz: { flaechen?: unknown; grund?: unknown; bedingungen?: unknown; lack?: unknown; nummer?: unknown; bewegung?: unknown; quer?: unknown } = {};
   try {
     zusatz = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(roh.subarray(KOPF + n * 4 + nl * 4))) as typeof zusatz;
   } catch {
     throw new Error("Die Rundendatei ist beschädigt.");
   }
+  const quer = querAusText(zusatz?.quer);
   return {
-    daten: daten.slice(),
+    daten: daten.slice(), ...(quer ? { quer } : {}),
     ...(linie && linieOk(linie) ? { linie } : {}),
     flaechen: flaechenPruefen(zusatz?.flaechen),
     grund: typeof zusatz?.grund === "string" ? zusatz.grund.slice(0, 80) : null,
@@ -205,7 +207,7 @@ export async function kontoRundeHolen(r: KontoRunde): Promise<ArchivRunde> {
   return {
     strecke: r.strecke, fahrzeug: r.fahrzeug, laengeM: r.laengeM, sitzung: "Konto", datum: new Date(r.datum).toISOString(), nr: r.nr, zeit: r.zeit,
     gueltig: r.gueltig, grund: d.grund, daten: d.daten, ...bewegungFeld(d.bewegung), flaechen: d.flaechen, ...(d.linie ? { linie: d.linie } : {}), ...(d.bedingungen ? { bedingungen: d.bedingungen } : {}),
-    ...lackFelder(d),
+    ...(d.quer ? { quer: d.quer } : {}), ...lackFelder(d),
   };
 }
 

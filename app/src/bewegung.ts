@@ -11,12 +11,18 @@
 import type { Probe } from "./typen.ts";
 import type { Punkt } from "./runden.ts";
 
-/** Rohwerte je Messpunkt: Tempo längs, links, hoch (m/s), Neigung (rad), Längsbeschleunigung (m/s²); NaN = fehlt */
-export type RohBewegung = [laengs: number, links: number, hoch: number, neigung: number, beschl: number];
+/** Rohwerte je Messpunkt: Tempo längs, links, hoch (m/s), Neigung (rad), Längsbeschleunigung (m/s²); dazu für die
+ *  Querneigung (querneigung.ts): Neigung quer (rad), Querbeschleunigung (m/s²), Drehrate, Fahrhöhe links minus rechts (m)
+ *  und ob ein Rad auf dem Randstein oder neben der Strecke ist (1/0). NaN = fehlt */
+export type RohBewegung = [laengs: number, links: number, hoch: number, neigung: number, beschl: number,
+  wanken: number, querBeschl: number, drehrate: number, hoeheLR: number, rand: number];
 
 const z = (x: number | null | undefined) => (x == null || !Number.isFinite(x) ? NaN : x);
-export const rohBewegung = (p: Pick<Probe, "tempoLaengs" | "tempoLinks" | "tempoHoch" | "neigung" | "laengsBeschl">): RohBewegung =>
-  [z(p.tempoLaengs), z(p.tempoLinks), z(p.tempoHoch), z(p.neigung), z(p.laengsBeschl)];
+/** Fahrhöhe links minus rechts aus vier Ecken (VL, VR, HL, HR) */
+export const hoeheLinksRechts = (h: ReadonlyArray<number | null | undefined> | null | undefined) => (z(h?.[0]) - z(h?.[1]) + z(h?.[2]) - z(h?.[3])) / 2;
+export const rohBewegung = (p: Pick<Probe, "tempoLaengs" | "tempoLinks" | "tempoHoch" | "neigung" | "laengsBeschl" | "wanken" | "querBeschl" | "drehrate" | "fahrhoehe" | "untergrund" | "randsteinRaeder">): RohBewegung =>
+  [z(p.tempoLaengs), z(p.tempoLinks), z(p.tempoHoch), z(p.neigung), z(p.laengsBeschl), z(p.wanken), z(p.querBeschl), z(p.drehrate), hoeheLinksRechts(p.fahrhoehe),
+    p.randsteinRaeder || (p.untergrund != null && p.untergrund >= 11) ? 1 : 0];
 export const rohMischen = (a: RohBewegung, b: RohBewegung, f: number): RohBewegung => a.map((x, i) => x + (b[i] - x) * f) as RohBewegung;
 
 /** Trägt q (Querbewegung, + = rechts) und z (Steigen) in die Punkte einer fertigen Runde ein, soweit sie stimmen */

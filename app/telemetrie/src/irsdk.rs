@@ -279,7 +279,7 @@ pub fn werte(zeile: &[u8], v: &Variable, max: usize) -> Vec<Option<f64>> {
 pub const MAX_AUTOS: usize = 256;
 
 /// Werte je Auto für Rennbericht und Zweikämpfe (Namen wie im iRacing-SDK)
-const FELD_NAMEN: [&str; 10] = [
+const FELD_NAMEN: [&str; 23] = [
     "PlayerCarIdx",
     "CarIdxLapDistPct",
     "CarIdxLap",
@@ -292,11 +292,27 @@ const FELD_NAMEN: [&str; 10] = [
     // Platz in der eigenen Klasse und Reifenmischung je Auto (21.12.: Renningenieur nutzt alle Daten)
     "CarIdxClassPosition",
     "CarIdxTireCompound",
+    // 22.12. („alle Daten, die man überhaupt aus iRacing rausziehen kann“): Zeitabstände, wie iRacing sie selbst rechnet,
+    // was die Gegner gerade tun (Gang, Drehzahl, Lenkung), wo sie sind (Lage, Belag), Klasse, Push-to-Pass, Fast Repairs
+    "CarIdxEstTime",
+    "CarIdxF2Time",
+    "CarIdxGear",
+    "CarIdxRPM",
+    "CarIdxSteer",
+    "CarIdxTrackSurface",
+    "CarIdxTrackSurfaceMaterial",
+    "CarIdxClass",
+    "CarIdxBestLapNum",
+    "CarIdxFastRepairsUsed",
+    "CarIdxP2P_Status",
+    "CarIdxP2P_Count",
+    "CarIdxQualTireCompound",
 ];
 
 /// Zustand des eigenen Autos (21.12., „alle Daten rausziehen“) – viermal je Sekunde mit dem Feld. Reifen: Rest und
 /// Temperatur je Reifen aus drei Messstellen; iRacing aktualisiert sie nur in der Box.
-const ZUSTAND_NAMEN: [&str; 32] = [
+const MAX_EINSTELLUNGEN: usize = 40;
+const ZUSTAND_NAMEN: [&str; 66] = [
     "dcBrakeBias",
     "dcTractionControl",
     "dcABS",
@@ -329,6 +345,49 @@ const ZUSTAND_NAMEN: [&str; 32] = [
     "RRtempCL",
     "RRtempCM",
     "RRtempCR",
+    // 22.12.: Motor und Flüssigkeiten
+    "OilPress",
+    "FuelPress",
+    "Voltage",
+    "WaterLevel",
+    "OilLevel",
+    // Reifendruck kalt (wie eingestellt) und gefahrene Meter je Reifen
+    "LFcoldPressure",
+    "RFcoldPressure",
+    "LRcoldPressure",
+    "RRcoldPressure",
+    "LFodometer",
+    "RFodometer",
+    "LRodometer",
+    "RRodometer",
+    // Luft, Uhrzeit in der Simulation
+    "AirPressure",
+    "AirDensity",
+    "FogLevel",
+    "SessionTimeOfDay",
+    // Zusatzgewicht und Leistungsanpassung der Serie
+    "PlayerCarWeightPenalty",
+    "PlayerCarPowerAdjust",
+    // Abstand zur Bestzeit, wie iRacing ihn selbst mitrechnet (nur mit gesetztem _OK gültig)
+    "LapDeltaToBestLap",
+    "LapDeltaToBestLap_OK",
+    "LapDeltaToSessionBestLap",
+    "LapDeltaToSessionBestLap_OK",
+    // Box: offen? wird gerade gearbeitet? – und ob hinter dem Führungsauto gefahren wird
+    "PitsOpen",
+    "PitstopActive",
+    "PaceMode",
+    // Telemetrie-Aufzeichnung von iRacing (Alt+L): eingeschaltet, schreibt gerade
+    "IsDiskLoggingEnabled",
+    "IsDiskLoggingActive",
+    // Hybrid, Push-to-Pass, Schaltblitz
+    "EnergyERSBatteryPct",
+    "P2P_Count",
+    "PlayerCarSLShiftRPM",
+    "PlayerCarSLBlinkRPM",
+    // Meter bis zum nächsten Auto vor und hinter dir
+    "CarDistAhead",
+    "CarDistBehind",
 ];
 
 /// Zustand des eigenen Autos; fehlende Werte bleiben leer (nicht jedes Auto hat z. B. ABS)
@@ -352,6 +411,45 @@ pub struct Zustand {
     pub reifen_rest: Vec<Option<f64>>,
     /// Temperatur je Reifen in °C (Mittel der drei Messstellen)
     pub reifen_temp: Vec<Option<f64>>,
+    /// Temperatur innen, Mitte, außen je Reifen (VL, VR, HL, HR hintereinander: je links, Mitte, rechts) in °C
+    pub reifen_temp_zonen: Vec<Option<f64>>,
+    /// Öl- und Benzindruck in bar, Bordspannung, Kühlwasser und Öl in Litern
+    pub oel_druck: Option<f64>,
+    pub benzin_druck: Option<f64>,
+    pub spannung: Option<f64>,
+    pub wasser_stand: Option<f64>,
+    pub oel_stand: Option<f64>,
+    /// kalter Reifendruck je Reifen in kPa und gefahrene Meter je Reifen
+    pub reifen_druck: Vec<Option<f64>>,
+    pub reifen_meter: Vec<Option<f64>>,
+    /// Luftdruck (Pa), Luftdichte (kg/m³), Nebel (Anteil), Uhrzeit in der Simulation (Sekunden seit Mitternacht)
+    pub luft_druck: Option<f64>,
+    pub luft_dichte: Option<f64>,
+    pub nebel: Option<f64>,
+    pub uhrzeit: Option<f64>,
+    /// Zusatzgewicht (kg) und Leistungsanpassung (Prozent) der Serie
+    pub zusatz_gewicht: Option<f64>,
+    pub leistung: Option<f64>,
+    /// Abstand zur eigenen Bestzeit und zur besten Runde der Sitzung (Sekunden, + = langsamer)
+    pub delta_beste: Option<f64>,
+    pub delta_sitzung: Option<f64>,
+    pub box_offen: Option<bool>,
+    pub box_arbeit: Option<bool>,
+    /// 0/1 Start, 2/3 Neustart in einer bzw. zwei Reihen, 4 = nicht hinter dem Führungsauto
+    pub fuehrung: Option<i32>,
+    /// Telemetrie-Aufzeichnung von iRacing: eingeschaltet, schreibt gerade
+    pub aufzeichnung_an: Option<bool>,
+    pub aufzeichnung_laeuft: Option<bool>,
+    /// Hybrid-Speicher (Anteil), Push-to-Pass, Schaltdrehzahlen
+    pub batterie: Option<f64>,
+    pub p2p: Option<i32>,
+    pub schalt_drehzahl: Option<f64>,
+    pub blitz_drehzahl: Option<f64>,
+    /// Meter bis zum nächsten Auto davor und dahinter
+    pub vorn_m: Option<f64>,
+    pub hinten_m: Option<f64>,
+    /// alle Einstellungen im Auto, wie iRacing sie nennt (z. B. „dcAntiRollFront“ → 3)
+    pub einstellungen: Vec<(String, f64)>,
 }
 
 /// Stand aller Autos (Index = Startnummer-unabhängiger Platz im Feld der Simulation, „CarIdx“)
@@ -375,12 +473,28 @@ pub struct Feld {
     /// Platz in der eigenen Fahrzeugklasse und Reifenmischung je Auto; leer, wenn nicht geliefert
     pub klassenplatz: Vec<Option<f64>>,
     pub mischung: Vec<Option<f64>>,
+    /// Zeit bis zur jetzigen Stelle der Strecke, wie iRacing sie für das Auto schätzt (Sekunden) – Grundlage für Abstände
+    pub schaetz_zeit: Vec<Option<f64>>,
+    /// im Rennen: Rückstand auf den Führenden in Sekunden, sonst die schnellste Runde
+    pub rueckstand: Vec<Option<f64>>,
+    pub gang: Vec<Option<f64>>,
+    pub drehzahl: Vec<Option<f64>>,
+    pub lenkung: Vec<Option<f64>>,
+    /// Lage je Auto (-1 nicht da, 0 neben der Strecke, 1 Box-Platz, 2 Boxeneinfahrt, 3 Strecke) und Belag darunter
+    pub lage: Vec<Option<f64>>,
+    pub belag: Vec<Option<f64>>,
+    pub klasse: Vec<Option<f64>>,
+    pub beste_nr: Vec<Option<f64>>,
+    pub fast_repairs: Vec<Option<f64>>,
+    pub p2p_an: Vec<Option<f64>>,
+    pub p2p: Vec<Option<f64>>,
+    pub quali_mischung: Vec<Option<f64>>,
     /// Zustand des eigenen Autos
     pub zustand: Zustand,
 }
 
 /// Die Werte, die die App braucht (Namen wie im iRacing-SDK)
-const NAMEN: [&str; 56] = [
+const NAMEN: [&str; 70] = [
     "SessionTime",
     "Lap",
     "LapDistPct",
@@ -452,6 +566,24 @@ const NAMEN: [&str; 56] = [
     "VelocityY",
     "VelocityZ",
     "Pitch",
+    // 22.12. (Wunsch: die Strecke so echt wie möglich): Neigung quer und Drehrate – daraus die Querneigung der Fahrbahn;
+    // je Rad, ob es gerade über einen Randstein fährt (Tonhöhe des Rumpelns, 0 = nein)
+    "Roll",
+    "YawRate",
+    "TireLF_RumblePitch",
+    "TireRF_RumblePitch",
+    "TireLR_RumblePitch",
+    "TireRR_RumblePitch",
+    // Kupplung, Handbremse (zwei Schreibweisen), ABS greift ein, Kraft am Lenkrad, Beschleunigung hoch
+    "Clutch",
+    "HandbrakeRaw",
+    "HandBrakeRaw",
+    "BrakeABSactive",
+    "SteeringWheelTorque",
+    "VertAccel",
+    // Stand der Sonne in der Simulation (Höhe über dem Horizont, Richtung ab Nord im Uhrzeigersinn; Bogenmaß)
+    "SolarAltitude",
+    "SolarAzimuth",
 ];
 
 /// Zuordnung Name → Variable (fehlende Werte bleiben leer)
@@ -459,8 +591,10 @@ const NAMEN: [&str; 56] = [
 pub struct Karte {
     // Vec statt Array: Arrays über 32 Einträge haben kein Default (je Name aus NAMEN ein Platz, gleiche Reihenfolge)
     felder: Vec<Option<Variable>>,
-    feld: [Option<Variable>; 10],
+    feld: [Option<Variable>; 23],
     zustand: Vec<Option<Variable>>,
+    /// alle Einstellungen im Auto („dc…“) – welche es gibt, ist je Auto verschieden
+    einstellungen: Vec<Variable>,
 }
 
 impl Karte {
@@ -471,6 +605,12 @@ impl Karte {
             k.feld[i] = vars.iter().find(|v| v.name == *name).cloned();
         }
         k.zustand = ZUSTAND_NAMEN.iter().map(|name| vars.iter().find(|v| v.name == *name).cloned()).collect();
+        k.einstellungen = vars
+            .iter()
+            .filter(|v| v.anzahl == 1 && v.name.len() > 2 && v.name.starts_with("dc") && v.name.as_bytes()[2].is_ascii_uppercase() && !matches!(v.typ, Typ::Bool))
+            .take(MAX_EINSTELLUNGEN)
+            .cloned()
+            .collect();
         k
     }
 
@@ -479,6 +619,7 @@ impl Karte {
         let z = |i: usize, von: f64, bis: f64| {
             self.zustand.get(i).and_then(|f| f.as_ref()).and_then(|v| wert(zeile, v)).filter(|x| (von..=bis).contains(x))
         };
+        let ja = |i: usize| z(i, -1000.0, 1000.0).map(|x| x != 0.0);
         let reifen = |start: usize, von: f64, bis: f64, kleinster: bool| -> Vec<Option<f64>> {
             (0..4)
                 .map(|r| {
@@ -504,6 +645,38 @@ impl Karte {
             abschleppen: z(7, 0.0, 10_000.0),
             reifen_rest: reifen(8, 0.0, 1.0, true),
             reifen_temp: reifen(20, 1.0, 300.0, false),
+            reifen_temp_zonen: (20..32).map(|i| z(i, 1.0, 300.0)).collect(),
+            oel_druck: z(32, 0.0, 30.0),
+            benzin_druck: z(33, 0.0, 400.0),
+            spannung: z(34, 0.0, 100.0),
+            wasser_stand: z(35, 0.0, 200.0),
+            oel_stand: z(36, 0.0, 200.0),
+            reifen_druck: (37..41).map(|i| z(i, 20.0, 1000.0)).collect(),
+            reifen_meter: (41..45).map(|i| z(i, 0.0, 10_000_000.0)).collect(),
+            luft_druck: z(45, 10_000.0, 200_000.0),
+            luft_dichte: z(46, 0.1, 3.0),
+            nebel: z(47, 0.0, 100.0),
+            uhrzeit: z(48, 0.0, 86_400.0),
+            zusatz_gewicht: z(49, -500.0, 500.0),
+            leistung: z(50, -100.0, 100.0),
+            delta_beste: z(51, -600.0, 600.0).filter(|_| z(52, 1.0, 255.0).is_some()),
+            delta_sitzung: z(53, -600.0, 600.0).filter(|_| z(54, 1.0, 255.0).is_some()),
+            box_offen: ja(55),
+            box_arbeit: ja(56),
+            fuehrung: z(57, 0.0, 10.0).map(|x| x as i32),
+            aufzeichnung_an: ja(58),
+            aufzeichnung_laeuft: ja(59),
+            batterie: z(60, 0.0, 100.0),
+            p2p: z(61, 0.0, 10_000.0).map(|x| x as i32),
+            schalt_drehzahl: z(62, 500.0, 30_000.0),
+            blitz_drehzahl: z(63, 500.0, 30_000.0),
+            vorn_m: z(64, 0.1, 50_000.0),
+            hinten_m: z(65, 0.1, 50_000.0),
+            einstellungen: self
+                .einstellungen
+                .iter()
+                .filter_map(|v| wert(zeile, v).filter(|x| x.is_finite() && x.abs() < 100_000.0).map(|x| (v.name.clone(), x)))
+                .collect(),
         }
     }
 
@@ -523,6 +696,19 @@ impl Karte {
             flaggen: alle(7),
             klassenplatz: alle(8),
             mischung: alle(9),
+            schaetz_zeit: alle(10),
+            rueckstand: alle(11),
+            gang: alle(12),
+            drehzahl: alle(13),
+            lenkung: alle(14),
+            lage: alle(15),
+            belag: alle(16),
+            klasse: alle(17),
+            beste_nr: alle(18),
+            fast_repairs: alle(19),
+            p2p_an: alle(20),
+            p2p: alle(21),
+            quali_mischung: alle(22),
             zustand: self.zustand(zeile),
         })
     }
@@ -594,6 +780,19 @@ impl Karte {
             tempo_links: z(53).filter(|x| x.abs() < 200.0),
             tempo_hoch: z(54).filter(|x| x.abs() < 200.0),
             neigung: z(55).filter(|x| x.abs() < 3.2),
+            wanken: z(56).filter(|x| x.abs() < 3.2),
+            drehrate: z(57).filter(|x| x.abs() < 50.0),
+            randstein_raeder: {
+                let r: Vec<Option<f64>> = (58..62).map(z).collect();
+                r.iter().any(|x| x.is_some()).then(|| r.iter().enumerate().map(|(i, x)| if x.is_some_and(|v| v.is_finite() && v > 0.0) { 1 << i } else { 0 }).sum())
+            },
+            kupplung: z(62).filter(|x| (0.0..=1.0).contains(x)),
+            handbremse: z(63).or_else(|| z(64)).filter(|x| (0.0..=1.0).contains(x)),
+            abs_greift: b(65),
+            lenk_moment: z(66).filter(|x| x.abs() < 500.0),
+            hoch_beschl: z(67).filter(|x| x.abs() < 2000.0),
+            sonne_hoehe: z(68).filter(|x| x.abs() < 1.6),
+            sonne_richtung: z(69).filter(|x| x.abs() < 6.4),
         }
     }
 }
@@ -682,6 +881,21 @@ pub struct Probe {
     pub tempo_hoch: Option<f64>,
     /// Neigung längs im Bogenmaß (Pitch)
     pub neigung: Option<f64>,
+    /// Neigung quer (Roll) im Bogenmaß und Drehrate (YawRate) in rad/s – Vorzeichen prüft die Oberfläche an den Daten
+    pub wanken: Option<f64>,
+    pub drehrate: Option<f64>,
+    /// Räder auf dem Randstein (Bitfeld: 1 VL, 2 VR, 4 HL, 8 HR); fehlt, wenn iRacing es nicht liefert
+    pub randstein_raeder: Option<i32>,
+    /// Kupplung (1 = voll geschlossen), Handbremse 0…1, ABS greift gerade ein
+    pub kupplung: Option<f64>,
+    pub handbremse: Option<f64>,
+    pub abs_greift: Option<bool>,
+    /// Kraft an der Lenksäule in Nm, Beschleunigung hoch in m/s² (mit Schwerkraft)
+    pub lenk_moment: Option<f64>,
+    pub hoch_beschl: Option<f64>,
+    /// Stand der Sonne in der Simulation (Bogenmaß): Höhe, Richtung ab Nord im Uhrzeigersinn
+    pub sonne_hoehe: Option<f64>,
+    pub sonne_richtung: Option<f64>,
 }
 
 /// Strecke und Fahrzeug aus der Sitzungsinfo (nur, was die App anzeigt)
@@ -706,6 +920,27 @@ pub struct Sitzung {
     pub nummer: String,
     /// Eckdaten der Veranstaltung für das gesprochene Briefing (21.12.)
     pub briefing: Briefing,
+    /// Name des Autos im Ordner von iRacing („ferrari296gt3“, CarPath) – eindeutig, anders als der Anzeigename
+    pub auto_pfad: String,
+    /// Variante der Strecke („Grand Prix“) und wo sie in der Welt liegt
+    pub variante: Option<String>,
+    pub ort: Option<Ort>,
+    /// Gummi auf der Strecke in der laufenden Sitzung („moderate usage“, SessionTrackRubberState)
+    pub gummi: Option<String>,
+    /// typische Rundenzeit dieses Autos hier (s), Höchst- und Schaltdrehzahl
+    pub rundenzeit_typisch: Option<f64>,
+    pub drehzahl_max: Option<f64>,
+    pub schalt_drehzahl: Option<f64>,
+}
+
+/// Lage der Strecke in der Welt (Grad, Meter über dem Meer) und Drehung ihres Netzes gegen Nord (Bogenmaß)
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Ort {
+    pub lat: f64,
+    pub lon: f64,
+    pub hoehe_m: Option<f64>,
+    pub nord: Option<f64>,
 }
 
 /// Eckdaten der Veranstaltung (WeekendInfo, WeekendOptions, SessionInfo) – fehlende Angaben bleiben leer
@@ -756,6 +991,11 @@ pub struct FahrerInfo {
     pub vorfaelle: Option<i32>,
     /// Fahrzeugklasse (CarClassID) – iRating wird je Klasse gewertet
     pub klasse: Option<i32>,
+    /// Name der Klasse („GT3“, CarClassShortName) und des Autos im Ordner von iRacing (CarPath)
+    pub klasse_name: String,
+    pub auto_pfad: String,
+    /// geschätzte Rundenzeit der Klasse auf dieser Strecke (CarClassEstLapTime, Sekunden)
+    pub klasse_zeit: Option<f64>,
     /// X laut Ergebnisliste der laufenden Sitzung (ResultsPositions › Incidents) – zweite Quelle
     pub vorfaelle_ergebnis: Option<i32>,
     /// Lackierung (CarDesignStr), geprüft: „Muster,rrggbb,rrggbb,rrggbb“ – leer = unbekannt
@@ -808,6 +1048,12 @@ fn fahrer_lesen(yaml: &str) -> Vec<FahrerInfo> {
             f.vorfaelle = w.trim().parse::<i32>().ok().filter(|x| (0..1000).contains(x));
         } else if let Some(w) = t.strip_prefix("CarClassID:") {
             f.klasse = w.trim().parse::<i32>().ok().filter(|x| (0..100_000).contains(x));
+        } else if let Some(w) = t.strip_prefix("CarClassShortName:") {
+            f.klasse_name = sauber(w).map(|s| s.chars().take(30).collect()).unwrap_or_default();
+        } else if let Some(w) = t.strip_prefix("CarPath:") {
+            f.auto_pfad = pfad_name(w);
+        } else if let Some(w) = t.strip_prefix("CarClassEstLapTime:") {
+            f.klasse_zeit = w.trim().parse::<f64>().ok().filter(|x| (5.0..3600.0).contains(x));
         } else if let Some(w) = t.strip_prefix("CarDesignStr:") {
             f.lack = lack_pruefen(w);
         } else if t.starts_with("CarIsPaceCar: 1") || t.starts_with("IsSpectator: 1") {
@@ -819,6 +1065,32 @@ fn fahrer_lesen(yaml: &str) -> Vec<FahrerInfo> {
     }
     abschliessen(aktuell.take(), &mut liste);
     liste
+}
+
+/// Ordnername eines Autos („ferrari296gt3“, manchmal „mercedes\\w13“): nur Kleinbuchstaben, Ziffern, _ - und ein Leerzeichen
+fn pfad_name(w: &str) -> String {
+    sauber(w)
+        .map(|s| s.to_lowercase().chars().map(|c| if c == '\\' || c == '/' { ' ' } else { c }).filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-')).take(60).collect())
+        .unwrap_or_default()
+}
+
+/// Wert aus dem Block der laufenden Sitzung („SessionInfo › Sessions › - SessionNum“)
+fn aus_laufender_sitzung(yaml: &str, schluessel: &str) -> Option<String> {
+    let nr = yaml_wert(yaml.lines(), "CurrentSessionNum")?;
+    let mut im_block = false;
+    for z in yaml.lines() {
+        let t = z.trim_start();
+        if let Some(rest) = t.strip_prefix("- SessionNum:") {
+            im_block = rest.trim() == nr;
+        } else if !z.starts_with(' ') && !t.is_empty() {
+            im_block = false;
+        } else if im_block {
+            if let Some(w) = t.strip_prefix(schluessel).and_then(|w| w.strip_prefix(':')) {
+                return sauber(w);
+            }
+        }
+    }
+    None
 }
 
 /// X je Auto aus der Ergebnisliste der laufenden Sitzung („SessionInfo › Sessions › ResultsPositions“)
@@ -1054,8 +1326,37 @@ pub fn sitzung_lesen(yaml: &str) -> Sitzung {
     let eigen = ich.and_then(|i| fahrer.iter().find(|f| f.idx == i));
     let lack = eigen.map(|f| f.lack.clone()).unwrap_or_default();
     let nummer = eigen.map(|f| f.nummer.clone()).unwrap_or_default();
+    let auto_pfad = eigen.map(|f| f.auto_pfad.clone()).unwrap_or_default();
     let briefing = briefing_lesen(yaml);
-    Sitzung { strecke, streckenlaenge_m, fahrzeug, sitzungsart, fahrer, tank_l, kurven_anzahl, reifen_mischungen, lack, nummer, briefing }
+    // 22.12.: Lage der Strecke in der Welt („TrackLatitude: 45.620621 m“ – die Einheit dahinter ist Unsinn, es sind Grad)
+    let ort = zahl_vor("TrackLatitude").zip(zahl_vor("TrackLongitude")).filter(|(a, o)| a.abs() <= 90.0 && o.abs() <= 180.0 && (*a != 0.0 || *o != 0.0)).map(|(lat, lon)| Ort {
+        lat,
+        lon,
+        hoehe_m: zahl_vor("TrackAltitude").filter(|h| (-500.0..6000.0).contains(h)),
+        nord: zahl_vor("TrackNorthOffset").filter(|n| n.abs() < 6.4),
+    });
+    let variante = yaml_wert(yaml.lines(), "TrackConfigName").filter(|v| !v.is_empty() && v != "null");
+    let gummi = aus_laufender_sitzung(yaml, "SessionTrackRubberState").map(|s| s.chars().take(40).collect());
+    Sitzung {
+        strecke,
+        streckenlaenge_m,
+        fahrzeug,
+        sitzungsart,
+        fahrer,
+        tank_l,
+        kurven_anzahl,
+        reifen_mischungen,
+        lack,
+        nummer,
+        briefing,
+        auto_pfad,
+        variante,
+        ort,
+        gummi,
+        rundenzeit_typisch: zahl_vor("DriverCarEstLapTime").filter(|x| (5.0..3600.0).contains(x)),
+        drehzahl_max: zahl_vor("DriverCarRedLine").filter(|x| (500.0..30_000.0).contains(x)),
+        schalt_drehzahl: zahl_vor("DriverCarSLShiftRPM").filter(|x| (500.0..30_000.0).contains(x)),
+    }
 }
 
 /// Reifenmischungen des eigenen Autos („DriverInfo › DriverTires: - TireIndex: 0 / TireCompoundType: "Hard"“), nach Index
@@ -1451,7 +1752,7 @@ mod tests {
         let yaml = "DriverInfo:\n DriverCarIdx: 1\n Drivers:\n - CarIdx: 0\n   UserName: Pace Car\n   CarNumber: \"0\"\n   CarIsPaceCar: 1\n - CarIdx: 1\n   UserName: Anna Beispiel\n   CarNumber: \"27\"\n   CarScreenName: BMW M4 GT3\n   IRating: 2345\n   LicString: A 4.99\n   CurDriverIncidentCount: 3\n   CarIsPaceCar: 0\n   IsSpectator: 0\n - CarIdx: 2\n   UserName: <script>alert(1)</script>\u{0007}Böse\n   CarNumber: \"7<b>\"\n - CarIdx: 3\n   UserName: Zuschauer Zoe\n   IsSpectator: 1\n - CarIdx: 999\n   UserName: Zu Hoch\nSplitTimeInfo:\n Sectors:\n - CarIdx: 5\n";
         let f = fahrer_lesen(yaml);
         assert_eq!(f.len(), 2, "{f:?}");
-        assert_eq!(f[0], FahrerInfo { idx: 1, name: "Anna Beispiel".into(), nummer: "27".into(), fahrzeug: "BMW M4 GT3".into(), irating: Some(2345), lizenz: "A 4.99".into(), vorfaelle: Some(3), klasse: None, vorfaelle_ergebnis: None, lack: String::new() });
+        assert_eq!(f[0], FahrerInfo { idx: 1, name: "Anna Beispiel".into(), nummer: "27".into(), fahrzeug: "BMW M4 GT3".into(), irating: Some(2345), lizenz: "A 4.99".into(), vorfaelle: Some(3), klasse: None, vorfaelle_ergebnis: None, lack: String::new(), ..Default::default() });
         assert_eq!(f[1].idx, 2);
         assert!(!f[1].name.contains('\u{7}'));
         assert_eq!(f[1].nummer, "7b");
@@ -1538,5 +1839,55 @@ mod tests {
         assert!((f.zustand.reifen_rest[0].unwrap() - 0.9).abs() < 1e-6, "schlechteste Messstelle");
         assert_eq!(f.zustand.reifen_temp, vec![None, None, None, Some(85.0)]);
         assert_eq!(f.zustand.reifen_rest[1], None);
+    }
+
+    #[test]
+    fn mehr_daten_fuer_strecke_renningenieur_und_stintplaner() {
+        let v = |name: &str, typ: Typ, offset: usize, anzahl: usize| Variable { name: name.into(), typ, offset, anzahl };
+        let z4 = |name: &str, offset: usize| v(name, Typ::Zahl, offset, 1);
+        let vars = vec![
+            z4("Roll", 0), z4("YawRate", 4), z4("TireLF_RumblePitch", 8), z4("TireRF_RumblePitch", 12), z4("TireLR_RumblePitch", 16), z4("TireRR_RumblePitch", 20),
+            z4("HandBrakeRaw", 24), z4("OilPress", 28), z4("LFcoldPressure", 32), z4("LapDeltaToBestLap", 36), v("LapDeltaToBestLap_OK", Typ::Bool, 40, 1),
+            z4("LapDeltaToSessionBestLap", 44), v("LapDeltaToSessionBestLap_OK", Typ::Bool, 41, 1), v("IsDiskLoggingEnabled", Typ::Bool, 42, 1),
+            z4("dcAntiRollFront", 48), v("dcStarter", Typ::Bool, 43, 1), z4("dcx", 48), z4("SolarAltitude", 52),
+            v("CarIdxLapDistPct", Typ::Zahl, 56, 2), v("CarIdxEstTime", Typ::Zahl, 64, 2), v("CarIdxGear", Typ::Ganzzahl, 72, 2),
+        ];
+        let mut z = vec![0u8; 80];
+        for (o, x) in [(0, -0.05f32), (4, 0.4), (8, 0.0), (12, 210.0), (16, 0.0), (20, 190.0), (24, 0.5), (28, 5.5), (32, 172.0), (36, 0.321), (44, 0.9), (48, 3.0), (52, 0.8), (56, 0.5), (60, 0.6), (64, 41.5), (68, 43.0)] {
+            z[o..o + 4].copy_from_slice(&x.to_le_bytes());
+        }
+        z[40] = 1; // Abstand zur Bestzeit gültig, der zur Sitzung nicht
+        z[42] = 1;
+        z[72..76].copy_from_slice(&4i32.to_le_bytes());
+        z[76..80].copy_from_slice(&(-1i32).to_le_bytes());
+        let k = Karte::aus(&vars);
+        let p = k.probe(&z, 1);
+        assert!((p.wanken.unwrap() + 0.05).abs() < 1e-6 && (p.drehrate.unwrap() - 0.4).abs() < 1e-6);
+        assert_eq!(p.randstein_raeder, Some(2 + 8), "beide rechten Räder auf dem Randstein");
+        assert_eq!((p.handbremse, p.kupplung, p.abs_greift), (Some(0.5), None, None));
+        assert!((p.sonne_hoehe.unwrap() - 0.8).abs() < 1e-6);
+        let f = k.feld(&z).unwrap();
+        assert_eq!((f.schaetz_zeit[1], f.gang[0], f.gang[1]), (Some(43.0), Some(4.0), Some(-1.0)));
+        assert!(f.rueckstand.is_empty());
+        let a = &f.zustand;
+        assert_eq!((a.oel_druck, a.reifen_druck[0], a.reifen_druck[1]), (Some(5.5), Some(172.0), None));
+        assert!((a.delta_beste.unwrap() - 0.321).abs() < 1e-6 && a.delta_sitzung.is_none(), "nur gültige Abstände");
+        assert_eq!((a.aufzeichnung_an, a.aufzeichnung_laeuft), (Some(true), None));
+        assert_eq!(a.einstellungen, vec![("dcAntiRollFront".to_string(), 3.0)], "ohne Schalter und ohne fremde Namen");
+        // liefert iRacing das Rumpeln nicht, bleibt es leer statt „kein Randstein“
+        assert_eq!(Karte::aus(&vars[..2]).probe(&z, 1).randstein_raeder, None);
+    }
+
+    #[test]
+    fn strecke_klasse_und_gummi_aus_der_sitzungsinfo() {
+        let yaml = "WeekendInfo:\n TrackDisplayName: Monza\n TrackConfigName: Grand Prix\n TrackAltitude: 187.32 m\n TrackLatitude: 45.620621 m\n TrackLongitude: 9.281124 m\n TrackNorthOffset: 1.5345 rad\nSessionInfo:\n CurrentSessionNum: 1\n Sessions:\n - SessionNum: 0\n   SessionTrackRubberState: clean\n - SessionNum: 1\n   SessionType: Race\n   SessionTrackRubberState: moderately high usage\nDriverInfo:\n DriverCarIdx: 2\n DriverCarRedLine: 8000.000\n DriverCarSLShiftRPM: 7600.000\n DriverCarEstLapTime: 107.9\n Drivers:\n - CarIdx: 2\n   UserName: Ich\n   CarPath: ferrari296gt3\n   CarClassID: 2708\n   CarClassShortName: GT3 Class\n   CarClassEstLapTime: 108.2\n - CarIdx: 3\n   UserName: Anna\n   CarPath: mercedes\\w13<b>\n";
+        let s = sitzung_lesen(yaml);
+        assert_eq!(s.ort, Some(Ort { lat: 45.620621, lon: 9.281124, hoehe_m: Some(187.32), nord: Some(1.5345) }));
+        assert_eq!((s.variante.as_deref(), s.gummi.as_deref(), s.auto_pfad.as_str()), (Some("Grand Prix"), Some("moderately high usage"), "ferrari296gt3"));
+        assert_eq!((s.rundenzeit_typisch, s.drehzahl_max, s.schalt_drehzahl), (Some(107.9), Some(8000.0), Some(7600.0)));
+        assert_eq!((s.fahrer[0].klasse_name.as_str(), s.fahrer[0].klasse_zeit), ("GT3 Class", Some(108.2)));
+        assert_eq!(s.fahrer[1].auto_pfad, "mercedes w13b");
+        let leer = sitzung_lesen("WeekendInfo:\n TrackLatitude: 999 m\n TrackLongitude: 5 m\n");
+        assert!(leer.ort.is_none() && leer.gummi.is_none() && leer.variante.is_none());
     }
 }

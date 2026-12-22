@@ -35,7 +35,7 @@ export function wetterFrage(text: string): WetterFrage | null {
 export const wetterDa = (p: Probe | null | undefined) => p != null && (p.luftTemp != null || p.streckeTemp != null || p.naesse != null);
 
 /** Wetter für die KI (nur gemessene Werte) */
-export function wetterLage(p: Probe | null | undefined): Record<string, unknown> | null {
+export function wetterLage(p: Probe | null | undefined, mehr: { uhr?: string | null; gummi?: string | null; nebel?: number | null; dichte?: number | null } = {}): Record<string, unknown> | null {
   if (!wetterDa(p)) return null;
   const q = p as Probe;
   return {
@@ -47,6 +47,12 @@ export function wetterLage(p: Probe | null | undefined): Record<string, unknown>
     nass_erklaert: q.nassErklaert ?? null,
     wind_kmh: q.wind != null ? Math.round(q.wind * 3.6) : null,
     luftfeuchte_prozent: prozent(q.feuchte) != null ? Math.round(prozent(q.feuchte) as number) : null,
+    wind_aus: q.wind != null && q.wind >= 1 && q.windRichtung != null ? himmelsrichtung(q.windRichtung, false) : null,
+    nebel_prozent: prozent(mehr.nebel) ? Math.round(prozent(mehr.nebel) as number) : null,
+    luftdichte_kg_m3: mehr.dichte != null ? Math.round(mehr.dichte * 1000) / 1000 : null,
+    uhrzeit_an_der_strecke: mehr.uhr ?? null,
+    sonne: q.sonneHoehe == null ? null : q.sonneHoehe < 0 ? "untergegangen" : q.sonneHoehe < 0.17 ? "steht sehr tief" : "scheint hoch genug",
+    gummi_auf_der_strecke: mehr.gummi || null,
     hinweis: "iRacing liefert keine Wettervorhersage – nur den Stand jetzt.",
   };
 }

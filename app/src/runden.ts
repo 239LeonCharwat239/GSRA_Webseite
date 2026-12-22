@@ -10,6 +10,8 @@
 import type { Probe } from "./typen.ts";
 import { AusflugErkennung } from "./ausflug.ts";
 import { bewegungEintragen, rohBewegung, rohMischen, type RohBewegung } from "./bewegung.ts";
+import { querneigungRechnen } from "./querneigung.ts";
+import { verlaufPruefen, wetterPunktDazu, type WetterPunkt } from "./naesse.ts";
 
 /** Ein Punkt der Runde: a = Anteil 0…1, t = Sekunden seit Rundenbeginn, r = Fahrtrichtung (Bogenmaß, NaN = unbekannt) */
 export type Punkt = {
@@ -42,14 +44,23 @@ export type Runde = {
   linie?: Float32Array;
   /** Bedingungen zu Rundenbeginn (Wunsch 07.12.: faire Vergleiche); fehlt bei älteren Runden */
   bedingungen?: Bedingungen;
+  /** gemessene Querneigung der Fahrbahn auf dem Raster (Höhengewinn je Meter nach rechts, querneigung.ts, seit 22.12.) */
+  quer?: Float32Array;
 };
 
-/** Abschnitt einer Runde auf besonderem Untergrund: Streckenanteil von–bis */
-export type Flaeche = { art: "randstein" | "neben"; von: number; bis: number };
+/** Abschnitt einer Runde auf besonderem Untergrund: Streckenanteil von–bis. seite (seit 22.12.) = nur die Räder dieser
+ *  Seite fuhren über den Randstein (1 rechts, −1 links), die Mitte des Autos war auf Asphalt – dort ist der Rand genau */
+export type Flaeche = { art: "randstein" | "neben"; von: number; bis: number; seite?: 1 | -1 };
 
 /** Bedingungen zu Rundenbeginn: Sprit an Bord (Liter), Strecken- und Lufttemperatur (°C), Runden seit der Boxengasse
  *  (≈ Reifenalter; 0 = die Runde aus der Box). null = unbekannt. */
-export type Bedingungen = { sprit: number | null; streckeTemp: number | null; luftTemp: number | null; reifenRunden: number | null };
+export type Bedingungen = { sprit: number | null; streckeTemp: number | null; luftTemp: number | null; reifenRunden: number | null;
+  /** seit 22.12.: Stand der Sonne (Höhe, Richtung ab Nord; Bogenmaß), Himmel 0 klar … 3 bedeckt, Nässe 1 trocken … 7 */
+  sonne?: [hoehe: number, richtung: number]; himmel?: number; naesse?: number;
+  /** Regen und Nässe im Lauf der Runde (naesse.ts, Frage 22.12.: „weiß er, wann es geregnet hat?“); fehlt, wenn alles trocken war */
+  verlauf?: WetterPunkt[];
+  /** gefahren auf Regenreifen */
+  regenreifen?: true };
 
 const wertIn = (x: unknown, min: number, max: number): number | null => (typeof x === "number" && Number.isFinite(x) && x >= min && x <= max ? x : null);
 /** Bedingungen aus Speicher oder Datei: nur plausible Zahlen; ganz ohne Angaben → undefined */
@@ -61,7 +72,15 @@ export function bedingungenPruefen(b: unknown): Bedingungen | undefined {
     sprit: wertIn(o.sprit, 0, 500), streckeTemp: wertIn(o.streckeTemp, -40, 90), luftTemp: wertIn(o.luftTemp, -50, 60),
     reifenRunden: reifen == null ? null : Math.round(reifen),
   };
-  return e.sprit == null && e.streckeTemp == null && e.luftTemp == null && e.reifenRunden == null ? undefined : e;
+  const s = Array.isArray(o.sonne) ? [wertIn(o.sonne[0], -1.6, 1.6), wertIn(o.sonne[1], -6.4, 6.4)] : [null, null];
+  if (s[0] != null && s[1] != null) e.sonne = [s[0], s[1]];
+  const himmel = wertIn(o.himmel, 0, 3), naesse = wertIn(o.naesse, 1, 7);
+  if (himmel != null) e.himmel = Math.round(himmel);
+  if (naesse != null) e.naesse = Math.round(naesse);
+  const verlauf = verlaufPruefen(o.verlauf);
+  if (verlauf) e.verlauf = verlauf;
+  if (o.regenreifen === true) e.regenreifen = true;
+  return Object.values(e).every((x) => x == null) ? undefined : e;
 }
 
 /** Untergrund laut iRacing (PlayerTrackSurfaceMaterial): 11–14 Randstein, 15–27 Gras, Erde, Sand, Kies, Kunstrasen */
@@ -70,6 +89,22 @@ export function flaechenArt(untergrund: number | null | undefined): Flaeche["art
   if (untergrund >= 11 && untergrund <= 14) return "randstein";
   if (untergrund >= 15 && untergrund <= 27) return "neben";
   return null;
+}
+
+/** Worauf fährt das Auto? Erst der Untergrund unter der Mitte, sonst die Räder einer Seite auf dem Randstein */
+export function belagUnter(untergrund: number | null | undefined, raeder: number | null | undefined): { art: Flaeche["art"]; seite?: 1 | -1 } | null {
+  const art = flaechenArt(untergrund);
+  if (art) return { art };
+  const links = !!((raeder ?? 0) & 5), rechts = !!((raeder ?? 0) & 10);
+  return links === rechts ? null : { art: "randstein", seite: rechts ? 1 : -1 };
+}
+/** Fläche an die Liste hängen; kurze Lücken (bis 0,4 % der Runde) derselben Art und Seite gehören dazu */
+export function flaecheAnhaengen(liste: Flaeche[], b: { art: Flaeche["art"]; seite?: 1 | -1 }, von: number, bis: number): void {
+  for (let i = liste.length - 1; i >= 0 && i >= liste.length - 3; i--) {
+    const f = liste[i];
+    if (f.art === b.art && f.seite === b.seite && bis - f.bis < 0.004 && bis >= f.von) { f.bis = Math.max(f.bis, bis); return; }
+  }
+  if (liste.length < 200) liste.push({ art: b.art, von, bis, ...(b.seite ? { seite: b.seite } : {}) });
 }
 
 type Laufend = {
@@ -88,6 +123,7 @@ type Laufend = {
   xNeu: number;
   flaechen: Flaeche[];
   bedingungen?: Bedingungen;
+  wetter: WetterPunkt[];
   /** die fertige Runde (für Wertungen, die erst nach der Ziellinie ankommen) */
   fertig?: Runde;
 };
@@ -232,13 +268,10 @@ export class Rundenzaehler {
       }
       if (p.aufStrecke === false) l.grund ??= "Nicht auf der Strecke";
       // Randsteine / neben der Strecke: zusammenhängende Abschnitte merken (kurze Lücken bis 15 m gehören dazu)
-      const art = flaechenArt(p.untergrund);
-      if (art && p.anteil >= q.anteil) {
-        const f = l.flaechen.at(-1);
-        if (f && f.art === art && p.anteil - f.bis < 0.004) f.bis = p.anteil;
-        else if (l.flaechen.length < 200) l.flaechen.push({ art, von: q.anteil, bis: p.anteil });
-      }
+      const belag = belagUnter(p.untergrund, p.randsteinRaeder);
+      if (belag && p.anteil >= q.anteil) flaecheAnhaengen(l.flaechen, belag, q.anteil, p.anteil);
       if (p.sprit != null && q.sprit != null && p.sprit > q.sprit + 0.3) l.nachgetankt = true;
+      wetterPunktDazu(l.wetter, p.anteil, p.regen, p.naesse);
       const letzter = l.punkte[l.punkte.length - 1];
       if (!letzter || p.anteil > letzter.a) {
         l.punkte.push(punkt(p, p.anteil, p.zeit - l.start));
@@ -259,6 +292,7 @@ export class Rundenzaehler {
       l.punkte.push(zwischen(q, p, f, 1, zeit));
       l.roh.push(rohMischen(rohBewegung(q), rohBewegung(p), f));
       bewegungEintragen(l.punkte, l.roh);
+      const quer = querneigungRechnen(l.punkte, l.roh), bedingungen = bedingungenPruefen({ ...l.bedingungen, verlauf: l.wetter });
       l.roh = [];
       if (p.inBox || q.inBox) {
         l.inBox = true;
@@ -270,7 +304,7 @@ export class Rundenzaehler {
       const sprit = !l.nachgetankt && l.spritStart != null && spritLinie != null && l.spritStart - spritLinie >= 0 ? l.spritStart - spritLinie : null;
       fertig = { nr: l.nr, zeit, gueltig, grund: l.grund ?? (zeit < MIN_RUNDE ? "Zu kurz" : sperrGrund), sprit, spritEnde: spritLinie, inBox: l.inBox, punkte: l.punkte,
         sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig"), abseitsBei: l.abseitsBei, xNeu: l.xNeu, ausBox: l.ausBox, flaechen: l.flaechen,
-        ...(l.bedingungen ? { bedingungen: l.bedingungen } : {}) };
+        ...(bedingungen ? { bedingungen } : {}), ...(quer ? { quer } : {}) };
       l.fertig = fertig;
       this.runden.push(fertig);
       // Speicher begrenzen: alte Runden verlieren ihre Punkte (Zeit und Sprit bleiben), die beste behält sie
@@ -285,7 +319,8 @@ export class Rundenzaehler {
     const ausBox = !!p.inBox || (!l && this.boxOhneRunde);
     // Reifenalter: jede Linie außerhalb der Boxengasse ist eine Runde mehr auf diesen Reifen (Wunsch 07.12.: faire Vergleiche)
     if (this.seitBox != null && !p.inBox) this.seitBox++;
-    const bedingungen = bedingungenPruefen({ sprit: spritLinie, streckeTemp: p.streckeTemp, luftTemp: p.luftTemp, reifenRunden: this.seitBox });
+    const bedingungen = bedingungenPruefen({ sprit: spritLinie, streckeTemp: p.streckeTemp, luftTemp: p.luftTemp, reifenRunden: this.seitBox,
+      sonne: [p.sonneHoehe, p.sonneRichtung], himmel: p.himmel, naesse: p.naesse });
     this.aktuell = {
       nr,
       start: tLinie,
@@ -301,7 +336,9 @@ export class Rundenzaehler {
       xNeu: 0,
       flaechen: [],
       bedingungen,
+      wetter: [],
     };
+    wetterPunktDazu(this.aktuell.wetter, 0, p.regen, p.naesse);
     if (!l) this.ersteLinie?.(ausBox);
     this.boxOhneRunde = false;
     return fertig;

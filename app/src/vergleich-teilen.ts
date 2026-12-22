@@ -78,7 +78,7 @@ export type TeilenAuftrag = { strecke: string; fahrzeug: string | null; laengeM:
 
 async function rundePacken(t: TeilenRunde): Promise<string> {
   const r = t.runde;
-  const datei = await rundeKodieren({ daten: packen(r.punkte), ...bewegungDazu(r.punkte), linie: r.linie, flaechen: r.flaechen ?? [], grund: r.grund, bedingungen: r.bedingungen, ...lackFelder(t) });
+  const datei = await rundeKodieren({ daten: packen(r.punkte), ...bewegungDazu(r.punkte), linie: r.linie, flaechen: r.flaechen ?? [], grund: r.grund, bedingungen: r.bedingungen, quer: r.quer, ...lackFelder(t) });
   return zuBase64(datei);
 }
 
@@ -128,7 +128,7 @@ async function archivRunde(z: Zeile, daten: unknown, zeit: number, id: number): 
   const d = await rundeDekodieren(ausBase64(daten));
   return {
     id, strecke: z.strecke, fahrzeug: z.fahrzeug, laengeM: z.laengeM, sitzung: "Geteilt", datum: z.erstellt, nr: 0, zeit, gueltig: !d.grund, grund: d.grund,
-    daten: d.daten, ...(d.bewegung ? { bewegung: d.bewegung } : {}), flaechen: d.flaechen, ...(d.linie ? { linie: d.linie } : {}), ...(d.bedingungen ? { bedingungen: d.bedingungen } : {}), ...lackFelder(d),
+    daten: d.daten, ...(d.bewegung ? { bewegung: d.bewegung } : {}), flaechen: d.flaechen, ...(d.linie ? { linie: d.linie } : {}), ...(d.bedingungen ? { bedingungen: d.bedingungen } : {}), ...(d.quer ? { quer: d.quer } : {}), ...lackFelder(d),
   };
 }
 

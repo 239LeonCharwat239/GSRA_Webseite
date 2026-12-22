@@ -99,6 +99,14 @@ const BOESCHUNG = 0.66, SCHULTER = 1.5, PLATTE = 0.9;
 const BETON = [0.5, 0.49, 0.46];
 /** Bogenlänge zwischen zwei Punkten der Runde (kürzerer Weg) */
 const bogen = (s: Strecke3d, i: number, k: number) => { const b = Math.abs(s.s[k] - s.s[i]); return Math.min(b, s.laenge - b); };
+/** Höhe der Fahrbahn q Meter neben der Mitte (gemessene Querneigung; neben dem Randstein geht sie nicht weiter) */
+export const QUER_REST = 1.2;
+export const hoeheQuer = (s: Pick<Strecke3d, "z" | "quer" | "halbR" | "halbL">, j: number, q: number) =>
+  s.quer ? s.z[j] + s.quer[j] * Math.max(-s.halbL[j] - QUER_REST, Math.min(s.halbR[j] + QUER_REST, q)) : s.z[j];
+/** tiefste Stelle der Fahrbahn quer */
+const tiefste = (s: Strecke3d, j: number) => Math.min(hoeheQuer(s, j, -s.halbL[j] - QUER_REST), hoeheQuer(s, j, s.halbR[j] + QUER_REST));
+/** Lage eines Ortes quer zur Strecke am Punkt k (+ = rechts) */
+const querLage = (s: Strecke3d, k: number, x: number, y: number) => (x - s.x[k]) * Math.cos(s.h[k]) - (y - s.y[k]) * Math.sin(s.h[k]);
 /** freier Abstand eines Ortes zur Asphaltkante am Streckenpunkt k (d2 = Abstand zur Mitte zum Quadrat) */
 const freiBis = (s: Strecke3d, k: number, x: number, y: number, d2: number) =>
   Math.sqrt(d2) - ((x - s.x[k]) * Math.cos(s.h[k]) - (y - s.y[k]) * Math.sin(s.h[k]) > 0 ? s.halbR[k] : s.halbL[k]);
@@ -165,7 +173,8 @@ function reichweiten(s: Strecke3d, seite: 1 | -1, nah: Umkreis, bruecke: Uint8Ar
 /** zellen = Feinheit des Geländes, halmeJe = Grasbüschel je feinem Streckenpunkt (beide Seiten zusammen) */
 export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenTeile {
   const boden = new Gitter(), auflage = new Gitter(), n = s.n;
-  const gel = gelaendeBauen(s.x, s.y, s.z, n, zellen, (i) => Math.max(s.halbR[i], s.halbL[i]));
+  const tief = s.quer ? Float64Array.from({ length: n + 1 }, (_, i) => tiefste(s, i)) : s.z;
+  const gel = gelaendeBauen(s.x, s.y, s.z, n, zellen, (i) => Math.max(s.halbR[i], s.halbL[i]), tief);
   const nah = new Umkreis(s.x, s.y, n), bruecke = brueckenFinden(s, nah);
   let halbMax = 0;
   for (let i = 0; i < n; i++) halbMax = Math.max(halbMax, s.halbR[i], s.halbL[i]);
@@ -176,18 +185,18 @@ export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenT
   const deckel = (x: number, y: number, i: number) => {
     let h = Infinity;
     nah.nah(x, y, halbMax + SCHULTER + 14, (k, d2) => {
-      const hoch = s.z[k] + BOESCHUNG * Math.max(0, Math.sqrt(d2) - halbMax - SCHULTER);
-      if (hoch < h && bogen(s, i, k) > 60) h = Math.min(h, s.z[k] + BOESCHUNG * Math.max(0, freiBis(s, k, x, y, d2) - SCHULTER));
+      const hoch = tief[k] + BOESCHUNG * Math.max(0, Math.sqrt(d2) - halbMax - SCHULTER);
+      if (hoch < h && bogen(s, i, k) > 60) h = Math.min(h, hoeheQuer(s, k, querLage(s, k, x, y)) + BOESCHUNG * Math.max(0, freiBis(s, k, x, y, d2) - SCHULTER));
     });
     return h;
   };
-  const P = (i: number, q: number, dz: number) => { const j = wrap(i, n); return [s.x[j] + Math.cos(s.h[j]) * q, s.y[j] - Math.sin(s.h[j]) * q, s.z[j] + dz]; };
+  const P = (i: number, q: number, dz: number) => { const j = wrap(i, n); return [s.x[j] + Math.cos(s.h[j]) * q, s.y[j] - Math.sin(s.h[j]) * q, hoeheQuer(s, j, q) + dz]; };
   const meter = (i: number) => (i < n ? s.s[i] : s.s[n] + s.s[i - n]) / 1000;
 
   // Fahrbahn: weich über die Fahrtrichtung, die Farbe trägt Lage quer, Meter längs und Breite (siehe Bildpunkt-Rechner)
   const nAsphalt = (i: number) => {
     const j = wrap(i, n), a = P(i - 1, 0, 0), b = P(i + 1, 0, 0), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, g = (b[2] - a[2]) / l;
-    const v = [-Math.sin(s.h[j]) * g, -Math.cos(s.h[j]) * g, 1], m = Math.hypot(v[0], v[1], 1);
+    const w = s.quer?.[j] ?? 0, v = [-Math.sin(s.h[j]) * g - Math.cos(s.h[j]) * w, -Math.cos(s.h[j]) * g + Math.sin(s.h[j]) * w, 1], m = Math.hypot(v[0], v[1], 1);
     return [v[0] / m, v[1] / m, 1 / m];
   };
   const fahrbahn = (i: number, e: number) => {
@@ -201,9 +210,11 @@ export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenT
   const streifen = new Map<1 | -1, Streifen>();
   for (const seite of [1, -1] as const) {
     const halb = seite > 0 ? s.halbR : s.halbL, reich = reichweiten(s, seite, nah, bruecke);
+    /** Höhe der Asphaltkante dieser Seite */
+    const rand = (i: number) => hoeheQuer(s, i, seite * halb[i]);
     // Höhe außen: voll ausgedehnt genau auf dem Gelände, sonst der Boden zwischen beiden Streckenteilen
     const voll = (i: number) => reich[i] > RAND_LAND - 0.5;
-    const hoechstens = (p: number[], i: number, a: number) => Math.min(s.z[i] + BOESCHUNG * Math.max(0, a - SCHULTER), deckel(p[0], p[1], i) - 0.08);
+    const hoechstens = (p: number[], i: number, a: number) => Math.min(rand(i) + BOESCHUNG * Math.max(0, a - SCHULTER), deckel(p[0], p[1], i) - 0.08);
     const pkt = Array.from({ length: n }, (_, i) => {
       if (bruecke[i]) return REIHEN.map((r) => P(i, seite * (halb[i] + (r * reich[i]) / RAND_LAND), -0.012));
       const aussen = P(i, seite * (halb[i] + reich[i]), 0), ganz = voll(i), ab = Math.min(3, reich[i] * 0.35);
@@ -216,7 +227,7 @@ export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenT
         }
         if (!ganz && r) p[2] = Math.min(p[2], hoechstens(p, i, a));
         if (r && bisBruecke[i] < DAMM) {
-          const boeschung = Math.max(s.z[i] - 0.012 - BOESCHUNG * a, Math.min(p[2], gel.natur(p[0], p[1])));
+          const boeschung = Math.max(rand(i) - 0.012 - BOESCHUNG * a, Math.min(p[2], gel.natur(p[0], p[1])));
           p[2] = Math.min(p[2], boeschung + (p[2] - boeschung) * weich(bisBruecke[i] / DAMM));
         }
         return p;
@@ -367,7 +378,7 @@ export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenT
   const halbL0 = s.halbL[0], quer0 = s.halbR[0] + halbL0;
   const felder = Math.max(8, Math.round(quer0 / 0.9)), b = quer0 / felder;
   const vx = Math.sin(s.h[0]), vy = Math.cos(s.h[0]), rx = Math.cos(s.h[0]), ry = -Math.sin(s.h[0]);
-  const Q = (a: number, q: number) => [s.x[0] + vx * a + rx * q, s.y[0] + vy * a + ry * q, s.z[0] + 0.014];
+  const Q = (a: number, q: number) => [s.x[0] + vx * a + rx * q, s.y[0] + vy * a + ry * q, hoeheQuer(s, 0, q) + 0.014];
   for (let k = 0; k < felder; k++) {
     for (let r = 0; r < 2; r++) {
       const q0 = -halbL0 + k * b, a0 = (r - 1) * b;

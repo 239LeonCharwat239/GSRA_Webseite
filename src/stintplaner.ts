@@ -870,11 +870,18 @@ async function messwerteAnbieten() {
     m.simulation ? `Simulation: ${m.simulation}` : "",
     m.strecke ? `Strecke: ${m.strecke}` : "",
     m.fahrzeug ? `Fahrzeug: ${m.fahrzeug}` : "",
+    m.rennenMinuten ? `Rennen: ${Math.floor(m.rennenMinuten / 60)}:${String(m.rennenMinuten % 60).padStart(2, "0")} Stunden` : m.rennenRunden ? `Rennen: ${m.rennenRunden} Runden` : "",
+    m.tank ? `Tankgröße: ${komma(m.tank, 1)} l` : "",
+    m.gasse ? `Boxengasse: ${komma(m.gasse, 1)} s Verlust (gemessen)` : "",
+    m.tankrate ? `Tanken: ${komma(m.tankrate, 2)} l pro Sekunde (gemessen)` : "",
+    m.live ? `Rennen läuft: ${Math.floor(m.live.minuten / 60)}:${String(m.live.minuten % 60).padStart(2, "0")} gefahren, Runde ${m.live.runde}, ${komma(m.live.sprit, 1)} l im Tank` : "",
+    m.luft != null || m.asphalt != null ? `Gemessen bei ${[m.luft != null ? `${m.luft} °C Luft` : "", m.asphalt != null ? `${m.asphalt} °C Strecke` : ""].filter(Boolean).join(", ")}` : "",
   ].filter(Boolean);
+  const bleibt = ["Reserve", m.tank ? "" : "Tank", m.gasse && m.tankrate ? "Reifen- und Fahrerwechsel" : "Boxenzeiten ohne Messung"].filter(Boolean);
   const zeigeDialog = (window as unknown as { showDialog?: (o: Record<string, unknown>) => Promise<unknown> }).showDialog;
   const ok = zeigeDialog
     ? await zeigeDialog({ icon: "fa-gauge-high", title: "Messwerte aus der GSRA-App übernehmen?",
-        message: `${zeilen.join("\n")}\n\nDie Werte ersetzen die Angaben in diesem Plan. Tank, Reserve und Boxenzeiten bleiben, wie sie sind.`,
+        message: `${zeilen.join("\n")}\n\nDie Werte ersetzen die Angaben in diesem Plan. ${bleibt.slice(0, -1).join(", ")} und ${bleibt.at(-1)} bleiben, wie sie sind.`,
         confirmText: "Übernehmen", cancelText: "Nicht übernehmen" })
     : window.confirm(`Messwerte aus der GSRA-App übernehmen?\n\n${zeilen.join("\n")}`);
   if (!ok) return;
@@ -884,6 +891,30 @@ async function messwerteAnbieten() {
   setze("simulation", m.simulation);
   setze("strecke", m.strecke);
   setze("fahrzeug", m.fahrzeug);
+  if (m.tank) setze("tank", komma(m.tank, 1));
+  if (m.gasse) setze("boxgasse", komma(m.gasse, 1));
+  if (m.tankrate) setze("tankrate", komma(m.tankrate, 2));
+  if (m.rennenMinuten || m.rennenRunden) {
+    const art = document.querySelector<HTMLInputElement>(`#spFormular [name="modus"][value="${m.rennenMinuten ? "zeit" : "runden"}"]`);
+    if (art) {
+      art.checked = true;
+      art.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (m.rennenMinuten) {
+      setze("dauerStd", String(Math.floor(m.rennenMinuten / 60)));
+      setze("dauerMin", String(m.rennenMinuten % 60));
+    } else setze("runden", String(m.rennenRunden));
+  }
+  if (m.live) {
+    const an = feld("liveAktiv");
+    if (an) {
+      an.checked = true;
+      an.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    setze("liveZeit", `${Math.floor(m.live.minuten / 60)}:${String(m.live.minuten % 60).padStart(2, "0")}`);
+    setze("liveRunde", String(m.live.runde));
+    setze("liveSprit", komma(m.live.sprit, 1));
+  }
   aktualisieren();
   toast("Messwerte aus der App übernommen.", "success");
 }

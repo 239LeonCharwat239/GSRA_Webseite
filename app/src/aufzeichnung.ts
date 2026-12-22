@@ -79,8 +79,20 @@ const SPALTEN: Spalte[] = [
   { name: "tempoLinks", typ: "f32", lesen: (p) => p.tempoLinks, schreiben: (p, x) => { p.tempoLinks = x; } },
   { name: "tempoHoch", typ: "f32", lesen: (p) => p.tempoHoch, schreiben: (p, x) => { p.tempoHoch = x; } },
   { name: "neigung", typ: "f32", lesen: (p) => p.neigung, schreiben: (p, x) => { p.neigung = x; } },
+  // 22.12.: Querneigung der Fahrbahn, Randstein je Rad, Kupplung, ABS, Lenkkraft, Sonne
+  { name: "wanken", typ: "f32", lesen: (p) => p.wanken, schreiben: (p, x) => { p.wanken = x; } },
+  { name: "drehrate", typ: "f32", lesen: (p) => p.drehrate, schreiben: (p, x) => { p.drehrate = x; } },
+  { name: "randsteinRaeder", typ: "f32", lesen: (p) => p.randsteinRaeder, schreiben: (p, x) => { p.randsteinRaeder = ganz(x); } },
+  { name: "kupplung", typ: "f32", lesen: (p) => p.kupplung, schreiben: (p, x) => { p.kupplung = x; } },
+  { name: "handbremse", typ: "f32", lesen: (p) => p.handbremse, schreiben: (p, x) => { p.handbremse = x; } },
+  { name: "absGreift", typ: "f32", lesen: (p) => bool(p.absGreift), schreiben: (p, x) => { p.absGreift = x == null ? null : x !== 0; } },
+  { name: "lenkMoment", typ: "f32", lesen: (p) => p.lenkMoment, schreiben: (p, x) => { p.lenkMoment = x; } },
+  { name: "hochBeschl", typ: "f32", lesen: (p) => p.hochBeschl, schreiben: (p, x) => { p.hochBeschl = x; } },
+  { name: "sonneHoehe", typ: "f32", lesen: (p) => p.sonneHoehe, schreiben: (p, x) => { p.sonneHoehe = x; } },
+  { name: "sonneRichtung", typ: "f32", lesen: (p) => p.sonneRichtung, schreiben: (p, x) => { p.sonneRichtung = x; } },
 ];
-const FELD_WERTE = ["anteil", "runde", "platz", "inBox", "letzte", "beste", "flaggen", "klassenplatz", "mischung"] as const;
+const FELD_WERTE = ["anteil", "runde", "platz", "inBox", "letzte", "beste", "flaggen", "klassenplatz", "mischung",
+  "schaetzZeit", "rueckstand", "gang", "drehzahl", "lenkung", "lage", "belag", "klasse", "besteNr", "fastRepairs", "p2pAn", "p2p", "qualiMischung"] as const;
 
 type Kopf = {
   format: string; version: number; erstellt: string; app: string;

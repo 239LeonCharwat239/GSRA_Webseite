@@ -21,7 +21,7 @@ void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2
 const FS_PANO = (licht: string) => `#version 300 es
 precision highp float;
 precision highp int;
-uniform vec2 uGroesse; uniform vec3 uSonne; uniform int uSchritte;
+uniform vec2 uGroesse; uniform vec3 uSonne; uniform int uSchritte; uniform float uDecke; uniform vec3 uSonnenLicht;
 out vec4 farbe;
 ${licht}
 uint wuerfeln(uvec3 v) {
@@ -52,7 +52,9 @@ float dichte(vec3 p, bool grob) {
   if (h <= 0.0 || h >= 1.0) return 0.0;
   // wo Wolken stehen: Gruppen mit viel blauem Himmel dazwischen
   float feld = fbm(vec3(p.xy * 0.2 + 3.7, 1.5), 3) * 0.6 + r3(vec3(p.xy * 0.62, 8.0)) * 0.4;
-  float decke = smoothstep(0.5, 0.78, feld);
+  // uDecke: 0 = Haufenwolken wie bisher, −1 fast wolkenlos, +1 geschlossen (Himmel der Simulation)
+  float ab = 0.5 - (uDecke > 0.0 ? 0.5 : 0.14) * uDecke;
+  float decke = smoothstep(ab, ab + 0.28, feld);
   if (decke <= 0.0) return 0.0;
   // unten flach, oben quellend – kräftige Wolken wachsen höher
   float form = smoothstep(0.0, 0.07, h) * (1.0 - smoothstep(0.25 + 0.6 * decke, 0.45 + 0.6 * decke, h));
@@ -86,7 +88,7 @@ void main() {
     float durch = 1.0;
     vec3 licht = vec3(0.0);
     float ph = mix(phase(cs, 0.72), phase(cs, -0.15), 0.45) * 1.9 + 0.55;
-    vec3 sonne = vec3(1.0, 0.92, 0.8) * 2.1;
+    vec3 sonne = uSonnenLicht * 0.7;
     float weite = 0.0, gew = 0.0;
     for (int i = 0; i < uSchritte; i++) {
       vec3 p = vec3(d.xy * t, zz * t);
@@ -113,7 +115,7 @@ void main() {
   }
   // Sonnenscheibe mit Lichthof
   float s = max(cs, 0.0);
-  c += vec3(1.0, 0.93, 0.8) * (pow(s, 2600.0) * 30.0 + pow(s, 260.0) * 0.9);
+  c += vec3(1.0, 0.93, 0.8) * (pow(s, 2600.0) * 30.0 + pow(s, 260.0) * 0.9) * (1.0 - clamp(uDecke * 1.25, 0.0, 1.0));
   farbe = vec4(min(c, vec3(30.0)), 1.0);
 }`;
 
@@ -127,17 +129,21 @@ export class Himmel {
   private breite = 0;
   private gl: WebGL2RenderingContext;
   private prog: WebGLProgram;
-  private u: Record<"uGroesse" | "uSonne" | "uSchritte", WebGLUniformLocation | null>;
+  private u: Record<"uGroesse" | "uSonne" | "uSchritte" | "uDecke" | "uSonnenLicht", WebGLUniformLocation | null>;
   private leer: WebGLVertexArrayObject;
   private fb: WebGLFramebuffer | null;
   private lauf = 0;
   private sonne: readonly number[];
+  private decke = 0;
+  private licht: readonly number[] = [3, 2.7, 2.28];
+  private schritte = 0;
 
   constructor(gl: WebGL2RenderingContext, programm: Programm, licht: string, sonne: readonly number[]) {
     this.gl = gl;
     this.sonne = sonne;
     this.prog = programm(VS_VOLL, FS_PANO(licht), []);
-    this.u = { uGroesse: gl.getUniformLocation(this.prog, "uGroesse"), uSonne: gl.getUniformLocation(this.prog, "uSonne"), uSchritte: gl.getUniformLocation(this.prog, "uSchritte") };
+    this.u = { uGroesse: gl.getUniformLocation(this.prog, "uGroesse"), uSonne: gl.getUniformLocation(this.prog, "uSonne"), uSchritte: gl.getUniformLocation(this.prog, "uSchritte"),
+      uDecke: gl.getUniformLocation(this.prog, "uDecke"), uSonnenLicht: gl.getUniformLocation(this.prog, "uSonnenLicht") };
     this.leer = gl.createVertexArray()!;
     this.fb = gl.createFramebuffer();
   }
@@ -169,6 +175,8 @@ export class Himmel {
       gl.uniform2f(this.u.uGroesse, b, h);
       gl.uniform3f(this.u.uSonne, this.sonne[0], this.sonne[1], this.sonne[2]);
       gl.uniform1i(this.u.uSchritte, schritte);
+      gl.uniform1f(this.u.uDecke, this.decke);
+      gl.uniform3f(this.u.uSonnenLicht, this.licht[0], this.licht[1], this.licht[2]);
       gl.bindVertexArray(this.leer);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
@@ -179,10 +187,21 @@ export class Himmel {
     return ok;
   }
 
+  /** Sonne, Bewölkung (−1 klar … +1 bedeckt) und Farbe des Sonnenlichts ändern: der Himmel wird nebenher neu gerechnet */
+  wetter(sonne: readonly number[], decke: number, licht: readonly number[]) {
+    this.sonne = sonne;
+    this.decke = decke;
+    this.licht = licht;
+    const b = this.breite;
+    this.breite = 0;
+    if (b) this.rechnen(b, this.schritte);
+  }
+
   /** Bild in dieser Breite anfordern (2:0,625 gedehnt); gleiche Breite: nichts zu tun. schritte = Feinheit der Wolken */
   rechnen(breite: number, schritte: number) {
     if (this.breite === breite) return;
     this.breite = breite;
+    this.schritte = schritte;
     const gl = this.gl, h = Math.round(breite * 0.3125), lauf = ++this.lauf;
     if (!this.textur) {
       // sofort: schlichter Himmel ohne Wolken

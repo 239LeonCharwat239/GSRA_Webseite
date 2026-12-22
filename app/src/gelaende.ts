@@ -64,9 +64,10 @@ export class Umkreis {
 /**
  * Gelände aus der Mittellinie der Strecke (x, y, z; n Punkte). zellen = grobe Gitterzellen je Seite (≥ 8), halb = halbe
  * Breite der Straße an einer Stelle. Höhe = weich gemittelte Streckenhöhe (näher = stärker), mit dem Abstand leicht
- * abfallend; Ecken, deren Dreiecke die Straße berühren, liegen sicher darunter.
+ * abfallend; Ecken, deren Dreiecke die Straße berühren, liegen sicher darunter – bei schräger Fahrbahn unter der tieferen
+ * Kante (tief = Höhe dieser Kante je Punkt).
  */
-export function gelaendeBauen(x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<number>, n: number, zellen = 96, halb: (i: number) => number = () => 6): Gelaende {
+export function gelaendeBauen(x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<number>, n: number, zellen = 96, halb: (i: number) => number = () => 6, tief: ArrayLike<number> = z): Gelaende {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, laenge = 0, vorher = -1, halbMax = 3;
   for (let i = 0; i < n; i++) {
     if (!Number.isFinite(x[i]) || !Number.isFinite(y[i]) || !Number.isFinite(z[i])) continue;
@@ -121,7 +122,7 @@ export function gelaendeBauen(x: ArrayLike<number>, y: ArrayLike<number>, z: Arr
   const eckeFein = (qx: number, qy: number) => {
     let h = natur(qx, qy);
     nah.nah(qx, qy, reich, (k, d2) => {
-      if (Math.sqrt(d2) <= c * Math.SQRT2 + halb(k) + abstandPunkte + 0.5) h = Math.min(h, z[k] - UNTER_STRECKE);
+      if (Math.sqrt(d2) <= c * Math.SQRT2 + halb(k) + abstandPunkte + 0.5) h = Math.min(h, tief[k] - UNTER_STRECKE);
     });
     return h;
   };

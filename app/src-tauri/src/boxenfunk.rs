@@ -3,10 +3,8 @@
 // genau wie die Box-Befehle im iRacing-Chat (#fuel, #-fr …). Die App schickt nur Befehle aus einer festen Liste;
 // Mengen und Drücke werden begrenzt. Was der Fahrer sagt, übersetzt die Oberfläche (boxenfunk.ts) in diese Befehle.
 
+use crate::simbefehl::{senden, PIT_COMMAND};
 use serde::Deserialize;
-
-/// irsdk_BroadcastMsg: PitCommand
-const PIT_COMMAND: u16 = 9;
 
 /// irsdk_PitCommandMode – nur diese Befehle sind erlaubt
 pub fn befehl_nummer(art: &str) -> Option<u16> {
@@ -61,28 +59,9 @@ pub fn box_befehle(befehle: Vec<BoxBefehl>) -> Result<usize, String> {
     // erst alles prüfen, dann senden (kein halber Boxenstopp)
     let geprueft = befehle.iter().map(pruefen).collect::<Result<Vec<_>, _>>()?;
     for (nr, wert) in &geprueft {
-        senden(*nr, *wert)?;
+        senden(PIT_COMMAND, *nr, *wert)?;
     }
     Ok(geprueft.len())
-}
-
-#[cfg(windows)]
-fn senden(befehl: u16, wert: i32) -> Result<(), String> {
-    use windows::core::w;
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{RegisterWindowMessageW, SendNotifyMessageW, HWND_BROADCAST};
-    // MAKELONG(PitCommand, Befehl) als wParam, Wert als lParam – wie irsdk_broadcastMsg im iRacing-SDK
-    let nachricht = unsafe { RegisterWindowMessageW(w!("IRSDK_BROADCASTMSG")) };
-    if nachricht == 0 {
-        return Err("iRacing-Nachricht nicht verfügbar".into());
-    }
-    let wparam = WPARAM((PIT_COMMAND as usize) | ((befehl as usize) << 16));
-    unsafe { SendNotifyMessageW(HWND_BROADCAST, nachricht, wparam, LPARAM(wert as isize)) }.map_err(|e| format!("Box-Befehl nicht gesendet: {}", e.message()))
-}
-
-#[cfg(not(windows))]
-fn senden(_: u16, _: i32) -> Result<(), String> {
-    Err("Nur unter Windows".into())
 }
 
 #[cfg(test)]

@@ -9,9 +9,10 @@ import { RASTER } from "./analyse.ts";
 import { fahrspurBerechnen } from "./fahrspur.ts";
 import { HALB_TYPISCH, mitteAusZaehllinie } from "./ideallinie.ts";
 import { halbeBreiten, randsteineFinden, richtungen, seitenBreiten, zusammenfassen, type Streckenprofil } from "./profil.ts";
+import { querMitteln } from "./querneigung.ts";
 import type { Flaeche, Punkt } from "./runden.ts";
 
-export type SpurRunde = { punkte: Punkt[]; flaechen?: Flaeche[]; gueltig: boolean };
+export type SpurRunde = { punkte: Punkt[]; flaechen?: Flaeche[]; gueltig: boolean; quer?: Float32Array };
 export type StreckeAusRunden<R extends SpurRunde = SpurRunde> = {
   profil: Streckenprofil;
   /** je brauchbarer Runde: Abstand zur Zähllinie (= Ideallinie) auf dem Raster (Meter, + = rechts) */
@@ -114,12 +115,13 @@ export function streckeAusRunden<R extends SpurRunde>(strecke: string, runden: r
   });
   const m2 = { ...mitte, breite };
   const seiten = seitenBreiten(m2, linien, { r: oertlich(1), l: oertlich(-1) }) ?? undefined;
+  const quer = querMitteln(laeufe.map(([r]) => r.quer));
   let laenge = 0;
   for (let i = 1; i <= n; i++) laenge += Math.hypot(mitte.x[i] - mitte.x[i - 1], mitte.y[i] - mitte.y[i - 1]);
   return {
     abstand,
     profil: {
-      strecke, datum: new Date().toISOString(), ursprung: { lat: 0, lon: 0 }, ...mitte, breite, halbe: halbeBreiten(m2, linien, null), ...(seiten ? { seiten } : {}),
+      strecke, datum: new Date().toISOString(), ursprung: { lat: 0, lon: 0 }, ...mitte, breite, halbe: halbeBreiten(m2, linien, null), ...(seiten ? { seiten } : {}), ...(quer ? { quer } : {}),
       flaechen: zusammenfassen(funde.map(({ art, von, bis, seite }) => ({ art, von, bis, seite }))), runden: f.runden, laengeM: laenge,
       zaehllinie, versatz, ausRunden: { gemessen: f.gemessen, mitHoehe: f.mitHoehe },
     },

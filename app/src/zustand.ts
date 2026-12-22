@@ -63,19 +63,53 @@ export function reifenBild(z: Zustand): { schlechtester: number | null; heissest
   return schlechtester == null && heissester == null ? null : { schlechtester, heissester };
 }
 
+/** Einstellungen, die man im Auto verstellen kann – so nennt sie iRacing, so heißen sie hier. Unbekanntes bleibt weg. */
+const EINSTELLUNG: Record<string, string> = {
+  dcBrakeBias: "bremsbalance", dcBrakeBiasFine: "bremsbalance_fein", dcPeakBrakeBias: "bremsbalance_spitze", dcTractionControl: "traktionskontrolle",
+  dcTractionControl2: "traktionskontrolle_2", dcABS: "abs", dcAntiRollFront: "stabilisator_vorne", dcAntiRollRear: "stabilisator_hinten",
+  dcFuelMixture: "gemisch", dcThrottleShape: "gaskennlinie", dcEnginePower: "motorleistung", dcEngineBraking: "motorbremse",
+  dcDiffEntry: "differenzial_einfahrt", dcDiffMiddle: "differenzial_mitte", dcDiffExit: "differenzial_ausfahrt", dcDiffPreload: "differenzial_vorspannung",
+  dcWeightJackerLeft: "gewichtsversteller_links", dcWeightJackerRight: "gewichtsversteller_rechts", dcPowerSteering: "servolenkung",
+  dcMGUKDeployMode: "hybrid_abgabe", dcMGUKRegenGain: "hybrid_rueckgewinnung", dcLaunchRPM: "startdrehzahl",
+};
+export function einstellungenLage(l: Zustand["einstellungen"]): Record<string, number> | null {
+  const e = (l ?? []).flatMap(([k, v]) => (EINSTELLUNG[k] && Number.isFinite(v) ? [[EINSTELLUNG[k], Math.round(v * 100) / 100] as const] : []));
+  return e.length ? Object.fromEntries(e) : null;
+}
+/** Uhrzeit in der Simulation („14:35“) aus Sekunden seit Mitternacht */
+export function simUhr(s: number | null | undefined): string | null {
+  if (!da(s) || s < 0 || s >= 90_000) return null;
+  const m = Math.floor((s % 86_400) / 60);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
 /** für die KI: benannte Werte mit Einheit im Schlüssel */
 export function zustandLage(z: Zustand | null | undefined): Record<string, unknown> | null {
   if (!z) return null;
-  const rund = (x: number | null, f = 1) => (da(x) ? Math.round(x * f) / f : null);
+  const rund = (x: number | null | undefined, f = 1) => (da(x) ? Math.round(x * f) / f : null);
   const raeder = ["vorne_links", "vorne_rechts", "hinten_links", "hinten_rechts"];
-  const reifen = reifenBild(z) ? Object.fromEntries(raeder.map((k, i) => [k, { profil_prozent: da(z.reifenRest[i]) ? Math.round((z.reifenRest[i] as number) * 100) : null, temperatur_grad: rund(z.reifenTemp[i] ?? null) }])) : null;
+  const reifen = reifenBild(z) ? Object.fromEntries(raeder.map((k, i) => [k, { profil_prozent: da(z.reifenRest[i]) ? Math.round((z.reifenRest[i] as number) * 100) : null, temperatur_grad: rund(z.reifenTemp[i] ?? null),
+    // links, Mitte, rechts über die Lauffläche – zeigt Sturz und Druck
+    ...(z.reifenTempZonen?.slice(i * 3, i * 3 + 3).filter(da).length === 3 ? { temperatur_links_mitte_rechts: z.reifenTempZonen.slice(i * 3, i * 3 + 3).map((t) => rund(t)) } : {}),
+    ...(da(z.reifenDruck?.[i]) ? { druck_kalt_kpa: rund(z.reifenDruck![i]) } : {}),
+    ...(da(z.reifenMeter?.[i]) && (z.reifenMeter![i] as number) > 500 ? { gefahren_km: rund((z.reifenMeter![i] as number) / 1000) } : {}) }])) : null;
   return {
     bremsbalance: rund(z.bremsbalance, 10), traktionskontrolle: rund(z.tc), abs: rund(z.abs),
     oel_grad: rund(z.oelTemp), wasser_grad: rund(z.wasserTemp),
     reifensaetze_frei: z.reifensaetze, abschleppen_dauert_noch_s: da(z.abschleppen) && z.abschleppen > 0 ? Math.round(z.abschleppen) : null,
     reifen, reifen_stand: reifen ? "gemessen beim letzten Halt in der Box, nicht live" : null,
+    // seit 22.12.: alles, was das Auto sonst noch meldet – nur vorhandene Werte
+    ...weglassen({
+      einstellungen_im_auto: einstellungenLage(z.einstellungen), oeldruck_bar: rund(z.oelDruck, 10), benzindruck_bar: rund(z.benzinDruck, 10), spannung_v: rund(z.spannung, 10),
+      kuehlwasser_l: rund(z.wasserStand, 10), oel_l: rund(z.oelStand, 10), hybrid_batterie_prozent: da(z.batterie) ? Math.round(z.batterie * 100) : null,
+      push_to_pass_uebrig: da(z.p2p) && z.p2p > 0 ? z.p2p : null, zusatzgewicht_kg: z.zusatzGewicht || null, leistung_angepasst_prozent: z.leistung || null,
+      boxengasse_offen: z.boxOffen === false ? false : null, crew_arbeitet_am_auto: z.boxArbeit ? true : null,
+      laufende_runde_gegen_bestzeit_s: rund(z.deltaBeste, 100), laufende_runde_gegen_beste_der_sitzung_s: rund(z.deltaSitzung, 100),
+    }),
   };
 }
+
+const weglassen = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null));
 
 /** Kacheln der Live-Anzeige: nur Werte, die das Auto wirklich liefert */
 export function zustandKacheln(z: Zustand | null | undefined): Array<{ titel: string; wert: string; mehr?: string }> {

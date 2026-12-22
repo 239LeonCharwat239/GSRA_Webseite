@@ -9,6 +9,7 @@ mod boxenfunk;
 mod lenkrad;
 mod live;
 mod satzanfang;
+mod simbefehl;
 mod simulation;
 mod sprache;
 mod stimme;
@@ -79,6 +80,7 @@ fn main() {
             stimmpaket::stimmpaket_ton,
             systemstimme::systemstimme,
             boxenfunk::box_befehle,
+            simbefehl::iracing_aufzeichnung,
             telemetriedateien::ibt_liste,
             telemetriedateien::ibt_datei,
             telemetriedateien::ibt_kopf

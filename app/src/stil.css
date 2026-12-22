@@ -1084,6 +1084,13 @@ button.strecke-karte:hover { border-color: var(--gelb); box-shadow: 0 0 14px rgb
 .marke { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; border: 1px solid currentColor; }
 .marke.bestzeit { color: var(--gruen); }
 .marke.ungueltig { color: var(--rot); }
+.marke.nass, .etikett.nass { color: #7db4ff; }
+.etikett.nass { background: rgba(77, 141, 255, 0.14); border-color: rgba(77, 141, 255, 0.45); }
+.nass-hinweis { display: grid; gap: 6px; justify-items: start; margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(77, 141, 255, 0.4); background: rgba(0, 85, 255, 0.1); }
+.nass-hinweis[hidden] { display: none; }
+.nass-hinweis.achtung { border-color: rgba(255, 204, 0, 0.55); background: rgba(255, 204, 0, 0.07); }
+.nass-hinweis p { margin: 0; font-size: 14px; line-height: 1.5; }
+.nass-hinweis .nass-wetter { color: var(--leise); font-size: 13px; }
 .wahl-knopf { flex: none; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--rand-stark); background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .wahl-knopf:hover { border-color: var(--gelb); }
 .wahl-knopf:focus-visible { outline: 2px solid var(--gelb); outline-offset: 1px; }
@@ -1233,6 +1240,8 @@ button.strecke-karte:hover { border-color: var(--gelb); box-shadow: 0 0 14px rgb
 .seite[data-seite="vergleich"] .zusammenfassung { font-size: 16px; margin: 0 0 12px; }
 .strecken-bereich.zu { margin-bottom: 10px; }
 .strecken-bereich.zu .zuletzt, .strecken-bereich.zu .strecken-karten { display: none; }
+.mess-stand { margin: 0 0 12px; color: var(--leise); font-size: 13px; line-height: 1.5; }
+.strecken-bereich.zu .mess-stand { display: none; }
 .strecken-bereich.zu .strecken-titel { margin-bottom: 0; }
 .strecken-bereich.zu .strecken-titel small { display: none; }
 .strecken-bereich.zu .strecken-kopf { align-items: center; }

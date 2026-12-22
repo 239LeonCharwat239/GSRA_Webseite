@@ -7,6 +7,7 @@
 // schreibt die App seit 07.12. je Runde mit; ältere Runden haben sie nicht.
 import type { Kurve, Spur } from "./analyse.ts";
 import type { Bedingungen } from "./runden.ts";
+import { gemischt, nassWort, staerksterRegen } from "./naesse.ts";
 import { gewichtText, mengeName, mengeText, mengeWert, tempDiffText, tempName, tempoName, tempoText, tempoWert, tempWert, wegName, wegWert } from "./einheiten.ts";
 
 export type MerkmalId = "endtempo" | "langsam" | "schnell" | "traktion" | "bremsen" | "lenkung";
@@ -177,7 +178,7 @@ export function deuten(m: Merkmal[]): string[] {
 
 // ---------------------------------------------------------------- faire Bedingungen
 
-export type BedingungId = "sprit" | "strecke" | "luft" | "reifen";
+export type BedingungId = "sprit" | "strecke" | "luft" | "reifen" | "fahrbahn" | "regen" | "mischung";
 export type BedingungZeile = { id: BedingungId; titel: string; hilfe: string; ref: string; du: string; diff: string | null; auffaellig: boolean };
 /** fair: true = nichts Auffälliges (soweit bekannt), false = Unterschiede, null = keine Angaben */
 export type Fairness = { zeilen: BedingungZeile[]; hinweise: string[]; fair: boolean | null };
@@ -206,6 +207,17 @@ export function fairness(ref: Bedingungen | undefined, du: Bedingungen | undefin
     zeilen.push(z);
     return diff;
   };
+  // Nässe zuerst: Sie macht mehr aus als alles andere zusammen
+  const nr = nassWort(ref), nd = nassWort(du), misch = gemischt({ bedingungen: ref }, { bedingungen: du });
+  if (nr || nd) zeilen.push({ id: "fahrbahn", titel: "Fahrbahn", hilfe: "Nässe der ganzen Strecke im Schnitt, nasseste Stufe der Runde (iRacing kennt sieben Stufen)", ref: nr ?? "–", du: nd ?? "–", diff: null, auffaellig: !!misch?.sicher });
+  if (misch?.sicher) hinweise.push(`${misch.titel}: ${misch.text}`);
+  const rr = staerksterRegen(ref), rd = staerksterRegen(du);
+  if (rr >= 2 || rd >= 2) zeilen.push({ id: "regen", titel: "Regen", hilfe: "Stärkster Regen in der Runde, gemessen an Start und Ziel", ref: ref ? `${ganz(rr)} %` : "–", du: du ? `${ganz(rd)} %` : "–", diff: Math.abs(rd - rr) >= 1 ? mitZeichen(rd - rr) : null, auffaellig: Math.abs(rd - rr) >= 20 });
+  if (ref?.regenreifen || du?.regenreifen) {
+    const anders = !!ref?.regenreifen !== !!du?.regenreifen;
+    zeilen.push({ id: "mischung", titel: "Reifenart", hilfe: "Regenreifen oder normale Reifen", ref: ref?.regenreifen ? "Regenreifen" : "normal", du: du?.regenreifen ? "Regenreifen" : "normal", diff: null, auffaellig: anders });
+    if (anders) hinweise.push(`${du?.regenreifen ? "Du fuhrst" : "Die Referenz fuhr"} auf Regenreifen, ${du?.regenreifen ? "die Referenz" : "du"} nicht – Bremspunkte und Kurventempo sind nicht vergleichbar.`);
+  }
   const sprit = zeile("sprit", "Sprit an Bord", "Zu Rundenbeginn – mehr Sprit heißt ein schwereres Auto", ref?.sprit, du?.sprit, (x) => `${ganz(mengeWert(x))} ${mengeName()}`, GRENZE.spritL, mengeWert);
   if (sprit != null && Math.abs(sprit) >= GRENZE.spritL) {
     const l = mengeText(Math.abs(sprit)), kg = gewichtText(Math.abs(sprit) * KG_JE_LITER);

@@ -25,13 +25,13 @@ import { eckenTeilen } from "./ecken-teilen.ts";
 import { gangText, LenkradAnzeige } from "./lenkrad-anzeige.ts";
 import { COCKPIT, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, VORDERRAD, innenraumFuer, koerperFuer, lenkradFuer, radFuer, type AutoTyp } from "./automodelle.ts";
 import { RADHAUS_LUFT } from "./karosserie.ts";
-import { Gitter, halmBueschel, M, streckenBauen, type Stueck } from "./strecken-bau.ts";
+import { Gitter, halmBueschel, hoeheQuer, M, streckenBauen, type Stueck } from "./strecken-bau.ts";
 import { bildmasse, Bildregler, geraetLesen, PROFILE, type GeraetInfo, type GrafikProfil } from "./grafik.ts";
 import { balanceStaerke } from "./fahrverhalten.ts";
 import type { Streckenprofil } from "./profil.ts";
 import type { Karte } from "./strecke.ts";
 import type { AutoLack } from "./lackierung.ts";
-import { FS_AUTO, FS_BODEN, FS_HIMMEL, FS_TIEFE, LICHT_GLSL, VS, VS_HIMMEL, VS_TIEFE } from "./szene-shader.ts";
+import { FS_AUTO, FS_BODEN, FS_HIMMEL, FS_REGEN, FS_TIEFE, LICHT_GLSL, VS, VS_HIMMEL, VS_REGEN, VS_TIEFE } from "./szene-shader.ts";
 import { Himmel } from "./himmel.ts";
 import { Nachbild, type NachBereich } from "./nachbild.ts";
 import { asphaltTextur, fleckenTextur, gummiBild, gummiHochladen, rasenTextur, type GummiSpur } from "./oberflaechen.ts";
@@ -48,6 +48,8 @@ export type Strecke3d = {
   /** typische Breite (Meter) und halbe Breite je feinem Punkt – aus echten Fahrlinien, wo vorhanden (Fund 04.12.);
    *  je Seite (Fund 07.12.): halbR rechts (+), halbL links (−) */
   breite: number; halbR: Float64Array; halbL: Float64Array;
+  /** gemessene Querneigung (Höhengewinn je Meter nach rechts); fehlt = eben */
+  quer?: Float64Array;
   randsteine: Abschnitt[]; neben: Abschnitt[];
   /** echte Höhen (aus einer Telemetrie-Datei oder gemessen) */
   mitHoehe: boolean;
@@ -84,7 +86,9 @@ function fertigstellen(x: Float64Array, y: Float64Array, z: Float64Array, halbR:
 /** Strecke aus einem Profil (Telemetrie-Datei oder aus den Fahrdaten, strecke-aus-runden.ts): Höhen, Breite je Stelle, Randstein-Seiten */
 export function streckeAusProfil(p: Streckenprofil): Strecke3d {
   const m = p.x.length - 1;
-  const z = fein(p.z, m);
+  // Die Höhen gelten auf der gefahrenen Linie; mit Querneigung liegt die Mitte daneben höher oder tiefer
+  const quer = p.quer?.length === m + 1 ? p.quer : null;
+  const z = fein(quer && p.versatz ? Float64Array.from(p.z, (h, i) => h - quer[i] * p.versatz![i]) : p.z, m);
   const halbRoh = p.halbe?.length === m + 1 ? p.halbe : new Float32Array(m + 1).fill(Math.max(7, Math.min(18, p.breite)) / 2);
   const grenzen = (w: ArrayLike<number>) => fein(w, m).map((v) => Math.max(3, Math.min(16, v)));
   const halb = grenzen(halbRoh);
@@ -93,7 +97,7 @@ export function streckeAusProfil(p: Streckenprofil): Strecke3d {
   const basis = fertigstellen(fein(p.x, m), fein(p.y, m), z, seiten ? grenzen(seiten.r) : halb, seiten ? grenzen(seiten.l) : halb, !p.ausRunden || p.ausRunden.mitHoehe);
   const ab = (f: { von: number; bis: number; seite: 1 | -1 }): Abschnitt => ({ von: Math.floor(f.von * basis.n), bis: Math.ceil(f.bis * basis.n), seite: f.seite });
   return {
-    ...basis,
+    ...basis, ...(quer ? { quer: fein(quer, m) } : {}),
     randsteine: p.flaechen.filter((f) => f.art === "randstein" && f.bis >= f.von).map(ab),
     neben: p.flaechen.filter((f) => f.art === "neben" && f.bis >= f.von).map(ab),
   };
@@ -137,6 +141,9 @@ export function ersatzlinie(s: Strecke3d, versatz: number): Pfad {
   }
   return p;
 }
+/** Höhe der Fahrbahn an einem Ort neben dem Streckenpunkt i */
+const hoeheBei = (s: Strecke3d, i: number, x: number, y: number) =>
+  s.quer ? hoeheQuer(s, i, (x - s.x[i]) * Math.cos(s.h[i]) - (y - s.y[i]) * Math.sin(s.h[i])) : s.z[i];
 // ---------------------------------------------------------------- Geometrie
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
 
@@ -157,7 +164,7 @@ function linienGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number
   const g = new Gitter();
   const px = pfad.x, py = pfad.y;
   const richtung = (i: number) => Math.atan2(px[wrap(i + 1, s.n)] - px[wrap(i - 1, s.n)], py[wrap(i + 1, s.n)] - py[wrap(i - 1, s.n)]);
-  const P = (i: number, h: number, q: number, dz: number) => [px[i] + Math.cos(h) * q, py[i] - Math.sin(h) * q, s.z[i] + hoeher + dz];
+  const P = (i: number, h: number, q: number, dz: number) => { const x = px[i] + Math.cos(h) * q, y = py[i] - Math.sin(h) * q; return [x, y, hoeheBei(s, i, x, y) + hoeher + dz]; };
   const pedal = (i: number) => {
     if (!pedale) return farbe;
     const r = i / FEIN, a = Math.floor(r), t = r - a, c = Math.min(RASTER, a + 1);
@@ -192,7 +199,8 @@ function strichGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number
   const g = new Gitter(), px = pfad.x, py = pfad.y, takt = Math.max(3, (2 * s.laenge) / s.n);
   const P = (i: number, q: number) => {
     const a = wrap(i - 1, s.n), b = wrap(i + 1, s.n), h = Math.atan2(px[b] - px[a], py[b] - py[a]);
-    return [px[i] + Math.cos(h) * q, py[i] - Math.sin(h) * q, s.z[i] + hoeher];
+    const x = px[i] + Math.cos(h) * q, y = py[i] - Math.sin(h) * q;
+    return [x, y, hoeheBei(s, i, x, y) + hoeher];
   };
   let weg = 0;
   for (let i = 0; i < s.n; i++) {
@@ -278,6 +286,9 @@ const drehX = (t: number): M4 => new Float32Array([1, 0, 0, 0, 0, Math.cos(t), M
 const drehY = (t: number): M4 => new Float32Array([Math.cos(t), 0, -Math.sin(t), 0, 0, 1, 0, 0, Math.sin(t), 0, Math.cos(t), 0, 0, 0, 0, 1]);
 /** um die z-Achse (hoch): positiv = nach links (gegen den Uhrzeigersinn von oben) */
 const drehZ = (t: number): M4 => new Float32Array([Math.cos(t), Math.sin(t), 0, 0, -Math.sin(t), Math.cos(t), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+type Lage = { x: number; y: number; z: number; h: number; steigung: number; quer: number };
+/** Auto auf der Fahrbahn: Richtung, Steigung und Querneigung (rechte Seite höher = gegen den Uhrzeigersinn gekippt) */
+const aufStrasse = (l: Lage): M4 => { const m = autoMatrix(l.x, l.y, l.z, l.h, l.steigung); return l.quer ? mal(m, drehY(-Math.atan(l.quer))) : m; };
 /** Rad-Einschlag aus dem Lenkrad-Winkel (Bogenmaß, + = links) über die übliche Lenkübersetzung, höchstens ±0,55 */
 const radEinschlag = (a: Auto3d) => Math.max(-0.55, Math.min(0.55, (Number.isFinite(a.lenkung) ? a.lenkung! : 0) / LENK_UEBERSETZUNG[a.typ]));
 /** Bremslicht 0…1 aus dem Bremspedal an der Stelle des Autos (an ab ~3 %, voll ab ~15 % – wie ein echtes Bremslicht) */
@@ -396,8 +407,24 @@ export type Bild3d = {
 /** Klickbare Stellen im letzten Bild (CSS-Pixel): Kurvennummern und die Minikarte */
 type Treffer = { marken: Array<{ x: number; y: number; w: number; h: number; i: number }>; karte: { x: number; y: number; groesse: number } | null };
 
-/** Richtung zur Sonne: rund 31° hoch – lange, warme Schatten (vorher 43°) */
+/** Richtung zur Sonne, wenn die Runde keinen Sonnenstand kennt: rund 31° hoch – lange, warme Schatten (vorher 43°) */
 const SONNE = norm([0.5, -0.64, 0.49]);
+/** Wetter der gezeigten Runde (runden.ts: Bedingungen): Sonne [Höhe, Richtung ab Nord] im Bogenmaß, Himmel 0 klar … 3 bedeckt,
+ *  Nässe 1 trocken … 7, Regen in Prozent */
+export type Wetter3d = { sonne?: [number, number]; himmel?: number; naesse?: number; regen?: number };
+/** Sonne, Licht, Bewölkung und Nässe fürs Bild. Nachts (Sonne unter 4°) bleibt das Tageslicht, sonst sähe man nichts */
+export function wetterFuerBild(w: Wetter3d | null | undefined): { sonne: V3; licht: V3; decke: number; nass: number; regen: number } {
+  let sonne = SONNE;
+  if (w?.sonne && w.sonne[0] > 0.07) {
+    const [hoch, r] = w.sonne;
+    sonne = [Math.sin(r) * Math.cos(hoch), Math.cos(r) * Math.cos(hoch), Math.sin(hoch)];
+  }
+  // tief stehende Sonne: schwächer und wärmer; hoch stehende: weißer
+  const t = Math.max(0, Math.min(1, (Math.asin(sonne[2]) - 0.07) / 0.47)), u = Math.max(0, Math.min(1, (Math.asin(sonne[2]) - 0.54) / 0.5));
+  const decke = w?.himmel == null ? 0 : [-1, 0, 0.55, 1][Math.max(0, Math.min(3, Math.round(w.himmel)))];
+  const kraft = (1.9 + 1.1 * t + 0.25 * u) * (decke > 0 ? 1 - 0.86 * decke : 1);
+  return { sonne, decke, regen: Math.max(0, Math.min(1, (w?.regen ?? 0) / 100)), nass: Math.max(0, Math.min(1, ((w?.naesse ?? 1) - 2) / 4)), licht: [kraft, kraft * (0.68 + 0.22 * t + 0.05 * u), kraft * (0.4 + 0.36 * t + 0.12 * u)] };
+}
 /** Farbe hinter allem (nur sichtbar, solange noch nichts gezeichnet ist) */
 const GRUNDFARBE: V3 = [0.7, 0.75, 0.81];
 
@@ -417,6 +444,8 @@ export class Szene3d {
   private leer: WebGLVertexArrayObject;
   private u: Record<string, WebGLUniformLocation | null> = {};
   private uh: Record<string, WebGLUniformLocation | null> = {};
+  /** erst beim ersten Regen übersetzt */
+  private regen: { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> } | null = null;
   private strecke: Strecke3d | null = null;
   private boden: Puffer | null = null;
   private auflage: Puffer | null = null;
@@ -431,6 +460,8 @@ export class Szene3d {
   private rasen: WebGLTexture | null = null;
   private texturGroesse = 0;
   private himmel: Himmel | null = null;
+  private wetter = wetterFuerBild(null);
+  private wetterSchluessel = "";
   private nach: Nachbild | null = null;
   private gummi: WebGLTexture | null = null;
   private gummiSchluessel = "";
@@ -551,7 +582,7 @@ export class Szene3d {
       }
       e.u = {};
       for (const n of ["uVP", "uM", "uFarbe", "uLicht", "uAuge", "uDichte", "uAlpha", "uHell", "uAo", "uBremse", "uFarbe2", "uFarbe3", "uStil", "uNummer", "uMitNummer", "uSeite", "uSeiteX", "uDach",
-        "uSchattenKarte", "uLichtVP", "uSchattenZahl", "uSchattenTexel", "uSchattenVersatz", "uProben", "uDetail", "uRadR",
+        "uSonnenLicht", "uNass", "uSchattenKarte", "uLichtVP", "uSchattenZahl", "uSchattenTexel", "uSchattenVersatz", "uProben", "uDetail", "uRadR",
         "uPano", "uMitPano", "uAsphalt", "uRasen", "uGummi", "uMitGummi", "uLaenge", "uAnzeige", "uRadhaus", "uGlut", "uHdr", "uHalmWeit", "uFlecken"]) e.u[n] = gl.getUniformLocation(e.p, n);
     }
     return e as { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
@@ -705,8 +736,8 @@ export class Szene3d {
       const l = lagen[i], halb = HALBE_LAENGE[a.typ] + 1.0;
       halbMax = Math.max(halbMax, halb);
       const mitte: V3 = [l.x, l.y, l.z + 0.6];
-      const auge: V3 = [mitte[0] + SONNE[0] * 16, mitte[1] + SONNE[1] * 16, mitte[2] + SONNE[2] * 16];
-      const vp = mal(parallel(halb, 6, 26), blick(auge, mitte, [0, 0, 1]));
+      const S = this.wetter.sonne, auge: V3 = [mitte[0] + S[0] * 16, mitte[1] + S[1] * 16, mitte[2] + S[2] * 16];
+      const vp = mal(parallel(halb, 6, 26), blick(auge, mitte, S[2] > 0.98 ? [0, 1, 0] : [0, 0, 1]));
       gl.viewport((k % 2) * F, Math.floor(k / 2) * F, F, F);
       gl.scissor((k % 2) * F, Math.floor(k / 2) * F, F, F);
       gl.uniformMatrix4fv(this.ut.uVP, false, vp);
@@ -851,6 +882,16 @@ export class Szene3d {
     return { vao, buf, ecken: zahl, idx };
   }
 
+  /** Wetter der gezeigten Runde: Sonnenstand (auf 2° genau), Bewölkung, Nässe */
+  wetterSetzen(w: Wetter3d | null | undefined) {
+    const g = (x: number) => Math.round((x * 180) / Math.PI / 2), k = w ? `${w.sonne ? `${g(w.sonne[0])},${g(w.sonne[1])}` : ""}|${w.himmel ?? ""}|${w.naesse ?? ""}|${Math.round(w.regen ?? 0) || ""}` : "";
+    if (k === this.wetterSchluessel || (k === "|||" && !this.wetterSchluessel)) return;
+    this.wetterSchluessel = k;
+    const alt = this.wetter;
+    this.wetter = wetterFuerBild(w);
+    if (alt.decke !== this.wetter.decke || alt.sonne.some((x, i) => x !== this.wetter.sonne[i])) this.himmel?.wetter(this.wetter.sonne, this.wetter.decke, this.wetter.licht);
+  }
+
   /** neue Strecke (oder dieselbe: nichts zu tun) */
   streckeSetzen(s: Strecke3d) {
     if (this.strecke === s) return;
@@ -952,26 +993,28 @@ export class Szene3d {
     return p;
   }
 
-  /** Lage eines Autos: Punkt auf seinem Pfad, Richtung, Steigung */
-  lage(a: Auto3d): { x: number; y: number; z: number; h: number; steigung: number } {
+  /** Lage eines Autos: Punkt auf seinem Pfad, Richtung, Steigung, Querneigung der Fahrbahn */
+  lage(a: Auto3d): Lage {
     const s = this.strecke!;
     const f = ((a.stelle * FEIN) % s.n + s.n) % s.n, i = Math.floor(f), t = f - i, j = wrap(i + 1, s.n);
     const px = a.pfad?.x ?? s.x, py = a.pfad?.y ?? s.y;
     const ds = s.laenge / s.n, k = Math.max(1, Math.round(1.5 / ds));
     const h = Math.atan2(px[wrap(i + k, s.n)] - px[wrap(i - k, s.n)], py[wrap(i + k, s.n)] - py[wrap(i - k, s.n)]);
     const v = a.pfad ? 0 : a.versatz ?? 0;
+    const x = px[i] + (px[j] - px[i]) * t + Math.cos(h) * v, y = py[i] + (py[j] - py[i]) * t - Math.sin(h) * v;
+    const z0 = hoeheBei(s, i, x, y), z1 = hoeheBei(s, j, x, y), va = wrap(i - k, s.n), vb = wrap(i + k, s.n);
     return {
-      x: px[i] + (px[j] - px[i]) * t + Math.cos(h) * v,
-      y: py[i] + (py[j] - py[i]) * t - Math.sin(h) * v,
-      z: s.z[i] + (s.z[j] - s.z[i]) * t,
+      x, y,
+      z: z0 + (z1 - z0) * t,
       h,
-      steigung: Math.atan2(s.z[wrap(i + k, s.n)] - s.z[wrap(i - k, s.n)], 2 * k * ds),
+      steigung: Math.atan2(hoeheBei(s, vb, px[vb], py[vb]) - hoeheBei(s, va, px[va], py[va]), 2 * k * ds),
+      quer: s.quer ? s.quer[i] + (s.quer[j] - s.quer[i]) * t : 0,
     };
   }
 
   /** Lage des Wagens als Matrix (Wunsch 07.12.: die echte Bewegung): Richtung der Linie plus Schwimmwinkel (Heck kommt),
    *  dazu Rollen in der Kurve (aus Krümmung der Linie und Tempo) und Nicken beim Bremsen/Gasgeben – nur fürs Auge */
-  private autoLage(a: Auto3d, l: { x: number; y: number; z: number; h: number; steigung: number }): M4 {
+  private autoLage(a: Auto3d, l: Lage): M4 {
     const s = this.strecke!, ds = s.laenge / s.n;
     const vor = this.lage({ ...a, stelle: a.stelle + (4 / ds) / FEIN }), zurueck = this.lage({ ...a, stelle: a.stelle - (4 / ds) / FEIN });
     const kruemmung = winkelDiff(zurueck.h, vor.h) / 8;
@@ -981,7 +1024,7 @@ export class Szene3d {
     const { rollen, nicken } = aufbau((v * v * kruemmung) / 9.81, wert(a.pedale?.b), wert(a.pedale?.g));
     const schwimm = Number.isFinite(a.schwimm) ? a.schwimm! : 0;
     // drehZ: + = nach links; Schwimmwinkel + = Nase nach rechts (im Uhrzeigersinn) → negativ drehen
-    return mal(autoMatrix(l.x, l.y, l.z, l.h, l.steigung), mal(drehZ(-schwimm), mal(drehY(rollen), drehX(nicken))));
+    return mal(aufStrasse(l), mal(drehZ(-schwimm), mal(drehY(rollen), drehX(nicken))));
   }
 
   /** Kamera für ein Auto: geglättete Blickrichtung, je nach Art */
@@ -991,7 +1034,7 @@ export class Szene3d {
     const f = 1 / Math.max(0.2, Math.min(5, Number.isFinite(zoom) ? zoom : 1));
     if (art === "cockpit") {
       // fest im Auto (neigt sich mit), der Blick geht etwas in die Kurve hinein wie beim Fahrer
-      const m = autoMatrix(l.x, l.y, l.z, l.h, l.steigung), c = COCKPIT[a.typ];
+      const m = aufStrasse(l), c = COCKPIT[a.typ];
       const auge = punktIn(m, [c.x, c.y, c.z]);
       const vorn = punktIn(m, [c.x, c.y + 10, c.z - 0.55]);
       const kurve = this.lage({ ...a, stelle: a.stelle + (22 / ds) / FEIN });
@@ -1034,7 +1077,10 @@ export class Szene3d {
     const fertig = this.fassung(f);
     this.u = fertig.u;
     gl.useProgram(fertig.p);
-    gl.uniform3f(this.u.uLicht, SONNE[0], SONNE[1], SONNE[2]);
+    const W3 = this.wetter;
+    gl.uniform3f(this.u.uLicht, W3.sonne[0], W3.sonne[1], W3.sonne[2]);
+    gl.uniform3f(this.u.uSonnenLicht, W3.licht[0], W3.licht[1], W3.licht[2]);
+    gl.uniform1f(this.u.uNass, W3.nass);
     gl.uniformMatrix4fv(this.u.uVP, false, vp);
     gl.uniform3f(this.u.uAuge, auge[0], auge[1], auge[2]);
     gl.uniform1f(this.u.uDichte, dichte);
@@ -1205,7 +1251,7 @@ export class Szene3d {
     gl.useProgram(this.progHimmel);
     artJetzt = null;
     gl.uniformMatrix4fv(this.uh.uKehr, false, invertieren(vp));
-    gl.uniform3f(this.uh.uSonne, SONNE[0], SONNE[1], SONNE[2]);
+    gl.uniform3f(this.uh.uSonne, this.wetter.sonne[0], this.wetter.sonne[1], this.wetter.sonne[2]);
     binden(2, pano, this.uh.uPano);
     gl.uniform1f(this.uh.uMitPano, pano ? 1 : 0);
     gl.uniform1f(this.uh.uHdr, this.hdr ? 1 : 0);
@@ -1245,10 +1291,33 @@ export class Szene3d {
     gl.depthMask(false);
     autoArt(autos[folgen].typ);
     this.rauchMalen(autos, auge, flaeche, (k2) => (imAuto && k2 === folgen ? 0 : (geist(k2) ? 0.4 : 1) * nah(k2)));
+    if (this.wetter.regen >= 0.02) this.regenMalen(vp, auge, autos[folgen], imAuto);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
   private tafeln: LenkradAnzeige[] = [];
+
+  /** fallender Regen: Anzahl der Tropfen nach der gemessenen Stärke, Stand nach der Zeit der Runde (Pause = Standbild) */
+  private regenMalen(vp: M4, auge: V3, a: Auto3d, imAuto: boolean) {
+    const gl = this.gl, W3 = this.wetter;
+    if (!this.regen) {
+      const p = this.programm(VS_REGEN, FS_REGEN, []);
+      this.regen = { p, u: Object.fromEntries(["uVP", "uAuge", "uFahrt", "uZeit", "uNah", "uPixel", "uFarbe"].map((n) => [n, gl.getUniformLocation(p, n)])) };
+    }
+    const u = this.regen.u, l = this.lage(a), v = Math.max(0, Number.isFinite(a.tempo) ? a.tempo! : 0) / 3.6, f = gl.getParameter(gl.VIEWPORT) as Int32Array;
+    gl.useProgram(this.regen.p);
+    gl.uniformMatrix4fv(u.uVP, false, vp);
+    gl.uniform3f(u.uAuge, auge[0], auge[1], auge[2]);
+    gl.uniform3f(u.uFahrt, Math.sin(l.h) * v, Math.cos(l.h) * v, 0);
+    gl.uniform1f(u.uZeit, Number.isFinite(a.zeit) ? a.zeit! : 0);
+    // im Auto erst vor der Scheibe
+    gl.uniform1f(u.uNah, imAuto ? 2.4 : 0.6);
+    gl.uniform2f(u.uPixel, 2 / Math.max(1, f[2]), 2 / Math.max(1, f[3]));
+    const hell = this.hdr ? 0.55 + 0.25 * W3.licht[1] : 0.82;
+    gl.uniform3f(u.uFarbe, hell * 0.93, hell * 0.98, hell * 1.04);
+    gl.bindVertexArray(this.leer);
+    gl.drawArrays(gl.TRIANGLES, 0, 6 * Math.round(300 + 5200 * W3.regen));
+  }
 
   private rauch: { vao: WebGLVertexArrayObject; buf: WebGLBuffer } | null = null;
   /** Reifenrauch bei kräftigem Rutschen (aus Unter-/Übersteuern der Runde) und Staub neben der Strecke: weiche Wolken, die an

@@ -136,5 +136,7 @@ export function linieUmrechnen(l: Float32Array, von: Ursprung, nach: Ursprung): 
 /** Für die Anzeige: das gemeinsame Profil (Mitte, Höhen, Breite aus allen Beiträgen) plus die eigenen Randsteine */
 export function zusammenfuehren(gemeinsam: GemeinsamesProfil, lokal: Streckenprofil | null): Streckenprofil {
   if (!lokal) return gemeinsam;
-  return { ...gemeinsam, flaechen: zusammenfassen([...gemeinsam.flaechen, ...lokal.flaechen]) };
+  // Querneigung: gemessen auf deinem PC (je Streckenanteil – passt auf jede Mitte)
+  const quer = gemeinsam.quer ?? lokal.quer;
+  return { ...gemeinsam, ...(quer ? { quer } : {}), flaechen: zusammenfassen([...gemeinsam.flaechen, ...lokal.flaechen]) };
 }

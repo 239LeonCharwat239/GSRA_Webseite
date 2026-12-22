@@ -10,10 +10,12 @@ import { RASTER } from "./analyse.ts";
 import { AusflugErkennung } from "./ausflug.ts";
 import { bewegungEintragen, rohMischen, type RohBewegung } from "./bewegung.ts";
 import { lackNormal, nummerLesen } from "./lackierung.ts";
-import { bedingungenPruefen, flaechenArt, type Bedingungen, type Flaeche, type Punkt } from "./runden.ts";
+import { querneigungRechnen } from "./querneigung.ts";
+import { istRegenreifen, wetterPunktDazu, type WetterPunkt } from "./naesse.ts";
+import { bedingungenPruefen, belagUnter, flaecheAnhaengen, type Bedingungen, type Flaeche, type Punkt } from "./runden.ts";
 
 /** Eine laufende Runde; der Ausflug gehört der Runde, in der er begann – auch wenn das X erst nach der Linie kommt */
-type Lauf = { start: number; roh: Roh[]; kaputt: boolean; grund: string | null; runde: IbtRunde | null; bedingungen?: Bedingungen };
+type Lauf = { start: number; roh: Roh[]; kaputt: boolean; grund: string | null; runde: IbtRunde | null; bedingungen?: Bedingungen; wetter: WetterPunkt[] };
 
 const KOPF = 112;
 const UNTERKOPF = 32;
@@ -41,6 +43,8 @@ export type IbtRunde = {
   geo: GeoLinie | null;
   /** Sprit, Temperaturen, Runden seit der Box zu Rundenbeginn (Wunsch 07.12.: faire Vergleiche) */
   bedingungen?: Bedingungen;
+  /** gemessene Querneigung der Fahrbahn (querneigung.ts) */
+  quer?: Float32Array;
 };
 export type IbtDatei = {
   strecke: string | null;
@@ -132,9 +136,28 @@ export function sitzungAusYaml(yaml: string): { strecke: string | null; fahrzeug
   return { strecke, fahrzeug, laengeM, kurvenAnzahl: Number.isInteger(n) && n >= 1 && n <= 60 ? n : null, lack, nummer };
 }
 
+/** Reifenmischungen nach iRacing-Index (DriverInfo › DriverTires) – wie mischungen_lesen in Rust */
+export function mischungenAusYaml(yaml: string): Map<number, string> {
+  const m = new Map<number, string>();
+  let drin = false, index = -1;
+  for (const z of yaml.split(/\r?\n/)) {
+    const t = z.trimStart();
+    if (t.startsWith("DriverTires:")) { drin = true; continue; }
+    if (!drin) continue;
+    if (t.startsWith("- TireIndex:")) index = Number(t.slice(12));
+    else if (t.startsWith("TireCompoundType:")) {
+      const name = sauber(t.slice(17));
+      if (name && Number.isInteger(index) && index >= 0 && index < 10) m.set(index, name.slice(0, 24));
+    } else if (t && !t.startsWith("-")) break;
+  }
+  return m;
+}
+
 type Roh = {
   t: number; a: number; dist: number | null; v: number; g: number; b: number; gang: number; l: number; r: number;
   lat: number | null; lon: number | null; alt: number | null; mat: number | null; lage: number | null; box: boolean; x: number | null; lap: number | null;
+  /** Räder auf dem Randstein (Bitfeld wie Probe.randsteinRaeder) */
+  raeder: number;
   bew: RohBewegung;
 };
 
@@ -164,7 +187,8 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   const pflicht = ["SessionTime", "LapDistPct", "Speed"];
   for (const n of pflicht) if (!vars.has(n)) throw new Error(`In der Datei fehlt „${n}“ – keine Fahrt-Telemetrie.`);
 
-  const info = sitzungAusYaml(infoLaenge > 0 ? infoText(b.subarray(infoPos, infoPos + infoLaenge)) : "");
+  const yaml = infoLaenge > 0 ? infoText(b.subarray(infoPos, infoPos + infoLaenge)) : "";
+  const info = sitzungAusYaml(yaml), mischungen = mischungenAusYaml(yaml);
   // Unterkopf: Startdatum (Sekunden seit 1970), Startzeit der Sitzung, Anzahl Zeilen
   const startSek = Number(dv.getBigInt64(KOPF, true));
   const startSitzung = dv.getFloat64(KOPF + 8, true);
@@ -185,7 +209,11 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
     vl = V("SteeringWheelAngle"), vr = V("YawNorth"), vlat = V("Lat"), vlon = V("Lon"), valt = V("Alt"), vmat = V("PlayerTrackSurfaceMaterial"),
     vlage = V("PlayerTrackSurface"), vbox = V("OnPitRoad"), vx = V("PlayerCarMyIncidentCount"), vlap = V("Lap"),
     vsprit = V("FuelLevel"), vstrecke = V("TrackTempCrew") ?? V("TrackTemp"), vluft = V("AirTemp"),
-    vbx = V("VelocityX"), vby = V("VelocityY"), vbz = V("VelocityZ"), vneig = V("Pitch"), vax = V("LongAccel");
+    vbx = V("VelocityX"), vby = V("VelocityY"), vbz = V("VelocityZ"), vneig = V("Pitch"), vax = V("LongAccel"),
+    // 22.12.: Querneigung der Fahrbahn, Randstein je Rad, Sonne
+    vroll = V("Roll"), vay = V("LatAccel"), vgier = V("YawRate"), vhoehe = ["LF", "RF", "LR", "RR"].map((r) => V(`${r}rideHeight`)),
+    vrumpeln = ["LF", "RF", "LR", "RR"].map((r) => V(`Tire${r}_RumblePitch`)), vsonne = [V("SolarAltitude"), V("SolarAzimuth")], vhimmel = V("Skies"), vnass = V("TrackWetness"),
+    vregen = V("Precipitation"), vmischung = V("PlayerTireCompound");
   // Runden seit der Boxengasse (≈ Reifenalter), null = unbekannt
   let seitBox: number | null = null;
 
@@ -220,11 +248,14 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
       continue;
     }
     if (vorher && t === vorher.t) continue; // doppelte Zeile (gleiche Zeit) – kein Neubeginn
+    const mat = lesen(vmat, basis), hoehe = vhoehe.map((q) => lesen(q, basis) ?? NaN);
+    const raeder = vrumpeln.reduce((w, q, k) => w | ((lesen(q, basis) ?? 0) > 0 ? 1 << k : 0), 0);
     const s: Roh = {
       t, a: Math.min(1, a), dist: lesen(vd, basis), v, g: lesen(vg, basis) ?? 0, b: lesen(vb, basis) ?? 0, gang: lesen(vgang, basis) ?? 0,
       l: lesen(vl, basis) ?? 0, r: lesen(vr, basis) ?? NaN, lat: lesen(vlat, basis), lon: lesen(vlon, basis), alt: lesen(valt, basis),
-      mat: lesen(vmat, basis), lage, box: (lesen(vbox, basis) ?? 0) !== 0, x: lesen(vx, basis), lap: lesen(vlap, basis),
-      bew: [lesen(vbx, basis) ?? NaN, lesen(vby, basis) ?? NaN, lesen(vbz, basis) ?? NaN, lesen(vneig, basis) ?? NaN, lesen(vax, basis) ?? NaN],
+      mat, raeder, lage, box: (lesen(vbox, basis) ?? 0) !== 0, x: lesen(vx, basis), lap: lesen(vlap, basis),
+      bew: [lesen(vbx, basis) ?? NaN, lesen(vby, basis) ?? NaN, lesen(vbz, basis) ?? NaN, lesen(vneig, basis) ?? NaN, lesen(vax, basis) ?? NaN,
+        lesen(vroll, basis) ?? NaN, lesen(vay, basis) ?? NaN, lesen(vgier, basis) ?? NaN, (hoehe[0] - hoehe[1] + hoehe[2] - hoehe[3]) / 2, raeder || (mat != null && mat >= 11) ? 1 : 0],
     };
     if (s.dist != null && s.a > 0.2 && s.a < 0.8) mitten.push(s.dist / s.a);
     if (s.box) seitBox = 0;
@@ -241,18 +272,23 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
         laufend.roh.push(ende);
         const r = rundeAbschliessen(laufend.roh, laufend.start, ende.t, datumBei(laufend.start), laufend.grund, runden.length < VIELE_RUNDEN ? MAX_PUNKTE : MAX_PUNKTE_VIELE);
         if (r) {
-          if (laufend.bedingungen) r.bedingungen = laufend.bedingungen;
+          const bed = bedingungenPruefen({ ...laufend.bedingungen, verlauf: laufend.wetter });
+          if (bed) r.bedingungen = bed;
           runden.push(r);
         }
         laufend.runde = r;
       }
       if (seitBox != null && !s.box) seitBox++;
-      const bedingungen = bedingungenPruefen({ sprit: lesen(vsprit, basis), streckeTemp: lesen(vstrecke, basis), luftTemp: lesen(vluft, basis), reifenRunden: seitBox });
-      laufend = { start: ende.t, roh: [{ ...ende, a: 0 }], kaputt: false, grund: null, runde: null, bedingungen };
+      const bedingungen = bedingungenPruefen({ sprit: lesen(vsprit, basis), streckeTemp: lesen(vstrecke, basis), luftTemp: lesen(vluft, basis), reifenRunden: seitBox,
+        sonne: vsonne.map((q) => lesen(q, basis)), himmel: lesen(vhimmel, basis), naesse: lesen(vnass, basis), regenreifen: istRegenreifen(mischungen.get(lesen(vmischung, basis) ?? -1)) });
+      laufend = { start: ende.t, roh: [{ ...ende, a: 0 }], kaputt: false, grund: null, runde: null, bedingungen, wetter: [] };
     } else if (vorher && laufend && (s.a - vorher.a < -0.02 || s.a - vorher.a > 0.05)) {
       laufend.kaputt = true; // Sprung (zurückgesetzt, abgeschleppt): keine vollständige Runde
     }
-    if (laufend) laufend.roh.push(s);
+    if (laufend) {
+      laufend.roh.push(s);
+      if (vregen || vnass) wetterPunktDazu(laufend.wetter, s.a, lesen(vregen, basis), lesen(vnass, basis));
+    }
     const w = ausflug.aufnehmen(t, lage, s.x, laufend, s.a);
     if (w) werten(w.marke, w.art === "neben_strecke" ? "Neben der Strecke" : "Vorfallpunkte in der Runde");
     vorher = s;
@@ -280,18 +316,15 @@ function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: strin
   const nr = [...zaehl.entries()].sort((p, q) => q[1] - p[1])[0]?.[0] ?? 0;
 
   const alle: Punkt[] = roh.map((p) => ({ a: p.a, t: p.t - start, v: p.v, g: p.g, b: p.b, gang: p.gang, l: p.l, r: p.r }));
-  bewegungEintragen(alle, roh.map((p) => p.bew));
+  const bew = roh.map((p) => p.bew), quer = (bewegungEintragen(alle, bew), querneigungRechnen(alle, bew));
   const schritt = Math.max(1, Math.ceil(alle.length / maxPunkte));
   const punkte = alle.filter((_, i) => i % schritt === 0 || i === alle.length - 1);
 
   // Randsteine / neben der Strecke: zusammenhängende Abschnitte (Lücken unter 0,4 % der Runde werden überbrückt)
   const flaechen: Flaeche[] = [];
   for (const p of roh) {
-    const art = flaechenArt(p.mat);
-    if (!art) continue;
-    const letzte = flaechen[flaechen.length - 1];
-    if (letzte && letzte.art === art && p.a - letzte.bis < 0.004 && p.a >= letzte.von) letzte.bis = p.a;
-    else if (flaechen.length < 200) flaechen.push({ art, von: p.a, bis: p.a });
+    const belag = belagUnter(p.mat, p.raeder);
+    if (belag) flaecheAnhaengen(flaechen, belag, p.a, p.a);
   }
 
   // Fahrlinie auf dem Raster (über den Streckenanteil), nur wenn fast überall GPS da ist
@@ -310,5 +343,5 @@ function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: strin
       geo.alt[i] = (p.alt ?? 0) + ((q.alt ?? 0) - (p.alt ?? 0)) * f;
     }
   }
-  return { nr, zeit, gueltig: !grund, grund, datum, punkte, flaechen, geo };
+  return { nr, zeit, gueltig: !grund, grund, datum, punkte, flaechen, geo, ...(quer ? { quer } : {}) };
 }

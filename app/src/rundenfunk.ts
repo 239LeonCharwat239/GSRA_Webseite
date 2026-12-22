@@ -10,6 +10,7 @@ import { kurveText } from "./analyse.ts";
 import { tempoAnsage, wegAnsage } from "./einheiten.ts";
 import { abstandSatz, type Gegner } from "./vorlagen.ts";
 import { waehle } from "./abwechslung.ts";
+import type { Fahrbahn } from "./naesse.ts";
 
 export type RundenFakten = {
   zeit: string; // fertig geschrieben: 1:43,412
@@ -25,6 +26,8 @@ export type RundenFakten = {
   schnellster: { name: string; rueckstand: number; kurve: string | null; verlust: number | null } | null;
   /** mit dieser Runde bist du der Schnellste im Feld (schnellste-runde.ts) */
   schnellsteImFeld?: boolean;
+  /** Nässe dieser Runde: „Bestzeit“ meint dann die schnellste bei ähnlicher Nässe – und so heißt sie auch */
+  fahrbahn?: Fahrbahn;
 };
 
 const z = (x: number, stellen: number, en: boolean) => (en ? x.toFixed(stellen) : x.toFixed(stellen).replace(".", ","));
@@ -50,14 +53,15 @@ export function rundenFunk(f: RundenFakten, art = "kumpel", en = false): string 
   const knapp = art === "knapp";
   const s: string[] = [];
   const u = f.unterschied;
+  const wo = f.fahrbahn === "nass" ? { de: "im Nassen", en: "in the wet" } : f.fahrbahn === "feucht" ? { de: "bei feuchter Strecke", en: "on a damp track" } : null;
   if (f.art === "best") {
     const um = u != null && u > 0 ? (en ? `, ${z(u, 2, en)} seconds quicker` : `, ${z(u, 2, en)} Sekunden schneller als vorher`) : "";
-    s.push(en ? `Best lap, ${f.zeit}${um}.` : `Bestzeit, ${f.zeit}${um}.`);
+    s.push(wo ? (en ? `Your best lap ${wo.en}, ${f.zeit}${um}.` : `Deine schnellste Runde ${wo.de}, ${f.zeit}${um}.`) : en ? `Best lap, ${f.zeit}${um}.` : `Bestzeit, ${f.zeit}${um}.`);
     if (f.schnellsteImFeld) s.push(en ? "That's the fastest lap in the field." : "Das ist die schnellste Runde im Feld.");
     else if (art === "motivator" && !(f.rennen && imZweikampf(f))) s.push(en ? "Well done." : "Stark gemacht.");
   } else if (f.art === "langsamer" && u != null && (!f.rennen || u < 3)) {
     s.push(knapp ? (en ? `${f.zeit}, plus ${z(u, 2, en)}.` : `${f.zeit}, plus ${z(u, 2, en)}.`)
-      : en ? `${f.zeit}, ${z(u, 2, en)} seconds off your best.` : `${f.zeit}, ${z(u, 2, en)} Sekunden über deiner Bestzeit.`);
+      : en ? `${f.zeit}, ${z(u, 2, en)} seconds off your best${wo ? ` ${wo.en}` : ""}.` : `${f.zeit}, ${z(u, 2, en)} Sekunden über deiner ${wo ? `schnellsten Runde ${wo.de}` : "Bestzeit"}.`);
   } else {
     s.push(`${f.zeit}.`);
     if (f.schnellsteImFeld) s.push(en ? "That's the fastest lap in the field." : "Das ist die schnellste Runde im Feld.");

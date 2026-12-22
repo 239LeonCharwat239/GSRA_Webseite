@@ -2,9 +2,10 @@
 // Runden mit Datum, Strecke und Bestzeit – und ein ≡-Knopf, der alle Runden auflistet, zum Scrollen“).
 // Hier nur die reine Logik (Suche, Einträge, Gruppen je Strecke) – die Anzeige baut main.ts, Texte immer als textContent.
 import type { ArchivRunde } from "./rundenarchiv.ts";
+import { fahrbahnDer, type Fahrbahn } from "./naesse.ts";
 
 /** Leichter Eintrag je gespeicherter Runde (ohne Messdaten – die bleiben in der Datenbank) */
-export type Eintrag = { id: number; strecke: string; fahrzeug: string | null; datum: string; zeit: number; gueltig: boolean; bestzeit: boolean };
+export type Eintrag = { id: number; strecke: string; fahrzeug: string | null; datum: string; zeit: number; gueltig: boolean; bestzeit: boolean; /** nur, wenn nicht trocken */ nass?: Exclude<Fahrbahn, "trocken"> };
 
 const flach = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
 
@@ -27,7 +28,10 @@ export function eintraege(liste: ArchivRunde[]): Eintrag[] {
     if (b == null || r.zeit < b) beste.set(r.strecke, r.zeit);
   }
   return da
-    .map((r) => ({ id: r.id, strecke: r.strecke, fahrzeug: r.fahrzeug, datum: r.datum, zeit: r.zeit, gueltig: r.gueltig, bestzeit: r.gueltig && beste.get(r.strecke) === r.zeit }))
+    .map((r) => {
+      const f = fahrbahnDer(r);
+      return { id: r.id, strecke: r.strecke, fahrzeug: r.fahrzeug, datum: r.datum, zeit: r.zeit, gueltig: r.gueltig, bestzeit: r.gueltig && beste.get(r.strecke) === r.zeit, ...(f && f !== "trocken" ? { nass: f } : {}) };
+    })
     .sort((a, b) => b.datum.localeCompare(a.datum) || a.zeit - b.zeit);
 }
 

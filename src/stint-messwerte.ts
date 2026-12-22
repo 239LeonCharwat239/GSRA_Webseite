@@ -10,6 +10,15 @@ export type Messwerte = {
   simulation: string;
   strecke: string;
   fahrzeug: string;
+  /** seit 22.12.: alles Weitere, was die App misst oder iRacing nennt – fehlt, was unbekannt ist */
+  tank?: number | null; // nutzbare Liter
+  gasse?: number | null; // Sekunden: gemessener Verlust durch die Boxengasse, ohne Standzeit
+  tankrate?: number | null; // Liter je Sekunde, gemessen
+  rennenMinuten?: number | null; // Länge des Rennens – oder
+  rennenRunden?: number | null;
+  live?: { minuten: number; runde: number; sprit: number } | null; // Stand im laufenden Rennen
+  luft?: number | null; // °C bei der Messung (nur zur Anzeige)
+  asphalt?: number | null;
 };
 
 const TEXT_MAX = 60;
@@ -17,6 +26,8 @@ const textSauber = (v: unknown, max = TEXT_MAX) =>
   typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>`]/g, "").replace(/\s+/g, " ").trim().slice(0, max) : "";
 const zahlIn = (v: unknown, min: number, max: number): number | null =>
   typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? v : null;
+
+const rund = (x: number | null | undefined, f: number) => (x != null && Number.isFinite(x) ? Math.round(x * f) / f : null);
 
 const base64urlKodieren = (b: Uint8Array) => btoa(Array.from(b, (x) => String.fromCharCode(x)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
@@ -29,6 +40,10 @@ export function messwerteKodieren(m: Messwerte): string {
     sim: textSauber(m.simulation, 40),
     strecke: textSauber(m.strecke),
     auto: textSauber(m.fahrzeug),
+    ...Object.fromEntries(Object.entries({
+      tk: rund(m.tank, 10), bg: rund(m.gasse, 10), tr: rund(m.tankrate, 100), rm: rund(m.rennenMinuten, 1), rr: rund(m.rennenRunden, 1),
+      lm: rund(m.live?.minuten, 1), lr: rund(m.live?.runde, 1), ls: rund(m.live?.sprit, 10), lt: rund(m.luft, 1), st: rund(m.asphalt, 1),
+    }).filter(([, v]) => v != null)),
   };
   return base64urlKodieren(new TextEncoder().encode(JSON.stringify(roh)));
 }
@@ -49,6 +64,8 @@ export function messwerteLesen(anker: string): Messwerte | null {
   const verbrauch = zahlIn(roh.vb, 0.05, 40);
   if (rundenzeit == null && verbrauch == null) return null;
   const n = zahlIn(roh.n, 1, 1000);
+  const ganz = (x: number | null) => (x == null ? null : Math.round(x));
+  const minuten = ganz(zahlIn(roh.lm, 0, 2040)), runde = ganz(zahlIn(roh.lr, 0, 5000)), sprit = zahlIn(roh.ls, 0.1, 300);
   return {
     rundenzeit,
     verbrauch,
@@ -56,5 +73,13 @@ export function messwerteLesen(anker: string): Messwerte | null {
     simulation: textSauber(roh.sim, 40),
     strecke: textSauber(roh.strecke),
     fahrzeug: textSauber(roh.auto),
+    tank: zahlIn(roh.tk, 1, 300),
+    gasse: zahlIn(roh.bg, 2, 200),
+    tankrate: zahlIn(roh.tr, 0.1, 20),
+    rennenMinuten: ganz(zahlIn(roh.rm, 1, 2040)),
+    rennenRunden: ganz(zahlIn(roh.rr, 1, 5000)),
+    live: minuten != null && runde != null && sprit != null ? { minuten, runde, sprit } : null,
+    luft: ganz(zahlIn(roh.lt, -30, 60)),
+    asphalt: ganz(zahlIn(roh.st, -30, 90)),
   };
 }

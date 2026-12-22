@@ -6,6 +6,7 @@
 // Alles in kurzen Sätzen („Kurz gesagt“) und als Zahlen zum Nachsehen. Später formuliert der KI-Renningenieur
 // daraus die Nachbesprechung – die Fakten bleiben dieselben (nichts wird erfunden).
 
+import { gruppe } from "./naesse.ts";
 import type { Feld, FahrerInfo } from "./typen.ts";
 import type { Runde } from "./runden.ts";
 import { abtasten, kurvenFinden, kurveText, vergleichen, zahl, RASTER, type Kurve, type Spur } from "./analyse.ts";
@@ -167,13 +168,15 @@ export function berichtErstellen(alleRunden: Runde[], beob: Rennbeobachter | nul
   }
 
   // Kurven aus der Bestzeit; Abschnitte = Grenzen der Kurven (lückenlos über die Runde)
-  const spuren = new Map<Runde, Spur>(gueltig.map((r) => [r, abtasten(r.punkte)]));
+  // nur Runden bei gleicher Nässe wie die Bestzeit – sonst sähe jede Kurve im Regen nach Fahrfehler aus (22.12.)
+  const passend = gueltig.filter((r) => gruppe(r) === gruppe(besteRunde));
+  const spuren = new Map<Runde, Spur>(passend.map((r) => [r, abtasten(r.punkte)]));
   const ref = besteRunde ? spuren.get(besteRunde)! : null;
   const kurven = ref ? kurvenFinden(ref, laengeM) : [];
 
   // Ideal-Runde: je Abschnitt die beste Zeit aus allen gültigen Runden
   let ideal: number | null = null;
-  if (ref && gueltig.length >= 2 && kurven.length) {
+  if (ref && passend.length >= 2 && kurven.length) {
     const grenzen = [...new Set([0, ...kurven.map((k) => k.start), kurven[kurven.length - 1].ende, RASTER])].sort((a, b) => a - b);
     ideal = 0;
     for (let j = 0; j + 1 < grenzen.length; j++) {
@@ -187,7 +190,7 @@ export function berichtErstellen(alleRunden: Runde[], beob: Rennbeobachter | nul
   // Wo du im Schnitt Zeit lässt: jede gültige Runde gegen die Bestzeit, Kurve für Kurve
   const summe = new Map<number, { verlust: number; n: number; tipps: Map<string, number> }>();
   if (ref) {
-    for (const r of gueltig) {
+    for (const r of passend) {
       if (r === besteRunde) continue;
       const v = vergleichen(ref, spuren.get(r)!, laengeM);
       for (const b of v.alle) {

@@ -1,6 +1,7 @@
 // Rundenarchiv (Wunsch 26.11.: „Kärtchen für Strecken – schnellste und letzte Runden, über Sitzungen hinweg
 // vergleichen“). Jede Runde aus einer echten Sitzung wird auf diesem PC gespeichert (IndexedDB, nichts geht ins Netz):
-//  * je Strecke und Auto die 5 schnellsten gültigen Runden und die 20 letzten Runden – ältere werden gelöscht;
+//  * je Strecke und Auto die 5 schnellsten gültigen Runden (trocken, feucht und nass getrennt, 22.12.) und die 20 letzten
+//    Runden – ältere werden gelöscht;
 //  * gespeichert werden die Messpunkte als 32-Bit-Zahlen, daraus entstehen Vergleich, Diagramme und Streckenkarte genau
 //    wie bei Runden der laufenden Sitzung. Seit 05.12. (Wunsch: Hundertstel) alle 60 Messungen je Sekunde bis 200 s
 //    Rundenzeit (höchstens 12.000 Punkte, etwa 380 KB je Runde) – vorher nur 2.000 Punkte, also etwa 15 je Sekunde.
@@ -9,6 +10,8 @@ import type { Streckenprofil } from "./profil.ts";
 import { RASTER } from "./analyse.ts";
 import { lackNormal, nummerLesen } from "./lackierung.ts";
 import { bewegungEntpacken, bewegungPacken } from "./bewegung.ts";
+import { querOk } from "./querneigung.ts";
+import { gruppe } from "./naesse.ts";
 
 export type ArchivRunde = {
   id?: number;
@@ -31,6 +34,8 @@ export type ArchivRunde = {
   linie?: Float32Array;
   /** Sprit, Temperaturen, Reifenalter zu Rundenbeginn (seit 07.12.); fehlt bei älteren Runden */
   bedingungen?: Bedingungen;
+  /** gemessene Querneigung der Fahrbahn auf dem Raster (seit 22.12.); fehlt bei älteren Runden */
+  quer?: Float32Array;
   /** Lackierung und Startnummer des eigenen Autos in dieser Runde (seit 07.12., geprüft) – fehlt = unbekannt */
   lack?: string;
   nummer?: string;
@@ -67,7 +72,7 @@ export function entpacken(d: Float32Array, bewegung?: Float32Array): Punkt[] {
 }
 export function alsRunde(a: ArchivRunde): Runde {
   return { nr: a.nr, zeit: a.zeit, gueltig: a.gueltig, grund: a.grund, sprit: null, spritEnde: null, inBox: false, punkte: entpacken(a.daten, a.bewegung),
-    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined, bedingungen: bedingungenPruefen(a.bedingungen) };
+    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined, bedingungen: bedingungenPruefen(a.bedingungen), ...(querOk(a.quer) ? { quer: a.quer } : {}) };
 }
 /** Lackierung und Nummer nur geprüft übernehmen (aus Sitzung, Datei oder Konto) */
 export function lackFelder(o: { lack?: unknown; nummer?: unknown } | null | undefined): { lack?: string; nummer?: string } {
@@ -85,7 +90,8 @@ export function aufraeumen(liste: ArchivRunde[]): number[] {
   const autos = new Map<string, ArchivRunde[]>();
   for (const r of liste) autos.set(r.fahrzeug ?? "", [...(autos.get(r.fahrzeug ?? "") ?? []), r]);
   for (const runden of autos.values()) {
-    runden.filter((r) => r.gueltig).sort((a, b) => a.zeit - b.zeit).slice(0, BESTE_JE_AUTO).forEach((r) => bleibt.add(r.id!));
+    const gueltig = runden.filter((r) => r.gueltig).sort((a, b) => a.zeit - b.zeit);
+    for (const g of ["trocken", "feucht", "nass"] as const) gueltig.filter((r) => gruppe(r) === g).slice(0, BESTE_JE_AUTO).forEach((r) => bleibt.add(r.id!));
     [...runden].sort((a, b) => b.datum.localeCompare(a.datum)).slice(0, LETZTE_JE_AUTO).forEach((r) => bleibt.add(r.id!));
   }
   return liste.filter((r) => r.id != null && !bleibt.has(r.id)).map((r) => r.id!);
@@ -146,6 +152,7 @@ export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug
     nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund?.slice(0, 80) ?? null, daten: packen(r.punkte), ...bewegungDazu(r.punkte),
     flaechen: (r.flaechen ?? []).slice(0, 200), ...(linieOk(r.linie) ? { linie: r.linie } : {}),
     ...(bedingungenPruefen(r.bedingungen) ? { bedingungen: bedingungenPruefen(r.bedingungen) } : {}),
+    ...(querOk(r.quer) ? { quer: r.quer } : {}),
     ...lackFelder(info),
   };
   const db = await oeffnen();
@@ -199,7 +206,8 @@ export async function profilLaden(strecke: string): Promise<Streckenprofil | nul
   if (!ok) return null;
   // Breiten je Stelle (seit 04.12.): nur übernehmen, wenn vollständig und plausibel
   const halbeOk = p.halbe instanceof Float32Array && p.halbe.length === n && p.halbe.every((v) => Number.isFinite(v) && v >= 2 && v <= 25);
-  return halbeOk ? p : { ...p, halbe: undefined };
+  const { quer, ...ohne } = p;
+  return { ...ohne, halbe: halbeOk ? p.halbe : undefined, ...(querOk(quer) ? { quer } : {}) };
 }
 export async function profilSpeichern(p: Streckenprofil): Promise<void> {
   const db = await oeffnen();

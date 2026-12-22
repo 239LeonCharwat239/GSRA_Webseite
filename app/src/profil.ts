@@ -9,6 +9,7 @@ import { RASTER } from "./analyse.ts";
 import { mitteAusZaehllinie } from "./ideallinie.ts";
 import type { GeoLinie } from "./ibt.ts";
 import type { Flaeche } from "./runden.ts";
+import { querMitteln } from "./querneigung.ts";
 
 const ERDE_M = 6378137;
 export type Ursprung = { lat: number; lon: number };
@@ -29,6 +30,8 @@ export type Streckenprofil = {
   /** nur für die Anzeige (nicht gespeichert, nicht geteilt): halbe Breite je Seite aus den eigenen Fahrlinien –
    *  r = rechts (+), l = links (−); siehe seitenBreiten */
   seiten?: Seitenbreiten;
+  /** gemessene Querneigung (Höhengewinn je Meter nach rechts, querneigung.ts); fehlt = nicht gemessen, dann eben */
+  quer?: Float32Array;
   flaechen: Randstein3d[];
   /** wie viele Runden eingeflossen sind */
   runden: number;
@@ -298,9 +301,21 @@ function verbinden(roh: Float64Array, n: number, w: number): Float64Array {
 // ---------------------------------------------------------------- Breite je Stelle (Fund 04.12.: „ich war auf Asphalt,
 // im 3D fahre ich auf der Wiese“ – die Breite war eine feste Zahl je Strecke; Monza ist eng, Baku auf der Geraden breit)
 export const HALB_MIN = 3.5, HALB_MAX = 15;
-/** Belag unter dem Auto je Rasterpunkt aus den Flächen einer Runde: 0 Asphalt, 1 Randstein, 2 neben der Strecke */
-function belagJePunkt(flaechen: readonly Flaeche[], n: number): Uint8Array {
-  const b = new Uint8Array(n + 1);
+/** Räder einer Seite auf dem Randstein, die Mitte des Autos auf Asphalt: Der Rand liegt zwischen diesen Abständen neben
+ *  der Automitte (das äußere Rad steht rund 0,85 m daneben und ist 0,3 m breit) */
+const RAD_AB = 0.6, RAD_BIS = 1.1;
+/** Seite, deren Räder auf dem Randstein waren, je Rasterpunkt (1 rechts, −1 links, 0 keine) */
+function raederAmRand(flaechen: readonly Flaeche[], n: number): Int8Array {
+  const r = new Int8Array(n + 1);
+  for (const f of flaechen) {
+    if (!f.seite || !(f.bis >= f.von) || f.bis - f.von > 0.25) continue;
+    for (let i = Math.max(0, Math.floor(f.von * n)); i <= Math.min(n, Math.ceil(f.bis * n)); i++) r[i] = f.seite;
+  }
+  return r;
+}
+/** Belag unter der Mitte des Autos je Rasterpunkt aus den Flächen einer Runde: 0 Asphalt, 1 Randstein, 2 neben der Strecke */
+function belagJePunkt(alle: readonly Flaeche[], n: number): Uint8Array {
+  const b = new Uint8Array(n + 1), flaechen = alle.filter((f) => !f.seite);
   for (const f of flaechen) {
     if (!(f.bis >= f.von) || f.bis - f.von > 0.25) continue;
     const art = f.art === "neben" ? 2 : 1;
@@ -325,14 +340,17 @@ export function halbeBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number>
   const unten = new Float64Array(n + 1), oben = new Float64Array(n + 1).fill(Infinity);
   for (const l of laeufe) {
     if (l.x.length !== n + 1 || l.y.length !== n + 1) continue;
-    const belag = belagJePunkt(l.flaechen, n);
+    const belag = belagJePunkt(l.flaechen, n), rad = raederAmRand(l.flaechen, n);
     let vorher = NaN;
     for (let i = 0; i <= n; i++) {
-      const o = Math.abs((l.x[i] - mitte.x[i]) * Math.cos(h[i]) - (l.y[i] - mitte.y[i]) * Math.sin(h[i]));
+      const lage = (l.x[i] - mitte.x[i]) * Math.cos(h[i]) - (l.y[i] - mitte.y[i]) * Math.sin(h[i]), o = Math.abs(lage);
       const sprung = Number.isFinite(vorher) && Math.abs(o - vorher) > 4; // GPS-Ausreißer: nicht verwenden
       vorher = o;
       if (!Number.isFinite(o) || o > 25 || sprung) continue;
-      if (belag[i] === 0) unten[i] = Math.max(unten[i], o + 1);
+      if (belag[i] === 0 && rad[i] && rad[i] * lage > 0) {
+        unten[i] = Math.max(unten[i], o + RAD_AB);
+        oben[i] = Math.min(oben[i], o + RAD_BIS);
+      } else if (belag[i] === 0) unten[i] = Math.max(unten[i], o + 1);
       else if (belag[i] === 1) unten[i] = Math.max(unten[i], o - 0.3);
       else oben[i] = Math.min(oben[i], o - 0.8);
     }
@@ -366,7 +384,7 @@ export function halbeBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number>
 // Breite auf beiden Seiten gleich und wuchs nur: Wer am Ausgang außen breit fuhr, machte die Strecke auch innen am
 // Scheitel breiter. Jetzt je Seite: Asphalt unter dem Auto schiebt den Rand nach außen (das Auto ist gut 2 m breit),
 // ein Randstein oder „neben der Strecke“ begrenzt ihn auf seiner Seite – auch gegen ältere, zu breite Werte.
-export type Seitenbreiten = { r: Float32Array; l: Float32Array };
+export type Seitenbreiten = { r: Float32Array; l: Float32Array; /** Anteil der Ränder, die ein Randstein oder die Wiese festlegt (0…1) – der Rest ist nur „mindestens so breit“ */ gemessen?: number };
 
 export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number>; breite: number },
   laeufe: ReadonlyArray<{ x: ArrayLike<number>; y: ArrayLike<number>; flaechen: readonly Flaeche[]; /** Abstand Automitte → Rand (m); weniger bei ungenauer Linie */ luft?: number }>, alt?: ArrayLike<number> | { r: ArrayLike<number>; l: ArrayLike<number> } | null): Seitenbreiten | null {
@@ -379,7 +397,7 @@ export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number
   let daten = false;
   for (const l of laeufe) {
     if (l.x.length !== n + 1 || l.y.length !== n + 1) continue;
-    const belag = belagJePunkt(l.flaechen, n);
+    const belag = belagJePunkt(l.flaechen, n), rad = raederAmRand(l.flaechen, n);
     let vorher = NaN;
     for (let i = 0; i <= n; i++) {
       const o = (l.x[i] - mitte.x[i]) * Math.cos(h[i]) - (l.y[i] - mitte.y[i]) * Math.sin(h[i]);
@@ -388,7 +406,13 @@ export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number
       if (!Number.isFinite(o) || Math.abs(o) > 25 || sprung) continue;
       daten = true;
       const s = o >= 0 ? 0 : 1, a = Math.abs(o);
-      if (belag[i] === 0) {
+      if (belag[i] === 0 && rad[i]) {
+        // Räder einer Seite auf dem Randstein: dort ist der Rand auf wenige Dezimeter genau, die andere Seite ist Asphalt
+        const k = rad[i] > 0 ? 0 : 1, zu = rad[i] * o;
+        unten[k][i] = Math.max(unten[k][i], zu + RAD_AB);
+        oben[k][i] = Math.min(oben[k][i], Math.max(0, zu + RAD_BIS));
+        unten[1 - k][i] = Math.max(unten[1 - k][i], (l.luft ?? 1) - zu);
+      } else if (belag[i] === 0) {
         // Auto ganz auf Asphalt: beide Ränder liegen mindestens eine halbe Autobreite neben der Mitte des Autos
         unten[0][i] = Math.max(unten[0][i], o + (l.luft ?? 1));
         unten[1][i] = Math.max(unten[1][i], (l.luft ?? 1) - o);
@@ -403,6 +427,7 @@ export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number
   const schritt = Math.max(0.5, laengeVon(mitte.x, mitte.y) / n);
   const w1 = Math.max(1, Math.round(12 / schritt)), w2 = Math.max(1, Math.round(16 / schritt));
   const wk = Math.max(1, Math.round(8 / schritt)), w3 = Math.max(1, Math.round(5 / schritt));
+  let fest = 0;
   const seite = (k: 0 | 1): Float32Array => {
     const lo = unten[k], hi = oben[k], alte = alt && "r" in alt ? (k ? alt.l : alt.r) : alt;
     // untere Grenze: das Breiteste in der Nähe (±12 m), gemittelt (±16 m)
@@ -419,6 +444,7 @@ export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number
       for (let j = -w2; j <= w2; j++) s += maxi[wrap(i + j, n)];
       let deckel = Infinity;
       for (let j = -wk; j <= wk; j++) deckel = Math.min(deckel, hi[wrap(i + j, n)]);
+      if (Number.isFinite(deckel)) fest++;
       const sonst = alte && Number.isFinite(alte[i]) ? Math.max(alte[i], basis * 0.8) : basis;
       // wo wirklich Asphalt war, gewinnt das immer; sonst die bekannte Breite, begrenzt durch Randstein/Wiese
       roh[i] = Math.max(s / (2 * w2 + 1), Math.min(sonst, deckel), lo[i]);
@@ -433,7 +459,8 @@ export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number
     out[n] = out[0];
     return out;
   };
-  return { r: seite(0), l: seite(1) };
+  const r = seite(0), l = seite(1);
+  return { r, l, gemessen: fest / (2 * n) };
 }
 
 function laengeVon(x: ArrayLike<number>, y: ArrayLike<number>): number {
@@ -471,13 +498,15 @@ export function mitBreiten(p: Streckenprofil, runden: ReadonlyArray<{ linie?: Fl
 export function anUntergrundAnpassen(l: Float32Array, p: Pick<Streckenprofil, "x" | "y" | "breite" | "halbe" | "seiten">, flaechen: readonly Flaeche[] | undefined): Float32Array {
   const n = p.x.length - 1;
   if (l.length !== (n + 1) * 3) return l;
-  const h = richtungen(p.x, p.y, n), belag = flaechen ? belagJePunkt(flaechen, n) : new Uint8Array(n + 1).fill(1);
+  const h = richtungen(p.x, p.y, n), belag = flaechen ? belagJePunkt(flaechen, n) : new Uint8Array(n + 1).fill(1), rad = raederAmRand(flaechen ?? [], n);
   const nachRechts = new Float64Array(n), nachLinks = new Float64Array(n);
   let noetig = false;
   for (let i = 0; i < n; i++) {
     if (belag[i] === 2) continue;
     const o = (l[i * 3] - p.x[i]) * Math.cos(h[i]) - (l[i * 3 + 1] - p.y[i]) * Math.sin(h[i]), luft = belag[i] ? -0.7 : 1;
-    const r = Math.max(0, (p.seiten?.r[i] ?? p.halbe?.[i] ?? p.breite / 2) - luft), li = Math.max(0, (p.seiten?.l[i] ?? p.halbe?.[i] ?? p.breite / 2) - luft);
+    // Räder am Randstein: auf dieser Seite darf das Auto näher an den Rand
+    const r = Math.max(0, (p.seiten?.r[i] ?? p.halbe?.[i] ?? p.breite / 2) - (rad[i] > 0 && luft > 0 ? RAD_AB : luft));
+    const li = Math.max(0, (p.seiten?.l[i] ?? p.halbe?.[i] ?? p.breite / 2) - (rad[i] < 0 && luft > 0 ? RAD_AB : luft));
     if (o > r) nachLinks[i] = o - r; else if (o < -li) nachRechts[i] = -li - o;
     if (nachLinks[i] > 0.02 || nachRechts[i] > 0.02) noetig = true;
   }
@@ -503,7 +532,7 @@ export function halbBei(p: Pick<Streckenprofil, "breite" | "halbe">, i: number):
   return p.halbe ? p.halbe[Math.max(0, Math.min(p.halbe.length - 1, Math.round(i)))] : p.breite / 2;
 }
 
-type Lauf = { geo: GeoLinie; flaechen: Flaeche[]; gueltig: boolean };
+type Lauf = { geo: GeoLinie; flaechen: Flaeche[]; gueltig: boolean; quer?: Float32Array };
 
 /** Baut (oder ergänzt) das Profil einer Strecke aus den Runden einer .ibt-Datei */
 export function profilBauen(strecke: string, laeufe: Lauf[], laengeM: number | null, alt?: Streckenprofil | null): Streckenprofil | null {
@@ -575,6 +604,8 @@ export function profilBauen(strecke: string, laeufe: Lauf[], laengeM: number | n
   halb = Math.min(8, Math.max(4.5, halb));
   const breite = alt ? (alt.breite + halb * 2) / 2 : halb * 2;
 
+  // Querneigung: mittlerer Wert der neuen Runden und des bisherigen Profils
+  const quer = querMitteln([alt?.quer, ...auswahl.map((l) => l.quer)]);
   const flaechen = zusammenfassen([...(alt?.flaechen ?? []), ...funde.map(({ art, von, bis, seite }) => ({ art, von, bis, seite }))]);
   let laenge = 0;
   for (let i = 1; i <= n; i++) laenge += Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
@@ -583,6 +614,7 @@ export function profilBauen(strecke: string, laeufe: Lauf[], laengeM: number | n
     alt?.halbe?.length === n + 1 ? alt.halbe : null);
   return {
     strecke, datum: new Date().toISOString(), ursprung, breite, halbe, flaechen, runden: (alt?.runden ?? 0) + neu, laengeM: laenge,
+    ...(quer ? { quer } : {}),
     x: Float32Array.from(x), y: Float32Array.from(y), z: Float32Array.from(z),
   };
 }
@@ -596,6 +628,12 @@ export function randsteineFinden(flaechen: readonly Flaeche[], abstand: (i: numb
     let s = 0;
     for (let i = von; i <= bis; i++) s += abstand(i);
     const mittel = s / (bis - von + 1);
+    if (f.seite) {
+      // Seite steht fest (Räder); abstand wie unten so, dass abstand + 0,6 m der Rand ist
+      const a = f.seite * mittel + (RAD_AB + RAD_BIS) / 2 - 0.6;
+      if (a >= 1.5) funde.push({ art: f.art, von: f.von, bis: f.bis, seite: f.seite, abstand: a });
+      continue;
+    }
     if (!(Math.abs(mittel) >= 1.5)) continue; // zu dicht an der Mitte: Seite nicht sicher
     funde.push({ art: f.art, von: f.von, bis: f.bis, seite: mittel > 0 ? 1 : -1, abstand: Math.abs(mittel) });
   }
