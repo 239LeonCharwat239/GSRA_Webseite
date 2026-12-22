@@ -11,7 +11,9 @@
 //! * Modell nur nach Klick, feste Adresse mit fester Version, Größe und SHA-256 geprüft (beim Laden und vor der Nutzung).
 //! * Grenzen: Aufnahme 3–20 s, Text höchstens 600 Zeichen; Nullzeichen werden entfernt (sonst Absturz in der C-Schnittstelle).
 
+use crate::satzanfang::{mit_vorspann, vorspann_weg};
 use crate::sprache::{laden, modell_pruefen, threads_fuer_sprache, vollstaendig, zu_leise, Datei, Fortschritt};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -270,9 +272,12 @@ pub async fn stimme_sprechen(app: AppHandle, text: String) -> Result<tauri::ipc:
         if abbruch.load(Ordering::SeqCst) != nr {
             return Err("abgebrochen".to_string());
         }
+        let (text, vorspann) = mit_vorspann(&text);
         let gc = sherpa_onnx::GenerationConfig {
             reference_audio: Some(r.0.clone()),
             reference_sample_rate: r.1,
+            // kurze Sätze in einem Zug sprechen: Jeder einzeln erzeugte Abschnitt hätte wieder einen eigenen Anfang
+            extra: Some(HashMap::from([("min_char_in_sentence".to_string(), serde_json::json!(200))])),
             ..Default::default()
         };
         // Während der Erzeugung nachsehen, ob der Spruch noch gebraucht wird (sonst sofort aufhören)
@@ -282,7 +287,9 @@ pub async fn stimme_sprechen(app: AppHandle, text: String) -> Result<tauri::ipc:
         if abbruch.load(Ordering::SeqCst) != nr {
             return Err("abgebrochen".to_string()); // halbe Sätze nie zurückgeben (sie landeten sonst im Speicher)
         }
-        Ok(tauri::ipc::Response::new(referenz_kodieren(audio.samples(), audio.sample_rate())))
+        let rate = audio.sample_rate();
+        let ton = if vorspann { vorspann_weg(audio.samples(), rate.max(1) as usize) } else { audio.samples().to_vec() };
+        Ok(tauri::ipc::Response::new(referenz_kodieren(&ton, rate)))
     })
     .await
     .map_err(|_| "Interner Fehler.".to_string())?

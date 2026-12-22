@@ -9,6 +9,7 @@ mod lenkrad;
 mod live;
 mod simulation;
 mod sprache;
+mod satzanfang;
 mod stimme;
 mod systemstimme;
 mod telemetriedateien;
