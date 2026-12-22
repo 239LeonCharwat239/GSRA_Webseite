@@ -3146,8 +3146,8 @@ function vergleichLage(): Record<string, unknown> | null {
     zusammenfassung: v.zusammenfassung.slice(0, 400),
     groesste_verluste: v.befunde.slice(0, 4).map((b) => ({ stelle: kurvenName(b.kurve, l), verlust_s: runden3(b.verlust), ...genau(b), ursachen: b.ursachen.slice(0, 2), tipp: b.tipp.slice(0, 180) })),
     hier_schneller: v.staerken.slice(0, 3).map((b) => ({ stelle: kurvenName(b.kurve, l), gewinn_s: runden3(Math.abs(b.verlust)), ...genau(b) })),
-    // alle Kurven kurz (der Server nimmt höchstens 12 Einträge zu je 60 Zeichen): Zeit je Kurve in Tausendsteln
-    alle_kurven: v.alle.slice(0, 12).map((b) => `${kurveText(b.kurve)}: ${sekunden(b.verlust)} (Ein ${sekunden(b.einfahrt)}, Aus ${sekunden(b.ausfahrt)})`.replace(/ s\b/g, "")),
+    // alle Kurven kurz: Zeit je Kurve in Tausendsteln (wird es insgesamt zu viel, fällt diese Liste zuerst weg – ki.ts)
+    alle_kurven: v.alle.slice(0, 30).map((b) => `${kurveText(b.kurve)}: ${sekunden(b.verlust)} (Ein ${sekunden(b.einfahrt)}, Aus ${sekunden(b.ausfahrt)})`.replace(/ s\b/g, "")),
     // Training (Wunsch 05.12.): Unter-/Übersteuern deiner Runde, Konstanz je Kurve, optimale Runde aus deinen Abschnitten
     ...trainingFuerKi(v, x),
   };
@@ -3156,7 +3156,7 @@ function trainingFuerKi(v: Vergleich, x: Runde): Record<string, unknown> {
   const f = verhaltenFuer(x, v.kurven, auswahl.ref);
   const d = trainingDaten(x, v.kurven);
   return {
-    // je Kurve kurze Felder statt eines langen Satzes (der Server kürzt jeden Text auf 60 Zeichen)
+    // je Kurve kurze Felder statt eines langen Satzes
     fahrverhalten: f.kalibriert ? f.kurven.slice(0, 4).map(verhaltenFuerKi) : null,
     konstanz: d?.konstanz.length ? d.konstanz.slice(0, 3).map(konstanzSatz) : null,
     ideallinie: idealFuerKi(x),
