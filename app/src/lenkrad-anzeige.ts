@@ -2,31 +2,12 @@
 // das Tempo, rechts der Abstand zur anderen Runde, oben die Rundenzeit, unten Bremse und Gas. Alles kommt aus den Fahrdaten
 // der gezeigten Runde an genau dieser Stelle – was fehlt, bleibt leer. Gemalt wird auf eine kleine Leinwand, die als Textur
 // ins 3D-Bild geht (Material 14 in szene-shader.ts); neu gemalt nur, wenn sich etwas sichtbar geändert hat.
-// Auf derselben Tafel sitzt das Emblem für Mitte und Nabe: das echte GSRA-Logo (Wunsch 22.12.: „anstelle von GSRA einfach
-// unser Logo“) auf einem hellen Schild, damit das Blau auch im dunklen Innenraum gut zu sehen ist.
+// Das GSRA-Emblem darunter ist kein Bild mehr, sondern ein eigener Körper (emblem.ts).
 import { tempoName, tempoWert } from "./einheiten.ts";
 
-/** Maße der Bildtafel und wo Bildschirm und Emblem darauf liegen (Anteile: links, oben, rechts, unten) */
-const B = 512, H = 512, BILD_H = 320;
-/** Emblem auf der Bildtafel (Bildpunkte) */
-const LOGO = { x: 118, y: 326, b: 276, h: 184 };
-export const ANZEIGE_BILD = { verhaeltnis: BILD_H / B, lage: [0.002, 0.002, 0.998, BILD_H / H - 0.004] as const };
-export const ANZEIGE_LOGO = { verhaeltnis: LOGO.h / LOGO.b, lage: [LOGO.x / B, LOGO.y / H, (LOGO.x + LOGO.b) / B, (LOGO.y + LOGO.h) / H] as const };
-
-let logo: HTMLImageElement | null = null, logoBereit = false;
-const logoWartet: Array<() => void> = [];
-/** Logo einmal laden; `fertig` wird gerufen, sobald es gemalt werden kann (fehlt es, bleibt der Schriftzug) */
-export function logoLaden(fertig?: () => void) {
-  if (logoBereit) return;
-  if (fertig) logoWartet.push(fertig);
-  if (logo || typeof Image === "undefined") return;
-  logo = new Image();
-  logo.onload = () => {
-    logoBereit = true;
-    for (const f of logoWartet.splice(0)) f();
-  };
-  logo.src = `${(import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/"}gsra-logo.png`;
-}
+/** Maße der Bildtafel */
+const B = 512, H = 320;
+export const ANZEIGE_BILD = { verhaeltnis: H / B, lage: [0.002, 0.002, 0.998, 0.996] as const };
 
 export type AnzeigeWerte = {
   gang?: number | null; tempo?: number | null; /** Bremse und Gas 0…1 */ bremse?: number | null; gas?: number | null;
@@ -74,13 +55,11 @@ function malen(g: CanvasRenderingContext2D, i: ReturnType<typeof anzeigeInhalt>)
     g.roundRect(x, y, b, h, r);
     g.fill();
   };
-  g.fillStyle = "#000";
-  g.fillRect(0, 0, B, H);
-  const v = g.createLinearGradient(0, 0, 0, BILD_H);
+  const v = g.createLinearGradient(0, 0, 0, H);
   v.addColorStop(0, "#0a1220");
   v.addColorStop(1, "#04070c");
   g.fillStyle = v;
-  g.fillRect(0, 0, B, BILD_H);
+  g.fillRect(0, 0, B, H);
   // oben: Abstand als Balken aus der Mitte (volle Breite = 1 Sekunde), darunter die Rundenzeit
   kasten(16, 14, 480, 16, 8, "#1a2436");
   if (i.balken) {
@@ -103,15 +82,6 @@ function malen(g: CanvasRenderingContext2D, i: ReturnType<typeof anzeigeInhalt>)
   kasten(262, 268, 234, 34, 8, "#1a2436");
   if (i.bremse) kasten(250 - Math.max(12, 234 * i.bremse), 268, Math.max(12, 234 * i.bremse), 34, 8, "#ff3b30");
   if (i.gas) kasten(262, 268, Math.max(12, 234 * i.gas), 34, 8, "#22d36b");
-  // Emblem für Nabe und Mittelplatte: helles Schild mit dem Logo, gedämpft (ein Bildschirm leuchtet, ein Schild nicht)
-  const { x, y, b, h } = LOGO, mx = x + b / 2, my = y + h / 2;
-  kasten(x + 4, y + 4, b - 8, h - 8, 30, "#7d828c");
-  kasten(x + 8, y + 8, b - 16, h - 16, 26, "#b9bdc5");
-  if (logoBereit && logo) {
-    const f = Math.min((b - 34) / logo.naturalWidth, (h - 26) / logo.naturalHeight), lb = logo.naturalWidth * f, lh = logo.naturalHeight * f;
-    g.imageSmoothingQuality = "high";
-    g.drawImage(logo, mx - lb / 2, my - lh / 2, lb, lh);
-  } else text("GSRA", mx, my, 96, "#0a3fb8", b - 40, "center", 800);
 }
 
 /** Bildschirm eines Autos als Textur */
@@ -122,7 +92,7 @@ export class LenkradAnzeige {
   private stand = "";
   /** Textur mit dem aktuellen Inhalt (null, wenn das Gerät keine 2D-Leinwand hergibt) */
   holen(gl: WebGL2RenderingContext, w: AnzeigeWerte): WebGLTexture | null {
-    const i = anzeigeInhalt(w), schl = Object.values(i).join("|") + (logoBereit ? "|logo" : "");
+    const i = anzeigeInhalt(w), schl = Object.values(i).join("|");
     if (this.textur && schl === this.stand) return this.textur;
     if (!this.stift) {
       this.leinwand = document.createElement("canvas");

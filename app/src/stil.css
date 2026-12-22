@@ -505,7 +505,8 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 .spur-einzeln-wahl { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .spur-einzeln-wahl[hidden] { display: none; }
 .spur-kopf.einzeln .spur-hilfe, .spur-kopf.einzeln .spur-legende, .spur-kopf.einzeln .nur-breit { display: none; }
-.spur-kopf.einzeln > span:first-of-type { flex: none; }
+.spur-kopf.einzeln > span:first-of-type, .spur-kopf.dazu > span:first-of-type { flex: none; }
+.spur-kopf.dazu .spur-hilfe { display: none; }
 /* läuft die Reihe über (viele Werte gewählt): seitlich wischen, rechts leicht ausgeblendet */
 .spur-einzeln-wahl { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); padding-right: 18px; }
 .spur-einzeln-wahl button { --farbe: var(--gelb); flex: none; padding: 3px 9px; border-radius: 999px; font: 700 11px var(--anzeige); letter-spacing: 0.02em; cursor: pointer;
@@ -550,8 +551,15 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 /* Wunsch 07.12.: die Leiste ist so hoch, wie die gewählten Werte brauchen (--spur-h aus spur-leiste.ts), aber höchstens
    gut ein Viertel des Bildes – die 3D-Ansicht bleibt groß („3D deutlich zu klein“). Am Griff selbst einstellbar
    (--spur-nutzer); „Größer“ gibt den Diagrammen den ganzen Platz. */
-.strecke-karte.gross .spur-leiste { height: var(--spur-nutzer, min(var(--spur-h, 180px), 28vh)); min-height: 90px; }
+.strecke-karte.gross .spur-leiste { height: var(--spur-nutzer, min(var(--spur-h, 180px), 30vh)); min-height: 130px; }
 
+/* Legende und Herkunft der Strecke in einer Zeile: mehr Platz für 3D und Diagramme */
+.strecke-karte.gross .strecken-fuss { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.strecke-karte.gross .strecken-fuss > p { margin: 0; min-width: 0; }
+.strecke-karte.gross .strecken-fuss > .legende { flex: 0 1 auto; }
+.strecke-karte.gross .strecken-fuss > .hinweis { flex: 1 1 0; margin-left: auto; text-align: right; font-size: 11.5px; }
+.buehne-lade { position: absolute; inset: 0; z-index: 6; border-radius: inherit; background: radial-gradient(120% 120% at 50% 35%, #10182a 0%, #07090e 70%); }
+.buehne-lade .gsra-lade-logo { width: min(210px, 46%); }
 .strecke-karte.gross .hinweis, .strecke-karte.gross .legende { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strecke-karte.gross .spiel-leiste { margin-top: 4px; }
 /* groß + 3D: links die Tipps zur Kurve, in der man gerade ist */
@@ -633,10 +641,11 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
 
   .strecke-karte.gross .tipps-spalte > :not(.tipp-jetzt) { display: none; }
   .tipp-3d { display: none; }
-  .strecke-karte.gross .spur-leiste { height: var(--spur-nutzer, min(var(--spur-h, 150px), 30vh)); min-height: 84px; }
+  .strecke-karte.gross .spur-leiste { height: var(--spur-nutzer, min(var(--spur-h, 150px), 30vh)); min-height: 122px; }
 
   .spur-legende, .nur-breit { display: none; }
   .strecke-karte.gross .legende { display: none; }
+  .strecke-karte.gross .strecken-fuss > .hinweis { text-align: left; }
   .karten-kopf h2 small { display: none; }
   .strecke-karte.gross.fokus { grid-template-rows: auto minmax(80px, 22vh) auto auto auto minmax(0, 1fr); }
   .strecke-karte.gross.fokus .spur-leiste { height: auto; min-height: 0; }
@@ -644,7 +653,7 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; heigh
   .spiel-stand > span:first-child { flex-basis: 100%; }
   .kurve-name { min-width: 46px; max-width: 90px; }
   .wahl-titel, .spur-hilfe { display: none; }
-  .spur-kopf.einzeln { flex-wrap: wrap; row-gap: 5px; }
+  .spur-kopf.einzeln, .spur-kopf.dazu { flex-wrap: wrap; row-gap: 5px; }
   .spur-einzeln-wahl { order: 9; flex-basis: 100%; }
   .segment.klein button { padding: 3px 6px; }
 }

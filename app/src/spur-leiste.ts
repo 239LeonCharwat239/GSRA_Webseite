@@ -13,6 +13,9 @@
 // alles zu quetschen), eine eigene Farbe und ihren Namen im Diagramm. Zeilen stehen in Gruppen (Abstand · Tempo ·
 // Pedale · Auto) mit Abstand dazwischen; Gas und Bremse sind gefüllte Flächen, der Abstand rot (verloren) und grün
 // (gewonnen); Kurvenbereiche sind hinterlegt. Mit der Maus zeigt ein Fadenkreuz die Werte unter dem Zeiger.
+// Nie gequetscht (Fund 22.12.: „so sehr verzogen, dass ich da nichts mehr erkennen kann“): Reicht die Höhe nicht für alle
+// Werte, zeigt die Leiste so viele, wie lesbar hineinpassen – die wichtigsten zuerst –, der Rest steht als Knopf
+// „+ Lenkung“ darüber und kommt mit einem Klick herein.
 import { feinVon, kurveKurz, type Kurve, type Spur } from "./analyse.ts";
 import { stelleBeiZeit } from "./abspielen.ts";
 import { einheitenKennung, tempoFaktor, tempoName } from "./einheiten.ts";
@@ -143,6 +146,10 @@ const OBEN = 17, ACHSE = 14;
 const ZWISCHEN = 3, LUECKE = 8;
 /** Wunschhöhe je Gewicht 1 (Laptop / Handy); wird es enger, rutschen Name und Werte in eine Zeile */
 const ZEILE_HOCH = 30, ZEILE_SCHMAL = 26;
+/** niedriger wird keine Zeile (Laptop / Handy) – darunter wären Kurve und Werte nicht mehr zu lesen */
+const ZEILE_MIN = 24, ZEILE_MIN_SCHMAL = 22;
+/** Reihenfolge, in der Zeilen bei wenig Höhe bleiben dürfen */
+const VORRANG: readonly ZeilenId[] = ["tempo", "bremse", "gas", "lenkung", "balance", "abstand", "gang", "laengs", "quer"];
 /** ab dieser Höhe etwas größere Schrift und die Einheit neben dem Namen (alles bleibt in einer Zeile) */
 const ZWEIZEILIG = 34;
 /** höchstens so viele Diagramme in der Großansicht (sonst ist es keine) */
@@ -150,7 +157,7 @@ export const GROSS_MAX = 3;
 /** schmal = Handy (andere Beschriftung) */
 export const istSchmal = (breite: number) => breite < 520;
 /** Breite der Namensspalte links (Name, Einheit, Werte – echte Schrift, siehe .spur-name) */
-const linksFuer = (breite: number) => (istSchmal(breite) ? 100 : 156);
+const linksFuer = (breite: number) => (istSchmal(breite) ? 118 : 156);
 /** Diagrammfläche: nach der Namensspalte, rechts etwas Rand */
 const plotLinks = (breite: number) => linksFuer(breite) + 4;
 const plotBreite = (breite: number) => Math.max(20, breite - plotLinks(breite) - 8);
@@ -161,17 +168,38 @@ export type ZeilenPlatz = { id: ZeilenId; y: number; h: number };
 const lueckenSumme = (zeilen: readonly Pick<Zeile, "gruppe">[], luecke: number, zwischen: number) =>
   zeilen.reduce((s, z, i) => s + (i === 0 ? 0 : z.gruppe !== zeilen[i - 1].gruppe ? luecke : zwischen), 0);
 /** Zeilen auf die Höhe verteilen: nach Gewicht, zwischen den Zeilen ein kleiner, zwischen Gruppen ein größerer Abstand */
-export function zeilenAufteilen(zeilen: readonly Pick<Zeile, "id" | "gewicht" | "gruppe">[], oben: number, hoehe: number, luecke = LUECKE, zwischen = ZWISCHEN): ZeilenPlatz[] {
+export function zeilenAufteilen(zeilen: readonly Pick<Zeile, "id" | "gewicht" | "gruppe">[], oben: number, hoehe: number, luecke = LUECKE, zwischen = ZWISCHEN, mindest = 0): ZeilenPlatz[] {
   const frei = Math.max(0, hoehe - lueckenSumme(zeilen, luecke, zwischen));
-  const summe = zeilen.reduce((s, z) => s + z.gewicht, 0) || 1;
+  // Zeilen mit wenig Gewicht bekommen die Mindesthöhe, der Rest teilt sich nach Gewicht auf
+  const fest = new Set<ZeilenId>(), min = Math.min(mindest, frei / Math.max(1, zeilen.length));
+  let summe = 1, rest = frei;
+  for (let weiter = true; weiter;) {
+    weiter = false;
+    rest = frei - fest.size * min;
+    summe = zeilen.reduce((s, z) => s + (fest.has(z.id) ? 0 : z.gewicht), 0) || 1;
+    for (const z of zeilen) if (!fest.has(z.id) && (rest * z.gewicht) / summe < min - 1e-6) { fest.add(z.id); weiter = true; }
+  }
   let y = oben;
   return zeilen.map((z, i) => {
     if (i > 0) y += z.gruppe !== zeilen[i - 1].gruppe ? luecke : zwischen;
-    const h = (frei * z.gewicht) / summe;
+    const h = fest.has(z.id) ? min : (rest * z.gewicht) / summe;
     const platz = { id: z.id, y, h };
     y += h;
     return platz;
   });
+}
+
+/** Welche Zeilen passen lesbar in diese Höhe? `zuerst` = vom Nutzer hereingeholt; mindestens eine Zeile bleibt */
+export function passendeZeilen(ids: readonly ZeilenId[], hoehe: number, schmal: boolean, zuerst: readonly ZeilenId[] = []): ZeilenId[] {
+  const frei = hoehe - OBEN - ACHSE - 4, min = schmal ? ZEILE_MIN_SCHMAL : ZEILE_MIN;
+  let gut: ZeilenId[] = [];
+  for (const id of new Set([...zuerst, ...VORRANG])) {
+    if (!ids.includes(id)) continue;
+    const versuch = ZEILEN.filter((z) => z.id === id || gut.includes(z.id));
+    if (gut.length && versuch.length * min + lueckenSumme(versuch, LUECKE, ZWISCHEN) > frei) break;
+    gut = versuch.map((z) => z.id);
+  }
+  return gut;
 }
 
 /** Höhe, bei der jede Zeile gut lesbar ist (die Leiste wächst mit der Zahl der Werte; CSS deckelt sie) */
@@ -325,6 +353,9 @@ export class SpurLeiste {
    *  größer, und kann ranzoomen; beim Ziehen fahren die Autos mit … 3D soll oben drin bleiben … vielleicht mehrere“):
    *  nur diese Zeilen (höchstens GROSS_MAX), mit Werte-Skala – in derselben Höhe, 3D und Tipps bleiben. Leer = alle. */
   einzeln: ZeilenId[] = [];
+  /** gewählte Zeilen, für die gerade kein Platz ist (stehen als „+ …“ in der Kopfzeile), und die zuletzt hereingeholten */
+  private verborgen: Zeile[] = [];
+  private zuerst: ZeilenId[] = [];
   /** Knöpfe der Großansicht (Dazunehmen, Herausnehmen, Alle) – in der Kopfzeile über den Diagrammen */
   private wahl: HTMLElement | null = null;
   /** die Erklärung wurde per Finger geöffnet (dann: „nochmal tippen“ statt „klicken“) */
@@ -529,10 +560,11 @@ export class SpurLeiste {
   private wahlFuellen() {
     const box = this.wahl;
     if (!box) return;
-    const an = this.einzeln.length > 0;
-    box.hidden = !an;
+    const an = this.einzeln.length > 0, dazu = !an && this.verborgen.length > 0;
+    box.hidden = !an && !dazu;
     box.parentElement?.classList.toggle("einzeln", an);
-    if (!an) {
+    box.parentElement?.classList.toggle("dazu", dazu);
+    if (!an && !dazu) {
       box.replaceChildren();
       return;
     }
@@ -546,6 +578,13 @@ export class SpurLeiste {
       b.addEventListener("click", tun);
       return b;
     };
+    if (dazu) {
+      box.replaceChildren(...this.verborgen.map((z) => knopf(`+ ${z.kurz ?? z.titel}`, "gross-dazu", `${z.titel} anzeigen – alle Werte passen, wenn du die Diagramme höher ziehst`, () => {
+        this.zuerst = [z.id, ...this.zuerst.filter((x) => x !== z.id)].slice(0, GROSS_MAX);
+        this.zeichnen(this.stelle);
+      }, z.farbe)));
+      return;
+    }
     // vorn „Alle“ (immer sichtbar), dann die großen Diagramme (✕ = herausnehmen), dann „+“ zum Dazunehmen
     const teile: HTMLElement[] = [knopf("← Alle", "gross-alle", "Alle Werte zeigen (Esc)", () => this.einzelnSetzen([]))];
     const alle = this.alleZeilen();
@@ -608,9 +647,11 @@ export class SpurLeiste {
     if (z.abgeleitet) return d[z.abgeleitet];
     return [z.werte(d.fr), z.werte(d.fx)];
   }
-  private plaetze(H: number): Platz[] {
-    const zeilen = this.zeilen();
-    return zeilenAufteilen(zeilen, OBEN, H - OBEN - ACHSE - 4).map((p, i) => ({ z: zeilen[i], y: p.y, h: p.h }));
+  private plaetze(H: number, W: number): Platz[] {
+    const alle = this.zeilen(), schmal = istSchmal(W);
+    const passt = this.einzeln.length ? null : passendeZeilen(alle.map((z) => z.id), H, schmal, this.zuerst);
+    const zeilen = passt ? alle.filter((z) => passt.includes(z.id)) : alle;
+    return zeilenAufteilen(zeilen, OBEN, H - OBEN - ACHSE - 4, LUECKE, ZWISCHEN, schmal ? ZEILE_MIN_SCHMAL : ZEILE_MIN).map((p, i) => ({ z: zeilen[i], y: p.y, h: p.h }));
   }
 
   // ------------------------------------------------------------ Namensspalte (echte Schrift, Hover, Erklärung)
@@ -758,7 +799,7 @@ export class SpurLeiste {
     const d = this.daten;
     if (!d) return null;
     const { von, bis } = this.bereich();
-    const plaetze = this.plaetze(H);
+    const plaetze = this.plaetze(H, W);
     const schluessel = `${pw}x${ph}|${W.toFixed(2)}x${H.toFixed(2)}|${von.toFixed(2)}-${bis.toFixed(2)}|${plaetze.map((p) => p.z.id).join(",")}|${einheitenKennung()}`;
     if (this.vorlage && this.vorlageFuer === schluessel) return this.vorlage;
     const v = this.vorlage ?? document.createElement("canvas");
@@ -1003,7 +1044,12 @@ export class SpurLeiste {
     const { von, bis } = this.bereich();
     const xVon = (i: number) => links + ((i - von) / (bis - von)) * breite;
     const unten = H - ACHSE - 2;
-    const plaetze = this.plaetze(H);
+    const plaetze = this.plaetze(H, W);
+    const fehlt = this.einzeln.length ? [] : this.zeilen().filter((z) => !plaetze.some((q) => q.z.id === z.id));
+    if (fehlt.length !== this.verborgen.length || fehlt.some((z, i) => z !== this.verborgen[i])) {
+      this.verborgen = fehlt;
+      this.wahlFuellen();
+    }
     // Zeilen der Großansicht abgewählt („Werte“): nur die übrigen behalten, sonst wieder alle
     if (this.einzeln.length && this.einzeln.some((id) => !plaetze.some((q) => q.z.id === id))) {
       this.einzelnSetzen(this.einzeln.filter((id) => plaetze.some((q) => q.z.id === id)));

@@ -22,7 +22,7 @@ import { blickAnwenden, blickVeraendert, massstabFuer, type Blick } from "./blic
 import { aufbau } from "./fahrzeug-bewegung.ts";
 import { tempoName, tempoWert } from "./einheiten.ts";
 import { eckenTeilen } from "./ecken-teilen.ts";
-import { gangText, LenkradAnzeige, logoLaden } from "./lenkrad-anzeige.ts";
+import { gangText, LenkradAnzeige } from "./lenkrad-anzeige.ts";
 import { COCKPIT, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, VORDERRAD, innenraumFuer, koerperFuer, lenkradFuer, radFuer, type AutoTyp } from "./automodelle.ts";
 import { RADHAUS_LUFT } from "./karosserie.ts";
 import { Gitter, halmBueschel, M, streckenBauen, type Stueck } from "./strecken-bau.ts";
@@ -518,7 +518,6 @@ export class Szene3d {
       try {
         this.himmel = new Himmel(gl, programm, LICHT_GLSL, SONNE);
         this.himmel.bereit = () => this.neuZeichnen?.();
-    logoLaden(() => this.neuZeichnen?.());
       } catch (e) {
         console.warn("Himmel-Rundumbild nicht möglich:", e);
       }

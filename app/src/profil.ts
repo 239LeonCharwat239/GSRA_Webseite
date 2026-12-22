@@ -462,6 +462,42 @@ export function mitBreiten(p: Streckenprofil, runden: ReadonlyArray<{ linie?: Fl
   return { ...p, halbe: halbeBreiten(p, laeufe, p.halbe), ...(seiten ? { seiten } : {}) };
 }
 
+/**
+ * Fahrlinie mit dem abgleichen, was iRacing unter dem Auto gemeldet hat (Fund 22.12.: „auf der Wiese, obwohl dort Straße
+ * war“). Ohne GPS ist die Linie gerechnet und kann um ein paar Dezimeter, selten Meter danebenliegen. Meldet iRacing dort
+ * Asphalt, steht das ganze Auto auf Asphalt; auf dem Randstein darf es überstehen; „neben der Strecke“ bleibt, wie gerechnet.
+ * Die Verschiebung wächst und vergeht über rund 25 m, damit die Linie keinen Knick bekommt.
+ */
+export function anUntergrundAnpassen(l: Float32Array, p: Pick<Streckenprofil, "x" | "y" | "breite" | "halbe" | "seiten">, flaechen: readonly Flaeche[] | undefined): Float32Array {
+  const n = p.x.length - 1;
+  if (l.length !== (n + 1) * 3) return l;
+  const h = richtungen(p.x, p.y, n), belag = flaechen ? belagJePunkt(flaechen, n) : new Uint8Array(n + 1).fill(1);
+  const nachRechts = new Float64Array(n), nachLinks = new Float64Array(n);
+  let noetig = false;
+  for (let i = 0; i < n; i++) {
+    if (belag[i] === 2) continue;
+    const o = (l[i * 3] - p.x[i]) * Math.cos(h[i]) - (l[i * 3 + 1] - p.y[i]) * Math.sin(h[i]), luft = belag[i] ? -0.7 : 1;
+    const r = Math.max(0, (p.seiten?.r[i] ?? p.halbe?.[i] ?? p.breite / 2) - luft), li = Math.max(0, (p.seiten?.l[i] ?? p.halbe?.[i] ?? p.breite / 2) - luft);
+    if (o > r) nachLinks[i] = o - r; else if (o < -li) nachRechts[i] = -li - o;
+    if (nachLinks[i] > 0.02 || nachRechts[i] > 0.02) noetig = true;
+  }
+  if (!noetig) return l;
+  const w = Math.max(1, Math.round(12 / Math.max(0.5, laengeVon(p.x, p.y) / n)));
+  const weichMax = (roh: Float64Array) => {
+    const max = new Float64Array(n), aus = new Float64Array(n);
+    for (let i = 0; i < n; i++) for (let k = -w; k <= w; k++) max[i] = Math.max(max[i], roh[wrap(i + k, n)]);
+    for (let i = 0; i < n; i++) { for (let k = -w; k <= w; k++) aus[i] += max[wrap(i + k, n)]; aus[i] /= 2 * w + 1; }
+    return aus;
+  };
+  const re = weichMax(nachRechts), li = weichMax(nachLinks), out = Float32Array.from(l);
+  for (let i = 0; i <= n; i++) {
+    const c = re[i % n] - li[i % n];
+    out[i * 3] += Math.cos(h[i]) * c;
+    out[i * 3 + 1] -= Math.sin(h[i]) * c;
+  }
+  return out;
+}
+
 /** Halbe Breite an einer Rasterstelle (älteres Profil ohne Breiten: überall gleich) */
 export function halbBei(p: Pick<Streckenprofil, "breite" | "halbe">, i: number): number {
   return p.halbe ? p.halbe[Math.max(0, Math.min(p.halbe.length - 1, Math.round(i)))] : p.breite / 2;

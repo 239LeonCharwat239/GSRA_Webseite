@@ -6,7 +6,8 @@
 // Eigene Formen, keine Nachbildung eines bestimmten Lenkrads. Maße in Metern: x rechts, y vorn, z oben; das Lenkrad in
 // eigenen Maßen (Mitte im Ursprung, Fahrerseite nach −y).
 import type { AutoTyp, Bauer, Farbe } from "./automodelle.ts";
-import { ANZEIGE_BILD, ANZEIGE_LOGO } from "./lenkrad-anzeige.ts";
+import { emblemBauen } from "./emblem.ts";
+import { ANZEIGE_BILD } from "./lenkrad-anzeige.ts";
 import type { Form } from "./karosserie.ts";
 
 type P2 = [number, number];
@@ -47,11 +48,6 @@ function bildschirm(b: Bauer, x: number, z: number, y: number, breite: number) {
   const h = breite * ANZEIGE_BILD.verhaeltnis;
   b.platte(rechteck(x, z, breite + 0.014, h + 0.014, 0.008), y - 0.007, y, 0.003, SCHWARZ, 4);
   b.bild([x - breite / 2, y - 0.0075, z - h / 2], [x + breite / 2, y - 0.0075, z - h / 2], [x + breite / 2, y - 0.0075, z + h / 2], [x - breite / 2, y - 0.0075, z + h / 2], ANZEIGE_BILD.lage);
-}
-/** Emblem mit dem GSRA-Logo (aus derselben Bildtafel wie der Bildschirm) */
-function emblem(b: Bauer, x: number, z: number, y: number, breite: number) {
-  const h = breite * ANZEIGE_LOGO.verhaeltnis;
-  b.bild([x - breite / 2, y, z - h / 2], [x + breite / 2, y, z - h / 2], [x + breite / 2, y, z + h / 2], [x - breite / 2, y, z + h / 2], ANZEIGE_LOGO.lage);
 }
 /** Taster: dunkler Ring, farbige Kappe */
 function taster(b: Bauer, x: number, z: number, y: number, r: number, farbe: Farbe) {
@@ -101,7 +97,7 @@ export function lenkradBauen(b: Bauer, typ: AutoTyp, r: number) {
   }
   // Bildschirm groß in der Mitte, darunter Emblem, Taster und Regler
   bildschirm(b, 0, 0.024 * q, -0.02, 0.134 * q);
-  emblem(b, 0, -0.0435 * q, -0.0206, 0.052 * q);
+  emblemBauen(b, 0, -0.0445 * q, -0.0198, 0.058 * q);
   const y = -0.02;
   for (const s of [-1, 1]) {
     const farben: Farbe[] = s < 0 ? [ROT, BLAU, WEISS] : [GELB, GRUEN, BLAU];
@@ -128,7 +124,7 @@ function rund(b: Bauer, r: number) {
   b.knopf([0, -0.002, 0], 0.052, 0.02, KARBON, 9, 32);
   b.knopf([0, -0.021, 0], 0.036, 0.004, SCHWARZ, 0, 28);
   for (let k = 0; k < 6; k++) b.knopf([Math.cos(k * 1.0472 + 0.52) * 0.043, -0.02, Math.sin(k * 1.0472 + 0.52) * 0.043], 0.004, 0.003, ALU, 9, 8);
-  emblem(b, 0, 0, -0.0256, 0.056);
+  emblemBauen(b, 0, 0, -0.0246, 0.064);
   for (const s of [-1, 1]) for (const [k, f] of [ROT, BLAU].entries()) taster(b, s * (0.066 + k * 0.022), 0.0, -0.012, 0.0062, s < 0 ? f : k ? GRUEN : GELB);
 }
 

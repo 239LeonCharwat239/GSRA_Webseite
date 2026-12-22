@@ -68,6 +68,7 @@ import { teilenEinrichten } from "./teilen-dialog.ts";
 import { geteiltEinrichten } from "./geteilt-ansicht.ts";
 import type { GeteilterVergleich } from "./vergleich-teilen.ts";
 import { startbildZeigen } from "./startbild.ts";
+import { ladeAnzeige } from "../../src/ladeanimation.ts";
 import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
 import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webMenueAnmelden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
 import { sprechtasteEinrichten } from "./sprechtaste.ts";
@@ -80,7 +81,7 @@ import { eigeneStimmeEinrichten } from "./eigene-stimme.ts";
 import { kiStimmenEinrichten } from "./ki-stimmen.ts";
 import { ablegen, alleRunden, alsRunde, lackFelder, profilLaden, rundenDerStrecke, streckeLoeschen, streckenKarten, type ArchivRunde, type StreckenKarte } from "./rundenarchiv.ts";
 import { abstandZurIdeallinie, asphaltProfil, ideallinie, linientreue, TREFFER_M, treueSatz, type Linientreue } from "./ideallinie.ts";
-import { mitBreiten, randsteineFinden, zusammenfassen, type Streckenprofil, type Ursprung } from "./profil.ts";
+import { anUntergrundAnpassen, mitBreiten, randsteineFinden, zusammenfassen, type Streckenprofil, type Ursprung } from "./profil.ts";
 import { eintraege, nachStrecke, passt, type Eintrag } from "./rundenwahl.ts";
 import { gemeinsamLaden, gemeinsamTeilen, gemeinsamZurueckziehen, linieUmrechnen, teilenAn, teilenSetzen, zusammenfuehren, type GemeinsamesProfil } from "./strecken-gemeinsam.ts";
 import { ibtDialogEinrichten, ergebnisText } from "./ibt-ansicht.ts";
@@ -2691,7 +2692,8 @@ function linieVonRunde(r: Runde, profil: Streckenprofil, lokal: Streckenprofil |
   let m = nebenLinien.get(profil);
   if (!m) nebenLinien.set(profil, (m = new WeakMap()));
   let l = m.get(a);
-  if (!l) m.set(a, (l = linieNeben(profil, a)));
+  // gerechnete Linie mit dem abgleichen, was iRacing unter dem Auto gemeldet hat (22.12.)
+  if (!l) m.set(a, (l = anUntergrundAnpassen(linieNeben(profil, a), profil, r.flaechen)));
   return { l, art: mitMessung(r.punkte) ? "gemessen" : "gerechnet", a };
 }
 let geistAbstand: { fuer: object; spur: object; a: Float64Array | null } | null = null;
@@ -4084,24 +4086,25 @@ function liveKarte(punkt: number | null) {
   karteZeichnen(c, karte, { verlust: letzterVerlust, marken: kurvenMarken, punkt });
 }
 
-/** Platzhalter, solange die Grafikprogramme noch übersetzt werden */
-function einrichtenZeigen(c: HTMLCanvasElement) {
-  const dpr = Math.min(2, window.devicePixelRatio || 1), b = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr), g = c.getContext("2d");
-  if (!g || !b || !h) return;
-  if (c.width !== b || c.height !== h) { c.width = b; c.height = h; }
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const w = b / dpr, hh = h / dpr, t = performance.now() / 1000;
-  g.fillStyle = "#0a0e14";
-  g.fillRect(0, 0, w, hh);
-  g.textAlign = "center";
-  g.fillStyle = "#fff";
-  g.font = "700 16px system-ui, sans-serif";
-  g.fillText("3D-Grafik wird eingerichtet …", w / 2, hh / 2 - 12);
-  g.fillStyle = "rgba(255,255,255,0.14)";
-  g.fillRect(w / 2 - 80, hh / 2 + 6, 160, 4);
-  g.fillStyle = "#ffcc00";
-  g.fillRect(w / 2 - 80 + (0.5 - 0.5 * Math.cos(t * 2.4)) * 110, hh / 2 + 6, 50, 4);
+/** GSRA-Ladeanzeige über der 3D-Ansicht (Wunsch 22.12.: „der GSRA-Ladevorgang … kann überall eingebaut werden“); null = weg */
+let buehneLade: HTMLElement | null = null;
+function buehneLaedt(text: string | null) {
+  if (!text) {
+    buehneLade?.remove();
+    buehneLade = null;
+    return;
+  }
+  if (!buehneLade) {
+    buehneLade = ladeAnzeige(text);
+    buehneLade.classList.add("buehne-lade");
+    $("vBuehne").append(buehneLade);
+  }
+  const zeile = buehneLade.querySelector("p");
+  if (zeile && zeile.textContent !== text) zeile.textContent = text;
 }
+/** Strecken, deren 3D-Fassung schon gebaut ist – beim ersten Mal erst die Ladeanzeige malen, dann rechnen */
+const dreiGebaut = new WeakSet<object>();
+let dreiGeplant = false;
 
 function vKarteZeichnen() {
   const c = document.getElementById("vStrecke") as HTMLCanvasElement | null;
@@ -4119,6 +4122,7 @@ function vKarteZeichnen() {
   c.hidden = drei;
   if (c3) c3.hidden = !drei;
   $("v3dLeiste").hidden = !drei;
+  if (!drei) buehneLaedt(null);
   const kasten = $("vKartenKasten");
   kasten.classList.toggle("mit-tipps", drei && kasten.classList.contains("gross") && !kasten.classList.contains("fokus") && !!d.alle?.length);
   // groß: Diagramme zum Schieben unter dem Bild – der Strich steht dort, wo das gezeigte Auto gerade ist; beim Abspielen
@@ -4149,12 +4153,26 @@ function vKarteZeichnen() {
       }
     }
     const folgtStelle = v3d.folgen === "ref" && !geteilt ? ir : ix;
+    const grundlage = d.profil ?? d.karte;
+    if (szene === undefined || !dreiGebaut.has(grundlage)) {
+      buehneLaedt("3D-Strecke wird geladen …");
+      if (dreiGeplant) return;
+      dreiGeplant = true;
+      // zwei Bilder abwarten, damit die Anzeige wirklich zu sehen ist (auch wenn das Fenster gerade verdeckt ist)
+      window.setTimeout(() => {
+        dreiGeplant = false;
+        dreiGebaut.add(grundlage);
+        szeneHolen();
+        if (vAnsicht === "3d") vKarteZeichnen();
+      }, 60);
+      return;
+    }
     const sz = szeneHolen();
     const s3 = sz ? strecke3dFuer(d) : null;
     if (sz && s3 && !sz.bereitFuer(d.typen ?? ["gt"])) {
       // nur beim allerersten Mal (oder nach einem Treiber-Update): Grafikprogramme werden im Hintergrund eingerichtet
-      einrichtenZeigen(c3);
-      h.textContent = "Die 3D-Grafik wird einmalig für dein Gerät eingerichtet – das dauert ein paar Sekunden.";
+      buehneLaedt("3D-Grafik wird einmalig für dein Gerät eingerichtet …");
+      h.textContent = "";
       window.setTimeout(() => { if (vAnsicht === "3d" && aktiverReiter === "vergleich") vKarteZeichnen(); }, 150);
       return;
     }
@@ -4185,6 +4203,7 @@ function vKarteZeichnen() {
       blickKnopfZeigen();
       const ideal = v3d.ideal === "an" ? pfadFuer(d.ideal ?? undefined, s3) : null;
       if (sz.zeichnen(c3, autos, { kamera: v3d.kamera, geteilt, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie, ideal, marken: d.marken, text, zoom, blick })) {
+        buehneLaedt(null);
         // unter dem Bild steht ehrlich, woher Strecke und Linien stammen
         const g = d.gemeinsam, pa = d.profil?.ausRunden;
         const quelle = g ? `Strecke aus den gemeinsamen Daten (${g.beitraege} Fahrer, ${g.runden} Runden${g.eigenesProfil ? " und deine eigenen" : ""}).`
@@ -4207,6 +4226,7 @@ function vKarteZeichnen() {
       }
     }
     // ohne WebGL: die einfache Ansicht (Canvas 2D)
+    buehneLaedt(null);
     zeichnen3d(c3, bandFuer(d.karte), {
       folgen: folgtStelle,
       autos: [{ i: ir, farbe: "#4d8dff", name: refName() }, { i: ix, farbe: "#ffcc00", name: "Du" }],

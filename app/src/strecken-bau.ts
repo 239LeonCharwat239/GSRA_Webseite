@@ -4,8 +4,12 @@
 // Mauern, Bäume oder Tribünen.
 //
 // Seit 22.12.: weich auslaufender Seitenstreifen ohne Kanten (auch innen in engen Kurven), Randsteine mit rundem Rücken
-// und Rampen an den Enden, Randlinie weicht dem Randstein aus, einzelne Grashalme nah an der Strecke.
-import { gelaendeBauen } from "./gelaende.ts";
+// und Rampen an den Enden, Randlinie weicht dem Randstein aus, einzelne Grashalme nah an der Strecke. Der Seitenstreifen
+// endet auf halbem Weg zum nächsten Streckenteil (Fund 22.12.: am Hang deckte die Wiese des oberen Teils die Straße
+// darunter zu, „auf der Wiese, obwohl dort Straße war“). Wo eine Straße über die andere führt, steigt der Boden mit normaler
+// Böschung bis unter die obere Fahrbahn an; über der unteren Straße liegt eine schlichte Brückenplatte (mehr ist aus den
+// Daten nicht bekannt – kein Geländer, keine Pfeiler).
+import { gelaendeBauen, gelaendeMalen, Umkreis } from "./gelaende.ts";
 import type { Strecke3d } from "./szene3d.ts";
 
 const wrap = (i: number, n: number) => ((i % n) + n) % n;
@@ -72,18 +76,13 @@ export type StreckenTeile = {
   halme: Float32Array; halmeJe: number;
 };
 
-/** Wie weit der Seitenstreifen je Punkt und Seite reichen darf: innen in engen Kurven weniger, sonst faltet er sich */
-function reichweiten(s: Strecke3d, seite: 1 | -1): Float64Array {
-  const n = s.n, ds = s.laenge / n, roh = new Float64Array(n), halb = seite > 0 ? s.halbR : s.halbL;
+/** Wert je Punkt: das Kleinste in der Nähe (±meter), danach weich – nie mehr als der eigene Wert */
+function engsteWeich(roh: Float64Array, n: number, f: number): Float64Array {
+  const min = new Float64Array(n), aus = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const k = s.kr[i] * seite;
-    roh[i] = k > 1e-4 ? Math.max(3, Math.min(RAND_LAND, 0.8 / k - halb[i])) : RAND_LAND;
-  }
-  const f = Math.max(1, Math.round(30 / ds)), min = new Float64Array(n), aus = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    let m = RAND_LAND;
+    let m = Infinity;
     for (let d = -f; d <= f; d += 2) m = Math.min(m, roh[wrap(i + d, n)]);
-    min[i] = m;
+    min[i] = Math.min(m, roh[i]);
   }
   for (let i = 0; i < n; i++) {
     let sum = 0, z = 0;
@@ -93,10 +92,95 @@ function reichweiten(s: Strecke3d, seite: 1 | -1): Float64Array {
   return aus;
 }
 
+/** ab diesem Höhenunterschied führt eine Straße über die andere hinweg */
+const BRUECKE_M = 2.5;
+/** Steigung einer Böschung neben der unteren Straße (nach anderthalb Metern flachem Rand) und Dicke der Brückenplatte */
+const BOESCHUNG = 0.66, SCHULTER = 1.5, PLATTE = 0.9;
+const BETON = [0.5, 0.49, 0.46];
+/** Bogenlänge zwischen zwei Punkten der Runde (kürzerer Weg) */
+const bogen = (s: Strecke3d, i: number, k: number) => { const b = Math.abs(s.s[k] - s.s[i]); return Math.min(b, s.laenge - b); };
+/** freier Abstand eines Ortes zur Asphaltkante am Streckenpunkt k (d2 = Abstand zur Mitte zum Quadrat) */
+const freiBis = (s: Strecke3d, k: number, x: number, y: number, d2: number) =>
+  Math.sqrt(d2) - ((x - s.x[k]) * Math.cos(s.h[k]) - (y - s.y[k]) * Math.sin(s.h[k]) > 0 ? s.halbR[k] : s.halbL[k]);
+
+/** Streckenpunkte auf einer Brücke: Die Fahrbahn liegt über einer anderen, und die Böschung von unten reicht nicht bis an
+ *  sie heran. Zwei Straßen, die am Hang nur nebeneinander liegen, sind keine Brücke. */
+export function brueckenFinden(s: Strecke3d, nah: Umkreis): Uint8Array {
+  const n = s.n, aus = new Uint8Array(n), hohl = new Uint8Array(n), kreuz: number[] = [];
+  let halbMax = 0, zMin = Infinity, zMax = -Infinity;
+  for (let i = 0; i < n; i++) { halbMax = Math.max(halbMax, s.halbR[i], s.halbL[i]); zMin = Math.min(zMin, s.z[i]); zMax = Math.max(zMax, s.z[i]); }
+  if (!(zMax - zMin > BRUECKE_M)) return aus;
+  const weit = halbMax + SCHULTER + Math.min(20, (zMax - zMin) / BOESCHUNG);
+  for (let i = 0; i < n; i++) {
+    let darueber = false;
+    for (const q of [-s.halbL[i], 0, s.halbR[i]]) {
+      const x = s.x[i] + Math.cos(s.h[i]) * q, y = s.y[i] - Math.sin(s.h[i]) * q;
+      nah.nah(x, y, weit, (k, d2) => {
+        if (s.z[i] - s.z[k] <= BRUECKE_M || bogen(s, i, k) <= 60) return;
+        const frei = freiBis(s, k, x, y, d2);
+        if (frei <= 0) darueber = true;
+        if (s.z[k] + BOESCHUNG * Math.max(0, frei - SCHULTER) < s.z[i] - PLATTE) hohl[i] = 1;
+      });
+    }
+    if (darueber) kreuz.push(i);
+  }
+  for (const i of kreuz) for (const r of [1, -1]) for (let d = 0; d < n; d++) { const j = wrap(i + r * d, n); if (d && aus[j] && aus[wrap(j + r, n)]) break; aus[j] = 1; if (!hohl[j]) break; }
+  return aus;
+}
+
+/** Wie weit der Seitenstreifen je Punkt und Seite reichen darf: innen in engen Kurven weniger (sonst faltet er sich), und
+ *  höchstens bis zur Mitte zwischen zwei Streckenteilen – näher am anderen Teil gehört der Boden dem anderen */
+function reichweiten(s: Strecke3d, seite: 1 | -1, nah: Umkreis, bruecke: Uint8Array): Float64Array {
+  const n = s.n, ds = s.laenge / n, roh = new Float64Array(n), halb = seite > 0 ? s.halbR : s.halbL;
+  for (let i = 0; i < n; i++) {
+    const k = s.kr[i] * seite;
+    roh[i] = k > 1e-4 ? Math.max(3, Math.min(RAND_LAND, 0.8 / k - halb[i])) : RAND_LAND;
+  }
+  const kurve = engsteWeich(roh, n, Math.max(1, Math.round(30 / ds)));
+  let halbMax = 0;
+  for (let i = 0; i < n; i++) halbMax = Math.max(halbMax, s.halbR[i], s.halbL[i]);
+  for (let i = 0; i < n; i++) {
+    const cx = Math.cos(s.h[i]) * seite, cy = -Math.sin(s.h[i]) * seite;
+    let a = kurve[i];
+    if (bruecke[i]) { roh[i] = a; continue; }
+    for (let runde = 0; runde < 12; runde++) {
+      const px = s.x[i] + cx * (halb[i] + a), py = s.y[i] + cy * (halb[i] + a), eigen = 1.2 * (a + halb[i]) + 15;
+      let e = Infinity;
+      nah.nah(px, py, a + halbMax, (k, d2) => {
+        if (bogen(s, i, k) <= eigen) return; // dieselbe Stelle der Strecke
+        if (bruecke[k] && s.z[k] - s.z[i] > BRUECKE_M) return; // unter der Brücke geht der Boden weiter
+        e = Math.min(e, freiBis(s, k, px, py, d2));
+      });
+      if (e >= a - 0.1) break;
+      a = (a + Math.max(e, -a)) / 2;
+      if (a < 0.3) { a = 0.3; break; }
+    }
+    roh[i] = Math.min(kurve[i], Math.max(0.3, a));
+  }
+  const reich = engsteWeich(roh, n, Math.max(1, Math.round(6 / ds)));
+  for (let i = 0; i < n; i++) if (bruecke[i]) reich[i] = 0.3;
+  return reich;
+}
+
 /** zellen = Feinheit des Geländes, halmeJe = Grasbüschel je feinem Streckenpunkt (beide Seiten zusammen) */
 export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenTeile {
   const boden = new Gitter(), auflage = new Gitter(), n = s.n;
-  const gel = gelaendeBauen(s.x, s.y, s.z, n, zellen);
+  const gel = gelaendeBauen(s.x, s.y, s.z, n, zellen, (i) => Math.max(s.halbR[i], s.halbL[i]));
+  const nah = new Umkreis(s.x, s.y, n), bruecke = brueckenFinden(s, nah);
+  let halbMax = 0;
+  for (let i = 0; i < n; i++) halbMax = Math.max(halbMax, s.halbR[i], s.halbL[i]);
+  // Meter bis zur nächsten Brücke: davor läuft der Damm weich in die Böschung aus
+  const DAMM = 14, bisBruecke = new Float64Array(n).fill(DAMM), ds = s.laenge / n;
+  for (let i = 0; i < n; i++) if (bruecke[i]) for (let d = -Math.ceil(DAMM / ds); d <= DAMM / ds; d++) { const j = wrap(i + d, n); bisBruecke[j] = Math.min(bisBruecke[j], Math.abs(d) * ds); }
+  /** So hoch darf der Boden an einer Stelle neben anderen Streckenteilen höchstens liegen (Böschung ab deren Rand) */
+  const deckel = (x: number, y: number, i: number) => {
+    let h = Infinity;
+    nah.nah(x, y, halbMax + SCHULTER + 14, (k, d2) => {
+      const hoch = s.z[k] + BOESCHUNG * Math.max(0, Math.sqrt(d2) - halbMax - SCHULTER);
+      if (hoch < h && bogen(s, i, k) > 60) h = Math.min(h, s.z[k] + BOESCHUNG * Math.max(0, freiBis(s, k, x, y, d2) - SCHULTER));
+    });
+    return h;
+  };
   const P = (i: number, q: number, dz: number) => { const j = wrap(i, n); return [s.x[j] + Math.cos(s.h[j]) * q, s.y[j] - Math.sin(s.h[j]) * q, s.z[j] + dz]; };
   const meter = (i: number) => (i < n ? s.s[i] : s.s[n] + s.s[i - n]) / 1000;
 
@@ -113,23 +197,49 @@ export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenT
   };
 
   // Seitenstreifen: von der Asphaltkante weich ins Gelände
-  const streifen = new Map<1 | -1, { pkt: number[][][]; nor: number[][][]; reich: Float64Array }>();
+  type Streifen = { pkt: number[][][]; nor: number[][][]; schuerze: number[][]; reich: Float64Array };
+  const streifen = new Map<1 | -1, Streifen>();
   for (const seite of [1, -1] as const) {
-    const halb = seite > 0 ? s.halbR : s.halbL, reich = reichweiten(s, seite);
-    const pkt = Array.from({ length: n }, (_, i) => REIHEN.map((r) => {
-      const a = (r * reich[i]) / RAND_LAND, p = P(i, seite * (halb[i] + a), -0.012 - 0.24 * weich(a / 7));
-      if (a > 3) p[2] += (gel.hoehe(p[0], p[1]) - p[2]) * weich((a - 3) / Math.max(1, reich[i] - 3));
+    const halb = seite > 0 ? s.halbR : s.halbL, reich = reichweiten(s, seite, nah, bruecke);
+    // Höhe außen: voll ausgedehnt genau auf dem Gelände, sonst der Boden zwischen beiden Streckenteilen
+    const voll = (i: number) => reich[i] > RAND_LAND - 0.5;
+    const hoechstens = (p: number[], i: number, a: number) => Math.min(s.z[i] + BOESCHUNG * Math.max(0, a - SCHULTER), deckel(p[0], p[1], i) - 0.08);
+    const pkt = Array.from({ length: n }, (_, i) => {
+      if (bruecke[i]) return REIHEN.map((r) => P(i, seite * (halb[i] + (r * reich[i]) / RAND_LAND), -0.012));
+      const aussen = P(i, seite * (halb[i] + reich[i]), 0), ganz = voll(i), ab = Math.min(3, reich[i] * 0.35);
+      const zAussen = ganz ? gel.hoehe(aussen[0], aussen[1]) : gel.natur(aussen[0], aussen[1]);
+      return REIHEN.map((r) => {
+        const a = (r * reich[i]) / RAND_LAND, p = P(i, seite * (halb[i] + a), -0.012 - 0.24 * weich(a / 7));
+        if (a > ab) {
+          const t = weich((a - ab) / Math.max(0.1, reich[i] - ab)), g = r === RAND_LAND || !ganz ? zAussen : gel.hoehe(p[0], p[1]);
+          p[2] += (g - p[2]) * t;
+        }
+        if (!ganz && r) p[2] = Math.min(p[2], hoechstens(p, i, a));
+        if (r && bisBruecke[i] < DAMM) {
+          const boeschung = Math.max(s.z[i] - 0.012 - BOESCHUNG * a, Math.min(p[2], gel.natur(p[0], p[1])));
+          p[2] = Math.min(p[2], boeschung + (p[2] - boeschung) * weich(bisBruecke[i] / DAMM));
+        }
+        return p;
+      });
+    });
+    // Schürze: führt den Boden über einen kurzen Seitenstreifen hinaus unter den des anderen Streckenteils weiter
+    const schuerze = pkt.map((reihe, i) => {
+      const innen = reihe[reihe.length - 1];
+      if (bruecke[i]) return innen;
+      const a = reich[i] + 5, p = P(i, seite * (halb[i] + a), 0);
+      p[2] = Math.min(innen[2] + BOESCHUNG * 5, gel.natur(p[0], p[1]), hoechstens(p, i, a)) - 0.25;
       return p;
-    }));
+    });
     const nor = pkt.map((reihe, i) => reihe.map((_, k) => {
-      const a = pkt[wrap(i - 1, n)][k], b = pkt[wrap(i + 1, n)][k], c = reihe[Math.max(0, k - 1)], d = reihe[Math.min(reihe.length - 1, k + 1)];
+      const nb = (j: number) => pkt[bruecke[j] === bruecke[i] ? j : i][k]; // Brücke und Böschung getrennt
+      const a = nb(wrap(i - 1, n)), b = nb(wrap(i + 1, n)), c = reihe[Math.max(0, k - 1)], d = reihe[Math.min(reihe.length - 1, k + 1)];
       const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - c[0], vy = d[1] - c[1], vz = d[2] - c[2];
       let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
       if (z < 0) { x = -x; y = -y; z = -z; }
       const l = Math.hypot(x, y, z);
       return l > 1e-6 ? [x / l, y / l, z / l] : [0, 0, 1];
     }));
-    streifen.set(seite, { pkt, nor, reich });
+    streifen.set(seite, { pkt, nor, schuerze, reich });
   }
   const farben = REIHEN.map((_, k) => (k === 0 ? ERDE : k === 1 ? ERDE.map((v, x) => v + (GRAS[x] - v) * 0.55) : GRAS));
   const stuecke: Stueck[] = [], STUECK = 40, TEILER = [1, 2, 4, 5, 8, 10, 20], FEIN: Array<[number, number]> = [[0, 0], [4.6, 0.04], [9.5, 0.12]];
@@ -173,11 +283,14 @@ export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenT
   };
   stueckweise(boden, "weg", (i, e) => {
       fahrbahn(i, e);
-      const j = wrap(e, n);
-      for (const { pkt, nor } of streifen.values()) {
+      const j = wrap(e, n), platte = bruecke[i] || bruecke[j];
+      for (const { pkt, nor, schuerze, reich } of streifen.values()) {
         for (let k = 0; k + 1 < REIHEN.length; k++) {
+          if (platte) break;
           boden.viereckNF(pkt[i][k], nor[i][k], farben[k], pkt[i][k + 1], nor[i][k + 1], farben[k + 1], pkt[j][k + 1], nor[j][k + 1], farben[k + 1], pkt[j][k], nor[j][k], farben[k], M.gras);
         }
+        const l = REIHEN.length - 1;
+        if (!platte && Math.min(reich[i], reich[j]) < RAND_LAND - 0.5) boden.viereckNF(pkt[i][l], nor[i][l], GRAS, schuerze[i], nor[i][l], GRAS, schuerze[j], nor[j][l], GRAS, pkt[j][l], nor[j][l], GRAS, M.gras);
       }
   });
   const rest = boden.w.length / 10;
@@ -229,15 +342,25 @@ export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenT
     }
   }
 
+  /** Punkt auf dem Seitenstreifen, a Meter neben dem Asphalt */
+  const auf = (st: Streifen, i: number, a: number) => {
+    const r = (Math.min(a, st.reich[i]) * RAND_LAND) / st.reich[i], A = st.pkt[i];
+    let q = 0;
+    while (q + 2 < REIHEN.length && REIHEN[q + 1] < r) q++;
+    const u = Math.max(0, Math.min(1, (r - REIHEN[q]) / (REIHEN[q + 1] - REIHEN[q])));
+    return [0, 1, 2].map((x) => A[q][x] + (A[q + 1][x] - A[q][x]) * u);
+  };
+
   // Stellen neben der Strecke (dort waren Autos neben dem Asphalt): Kies/Sand
   for (const r of s.neben) {
-    const st = streifen.get(r.seite)!, halb = r.seite > 0 ? s.halbR : s.halbL;
+    const st = streifen.get(r.seite)!;
     const p = (i: number, k: number) => {
-      const j = wrap(i, n), breit = weich((Math.min(i - r.von, r.bis - i) + 0.2) / 4), a = k ? 0.35 + 4.4 * breit : 0.35, q = P(i, r.seite * (halb[j] + a), 0), e = Math.min(1, (a * RAND_LAND) / st.reich[j] / 5);
-      q[2] = st.pkt[j][0][2] + (st.pkt[j][3][2] - st.pkt[j][0][2]) * e + 0.02;
+      const q = auf(st, wrap(i, n), k * weich((Math.min(i - r.von, r.bis - i) + 0.2) / 4) + 0.35);
+      q[2] += 0.02;
       return q;
     };
-    for (let i = r.von; i < r.bis; i++) auflage.viereck(p(i, 0), p(i, 1), p(i + 1, 1), p(i + 1, 0), SAND, M.gras);
+    // drei Bahnen, damit der Kies der Form des Seitenstreifens folgt
+    for (let i = r.von; i < r.bis; i++) for (const [a, b] of [[0, 1.25], [1.25, 2.8], [2.8, 4.4]]) auflage.viereck(p(i, a), p(i, b), p(i + 1, b), p(i + 1, a), SAND, M.gras);
   }
 
   // Start/Ziel: Schachbrett quer über die Strecke (bei 0 % der Runde)
@@ -252,21 +375,22 @@ export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenT
     }
   }
 
-  // Gelände: Gitter mit weichen Normalen, dahinter flach bis zum Horizont
-  const { nx, ny, z: gz, schritt } = gel, ecke = (i: number, j: number) => [gel.x0 + i * schritt, gel.y0 + j * schritt, gz[j * (nx + 1) + i]];
-  const zAt = (i: number, j: number) => gz[Math.max(0, Math.min(ny, j)) * (nx + 1) + Math.max(0, Math.min(nx, i))];
-  const normale = (i: number, j: number) => {
-    const dx = (zAt(i + 1, j) - zAt(i - 1, j)) / (2 * schritt), dy = (zAt(i, j + 1) - zAt(i, j - 1)) / (2 * schritt), l = Math.hypot(dx, dy, 1);
-    return [-dx / l, -dy / l, 1 / l];
-  };
-  for (let j = 0; j < ny; j++) {
-    for (let i = 0; i < nx; i++) {
-      const a = ecke(i, j), b1 = ecke(i + 1, j), c = ecke(i + 1, j + 1), e = ecke(i, j + 1);
-      const na = normale(i, j), nb = normale(i + 1, j), nc = normale(i + 1, j + 1), ne = normale(i, j + 1);
-      boden.dreieckN(a, na, b1, nb, c, nc, GRAS, M.gras);
-      boden.dreieckN(a, na, c, nc, e, ne, GRAS, M.gras);
-    }
+  // Gelände: Gitter mit weichen Normalen (nahe der Strecke fein), dahinter flach bis zum Horizont
+  // Brückenplatte: Seitenflächen und Unterseite
+  for (let i = 0; i < n; i++) {
+    const j = wrap(i + 1, n);
+    if (!bruecke[i] && !bruecke[j]) continue;
+    const L = (k: number, dz: number) => P(k, -(s.halbL[k] + 0.3), dz), R = (k: number, dz: number) => P(k, s.halbR[k] + 0.3, dz), unten = -0.012 - PLATTE;
+    const nr = [Math.cos(s.h[i]), -Math.sin(s.h[i]), 0], nl = nr.map((v) => -v), nu = [0, 0, -1];
+    boden.viereckNF(R(i, -0.012), nr, BETON, R(j, -0.012), nr, BETON, R(j, unten), nr, BETON, R(i, unten), nr, BETON, M.matt);
+    boden.viereckNF(L(i, -0.012), nl, BETON, L(j, -0.012), nl, BETON, L(j, unten), nl, BETON, L(i, unten), nl, BETON, M.matt);
+    const kante = (seite: 1 | -1) => { const h = seite > 0 ? s.halbR : s.halbL, K = (k: number, a: number) => P(k, seite * (h[k] + a), -0.012); return [K(i, 0), K(i, 0.3), K(j, 0.3), K(j, 0)]; };
+    for (const [a, b1, c, d] of [kante(1), kante(-1)]) boden.viereckNF(a, [0, 0, 1], BETON, b1, [0, 0, 1], BETON, c, [0, 0, 1], BETON, d, [0, 0, 1], BETON, M.matt);
+    boden.viereckNF(L(i, unten), nu, BETON, R(i, unten), nu, BETON, R(j, unten), nu, BETON, L(j, unten), nu, BETON, M.matt);
   }
+  const { nx, ny, z: gz, schritt } = gel;
+  const zAt = (i: number, j: number) => gz[Math.max(0, Math.min(ny, j)) * (nx + 1) + Math.max(0, Math.min(nx, i))];
+  gelaendeMalen(gel, (a, na, b1, nb, c, nc) => boden.dreieckN(a, na, b1, nb, c, nc, GRAS, M.gras));
   let zFern = 0;
   for (let i = 0; i <= nx; i++) zFern += zAt(i, 0) + zAt(i, ny) + zAt(0, i) + zAt(nx, i);
   zFern /= 4 * (nx + 1);
@@ -300,16 +424,9 @@ export function streckenBauen(s: Strecke3d, zellen = 96, halmeJe = 0): StreckenT
     for (let i = 0; i < n; i++) {
       for (let k = 0; k < je; k++) {
         const seite = k % 2 ? 1 : -1, st = streifen.get(seite)!, j = wrap(i + 1, n), t = zufall();
-        const stein = mitStein.get(seite)![i] ? 0.72 : 0.04, a = Math.min(st.reich[i], stein + Math.pow(zufall(), 1.9) * 11);
-        const r = (a * RAND_LAND) / st.reich[i];
-        let q = 0;
-        while (q + 2 < REIHEN.length && REIHEN[q + 1] < r) q++;
-        const u = Math.max(0, Math.min(1, (r - REIHEN[q]) / (REIHEN[q + 1] - REIHEN[q])));
-        const A = st.pkt[i], B = st.pkt[j];
-        for (let x = 0; x < 3; x++) {
-          const p0 = A[q][x] + (A[q + 1][x] - A[q][x]) * u, p1 = B[q][x] + (B[q + 1][x] - B[q][x]) * u;
-          halme[o + x] = p0 + (p1 - p0) * t;
-        }
+        const stein = mitStein.get(seite)![i] ? 0.72 : 0.04, a = stein + Math.pow(zufall(), 1.9) * 11, p0 = auf(st, i, a), p1 = auf(st, j, a);
+        for (let x = 0; x < 3; x++) halme[o + x] = p0[x] + (p1[x] - p0[x]) * t;
+        if (bruecke[i] || bruecke[j]) halme[o + 2] -= 1000; // auf der Brücke wächst nichts
         halme[o + 3] = zufall();
         o += 4;
       }

@@ -56,6 +56,15 @@ const FLUG_START = NETZ_FERTIG + 0.02, FLUG_ABSTAND = 0.06, FLUG_DAUER = 0.14;
 // Ausschnitt mit den Buchstaben (das Netz ist dort ausgespart, wie im Logo)
 const BAND_OBEN = 133, BAND_UNTEN = 249;
 
+/** Umrisse des Logos für andere Darstellungen (App: erhabenes Emblem auf dem Lenkrad, emblem.ts) */
+export const LOGO_FORMEN = {
+  buchstaben: BUCHSTABEN.map((b) => b.d), flagge: FLAGGE,
+  netz: {
+    rx: RX, ry: RY, rxInnen: RX_INNEN, mitteY: (OBEN + UNTEN) / 2, bandOben: BAND_OBEN, bandUnten: BAND_UNTEN,
+    breiten: [{ von: [144, 88], ueber: [MX, 130], bis: [407, 88] }, { von: [147, 280], ueber: [MX, 240], bis: [404, 280] }],
+  },
+} as const;
+
 const SCHLEIFE_MS = 4400;
 const FERTIG_ANTEIL = 0.84; // ab hier ist das Logo vollständig (Glanz durch)
 const AUS_VON = 0.92, AUS_BIS = 0.98; // in der Schleife: kurz ausblenden, dann von vorn

@@ -53,7 +53,7 @@ import { HINTERRAD, koerperFuer, modellFuer, radFuer, RUECKLICHTER, VORDERRAD } 
 import { checkZeilen, kurveImBereich, kurvenWerte, type KurvenWerte } from "../src/kurven-check.ts";
 import { einheitenFuerTest, einheitenPruefen, mengeText, nachSprache, streckeText, tempDiffText, tempoAnsage, tempoText, tempText, VORGABEN, wegAnsage, wegText } from "../src/einheiten.ts";
 import { bremsAnsage } from "../src/mitfahren.ts";
-import { bildpunkte, skalaMarken, wunschHoehe, zeilenAufteilen, ZEILEN_STANDARD } from "../src/spur-leiste.ts";
+import { bildpunkte, passendeZeilen, skalaMarken, wunschHoehe, zeilenAufteilen, ZEILEN_STANDARD, ZEILEN_WAHL } from "../src/spur-leiste.ts";
 import { boxPflicht, pflichtSatz, type Plan } from "../src/strategie.ts";
 import { schwererSchaden, type Auswirkung } from "../src/crash.ts";
 import { deuten, fairness, setupVergleich } from "../src/setup-vergleich.ts";
@@ -1724,7 +1724,7 @@ test("3D: jedes Auto auf eigener Linie, Cockpit-Werte, Innenraum und Lenkrad (Wu
 });
 
 test("Bildschirm im Lenkrad: Gang, Tempo, Abstand, Zeit und Pedale aus den Fahrdaten – Fehlendes bleibt leer (Wunsch 22.12.)", async () => {
-  const { gangText, anzeigeInhalt, ANZEIGE_BILD, ANZEIGE_LOGO } = await import("../src/lenkrad-anzeige.ts");
+  const { gangText, anzeigeInhalt, ANZEIGE_BILD } = await import("../src/lenkrad-anzeige.ts");
   const { einheitenFuerTest, VORGABEN } = await import("../src/einheiten.ts");
   assert.deepEqual([-1, 0, 1, 6, 9.2, null, undefined, NaN].map(gangText), ["R", "N", "1", "6", "9", "–", "–", "–"]);
   einheitenFuerTest(VORGABEN.metrisch);
@@ -1738,8 +1738,8 @@ test("Bildschirm im Lenkrad: Gang, Tempo, Abstand, Zeit und Pedale aus den Fahrd
   // ohne Daten: nichts erfunden
   const leer = anzeigeInhalt({ gang: null, tempo: NaN, bremse: Infinity, gas: null, zeit: -3, abstand: null });
   assert.deepEqual([leer.gang, leer.tempo, leer.einheit, leer.zeit, leer.abstand, leer.bremse, leer.gas, leer.balken], ["–", "", "", "", "", 0, 0, 0]);
-  for (const l of [ANZEIGE_BILD.lage, ANZEIGE_LOGO.lage]) assert.ok(l.every((x) => x >= 0 && x <= 1) && l[0] < l[2] && l[1] < l[3]);
-  assert.ok(ANZEIGE_BILD.lage[3] < ANZEIGE_LOGO.lage[1], "Bildschirm und Emblem überlappen nicht");
+  const l = ANZEIGE_BILD.lage;
+  assert.ok(l.every((x) => x >= 0 && x <= 1) && l[0] < l[2] && l[1] < l[3]);
 });
 
 test("Streckenbreite je Stelle aus Fahrlinie und Belag – wer auf Asphalt war, fährt in 3D nicht auf der Wiese (Fund 04.12.)", async () => {
@@ -3437,7 +3437,8 @@ test("3D-Grafik: ferne Streckenstücke sind gröber, weichen aber höchstens 12 
     for (const b of st.weg.slice(1)) assert.deepEqual(ort(b.von), ort(st.weg[0].von));
     // jeder Punkt der Mitte liegt nah an der gröbsten Fahrbahn
     const mitten: number[][] = [];
-    for (let i = st.weg[2].von; i < st.weg[2].von + st.weg[2].zahl; i += 66) {
+    for (let i = st.weg[2].von; i < st.weg[2].von + st.weg[2].zahl; i += 6) {
+      if (g.boden[i * 10 + 9] !== 2) continue; // nur Asphalt
       const p = [0, 1, 2, 5].map((k) => Array.from(g.boden.subarray((i + k) * 10, (i + k) * 10 + 3)));
       mitten.push([0, 1, 2].map((x) => (p[0][x] + p[1][x]) / 2), [0, 1, 2].map((x) => (p[2][x] + p[3][x]) / 2));
     }
@@ -3453,6 +3454,149 @@ test("3D-Grafik: ferne Streckenstücke sind gröber, weichen aber höchstens 12 
   }
   assert.ok(fern < fein * 0.35, `fern ${fern} von ${fein} Ecken`);
   assert.ok(g.rest > fein && g.auflageRest > 0 && g.auflageRest <= g.auflage.length / 10);
+});
+
+test("3D-Strecke: Wiese liegt nirgends über der Straße – Kehren am Hang, enge Parallelen, Brücke (Fund 22.12.)", async () => {
+  const { streckenBauen, M } = await import("../src/strecken-bau.ts");
+  const { streckeAusProfil } = await import("../src/szene3d.ts");
+  const { RASTER } = await import("../src/analyse.ts");
+  const strecke = (ecken: number[][], hoehe: (x: number, y: number, a: number) => number) => {
+    const m = ecken.length, dicht: number[][] = [];
+    for (let i = 0; i <= m * 60; i++) {
+      const t = (i % 60) / 60, [a, b, c, d] = [-1, 0, 1, 2].map((o) => ecken[(Math.floor(i / 60) + o + m) % m]);
+      dicht.push([0, 1].map((x) => 0.5 * (2 * b[x] + (c[x] - a[x]) * t + (2 * a[x] - 5 * b[x] + 4 * c[x] - d[x]) * t * t + (3 * b[x] - a[x] - 3 * c[x] + d[x]) * t ** 3)));
+    }
+    const s = [0];
+    for (let i = 1; i < dicht.length; i++) s.push(s[i - 1] + Math.hypot(dicht[i][0] - dicht[i - 1][0], dicht[i][1] - dicht[i - 1][1]));
+    const L = s[s.length - 1], x = new Float32Array(RASTER + 1), y = new Float32Array(RASTER + 1), z = new Float32Array(RASTER + 1);
+    for (let i = 0, j = 0; i <= RASTER; i++) {
+      const q = (i / RASTER) * L;
+      while (j < s.length - 2 && s[j + 1] < q) j++;
+      const f = (q - s[j]) / (s[j + 1] - s[j] || 1);
+      x[i] = dicht[j][0] + (dicht[j + 1][0] - dicht[j][0]) * f; y[i] = dicht[j][1] + (dicht[j + 1][1] - dicht[j][1]) * f; z[i] = hoehe(x[i], y[i], i / RASTER);
+    }
+    return streckeAusProfil({ strecke: "x", datum: "", ursprung: { lat: 0, lon: 0 }, x, y, z, breite: 10, flaechen: [], runden: 1, laengeM: L });
+  };
+  const strecken = {
+    hang: strecke([[0, 0], [150, 0], [300, 0], [330, 20], [300, 40], [150, 40], [30, 42], [0, 62], [30, 82], [150, 80], [300, 80], [330, 100], [300, 122], [150, 125], [-60, 125], [-100, 60]], (_, y) => 0.14 * y),
+    eng: strecke([[0, 0], [200, 0], [400, 0], [425, 14], [400, 28], [200, 28], [20, 30], [-10, 45], [20, 60], [200, 62], [420, 62], [480, 20], [420, -60], [200, -70], [-40, -60], [-80, -20]], () => 0),
+    bruecke: strecke([[0, 0], [200, 200], [400, 400], [600, 400], [600, 200], [400, 180], [200, 200], [0, 380], [-200, 380], [-250, 150], [-120, -20]], (_x, _y, a) => 3.5 * Math.cos(2 * Math.PI * (a - 0.15))),
+  };
+  // Brücke nur, wo wirklich eine Straße über die andere führt – nicht bei Kehren, die am Hang nebeneinander liegen
+  const { brueckenFinden } = await import("../src/strecken-bau.ts");
+  const { Umkreis } = await import("../src/gelaende.ts");
+  const bruecken = (s: (typeof strecken)["hang"]) => brueckenFinden(s, new Umkreis(s.x, s.y, s.n));
+  assert.equal(bruecken(strecken.hang).includes(1), false, "Kehren am Hang sind keine Brücke");
+  assert.equal(bruecken(strecken.eng).includes(1), false);
+  {
+    const s = strecken.bruecke, b = bruecken(s), laenge = (b.reduce((x, y) => x + y, 0) * s.laenge) / s.n;
+    assert.ok(laenge > 15 && laenge < 70, `Brücke ${laenge.toFixed(0)} m`);
+    assert.ok(b.every((ja, i) => !ja || s.z[i] > 2), "nur die obere Straße");
+    // keine Gruben mehr daneben: Boden rund um die Kreuzung nirgends (fast) senkrecht
+    const g = streckenBauen(s, 96, 0), w = g.boden, mitte = b.indexOf(1) + Math.round(laenge / (s.laenge / s.n) / 2);
+    let steil = 0;
+    for (const st of g.stuecke) for (let e = st.weg[0].von; e < st.weg[0].von + st.weg[0].zahl; e += 3) {
+      if (w[e * 10 + 9] !== M.gras || Math.hypot(w[e * 10] - s.x[mitte], w[e * 10 + 1] - s.y[mitte]) > 80) continue;
+      const p = [0, 1, 2].map((k) => [0, 1, 2].map((x) => w[(e + k) * 10 + x])), u = [0, 1, 2].map((x) => p[1][x] - p[0][x]), v = [0, 1, 2].map((x) => p[2][x] - p[0][x]);
+      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n);
+      if (l > 0.3 && Math.abs(n[2]) / l < 0.4) steil++;
+    }
+    assert.equal(steil, 0, "keine senkrechten Wände in der Wiese");
+  }
+  for (const [name, s] of Object.entries(strecken)) {
+    const g = streckenBauen(s, 40, 0), w = g.boden, netz = new Map<number, number[]>(), K = 20;
+    const nimm = (von: number, bis: number) => {
+      for (let e = von; e + 2 < bis; e += 3) {
+        if (w[e * 10 + 9] !== M.gras) continue;
+        const X = [0, 1, 2].map((k) => w[(e + k) * 10]), Y = [0, 1, 2].map((k) => w[(e + k) * 10 + 1]);
+        if (Math.max(...X) - Math.min(...X) > 400 || Math.max(...Y) - Math.min(...Y) > 400) continue;
+        for (let a = Math.floor(Math.min(...X) / K); a <= Math.floor(Math.max(...X) / K); a++) for (let b = Math.floor(Math.min(...Y) / K); b <= Math.floor(Math.max(...Y) / K); b++) {
+          const nr = a * 100003 + b, l = netz.get(nr);
+          if (l) l.push(e); else netz.set(nr, [e]);
+        }
+      }
+    };
+    for (const st of g.stuecke) nimm(st.weg[0].von, st.weg[0].von + st.weg[0].zahl);
+    nimm(g.rest, w.length / 10);
+    let hoechste = -Infinity;
+    for (let i = 0; i < s.n; i += 7) for (const q of [-0.9, 0, 0.9]) {
+      const a = q * s.halbR[i], x = s.x[i] + Math.cos(s.h[i]) * a, y = s.y[i] - Math.sin(s.h[i]) * a;
+      for (const e of netz.get(Math.floor(x / K) * 100003 + Math.floor(y / K)) ?? []) {
+        const [A, B, C] = [0, 1, 2].map((k) => [w[(e + k) * 10], w[(e + k) * 10 + 1], w[(e + k) * 10 + 2]]);
+        const d = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
+        if (Math.abs(d) < 1e-9) continue;
+        const u = ((B[1] - C[1]) * (x - C[0]) + (C[0] - B[0]) * (y - C[1])) / d, v = ((C[1] - A[1]) * (x - C[0]) + (A[0] - C[0]) * (y - C[1])) / d;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        const ueber = u * A[2] + v * B[2] + (1 - u - v) * C[2] - s.z[i];
+        if (ueber < 5) hoechste = Math.max(hoechste, ueber); // darüber: das ist die Brücke selbst
+      }
+    }
+    assert.ok(hoechste < 0.02, `${name}: Wiese ${hoechste.toFixed(2)} m über der Straße`);
+  }
+});
+
+test("Fahrlinie ohne GPS: steht nie auf der Wiese, wo iRacing Asphalt meldet – ohne Knick (Fund 22.12.)", async () => {
+  const { anUntergrundAnpassen } = await import("../src/profil.ts");
+  const { RASTER } = await import("../src/analyse.ts");
+  const n = RASTER, R = 500, x = new Float32Array(n + 1), y = new Float32Array(n + 1);
+  for (let i = 0; i <= n; i++) { x[i] = R * Math.sin((i / n) * 2 * Math.PI); y[i] = R * Math.cos((i / n) * 2 * Math.PI); }
+  const p = { x, y, breite: 10, halbe: new Float32Array(n + 1).fill(5) };
+  // Rechtskreis: rechts = zur Mitte. Die Linie weicht von 200 bis 260 auf 7 m nach links (außen) ab
+  const lage = (i: number) => (i >= 200 && i <= 260 ? -7 * Math.sin(((i - 200) / 60) * Math.PI) ** 2 : 0);
+  const l = new Float32Array((n + 1) * 3);
+  for (let i = 0; i <= n; i++) { const r = R - lage(i); l[i * 3] = r * Math.sin((i / n) * 2 * Math.PI); l[i * 3 + 1] = r * Math.cos((i / n) * 2 * Math.PI); }
+  const quer = (w: Float32Array, i: number) => R - Math.hypot(w[i * 3], w[i * 3 + 1]);
+  const a = anUntergrundAnpassen(l, p, []);
+  let tiefste = 0, knick = 0;
+  for (let i = 1; i < n; i++) { tiefste = Math.min(tiefste, quer(a, i)); knick = Math.max(knick, Math.abs(quer(a, i + 1) - 2 * quer(a, i) + quer(a, i - 1))); }
+  assert.ok(tiefste > -4.1 && tiefste < -3, `äußerste Lage ${tiefste}`);
+  assert.ok(knick < 0.2, `Knick ${knick}`);
+  // meldet iRacing „neben der Strecke“, bleibt die Linie draußen; auf dem Randstein darf das Auto überstehen
+  assert.ok(quer(anUntergrundAnpassen(l, p, [{ art: "neben", von: 0.19, bis: 0.27 }]), 230) < -6.9);
+  assert.ok(quer(anUntergrundAnpassen(l, p, [{ art: "randstein", von: 0.19, bis: 0.27 }]), 230) < -5.3);
+  // nichts zu tun: dieselbe Linie
+  assert.equal(anUntergrundAnpassen(a, p, undefined), a);
+});
+
+test("Diagramme werden bei wenig Höhe nie gequetscht: nur lesbare Zeilen, wichtigste zuerst (Fund 22.12.)", () => {
+  const alle = ZEILEN_WAHL.map((z) => z.id);
+  for (const schmal of [false, true]) for (let h = 60; h <= 700; h += 10) {
+    const ids = passendeZeilen(alle, h, schmal), zeilen = ZEILEN_WAHL.filter((z) => ids.includes(z.id)).map((z) => ({ id: z.id, gruppe: z.gruppe, gewicht: z.id === "gang" ? 0.8 : z.id === "tempo" ? 1.4 : 1 }));
+    assert.ok(ids.length >= 1 && ids.includes("tempo"), "Tempo bleibt immer");
+    const p = zeilenAufteilen(zeilen, 17, h - 35, 8, 3, schmal ? 22 : 24), letzte = p[p.length - 1];
+    if (ids.length > 1) assert.ok(p.every((q) => q.h >= (schmal ? 22 : 24) - 1e-6), `${h} px: ${p.map((q) => q.h.toFixed(0))}`);
+    assert.ok(letzte.y + letzte.h <= h - 18 + 1e-6, "nichts ragt in die Zeitachse");
+    if (ids.length > 1) assert.ok(ids.includes("bremse"));
+  }
+  assert.deepEqual(passendeZeilen(alle, 700, false).length, alle.length, "genug Platz: alle");
+  assert.ok(passendeZeilen(ZEILEN_STANDARD, 159, false).length >= 4, "159 px (so stand es beim Nutzer): vier Zeilen statt sechs gequetschter");
+  assert.ok(passendeZeilen(ZEILEN_STANDARD, 159, false, ["gang"]).includes("gang"), "hereingeholt");
+  assert.deepEqual(passendeZeilen(["gang"], 159, false, ["quer"]), ["gang"], "nicht Gewähltes kommt nicht dazu");
+});
+
+test("GSRA-Emblem auf dem Lenkrad: erhabener Körper aus den Logo-Umrissen, vollständig gefüllt (Wunsch 22.12.)", async () => {
+  const { umriss, dreieckeAus, eingerueckt, flaeche, emblemBauen } = await import("../src/emblem.ts");
+  const { LOGO_FORMEN } = await import("../../src/ladeanimation.ts");
+  const { Bauer } = await import("../src/automodelle.ts");
+  for (const d of [...LOGO_FORMEN.buchstaben, LOGO_FORMEN.flagge]) {
+    for (const p of d === LOGO_FORMEN.flagge ? [umriss(d)] : [umriss(d), eingerueckt(umriss(d), 4), eingerueckt(umriss(d), 5)]) {
+      const t = dreieckeAus(p), einzeln = Array.from({ length: t.length / 3 }, (_, i) => flaeche([p[t[i * 3]], p[t[i * 3 + 1]], p[t[i * 3 + 2]]]));
+      assert.ok(einzeln.every((f) => f >= -1e-6), "kein Dreieck verkehrt herum");
+      const summe = einzeln.reduce((s, f) => s + f, 0);
+      assert.ok(Math.abs(summe - flaeche(p)) < flaeche(p) * 0.01, `Fläche ${summe.toFixed(0)} statt ${flaeche(p).toFixed(0)}`);
+    }
+  }
+  const b = new Bauer();
+  emblemBauen(b, 0, 0, 0, 0.06);
+  const m = b.fertig(), w = m.daten;
+  let vorn = 0;
+  for (let i = 0; i < w.length; i += 10) {
+    assert.ok([0, 1, 2, 3, 4, 5].every((k) => Number.isFinite(w[i + k])));
+    assert.ok(Math.abs(w[i]) < 0.031 && Math.abs(w[i + 2]) < 0.0205 && w[i + 1] <= 0.0012 && w[i + 1] > -0.006, "flach auf der Platte, in der Breite des Logos");
+    vorn = Math.min(vorn, w[i + 1]);
+  }
+  assert.ok(vorn < -0.004, "Buchstaben stehen deutlich vor");
+  assert.ok(m.ecken < 40_000, `${m.ecken} Ecken`);
 });
 
 test("Hover-Hinweise: kurz und klar zerlegt, immer ganz im Fenster (Wunsch 21.12.)", async () => {
