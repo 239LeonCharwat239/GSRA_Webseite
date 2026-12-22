@@ -1,0 +1,43 @@
+{
+  "gruppen": [["m-ruhig", "w-ruhig"], ["m-energisch", "w-energisch"], ["m-tief", "w-tief"], ["m-hell", "w-hell"]],
+  "versuche": 2,
+  "stimmen": {
+    "m-ruhig": {
+      "beschreibung": "Male voice, around forty, warm baritone, native German speaker without regional accent. Calm, attentive and trustworthy, like an experienced race engineer talking to his driver over the radio. Natural conversational speech with small pauses, relaxed breathing, a hint of a smile. Not a narrator, not an announcer.",
+      "text": "Okay, ich bin bei dir. Fahr ganz in Ruhe deine Runden, ich hab die Daten im Blick. Wenn sich etwas ändert, sag ich dir sofort Bescheid."
+    },
+    "w-ruhig": {
+      "beschreibung": "Female voice, around thirty-five, warm and clear alto, native German speaker without regional accent. Calm, attentive and trustworthy, like an experienced race engineer talking to her driver over the radio. Natural conversational speech with small pauses, relaxed breathing, a hint of a smile. Not a narrator, not an announcer.",
+      "text": "Okay, ich bin bei dir. Fahr ganz in Ruhe deine Runden, ich hab die Daten im Blick. Wenn sich etwas ändert, sag ich dir sofort Bescheid."
+    },
+    "m-energisch": {
+      "beschreibung": "Male voice, around thirty, bright baritone, native German speaker without regional accent. Energetic, motivated and direct, truly excited about the race but never shouting. Quick natural speech with lively intonation, like a race engineer who wants this position. Not an advertisement, not an announcer.",
+      "text": "Ja, genau so! Das war richtig stark im letzten Sektor. Der vor dir hat Probleme mit den Reifen, den holen wir uns. Bleib dran!"
+    },
+    "w-energisch": {
+      "beschreibung": "Female voice, around thirty, lively mezzo, native German speaker without regional accent. Energetic, confident and direct, truly excited about the race but never shouting. Quick natural speech with lively intonation, like a race engineer who wants this position. Not an advertisement, not an announcer.",
+      "text": "Ja, genau so! Das war richtig stark im letzten Sektor. Der vor dir hat Probleme mit den Reifen, den holen wir uns. Bleib dran!"
+    },
+    "m-tief": {
+      "beschreibung": "Male voice, around fifty-five, deep and slightly rough bass, native German speaker without regional accent. Dry, unhurried and experienced, few words, every word counts, like a veteran of the pit wall who has seen everything. Natural conversational speech. Not a movie trailer voice.",
+      "text": "Hör zu. Der Sprit reicht, die Reifen halten auch. Kein Grund zur Eile. Lass ihn kommen, der macht den Fehler schon von allein."
+    },
+    "w-tief": {
+      "beschreibung": "Female voice, around fifty, low and slightly smoky alto, native German speaker without regional accent. Dry, unhurried and experienced, few words, every word counts, like a veteran of the pit wall who has seen everything. Natural conversational speech. Not a narrator.",
+      "text": "Hör zu. Der Sprit reicht, die Reifen halten auch. Kein Grund zur Eile. Lass ihn kommen, der macht den Fehler schon von allein."
+    },
+    "m-hell": {
+      "beschreibung": "Young male voice, around twenty-four, light tenor, native German speaker without regional accent. Friendly, casual and a little cheeky, like a good friend helping you race online in the evening. Very natural everyday speech with small hesitations. Not an announcer, not a child.",
+      "text": "Na, das sah doch schon ganz gut aus! In der Vier bremst du noch ein bisschen früh, da ist was drin. Probier's einfach mal aus."
+    },
+    "w-hell": {
+      "beschreibung": "Young adult female voice, around twenty-five, bright and friendly soprano, native German speaker without regional accent. Casual and a little cheeky, like a good friend helping you race online in the evening. Very natural everyday speech with small hesitations. Not an announcer, not a child.",
+      "text": "Na, das sah doch schon ganz gut aus! In der Vier bremst du noch ein bisschen früh, da ist was drin. Probier's einfach mal aus."
+    }
+  },
+  "probe": [
+    "Der Sprit reicht noch für sieben Runden, wir holen dich in Runde dreiundzwanzig rein.",
+    "Neue schnellste Runde im Feld. Dir fehlen drei Zehntel, das meiste davon in Kurve vier.",
+    "Der Hintermann hat ein Safety Rating von vier Komma neun neun. Lass ihm Platz, der fährt sauber."
+  ]
+}
