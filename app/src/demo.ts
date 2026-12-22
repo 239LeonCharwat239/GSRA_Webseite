@@ -7,19 +7,20 @@
 
 import type { Feld, Probe, Sitzung } from "./typen.ts";
 
-/** richtung: +1 = Rechtskurve, -1 = Linkskurve; winkel: wie weit die Kurve dreht (Grad, Summe der Runde = 360) */
+/** richtung: +1 = Rechtskurve, -1 = Linkskurve; winkel: wie weit die Kurve dreht (Grad, Summe der Runde = 360; so
+ *  gewählt, dass die Runde auf wenige Zentimeter genau dort endet, wo sie beginnt) */
 type KurveDef = { bei: number; v: number; laenge: number; richtung: 1 | -1; winkel: number };
 
 export const DEMO_LAENGE = 4200;
 export const DEMO_KURVEN: KurveDef[] = [
-  { bei: 420, v: 24, laenge: 60, richtung: 1, winkel: 169 },
-  { bei: 900, v: 38, laenge: 90, richtung: -1, winkel: -133 },
-  { bei: 1350, v: 52, laenge: 120, richtung: 1, winkel: 146 },
-  { bei: 1700, v: 30, laenge: 70, richtung: -1, winkel: -80 },
-  { bei: 2300, v: 60, laenge: 150, richtung: 1, winkel: 137 },
-  { bei: 2900, v: 27, laenge: 60, richtung: 1, winkel: 100 },
-  { bei: 3300, v: 44, laenge: 100, richtung: -1, winkel: -109 },
-  { bei: 3750, v: 35, laenge: 80, richtung: 1, winkel: 130 },
+  { bei: 420, v: 24, laenge: 60, richtung: 1, winkel: 169.43 },
+  { bei: 900, v: 38, laenge: 90, richtung: -1, winkel: -133.5 },
+  { bei: 1350, v: 52, laenge: 120, richtung: 1, winkel: 147.5 },
+  { bei: 1700, v: 30, laenge: 70, richtung: -1, winkel: -79.36 },
+  { bei: 2300, v: 60, laenge: 150, richtung: 1, winkel: 138.79 },
+  { bei: 2900, v: 27, laenge: 60, richtung: 1, winkel: 99.07 },
+  { bei: 3300, v: 44, laenge: 100, richtung: -1, winkel: -109.46 },
+  { bei: 3750, v: 35, laenge: 80, richtung: 1, winkel: 127.53 },
 ];
 const V_MAX = 78; // m/s ≈ 280 km/h
 const VERZOEGERUNG = 14; // m/s² bei voller Bremse
@@ -37,19 +38,31 @@ export const idealeFahrweise = (): Fahrweise => ({ tempo: DEMO_KURVEN.map(() => 
 
 const beschleunigung = (v: number) => 8.5 * (1 - v / (V_MAX + 4)) + 0.6;
 
-/** Fahrtrichtung je Meter (Bogenmaß zur Nordrichtung, im Uhrzeigersinn): in jeder Kurve gleichmäßig gedreht */
+/** Krümmung in einer Kurve (22.12.): Einlenken, gleichmäßiger Bogen, Aufmachen – über die doppelte Länge der langsamen
+ *  Stelle, wie auf einer echten Strecke (vorher knickte die Straße an ihr ab) */
+function kruemmung(m: number): number {
+  let k = 0;
+  for (const kd of DEMO_KURVEN) {
+    const p = (m - (kd.bei - kd.laenge)) / (2 * kd.laenge);
+    if (p > 0 && p < 1) k += ((kd.winkel * Math.PI) / 180 / (2 * kd.laenge) / 0.65) * Math.min(1, p / 0.35, (1 - p) / 0.35);
+  }
+  return k;
+}
+/** Lenkrad dazu: Radstand 2,7 m, Übersetzung 13,5, bei mehr Tempo etwas mehr Lenkung (links = positiv). Zum Zeigen schiebt
+ *  das Auto in Kurve 3 über die Vorderräder und in Kurve 5 kommt am Ausgang das Heck (Gegenlenken) – sonst liegt es ruhig */
+function lenkung(m: number, v: number): number {
+  const k = kruemmung(m), l = k * (36.5 + 0.004 * v * v), in3 = (m - 1350) / 50, in5 = (m - 2338) / 24;
+  if (Math.abs(in3) < 1) return -(l + Math.sign(k) * 0.75 * Math.cos((in3 * Math.PI) / 2) ** 2);
+  if (Math.abs(in5) < 1) return -(l - Math.sign(k) * (Math.abs(l) + 0.35) * Math.cos((in5 * Math.PI) / 2) ** 2);
+  return -l;
+}
+
+/** Fahrtrichtung je Meter (Bogenmaß zur Nordrichtung, im Uhrzeigersinn) */
 let richtungenSpeicher: Float64Array | null = null;
 function richtungen(): Float64Array {
   if (richtungenSpeicher) return richtungenSpeicher;
   const h = new Float64Array(DEMO_LAENGE + 1);
-  for (let m = 1; m <= DEMO_LAENGE; m++) {
-    let dh = 0;
-    for (const k of DEMO_KURVEN) {
-      const von = k.bei - k.laenge / 2;
-      if (m - 1 >= von && m - 1 < von + k.laenge) dh = (k.winkel * Math.PI) / 180 / k.laenge;
-    }
-    h[m] = h[m - 1] + dh;
-  }
+  for (let m = 1; m <= DEMO_LAENGE; m++) h[m] = h[m - 1] + kruemmung(m - 0.5);
   richtungenSpeicher = h;
   return h;
 }
@@ -130,12 +143,7 @@ export function profil(f: Fahrweise, boxe: { rein?: boolean; raus?: boolean } = 
     } else {
       g[m] = v[m] >= V_MAX - 0.5 ? 1 : 0.45;
     }
-    const ki = kurveAn[m];
-    if (ki >= 0) {
-      const kd = DEMO_KURVEN[ki];
-      const pos = (m - (kd.bei - kd.laenge / 2)) / kd.laenge;
-      l[m] = -kd.richtung * Math.sin(Math.PI * pos) * Math.min(2.2, 22 / Math.max(v[m], 12)); // links = positiv
-    }
+    l[m] = lenkung(m, v[m]);
     if (m > 0) {
       t[m] = t[m - 1] + 2 / (v[m - 1] + v[m]);
       sprit[m] = sprit[m - 1] + VERBRAUCH_PRO_M * (0.25 + 0.75 * g[m - 1]);

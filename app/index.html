@@ -524,10 +524,11 @@
           <!-- Training aus deinen Runden (Wunsch 05.12.): optimale Runde als Geist, Konstanz je Kurve, Unter-/Übersteuern,
                Übungsplan mit Abzeichen – seit 07.12. als eigener Reiter „Training“ -->
           <div id="vTrainingSeite" hidden>
-            <p class="training-einleitung">Aus all deinen gültigen Runden mit diesem Auto auf dieser Strecke – nicht nur aus den zwei Runden oben.</p>
+            <p class="training-einleitung" id="vTrainingText">Aus all deinen gültigen Runden mit diesem Auto auf dieser Strecke – nicht nur aus den zwei Runden oben.</p>
             <section class="training" id="vTraining" aria-label="Training aus deinen Runden" hidden>
               <article class="training-kachel" id="tPlan"></article>
               <article class="training-kachel" id="tKonstanz"></article>
+              <article class="training-kachel" id="tIdeal"></article>
               <article class="training-kachel" id="tOptimal"></article>
               <article class="training-kachel" id="tVerhalten"></article>
             </section>
@@ -582,6 +583,7 @@
                 <div class="menue-zeile" data-wahl="abgleich"><span>Autos</span><div class="segment"><button type="button" data-wert="zeit">Echter Abstand</button><button type="button" data-wert="strecke">Nebeneinander</button></div></div>
                 <p class="menue-hilfe" id="v3dHilfe"></p>
                 <div class="menue-zeile" data-wahl="linie"><span>Linien</span><div class="segment"><button type="button" data-wert="balance">Über-/Untersteuern</button><button type="button" data-wert="renn">Einfarbig</button><button type="button" data-wert="pedale">Gas &amp; Bremse</button><button type="button" data-wert="keine">Aus</button></div></div>
+                <div class="menue-zeile" data-wahl="ideal"><span>Ideallinie</span><div class="segment"><button type="button" data-wert="an">An</button><button type="button" data-wert="aus">Aus</button></div></div>
                 <p class="menue-hilfe">Verfolger und von oben: Ziehen dreht den Blick um das Auto, Shift- oder Rechts-Ziehen (zwei Finger) verschiebt ihn, Mausrad, Touchpad oder zwei Finger zoomen – Doppelklick setzt zurück. Kurvennummer oder Mini-Karte anklicken springt dorthin.</p>
               </div>
             </div>
@@ -644,7 +646,7 @@
           </div>
           <!-- groß: Tempo, Gas, Bremse, Lenkung – ziehen, und das Auto fährt mit -->
           <div class="spur-leiste" id="vSpurLeiste" hidden><canvas id="vSpurBild" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-label="Tempo, Gas, Bremse, Gang und Lenkung (mehr über „Werte“) – ziehen, um die Stelle zu wählen"></canvas></div>
-          <p class="legende" id="vLegende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Du <span class="randstein-muster"></span>Randstein <span class="punkt orange"></span>neben der Strecke <span class="punkt ueber"></span>Übersteuern <span class="punkt unter"></span>Untersteuern</p>
+          <p class="legende" id="vLegende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Du <span class="strich-muster"></span>Ideallinie <span class="randstein-muster"></span>Randstein <span class="punkt orange"></span>neben der Strecke <span class="punkt ueber"></span>Übersteuern <span class="punkt unter"></span>Untersteuern</p>
           <p class="hinweis" id="vStreckeHinweis"></p>
         </aside>
       </div>

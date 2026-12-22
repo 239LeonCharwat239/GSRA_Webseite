@@ -84,7 +84,7 @@ export type KartenOptionen = {
   flaechen?: Array<{ art: "randstein" | "neben"; von: number; bis: number; seite?: 1 | -1 }>;
   /** nah heran (Ausschnitt): Rand der Strecke je Seite in Metern und die wirklich gefahrenen Linien (21.12.) */
   rand?: { r: ArrayLike<number>; l: ArrayLike<number> } | null;
-  linien?: Array<{ l: Float32Array; farbe: string; /** Farbe je Stelle (Unter-/Übersteuern), sonst farbe */ farbeBei?: (i: number) => string | null }>;
+  linien?: Array<{ l: Float32Array; farbe: string; /** Ideallinie (22.12.): dünn gestrichelt */ gestrichelt?: boolean; /** Farbe je Stelle (Unter-/Übersteuern), sonst farbe */ farbeBei?: (i: number) => string | null }>;
 };
 
 /** Lage auf dem Bildschirm (für Klicks auf Kurvennummern): Raster-Stelle → x/y in CSS-Pixeln */
@@ -229,7 +229,9 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
         for (let i = von; i <= bis; i++) c.lineTo(PX(z.l[i * 3]), PY(z.l[i * 3 + 1]));
         c.stroke();
       };
-      zug(0, n, z.farbe, 2.2);
+      if (z.gestrichelt) c.setLineDash([7, 6]);
+      zug(0, n, z.farbe, z.gestrichelt ? 1.4 : 2.2);
+      c.setLineDash([]);
       if (z.farbeBei) for (let i = 0; i < n; i++) { const f = z.farbeBei(i); if (f) zug(i, i + 1, f, 5); }
     }
   }

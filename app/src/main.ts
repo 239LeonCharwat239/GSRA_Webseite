@@ -78,6 +78,7 @@ import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten } from "./kopf
 import { aktualisierungEinrichten } from "./aktualisierung.ts";
 import { eigeneStimmeEinrichten } from "./eigene-stimme.ts";
 import { ablegen, alleRunden, alsRunde, lackFelder, profilLaden, rundenDerStrecke, streckeLoeschen, streckenKarten, type ArchivRunde, type StreckenKarte } from "./rundenarchiv.ts";
+import { abstandZurIdeallinie, asphaltProfil, ideallinie, linientreue, TREFFER_M, treueSatz, type Linientreue } from "./ideallinie.ts";
 import { mitBreiten, randsteineFinden, zusammenfassen, type Streckenprofil, type Ursprung } from "./profil.ts";
 import { eintraege, nachStrecke, passt, type Eintrag } from "./rundenwahl.ts";
 import { gemeinsamLaden, gemeinsamTeilen, gemeinsamZurueckziehen, linieUmrechnen, teilenAn, teilenSetzen, zusammenfuehren, type GemeinsamesProfil } from "./strecken-gemeinsam.ts";
@@ -2623,7 +2624,7 @@ function anzeigeProfil(gem: GemeinsamesProfil | null, lokal: Streckenprofil | nu
 const umgerechnet = new WeakMap<Float32Array, { nach: Ursprung; l: Float32Array }>();
 /** eigene Fahrlinie (im Maß des eigenen Profils) im Maß des gezeigten Profils */
 function linieFuerAnzeige(l: Float32Array | undefined, lokal: Streckenprofil | null, anzeige: Streckenprofil | null): Float32Array | undefined {
-  if (!l || !anzeige || anzeige === lokal) return l;
+  if (!l || !anzeige || (lokal && anzeige.ursprung === lokal.ursprung)) return l;
   if (!lokal) return undefined; // Maß der Linie unbekannt: lieber die geschätzte Linie
   const e = umgerechnet.get(l);
   if (e && e.nach === anzeige.ursprung) return e.l;
@@ -2644,7 +2645,7 @@ function profilMitBreiten(profil: Streckenprofil | null, lokal: Streckenprofil |
   const gemessen = mitLinie.flatMap((r) => { const a = r.linie ? undefined : spur?.abstand.get(r); return a ? [{ r, a }] : []; });
   const p = mitBreiten({
     ...profil,
-    flaechen: gemessen.length ? zusammenfassen([...profil.flaechen, ...gemessen.flatMap(({ r, a }) => randsteineFinden(r.flaechen ?? [], (i) => a[i]).map(({ art, von, bis, seite }) => ({ art, von, bis, seite })))]) : profil.flaechen,
+    flaechen: gemessen.length ? zusammenfassen([...profil.flaechen, ...gemessen.flatMap(({ r, a }) => randsteineFinden(r.flaechen ?? [], (i) => a[i] + (profil.versatz?.[i] ?? 0)).map(({ art, von, bis, seite }) => ({ art, von, bis, seite })))]) : profil.flaechen,
   }, mitLinie.map((r) => ({ linie: r.linie ? linieFuerAnzeige(r.linie, lokal, profil) : linieNeben(profil, spur!.abstand.get(r)!), flaechen: r.flaechen })));
   breitenCache.set(profil, { schluessel, p });
   return p;
@@ -2675,9 +2676,9 @@ function spurAusRunden(strecke: string | null, laengeM: number, ref: Runde, x: R
 }
 const nebenLinien = new WeakMap<Streckenprofil, WeakMap<Float64Array, Float32Array>>();
 /** Fahrlinie einer Runde auf dem gezeigten Profil: GPS aus der Telemetrie-Datei, sonst aus den Fahrdaten */
-function linieVonRunde(r: Runde, profil: Streckenprofil, lokal: Streckenprofil | null, basis: Streckenprofil | null, spur: StreckeAusRunden<Runde> | null): { l: Float32Array; art: "gps" | "gemessen" | "gerechnet" } | null {
+function linieVonRunde(r: Runde, profil: Streckenprofil, lokal: Streckenprofil | null, basis: Streckenprofil | null, spur: StreckeAusRunden<Runde> | null): { l: Float32Array; art: "gps" | "gemessen" | "gerechnet"; /** Abstand zur Ideallinie (m, + = rechts) */ a: Float64Array | null } | null {
   const gps = basis ? linieFuerAnzeige(r.linie, lokal, basis) : undefined;
-  if (gps) return { l: gps, art: "gps" };
+  if (gps) return { l: gps, art: "gps", a: abstandZurIdeallinie(profil, gps) };
   if (!spur) return null;
   let a: Float64Array | undefined;
   if (r === optimal?.runde) {
@@ -2690,7 +2691,7 @@ function linieVonRunde(r: Runde, profil: Streckenprofil, lokal: Streckenprofil |
   if (!m) nebenLinien.set(profil, (m = new WeakMap()));
   let l = m.get(a);
   if (!l) m.set(a, (l = linieNeben(profil, a)));
-  return { l, art: mitMessung(r.punkte) ? "gemessen" : "gerechnet" };
+  return { l, art: mitMessung(r.punkte) ? "gemessen" : "gerechnet", a };
 }
 let geistAbstand: { fuer: object; spur: object; a: Float64Array | null } | null = null;
 const archivKarten = new Map<Runde, Karte | null>();
@@ -3158,7 +3159,18 @@ function trainingFuerKi(v: Vergleich, x: Runde): Record<string, unknown> {
     // je Kurve kurze Felder statt eines langen Satzes (der Server kürzt jeden Text auf 60 Zeichen)
     fahrverhalten: f.kalibriert ? f.kurven.slice(0, 4).map(verhaltenFuerKi) : null,
     konstanz: d?.konstanz.length ? d.konstanz.slice(0, 3).map(konstanzSatz) : null,
+    ideallinie: idealFuerKi(x),
     optimale_runde: d?.opt ? { zeit_s: runden3(d.opt.zeit), schneller_als_bestzeit_s: runden3(d.opt.gewinn), aus_runden: d.opt.aus } : null,
+  };
+}
+/** Anteil der Kurven auf der Ideallinie und die Stellen, an denen die Runde am weitesten daneben war */
+function idealFuerKi(x: Runde): Record<string, unknown> | null {
+  const du = linieBewerten(x)?.t, r = auswahl.ref ? linieBewerten(auswahl.ref)?.t : null;
+  if (!du) return null;
+  return {
+    in_kurven_auf_der_linie_prozent: Math.round(du.anteil * 100), referenz_prozent: r ? Math.round(r.anteil * 100) : null,
+    am_weitesten_daneben: [...du.kurven].sort((a, b) => a.anteil - b.anteil).filter((k) => k.anteil < 0.95).slice(0, 3)
+      .map((k) => `${kurveText(k.kurve)}: ${treueSatz(k, wegText(k.groessterM, 1))}`),
   };
 }
 $("vKi").addEventListener("click", () => {
@@ -3245,7 +3257,7 @@ function befundKarte(b: Befund, staerke: boolean, vh?: Verhalten) {
     const erster = verhindern(vh, b)[0];
     const begriff = begriffFuer(vh);
     p.append(neu("span", `t-art ${vh.art}`, verhaltenTitel(vh)), ` ${verhaltenWas(vh)} `, neu("strong", "", "So verhinderst du es: "), `${erster} `,
-      begriffVerweis(begriff.id, `${begriff.name} ›`));
+      begriffVerweis(begriff.id, begriff.name));
     karte.append(p);
   }
   return karte;
@@ -3497,7 +3509,7 @@ function verhaltenHilfe(vh: Verhalten, b: Befund | null | undefined, max = 4): H
   for (const s of verhindern(vh, b).slice(0, max)) ol.append(neu("li", "", s));
   const begriff = begriffFuer(vh);
   const mehr = neu("p", "t-begriff");
-  mehr.append("Was ist das genau? ", begriffVerweis(begriff.id, `${begriff.name} im Nachschlagewerk ›`));
+  mehr.append("Was ist das genau? ", begriffVerweis(begriff.id, `${begriff.name} im Nachschlagewerk`));
   return [neu("p", "t-was-text", verhaltenWas(vh)), neu("strong", "t-schritte-titel", "So verhinderst du es"), ol, mehr];
 }
 function verhaltenKachel(f: Lenkverhalten, alle: Befund[]) {
@@ -3641,9 +3653,53 @@ function setupZeigen(sr: Spur, sx: Spur, v: Vergleich, ref: Runde, x: Runde, lae
   if (!ref.bedingungen || !x.bedingungen) b.append(neu("p", "t-begriff", `Bei ${!ref.bedingungen ? "der Referenz" : "deiner Runde"} fehlen die Angaben (ältere Runde) – „–“.`));
 }
 
-function trainingZeigen(v: Vergleich, x: Runde) {  const box = $("vTraining");
+/** Ideallinie (Wunsch: „wie oft die sich auf der Ideallinie halten“): Anteil deiner Runde, der Referenz und im Schnitt
+ *  deiner Runden, dazu die Kurven, in denen du am weitesten daneben warst – ein Klick spielt sie ab */
+function idealKachel(x: Runde, runden: Runde[]) {
+  const k = kachel("tIdeal", "Ideallinie", "deine Runde");
+  const du = linieBewerten(x), r = auswahl.ref ? linieBewerten(auswahl.ref) : null;
+  if (!du?.t) {
+    k.append(neu("p", "t-text", "Für diese Runde lässt sich die gefahrene Linie nicht bestimmen (Lücke in der Aufzeichnung). Bei der nächsten vollständigen Runde siehst du hier, wie oft du auf der Ideallinie warst."));
+    return;
+  }
+  const proz = (t: Linientreue) => `${Math.round(t.anteil * 100)} %`, etwa = du.art === "gerechnet" ? "etwa " : "";
+  k.append(neu("strong", "t-gross", `${etwa}${proz(du.t)}`));
+  const text = [`So viel der Kurven warst du auf der Ideallinie (höchstens ${wegText(TREFFER_M)} daneben)${r?.t ? `, die Referenz ${proz(r.t)}` : ""}.`];
+  const alle = runden.flatMap((q) => linieBewerten(q)?.t ?? []);
+  if (alle.length >= 3) text.push(`Im Schnitt deiner ${alle.length} gültigen Runden: ${Math.round((alle.reduce((s, t) => s + t.anteil, 0) / alle.length) * 100)} %.`);
+  k.append(neu("p", "t-text", text.join(" ")));
+  const liste = neu("div", "t-liste");
+  for (const kk of [...du.t.kurven].sort((a, b) => a.anteil - b.anteil).filter((q) => q.anteil < 0.95).slice(0, 4)) {
+    const z = neu("button", "t-zeile");
+    z.type = "button";
+    z.title = "Kurve abspielen";
+    const balken = neu("span", "t-balken"), i = neu("i");
+    i.style.width = `${Math.max(3, Math.round(kk.anteil * 100))}%`;
+    balken.append(i);
+    z.append(neu("span", "t-name", kurveText(kk.kurve)), balken, neu("strong", "", `${Math.round(kk.anteil * 100)} %`), neu("small", "", treueSatz(kk, `${etwa}${wegText(kk.groessterM, 1)}`)));
+    z.addEventListener("click", () => {
+      kurveAbspielen(kk.kurve);
+      requestAnimationFrame(() => $("vKartenKasten").scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    });
+    liste.append(z);
+  }
+  if (liste.childElementCount) k.append(liste);
+  const mehr = neu("p", "t-begriff");
+  mehr.append("Weiße Strichlinie in 3D und Karte. Sie kennt weder Reifen noch Verkehr – etwas anders kann auch schnell sein. ", begriffVerweis("ideallinie", "Im Nachschlagewerk"));
+  k.append(mehr);
+}
+
+function trainingZeigen(v: Vergleich, x: Runde) {
+  const box = $("vTraining");
   const d = trainingDaten(x, v.kurven);
-  box.hidden = !d;
+  box.hidden = false;
+  // ohne gespeicherte Runden dieser Strecke (22.12.: der Reiter war dann leer): zeigen, was die Runde selbst hergibt
+  for (const id of ["tPlan", "tKonstanz", "tOptimal"]) $(id).hidden = !d;
+  $("vTrainingText").textContent = d ? "Aus all deinen gültigen Runden mit diesem Auto auf dieser Strecke – nicht nur aus den zwei Runden oben."
+    : "Optimale Runde, Konstanz und Übungsplan kommen dazu, sobald Runden dieser Strecke auf diesem Gerät gespeichert sind.";
+  const eigene = d ? trainingsRunden(d.fahrzeug) : zaehler.runden.includes(x) ? zaehler.runden : [];
+  idealKachel(x, eigene.filter((r) => r.gueltig && r.punkte.length > 400));
+  verhaltenKachel(verhaltenFuer(x, v.kurven, auswahl.ref), v.alle);
   if (!d) return;
   const gueltig = d.runden.filter((r) => r.gueltig).length;
 
@@ -3701,12 +3757,7 @@ function trainingZeigen(v: Vergleich, x: Runde) {  const box = $("vTraining");
     k.append(neu("p", "t-text", "Ab drei gültigen Runden mit diesem Auto siehst du hier, welche Kurve von Runde zu Runde am meisten schwankt."));
   }
 
-  // 3) Unter-/Übersteuern der gezeigten Runde (Fund 06.12.: „Übersteuern · Scheitel – was ist damit gemeint, und
-  // anklicken tut nichts“): „?“ erklärt die Grundlagen, ein Klick auf eine Kurve klappt die Erklärung direkt hier auf –
-  // mit „Abspielen“ (Karte/3D) und „Diagramme“
-  verhaltenKachel(verhaltenFuer(x, v.kurven, auswahl.ref), v.alle);
-
-  // 4) Übungsplan mit Abzeichen
+  // 3) Übungsplan mit Abzeichen
   const p = kachel("tPlan", "Übungsplan", d.fahrzeug ?? "");
   const schluessel = `${d.strecke}|${d.fahrzeug ?? ""}`;
   let plan = plaeneLesen().get(schluessel) ?? null;
@@ -3778,14 +3829,18 @@ let vKarteDaten: {
   alle?: Befund[]; zusammenfassung?: string; paar?: string;
   /** Unter-/Übersteuern deiner Runde je Kurve (für die Tipps-Spalte in der großen Ansicht) */
   verhalten?: Verhalten[];
+  /** Ideallinie (22.12.): dritte Linie neben Referenz und dir */
+  ideal?: Float32Array | null;
 } | null = null;
+/** Wie nah war eine Runde an der Ideallinie? Gilt für die gezeigte Strecke und ihre Kurven; null, wenn nicht bestimmbar */
+let linieBewerten: (r: Runde) => { art: "gps" | "gemessen" | "gerechnet"; t: Linientreue | null } | null = () => null;
 // 3D mit WebGL (Wunsch 04.12.): Kamera, Kamera bei, Bild, Autos (Abgleich), Linien – gemerkt auf diesem PC
-type Optionen3d = { kamera: Kamera3d; bild: "einzeln" | "geteilt"; abgleich: "zeit" | "strecke"; linie: "keine" | "renn" | "pedale" | "balance"; folgen: "x" | "ref" };
+type Optionen3d = { kamera: Kamera3d; bild: "einzeln" | "geteilt"; abgleich: "zeit" | "strecke"; linie: "keine" | "renn" | "pedale" | "balance"; folgen: "x" | "ref"; ideal: "an" | "aus" };
 const ERLAUBT_3D: Record<keyof Optionen3d, readonly string[]> = {
-  kamera: ["verfolger", "cockpit", "oben"], bild: ["einzeln", "geteilt"], abgleich: ["zeit", "strecke"], linie: ["balance", "renn", "pedale", "keine"], folgen: ["x", "ref"],
+  kamera: ["verfolger", "cockpit", "oben"], bild: ["einzeln", "geteilt"], abgleich: ["zeit", "strecke"], linie: ["balance", "renn", "pedale", "keine"], folgen: ["x", "ref"], ideal: ["an", "aus"],
 };
 const v3d: Optionen3d = (() => {
-  const o: Optionen3d = { kamera: "verfolger", bild: "einzeln", abgleich: "zeit", linie: "balance", folgen: "x" };
+  const o: Optionen3d = { kamera: "verfolger", bild: "einzeln", abgleich: "zeit", linie: "balance", folgen: "x", ideal: "an" };
   try {
     const roh = JSON.parse(localStorage.getItem("gsra_3d") ?? "{}") as Record<string, unknown>;
     // gespeichert vor dem 21.12.: die neue Linie mit Unter-/Übersteuern einmal zeigen (danach gilt die eigene Wahl)
@@ -4127,7 +4182,8 @@ function vKarteZeichnen() {
       const zoom = v3d.kamera === "cockpit" ? 1 : zoom3d[v3d.kamera];
       const blick = v3d.kamera === "cockpit" ? undefined : blick3d[v3d.kamera];
       blickKnopfZeigen();
-      if (sz.zeichnen(c3, autos, { kamera: v3d.kamera, geteilt, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie, marken: d.marken, text, zoom, blick })) {
+      const ideal = v3d.ideal === "an" ? pfadFuer(d.ideal ?? undefined, s3) : null;
+      if (sz.zeichnen(c3, autos, { kamera: v3d.kamera, geteilt, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie, ideal, marken: d.marken, text, zoom, blick })) {
         // unter dem Bild steht ehrlich, woher Strecke und Linien stammen
         const g = d.gemeinsam, pa = d.profil?.ausRunden;
         const quelle = g ? `Strecke aus den gemeinsamen Daten (${g.beitraege} Fahrer, ${g.runden} Runden${g.eigenesProfil ? " und deine eigenen" : ""}).`
@@ -4142,7 +4198,7 @@ function vKarteZeichnen() {
           const k = tipps.kurve;
           if (k && tipps.bild3d.isConnected && tipps.bild3d.clientWidth > 0) {
             // schafft das Gerät nicht jedes Bild, zeichnet die kleine Kurvenansicht beim Abspielen nur jedes zweite Mal mit
-        if (!sz.halbeRate || !vAbspieler.laeuft || (!sz.ausgelassen && ++kurveTakt % 2 === 0)) sz.kurveZeichnen(tipps.bild3d, autos, { von: k.start, scheitel: k.scheitel, bis: k.ende, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie, zoom: tipps.zoom, blick: tipps.blick });
+            if (!sz.halbeRate || !vAbspieler.laeuft || (!sz.ausgelassen && ++kurveTakt % 2 === 0)) sz.kurveZeichnen(tipps.bild3d, autos, { von: k.start, scheitel: k.scheitel, bis: k.ende, folgen: v3d.folgen === "ref" ? 0 : 1, linie: v3d.linie, ideal, zoom: tipps.zoom, blick: tipps.blick });
             tipps.massstab = sz.kurveMassstab;
           }
         }
@@ -4169,7 +4225,10 @@ function vKarteZeichnen() {
     ausschnitt: vAusschnitt, autos, flaechen: vAusschnitt && d.profil ? d.profil.flaechen : d.flaechen ?? [],
     // Zoom auf eine Kurve: echte Breite und beide gefahrenen Linien, rutschende Stellen gefärbt
     rand: d.profil?.seiten ?? (d.profil?.halbe ? { r: d.profil.halbe, l: d.profil.halbe } : null),
-    linien: [{ l: d.linien?.[0], farbe: "#4d8dff", b: auswahl.ref }, { l: d.linien?.[1], farbe: "#ffcc00", b: auswahl.x }].flatMap((z) => (z.l ? [{ l: z.l.l, farbe: z.farbe, farbeBei: balanceFarbe(balanceFuer(z.b)) }] : [])),
+    linien: [
+      ...(d.ideal && v3d.ideal === "an" ? [{ l: d.ideal, farbe: "#ffffff", gestrichelt: true }] : []),
+      ...[{ l: d.linien?.[0], farbe: "#4d8dff", b: auswahl.ref }, { l: d.linien?.[1], farbe: "#ffcc00", b: auswahl.x }].flatMap((z) => (z.l ? [{ l: z.l.l, farbe: z.farbe, farbeBei: balanceFarbe(balanceFuer(z.b)) }] : [])),
+    ],
   });
 }
 
@@ -4537,6 +4596,7 @@ for (const zeile of document.querySelectorAll<HTMLElement>("#v3dMenue .menue-zei
 // kleines Menü: auf/zu, schließt bei Klick daneben oder Esc
 function v3dMenue(auf: boolean) {
   $("v3dMenue").hidden = !auf;
+  if (auf) $("v3dMenue").style.maxHeight = `${Math.max(160, ($("v3dLeiste").parentElement?.clientHeight ?? 400) - 64)}px`;
   $("v3dMehr").setAttribute("aria-expanded", String(auf));
 }
 $("v3dMehr").addEventListener("click", (e) => {
@@ -4969,7 +5029,9 @@ function vergleichZeigen() {
   // gemeinsames Profil aller Fahrer (065): Mitte, Höhen, Breite; eigene Randsteine kommen dazu
   if (streckeRef && !demo.laeuft) void gemeinsamHolen(streckeRef, lokal?.laengeM ?? l);
   const gem = demo.laeuft ? null : gemeinsamFuer(streckeRef, lokal?.laengeM ?? l);
-  const basisProfil = anzeigeProfil(gem, lokal);
+  // gespeichert ist die Zähllinie von iRacing – für die Anzeige liegt der Asphalt um die echte Mitte (22.12., ideallinie.ts)
+  const gespeichert = anzeigeProfil(gem, lokal);
+  const basisProfil = gespeichert && asphaltProfil(gespeichert);
   // ohne Telemetrie-Datei: Strecke, Breite und Linien aus den Fahrdaten aller Runden dieser Strecke (21.12.)
   const spur = spurAusRunden(streckeRef, l, ref, x);
   const profil = basisProfil ? profilMitBreiten(basisProfil, lokal, [ref, x, ...(archiv.strecke === streckeRef ? archiv.runden : [])], spur) : spur?.profil ?? null;
@@ -4982,7 +5044,12 @@ function vergleichZeigen() {
     profil, linien: profil ? [linieVonRunde(ref, profil, lokal, basisProfil, spur), linieVonRunde(x, profil, lokal, basisProfil, spur)] : [null, null],
     gemeinsam: gem ? { beitraege: gem.beitraege, runden: gem.runden, eigenesProfil: !!lokal } : null, typen: [autoTyp(fahrzeug(ref)), autoTyp(fahrzeug(x))],
     alle: v.alle, zusammenfassung: v.zusammenfassung, paar: `${ref.zeit}|${x.zeit}|${archiv.info.get(ref)?.id ?? "s"}|${archiv.info.get(x)?.id ?? "s"}`,
-    verhalten: verhaltenFuer(x, v.kurven, ref).kurven,
+    verhalten: verhaltenFuer(x, v.kurven, ref).kurven, ideal: ideallinie(profil),
+  };
+  linieBewerten = (r) => {
+    if (!profil) return null;
+    const z = linieVonRunde(r, profil, lokal, basisProfil, spur);
+    return z?.a ? { art: z.art, t: linientreue(z.a, profil, v.kurven) } : null;
   };
   vCursor = null;
   // andere Runden gewählt: Abspielen von vorn, ganze Strecke; Kurvenliste neu

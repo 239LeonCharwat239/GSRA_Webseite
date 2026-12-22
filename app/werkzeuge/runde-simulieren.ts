@@ -1,6 +1,6 @@
 // Erfundene, aber physikalisch stimmige Runden mit BEKANNTER Wahrheit – für Tests der Fahrspur (fahrspur.ts) und des
 // Fahrverhaltens (21.12.). Eine geschlossene Strecke aus Geraden und Kurven, darauf eine vorgegebene Fahrlinie; daraus
-// entstehen genau die Werte, die iRacing live liefert: Streckenanteil (Meter der Mitte), Tempo (Weg des Autos),
+// entstehen genau die Werte, die iRacing live liefert: Streckenanteil (Meter der Zähllinie), Tempo (Weg des Autos),
 // Kompassrichtung der Nase (Kurs minus Schräglauf), Lenkung, Querbewegung, Steigen – mit Messrauschen und auf Wunsch
 // mit verlorenen Messschritten. So lässt sich der Fehler in Metern angeben, statt ihn zu schätzen.
 import type { Punkt } from "../src/runden.ts";
@@ -61,6 +61,33 @@ export function streckeSimulieren(stuecke: Stueck[] = TESTSTRECKE, hoehe = 6): W
   const { x, y, h, kk } = bahn(a, b);
   const z = Float64Array.from({ length: n + 1 }, (_, i) => hoehe * Math.sin((2 * Math.PI * i) / n) + (hoehe / 3) * Math.sin((6 * Math.PI * i) / n + 1));
   return { laengeM: n, x, y, h, k: kk, z };
+}
+
+/** Strecke, wie iRacing sie zählt (Fund 22.12.): Die Zähllinie läuft „lage“ Meter neben der wahren Mitte (+ = rechts). Das
+ *  Ergebnis ist die Bezugslinie für rundeSimulieren; mitte = wahre Mitte, lage = ihre Lage an jeder Stelle (0 … 1) der
+ *  Zähllinie */
+export function zaehllinieSimulieren(w: Wahrheit, lage: (a: number) => number): Wahrheit & { mitteX: Float64Array; mitteY: Float64Array; lage: (a: number) => number } {
+  const m = w.laengeM, px = new Float64Array(m + 1), py = new Float64Array(m + 1), weg = new Float64Array(m + 1);
+  for (let i = 0; i <= m; i++) {
+    const o = lage((i % m) / m), h = w.h[i];
+    px[i] = w.x[i] + Math.cos(h) * o;
+    py[i] = w.y[i] - Math.sin(h) * o;
+    if (i) weg[i] = weg[i - 1] + Math.hypot(px[i] - px[i - 1], py[i] - py[i - 1]);
+  }
+  const n = Math.round(weg[m]), an = new Float64Array(n + 1);
+  for (let i = 0, j = 0; i <= n; i++) {
+    const s = (i / n) * weg[m];
+    while (j < m - 1 && weg[j + 1] < s) j++;
+    an[i] = j + Math.min(1, (s - weg[j]) / (weg[j + 1] - weg[j]));
+  }
+  const bei = (f: Float64Array, i: number) => { const j = Math.min(m - 1, Math.floor(an[i])), g = an[i] - j; return f[j] + (f[j + 1] - f[j]) * g; };
+  const reihe = (f: Float64Array) => Float64Array.from({ length: n + 1 }, (_, i) => bei(f, i));
+  const x = reihe(px), y = reihe(py), h = new Float64Array(n + 1), k = new Float64Array(n);
+  const richtung = (i: number) => { const a = (i - 1 + n) % n, b = (i + 1) % n; return Math.atan2(x[b] - x[a], y[b] - y[a]); };
+  h[0] = richtung(0);
+  for (let i = 1; i <= n; i++) h[i] = h[i - 1] + Math.atan2(Math.sin(richtung(i) - h[i - 1]), Math.cos(richtung(i) - h[i - 1]));
+  for (let i = 0; i < n; i++) k[i] = h[i + 1] - h[i];
+  return { laengeM: n, x, y, h, k, z: reihe(w.z), mitteX: reihe(w.x), mitteY: reihe(w.y), lage: (a) => lage(an[Math.round((((a % 1) + 1) % 1) * n)] / m) };
 }
 
 export type RundenVorgabe = {

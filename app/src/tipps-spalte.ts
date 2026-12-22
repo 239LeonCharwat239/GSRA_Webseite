@@ -236,7 +236,7 @@ export class TippSpalte {
     for (const s of verhindern(vh, b).slice(0, 2)) ol.append(neu("li", "", s));
     box.append(neu("strong", "tipp-verhalten-titel", "So verhinderst du es"), ol);
     const begriff = begriffFuer(vh);
-    const link = neu("button", "link-knopf begriff-link", `${begriff.name} im Nachschlagewerk ›`);
+    const link = neu("button", "link-knopf begriff-link", `${begriff.name} im Nachschlagewerk`);
     link.type = "button";
     link.title = "Im Nachschlagewerk";
     link.addEventListener("click", () => this.onBegriff?.(begriff.id));

@@ -1561,7 +1561,9 @@ test("Streckenprofil: echte Mitte aus LapDist, Höhen, Breite und Randstein-Seit
   const rand = p.flaechen.filter((f) => f.art === "randstein");
   assert.equal(rand.length, 2, JSON.stringify(p.flaechen));
   assert.ok(rand.every((f) => f.seite === 1), "Randstein am Scheitel innen = rechts (Kurven im Uhrzeigersinn)");
-  assert.ok(p.breite > 9 && p.breite < 11.5, `Breite aus dem Abstand am Randstein (${p.breite.toFixed(1)} m)`);
+  // hier fährt das Auto 4,5 m neben der Zähllinie, die am Scheitel selbst schon innen liegt: sehr breit, aber gedeckelt
+  // (echte Verhältnisse prüft fahrspur.test.ts)
+  assert.ok(p.breite > 9 && p.breite <= 16, `Breite aus dem Abstand am Randstein (${p.breite.toFixed(1)} m)`);
   assert.ok(Math.abs(p.laengeM - L) < 8, `Länge ${p.laengeM.toFixed(0)}`);
   // Linie fürs Archiv im selben Maß; dieselbe Runde aus Live und .ibt wird erkannt
   const linie = linieFuer(d.runden[0].geo!, p.ursprung);
@@ -3386,7 +3388,7 @@ test("3D-Grafik: ferne Streckenstücke sind gröber, weichen aber höchstens 12 
   const { streckeAusProfil } = await import("../src/szene3d.ts");
   const { streckeAusRunden } = await import("../src/strecke-aus-runden.ts");
   const { streckeSimulieren, rundeSimulieren, rennlinie } = await import("../werkzeuge/runde-simulieren.ts");
-  const w = streckeSimulieren(), runden = [3.4, 3.9].map((r, i) => ({ punkte: rundeSimulieren(w, { linie: rennlinie(w, r) }, i + 1).punkte, gueltig: true, flaechen: [] }));
+  const w = streckeSimulieren(), runden = [0.4, 0.8].map((r, i) => ({ punkte: rundeSimulieren(w, { linie: rennlinie(w, r) }, i + 1).punkte, gueltig: true, flaechen: [] }));
   const s = streckeAusProfil(streckeAusRunden("x", runden as never, w.laengeM)!.profil), g = streckenBauen(s, 24, 0);
   let fein = 0, fern = 0;
   for (const st of g.stuecke) {

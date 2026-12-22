@@ -1,11 +1,12 @@
-// Streckenprofil aus .ibt-Runden (Wunsch 04.12.): echte Streckenmitte mit Höhenmetern, Breite und Randsteine mit Seite.
+// Streckenprofil aus .ibt-Runden (Wunsch 04.12.): Strecke mit Höhenmetern, Breite und Randsteine mit Seite.
 //
-// Die Fahrlinie (GPS) allein sagt nicht, wo die Strecke ist – sie ist die Ideallinie, nicht die Mitte. iRacing zählt
-// aber die Meter einer Runde (LapDist) entlang der STRECKENMITTE. In einer Kurve ist der Weg innen kürzer als die Mitte,
-// außen länger: gefahrener Weg ≈ Weg der Mitte × (1 − Krümmung × Abstand nach innen). Daraus folgt, wie weit das Auto
-// in jeder Kurve links oder rechts der Mitte fuhr; auf Geraden wird dazwischen verbunden. So liegt die Mitte richtig,
-// und ein Randstein liegt auf der Seite, auf der das Auto ihn wirklich berührt hat.
+// iRacing zählt die Meter einer Runde (LapDist) entlang einer festen Linie, der ZÄHLLINIE. In einer Kurve ist der Weg
+// innen kürzer als sie, außen länger: gefahrener Weg ≈ Weg der Zähllinie × (1 − Krümmung × Abstand nach innen). Daraus
+// folgt, wie weit das Auto in jeder Kurve links oder rechts von ihr fuhr; auf Geraden wird dazwischen verbunden.
+// Gespeichert und geteilt wird die Zähllinie (x, y, z). Sie ist NICHT die Mitte des Asphalts, sondern läuft wie eine
+// Rennlinie (Fund 22.12.) – wo der Asphalt liegt, rechnet ideallinie.ts daraus aus.
 import { RASTER } from "./analyse.ts";
+import { mitteAusZaehllinie } from "./ideallinie.ts";
 import type { GeoLinie } from "./ibt.ts";
 import type { Flaeche } from "./runden.ts";
 
@@ -16,7 +17,8 @@ export type Streckenprofil = {
   strecke: string;
   datum: string;
   ursprung: Ursprung;
-  /** Streckenmitte auf dem Raster (RASTER+1 Punkte): Osten, Norden, Höhe über dem Meer – Meter */
+  /** gespeichert: Zähllinie von iRacing; für die Anzeige (zaehllinie gesetzt): echte Mitte des Asphalts – auf dem Raster
+   *  (RASTER+1 Punkte): Osten, Norden, Höhe über dem Meer – Meter */
   x: Float32Array;
   y: Float32Array;
   z: Float32Array;
@@ -31,6 +33,9 @@ export type Streckenprofil = {
   /** wie viele Runden eingeflossen sind */
   runden: number;
   laengeM: number;
+  /** nur für die Anzeige (ideallinie.ts): die Zähllinie = Ideallinie, und ihre Lage neben der Mitte (m, + = rechts) */
+  zaehllinie?: { x: Float32Array; y: Float32Array };
+  versatz?: Float32Array;
   /** nur für die Anzeige: Strecke aus den Fahrdaten der Runden gerechnet (strecke-aus-runden.ts), nicht aus GPS */
   ausRunden?: { gemessen: number; mitHoehe: boolean };
 };
@@ -364,7 +369,7 @@ export function halbeBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number>
 export type Seitenbreiten = { r: Float32Array; l: Float32Array };
 
 export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number>; breite: number },
-  laeufe: ReadonlyArray<{ x: ArrayLike<number>; y: ArrayLike<number>; flaechen: readonly Flaeche[]; /** Abstand Automitte → Rand (m); weniger bei ungenauer Linie */ luft?: number }>, alt?: ArrayLike<number> | null): Seitenbreiten | null {
+  laeufe: ReadonlyArray<{ x: ArrayLike<number>; y: ArrayLike<number>; flaechen: readonly Flaeche[]; /** Abstand Automitte → Rand (m); weniger bei ungenauer Linie */ luft?: number }>, alt?: ArrayLike<number> | { r: ArrayLike<number>; l: ArrayLike<number> } | null): Seitenbreiten | null {
   const n = mitte.x.length - 1;
   const h = richtungen(mitte.x, mitte.y, n);
   const basis = Math.min(9, Math.max(4, mitte.breite / 2));
@@ -399,7 +404,7 @@ export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number
   const w1 = Math.max(1, Math.round(12 / schritt)), w2 = Math.max(1, Math.round(16 / schritt));
   const wk = Math.max(1, Math.round(8 / schritt)), w3 = Math.max(1, Math.round(5 / schritt));
   const seite = (k: 0 | 1): Float32Array => {
-    const lo = unten[k], hi = oben[k];
+    const lo = unten[k], hi = oben[k], alte = alt && "r" in alt ? (k ? alt.l : alt.r) : alt;
     // untere Grenze: das Breiteste in der Nähe (±12 m), gemittelt (±16 m)
     const maxi = new Float64Array(n);
     for (let i = 0; i < n; i++) {
@@ -414,7 +419,7 @@ export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number
       for (let j = -w2; j <= w2; j++) s += maxi[wrap(i + j, n)];
       let deckel = Infinity;
       for (let j = -wk; j <= wk; j++) deckel = Math.min(deckel, hi[wrap(i + j, n)]);
-      const sonst = alt && Number.isFinite(alt[i]) ? Math.max(alt[i], basis * 0.8) : basis;
+      const sonst = alte && Number.isFinite(alte[i]) ? Math.max(alte[i], basis * 0.8) : basis;
       // wo wirklich Asphalt war, gewinnt das immer; sonst die bekannte Breite, begrenzt durch Randstein/Wiese
       roh[i] = Math.max(s / (2 * w2 + 1), Math.min(sonst, deckel), lo[i]);
     }
@@ -517,9 +522,10 @@ export function profilBauen(strecke: string, laeufe: Lauf[], laengeM: number | n
     }
   }
 
-  // Randsteine: Seite aus dem Abstand der Linie zur Mitte an den Stellen, an denen das Auto darauf war
-  const hm = richtungen(x, y, n);
-  const abstandBei = (p: { x: Float64Array; y: Float64Array }, i: number) => (p.x[i] - x[i]) * Math.cos(hm[i]) - (p.y[i] - y[i]) * Math.sin(hm[i]);
+  // Randsteine: Seite und Abstand gegenüber der echten Mitte des Asphalts an den Stellen, an denen das Auto darauf war
+  // (22.12.: gegenüber der Zähllinie wäre das Auto am inneren Randstein fast immer „in der Mitte“)
+  const hm = richtungen(x, y, n), versatz = mitteAusZaehllinie(x, y)?.versatz;
+  const abstandBei = (p: { x: Float64Array; y: Float64Array }, i: number) => (p.x[i] - x[i]) * Math.cos(hm[i]) - (p.y[i] - y[i]) * Math.sin(hm[i]) + (versatz?.[i] ?? 0);
   const funde = auswahl.flatMap((l, k) => randsteineFinden(l.flaechen, (i) => abstandBei(linien[k], i), n));
   // Breite: Abstand der Linie zur Mitte, wo das Auto auf dem Randstein war (= am Rand), sonst weit außen gefahren
   const median = (w: number[]) => (w.length ? [...w].sort((p, q) => p - q)[Math.floor(w.length / 2)] : NaN);

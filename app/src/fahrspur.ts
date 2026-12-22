@@ -1,6 +1,8 @@
 // Fahrspur aus Fahrdaten (Fund 21.12., Lédenon: „ich bin ganz rechts am Rand gefahren, angezeigt wird ganz links … man
 // möchte sehen, wo man wirklich 1:1 gefahren ist“). iRacing gibt live keine Position heraus. Aber zwei Werte zusammen
-// verraten sie: das Tempo (misst den Weg, den das AUTO zurücklegt) und LapDist (zählt die Meter der STRECKENMITTE).
+// verraten sie: das Tempo (misst den Weg, den das AUTO zurücklegt) und LapDist (zählt die Meter einer festen
+// Linie). Diese Zähllinie ist nicht die Mitte des Asphalts, sondern läuft wie eine Rennlinie (Fund 22.12., ideallinie.ts);
+// „Mitte“ meint in dieser Datei immer die Zähllinie.
 //  * In einer Kurve ist der Weg innen kürzer und außen länger als die Mitte:  Weg = Mitte × (1 − Krümmung × Abstand).
 //    Der Vergleich sagt in jeder Kurve, wie viele Meter das Auto neben der Mitte fuhr.
 //  * Dazwischen zeigt die Fahrtrichtung (Kompass, ab 21.12. mit gemessenem Schräglauf), wie es zur Seite wanderte.

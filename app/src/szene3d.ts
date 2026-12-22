@@ -187,6 +187,21 @@ function linienGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number
   return g.daten();
 }
 
+/** Ideallinie: weiß gestrichelt (22.12.) – so verwechselt man sie nicht mit den gefahrenen Linien */
+function strichGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number[], hoeher: number): Float32Array {
+  const g = new Gitter(), px = pfad.x, py = pfad.y, takt = Math.max(3, (2 * s.laenge) / s.n);
+  const P = (i: number, q: number) => {
+    const a = wrap(i - 1, s.n), b = wrap(i + 1, s.n), h = Math.atan2(px[b] - px[a], py[b] - py[a]);
+    return [px[i] + Math.cos(h) * q, py[i] - Math.sin(h) * q, s.z[i] + hoeher];
+  };
+  let weg = 0;
+  for (let i = 0; i < s.n; i++) {
+    if (Math.floor(weg / takt) % 2 === 0) g.viereck(P(i, -breite / 2), P(i, breite / 2), P(i + 1, breite / 2), P(i + 1, -breite / 2), farbe, M.linie);
+    weg += Math.hypot(px[i + 1] - px[i], py[i + 1] - py[i]);
+  }
+  return g.daten();
+}
+
 /** Weicher Schatten unter dem Auto: innen dunkel, zum Rand hin auslaufend (Stärke im Rot-Wert) */
 function schattenGeometrie(): Float32Array {
   const g = new Gitter();
@@ -367,6 +382,8 @@ export type Bild3d = {
   geteilt: boolean;
   folgen: number;
   linie: "keine" | "renn" | "pedale" | "balance";
+  /** Ideallinie als weiße Strichlinie (22.12.) */
+  ideal?: Pfad | null;
   marken?: Array<{ i: number; text: string; wichtig?: boolean }>;
   text?: string;
   /** Minikarte oben rechts (Standard: an) */
@@ -1003,7 +1020,7 @@ export class Szene3d {
   /** Ein Bild der Szene in den gesetzten Bildbereich: Himmel, Strecke, Linien, Autos (fest, durchscheinend, Schatten).
    */
   private malen(vp: M4, auge: V3, dichte: number, autos: Auto3d[], lagen: Array<{ x: number; y: number }>, matrizen: M4[], folgen: number,
-    o: { linie: Bild3d["linie"]; geteilt: boolean; imAuto: boolean; alleFest?: boolean }): void {
+    o: { linie: Bild3d["linie"]; ideal?: Pfad | null; geteilt: boolean; imAuto: boolean; alleFest?: boolean }): void {
     const gl = this.gl, s = this.strecke!, imAuto = o.imAuto;
     const pano = this.himmel?.textur ?? null;
     const binden = (einheit: number, t: WebGLTexture | null, ort: WebGLUniformLocation | null) => {
@@ -1165,6 +1182,11 @@ export class Szene3d {
       gl.bindVertexArray(this.auflage.vao);
       stueckeMalen(this.auflage, "linie", this.stuecke.auflageRest);
     }
+    const ideal = o.ideal;
+    if (ideal) {
+      gl.polygonOffset(-2, -4);
+      flaeche(this.linie(`${this.id(ideal)}|ideal`, () => strichGeometrie(s, ideal, 0.22, [0.96, 0.97, 1], 0.024)), eins);
+    }
     if (o.linie !== "keine") {
       gl.polygonOffset(-2, -4);
       // jedes Auto seine eigene Linie in seiner Farbe; das gezeigte etwas breiter
@@ -1318,7 +1340,7 @@ export class Szene3d {
    * solange es in der Kurve ist – so dreht sich das Bild mit hinein. Beide Autos fest (nicht durchscheinend).
    * Nach zeichnen() aufrufen (gleiche Strecke). von/scheitel/bis: Raster-Stellen der Kurve.
    */
-  kurveZeichnen(ziel: HTMLCanvasElement, autos: Auto3d[], o: { von: number; scheitel: number; bis: number; folgen: number; linie: Bild3d["linie"]; zoom?: number; blick?: Blick }): boolean {
+  kurveZeichnen(ziel: HTMLCanvasElement, autos: Auto3d[], o: { von: number; scheitel: number; bis: number; folgen: number; linie: Bild3d["linie"]; ideal?: Pfad | null; zoom?: number; blick?: Blick }): boolean {
     const s = this.strecke;
     if (!s || this.verloren || !autos.length) return false;
     const dpr = bildmasse(this.profil, ziel.clientWidth, ziel.clientHeight, window.devicePixelRatio || 1, 0.25).rechnen;
@@ -1361,7 +1383,7 @@ export class Szene3d {
     const fovK = (48 * Math.PI) / 180;
     const vp = mal(perspektive(fovK, bw / bh, 0.5, 3000), blick(auge, blickZiel, [0, 0, 1]));
     this.kurveMassstab = massstabFuer(auge, blickZiel, fovK, bh / dpr);
-    this.malen(vp, auge, 0.0012, autos, lagen, matrizen, folgen, { linie: o.linie, geteilt: false, imAuto: false, alleFest: true });
+    this.malen(vp, auge, 0.0012, autos, lagen, matrizen, folgen, { linie: o.linie, ideal: o.ideal, geteilt: false, imAuto: false, alleFest: true });
     gl.bindVertexArray(null);
     if (this.hdr) {
       this.nach!.abschliessen(bw, bh, [{ x: 0, y: 0, w: bw, h: bh, kehr: invertieren(vp), vpAlt: null, nah: 0.5, fern: 3000, fov: fovK }], this.profil.nach);
@@ -1552,7 +1574,7 @@ export class Szene3d {
       const vp = mal(perspektive(fov, seiten, imAuto ? 0.08 : 0.5, 4000), blick(k.auge, k.ziel, k.oben));
       this.massstab = massstabFuer(k.auge, k.ziel, fov, b.h / rp);
 
-      this.malen(vp, k.auge, k.dichte, autos, lagen, matrizen, b.folgen, { linie: o.linie, geteilt: o.geteilt, imAuto });
+      this.malen(vp, k.auge, k.dichte, autos, lagen, matrizen, b.folgen, { linie: o.linie, ideal: o.ideal, geteilt: o.geteilt, imAuto });
       projektionen.push({ vp, b, fov, auge: k.auge });
     }
     gl.bindVertexArray(null);
