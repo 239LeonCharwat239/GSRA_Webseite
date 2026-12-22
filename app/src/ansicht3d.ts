@@ -82,8 +82,7 @@ export function projizieren(k: Kamera, px: number, py: number, pz: number): { sx
 }
 
 /** Kamera hinter dem Auto an der Stelle: Blickrichtung über rund ±10 m geglättet (ruhiges Einlenken) */
-export function kameraBei(b: Band, stelle: number, breite: number, hoehe: number, spiegeln = false): Kamera {
-  const sp = spiegeln ? -1 : 1;
+export function kameraBei(b: Band, stelle: number, breite: number, hoehe: number): Kamera {
   const ziel = lageBei(b, stelle);
   let sx = 0, sy = 0;
   for (const d of [-2, -1, 0, 1, 2, 3]) {
@@ -91,9 +90,9 @@ export function kameraBei(b: Band, stelle: number, breite: number, hoehe: number
     sx += Math.sin(l.h);
     sy += Math.cos(l.h);
   }
-  const h = Math.atan2(sx, sy) * sp; // gespiegelt: Osten ↔ Westen, die Richtung dreht sich mit
+  const h = Math.atan2(sx, sy);
   return {
-    x: ziel.x * sp - Math.sin(h) * KAMERA_HINTEN_M, y: ziel.y - Math.cos(h) * KAMERA_HINTEN_M, z: KAMERA_HOEHE_M, h,
+    x: ziel.x - Math.sin(h) * KAMERA_HINTEN_M, y: ziel.y - Math.cos(h) * KAMERA_HINTEN_M, z: KAMERA_HOEHE_M, h,
     neigung: 0.2, brennweite: Math.min(breite, hoehe * 1.6) * 0.85, mx: breite / 2, my: hoehe * 0.42,
   };
 }
@@ -141,7 +140,7 @@ function belagFuer(b: Band, flaechen: NonNullable<Optionen3d["flaechen"]>): Map<
     if (!(f.bis >= f.von)) continue;
     const von = Math.floor(f.von * b.n), bis = Math.ceil(f.bis * b.n);
     if (bis - von > b.n / 4) continue; // unplausibel lang
-    const seite = seiteFuer(b, von, bis);
+    const seite = f.seite ?? seiteFuer(b, von, bis);
     for (let i = von; i <= bis; i++) {
       const j = wrap(i, b.n);
       if (f.art === "randstein" || !belag.has(j)) belag.set(j, { art: f.art, seite });
@@ -156,10 +155,9 @@ export type Optionen3d = {
   folgen: number;
   autos: Array<{ i: number; farbe: string; name?: string }>;
   /** Abschnitte als Anteil der Runde (0…1) */
-  flaechen?: Array<{ art: "randstein" | "neben"; von: number; bis: number }>;
+  flaechen?: Array<{ art: "randstein" | "neben"; von: number; bis: number; seite?: 1 | -1 }>;
   /** Kurvennummern: Raster-Stelle des Scheitels und Text */
   marken?: Array<{ i: number; text: string; wichtig?: boolean }>;
-  spiegeln?: boolean;
   /** kurzer Text oben links (z. B. Abstand) */
   text?: string;
 };
@@ -178,9 +176,8 @@ export function zeichnen3d(canvas: HTMLCanvasElement, b: Band, o: Optionen3d) {
   if (!kontext) return;
   const c: CanvasRenderingContext2D = kontext;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const sp = o.spiegeln ? -1 : 1;
-  const kam = kameraBei(b, o.folgen, breite, hoehe, o.spiegeln);
-  const P = (x: number, y: number, z = 0) => projizieren(kam, x * sp, y, z);
+  const kam = kameraBei(b, o.folgen, breite, hoehe);
+  const P = (x: number, y: number, z = 0) => projizieren(kam, x, y, z);
 
   // Himmel und Boden (Gras)
   const horizont = Math.max(0, Math.min(hoehe, kam.my - kam.brennweite * Math.tan(kam.neigung)));

@@ -135,7 +135,7 @@ export class TippSpalte {
     this.waehlen = waehlen;
     this.bild3d = document.createElement("canvas");
     this.bild3d.className = "tipp-3d";
-    this.bild3d.title = "Ziehen: drehen · Shift- oder Rechts-Ziehen: verschieben · Mausrad/zwei Finger: zoomen · Doppelklick: zurück";
+    this.bild3d.title = "Ziehen dreht, Mausrad zoomt – Doppelklick: zurück";
     this.bild3d.setAttribute("aria-label", "Die Kurve von schräg oben mit Referenz und dir – drehbar, verschiebbar und zoombar");
     const setzen = (z: number) => {
       const neu = tippZoomBegrenzen(z);
@@ -218,7 +218,7 @@ export class TippSpalte {
       if (bi.gewonnen < -0.005) zeile("In Kurven gewonnen", `−${zahl(-bi.gewonnen, 2)} s`, "gewinn");
       if (bi.moeglich != null && bi.verloren > 0.005) {
         zeile("Möglich", rundeText(bi.moeglich), "moeglich",
-          "Deine Runde ohne die Verluste in den Kurven – überall mindestens so gut wie die Referenz, wo du schon schneller bist, bleibt es so");
+          "Deine Runde ohne die Verluste in den Kurven");
       }
       teile.push(box);
     }
@@ -238,7 +238,7 @@ export class TippSpalte {
     const begriff = begriffFuer(vh);
     const link = neu("button", "link-knopf begriff-link", `${begriff.name} im Nachschlagewerk ›`);
     link.type = "button";
-    link.title = "Was das genau ist – im Nachschlagewerk";
+    link.title = "Im Nachschlagewerk";
     link.addEventListener("click", () => this.onBegriff?.(begriff.id));
     box.append(link);
     return box;

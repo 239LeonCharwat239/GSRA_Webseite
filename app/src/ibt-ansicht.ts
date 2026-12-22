@@ -132,7 +132,7 @@ export function ibtDialogEinrichten(o: { istApp: boolean; fertig: (e: ImportErge
         const knopf = neu("button", "knopf leise", schon ? "Erneut" : "Übernehmen");
         knopf.type = "button";
         knopf.disabled = laeuft;
-        knopf.title = schon ? "Noch einmal übernehmen (doppelte Runden werden erkannt)" : "Jetzt übernehmen";
+        knopf.title = schon ? "Noch einmal übernehmen" : "Jetzt übernehmen";
         knopf.addEventListener("click", () => {
           void uebernehmen(() => invoke<ArrayBuffer>("ibt_datei", { name: d.name }), d.name).then((e) => {
             if (e) gesehenMerken([dateiSchluessel(d)]);

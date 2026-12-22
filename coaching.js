@@ -345,7 +345,7 @@
             // Im Urlaub ohne Kalender: keine Anfragen (mit Kalender gibt es Termine nach dem Urlaub)
             if (away && !calendarCoaches.has(offer.coach_id)) {
                 book.disabled = true;
-                book.title = "Der Coach ist gerade im Urlaub – danach kannst du wieder anfragen.";
+                book.title = "Coach ist im Urlaub – danach wieder buchbar";
             }
             actions.appendChild(book);
             if (isModerator) {
@@ -974,7 +974,7 @@
         btn.replaceChildren();
         btn.insertAdjacentHTML("afterbegin", `<i class="fa-solid ${canOffer() ? "fa-plus" : "fa-award"}"></i> `);
         btn.append(canOffer() ? "Coaching anbieten" : "Coach werden");
-        btn.title = canOffer() ? "" : "Coach wird man mit der GSRA-Coach-Lizenz – über Setups, Bewertungen und faires Verhalten.";
+        btn.title = canOffer() ? "" : "Dafür brauchst du die GSRA-Coach-Lizenz";
     }
 
     /* ---------- Urlaubsmodus (SQL 037) ---------- */
@@ -1773,7 +1773,7 @@
         row.appendChild(iconText("span", "", "fa-calendar-plus", "In meinen Kalender:"));
         const file = iconText("button", "co-link", "fa-file-arrow-down", "Kalenderdatei");
         file.type = "button";
-        file.title = "Für Outlook, Apple Kalender, Thunderbird u. a. – mit Erinnerung 1 Stunde vorher";
+        file.title = "Kalender-Datei – mit Erinnerung 1 Stunde vorher";
         file.addEventListener("click", () => downloadIcs(b, role));
         const google = iconText("a", "co-link", "fa-brands fa-google", "Google Kalender");
         google.querySelector("i").className = "fa-brands fa-google";
@@ -1916,7 +1916,7 @@
                 pay.title = "Prüfe, ob der Coach Zahlungen annehmen kann …";
                 coachReady(b.coach_id).then(ready => {
                     pay.disabled = !ready;
-                    pay.title = ready ? "Sicher bezahlen über Stripe" : "Der Coach richtet die Bezahlung gerade noch ein.";
+                    pay.title = ready ? "Sicher bezahlen über Stripe" : "Der Coach richtet die Bezahlung noch ein";
                     // Auf dem Handy gibt es keinen Hover-Hinweis: Grund sichtbar unter die Knöpfe schreiben
                     if (!ready) actions.after(iconText("p", "co-pay-note", "fa-hourglass-half", "Bezahlen ist möglich, sobald der Coach sein Stripe-Konto eingerichtet hat."));
                 });
@@ -1934,7 +1934,7 @@
             const refundBtn = button("ghost", "fa-rotate-left", role === "buyer" ? "Stornieren & erstatten" : "Absagen & erstatten", (btn) => refund(b, role, btn));
             if (buyerLate) {
                 refundBtn.disabled = true;
-                refundBtn.title = "Kostenlos stornieren ging bis 24 Stunden vor dem Termin. Schreib dem Coach im Messenger.";
+                refundBtn.title = "Storno ging bis 24 Stunden vorher – schreib dem Coach";
             }
             add(refundBtn);
         }
@@ -2551,7 +2551,7 @@
             const toggle = iconText("button", "co-btn", o.active ? "fa-pause" : "fa-play", o.active ? "Pausieren" : "Aktivieren");
             toggle.type = "button";
             toggle.disabled = !o.active && !canOffer();
-            if (toggle.disabled) toggle.title = "Zum Aktivieren brauchst du die GSRA-Coach-Lizenz.";
+            if (toggle.disabled) toggle.title = "Dafür brauchst du die GSRA-Coach-Lizenz";
             toggle.addEventListener("click", async () => {
                 toggle.disabled = true;
                 const { error: err } = await client.rpc("coaching_save_offer", {

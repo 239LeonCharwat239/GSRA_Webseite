@@ -31,6 +31,8 @@ export type Streckenprofil = {
   /** wie viele Runden eingeflossen sind */
   runden: number;
   laengeM: number;
+  /** nur für die Anzeige: Strecke aus den Fahrdaten der Runden gerechnet (strecke-aus-runden.ts), nicht aus GPS */
+  ausRunden?: { gemessen: number; mitHoehe: boolean };
 };
 
 const wrap = (i: number, n: number) => ((i % n) + n) % n;
@@ -64,7 +66,7 @@ export function linieFuer(g: GeoLinie, u: Ursprung): Float32Array {
 }
 
 /** Richtung je Rasterpunkt (0 = Norden, im Uhrzeigersinn) einer geschlossenen Linie */
-function richtungen(x: ArrayLike<number>, y: ArrayLike<number>, n: number): Float64Array {
+export function richtungen(x: ArrayLike<number>, y: ArrayLike<number>, n: number): Float64Array {
   const h = new Float64Array(n + 1);
   for (let i = 0; i <= n; i++) {
     const a = wrap(i - 1, n), b = wrap(i + 1, n);
@@ -362,7 +364,7 @@ export function halbeBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number>
 export type Seitenbreiten = { r: Float32Array; l: Float32Array };
 
 export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number>; breite: number },
-  laeufe: ReadonlyArray<{ x: ArrayLike<number>; y: ArrayLike<number>; flaechen: readonly Flaeche[] }>, alt?: ArrayLike<number> | null): Seitenbreiten | null {
+  laeufe: ReadonlyArray<{ x: ArrayLike<number>; y: ArrayLike<number>; flaechen: readonly Flaeche[]; /** Abstand Automitte → Rand (m); weniger bei ungenauer Linie */ luft?: number }>, alt?: ArrayLike<number> | null): Seitenbreiten | null {
   const n = mitte.x.length - 1;
   const h = richtungen(mitte.x, mitte.y, n);
   const basis = Math.min(9, Math.max(4, mitte.breite / 2));
@@ -383,8 +385,8 @@ export function seitenBreiten(mitte: { x: ArrayLike<number>; y: ArrayLike<number
       const s = o >= 0 ? 0 : 1, a = Math.abs(o);
       if (belag[i] === 0) {
         // Auto ganz auf Asphalt: beide Ränder liegen mindestens eine halbe Autobreite neben der Mitte des Autos
-        unten[0][i] = Math.max(unten[0][i], o + 1);
-        unten[1][i] = Math.max(unten[1][i], 1 - o);
+        unten[0][i] = Math.max(unten[0][i], o + (l.luft ?? 1));
+        unten[1][i] = Math.max(unten[1][i], (l.luft ?? 1) - o);
       } else if (belag[i] === 1) {
         // auf dem Randstein: hier ist der Rand – nicht weit drinnen, nicht weit draußen
         unten[s][i] = Math.max(unten[s][i], a - 0.3);
@@ -518,18 +520,7 @@ export function profilBauen(strecke: string, laeufe: Lauf[], laengeM: number | n
   // Randsteine: Seite aus dem Abstand der Linie zur Mitte an den Stellen, an denen das Auto darauf war
   const hm = richtungen(x, y, n);
   const abstandBei = (p: { x: Float64Array; y: Float64Array }, i: number) => (p.x[i] - x[i]) * Math.cos(hm[i]) - (p.y[i] - y[i]) * Math.sin(hm[i]);
-  const funde: Array<Randstein3d & { abstand: number }> = [];
-  auswahl.forEach((l, k) => {
-    for (const f of l.flaechen) {
-      const von = Math.max(0, Math.floor(f.von * n)), bis = Math.min(n, Math.ceil(f.bis * n));
-      if (bis < von || bis - von > n / 4) continue;
-      let s = 0;
-      for (let i = von; i <= bis; i++) s += abstandBei(linien[k], i);
-      const mittel = s / (bis - von + 1);
-      if (Math.abs(mittel) < 1.5) continue; // zu dicht an der Mitte: Seite nicht sicher
-      funde.push({ art: f.art, von: f.von, bis: f.bis, seite: mittel > 0 ? 1 : -1, abstand: Math.abs(mittel) });
-    }
-  });
+  const funde = auswahl.flatMap((l, k) => randsteineFinden(l.flaechen, (i) => abstandBei(linien[k], i), n));
   // Breite: Abstand der Linie zur Mitte, wo das Auto auf dem Randstein war (= am Rand), sonst weit außen gefahren
   const median = (w: number[]) => (w.length ? [...w].sort((p, q) => p - q)[Math.floor(w.length / 2)] : NaN);
   let halb = median(funde.filter((f) => f.art === "randstein").map((f) => f.abstand)) + 0.6;
@@ -552,6 +543,21 @@ export function profilBauen(strecke: string, laeufe: Lauf[], laengeM: number | n
     strecke, datum: new Date().toISOString(), ursprung, breite, halbe, flaechen, runden: (alt?.runden ?? 0) + neu, laengeM: laenge,
     x: Float32Array.from(x), y: Float32Array.from(y), z: Float32Array.from(z),
   };
+}
+
+/** Randsteine und Stellen neben der Strecke einer Runde mit Seite und Abstand – aus der Lage des Autos (+ = rechts) dort */
+export function randsteineFinden(flaechen: readonly Flaeche[], abstand: (i: number) => number, n = RASTER): Array<Randstein3d & { abstand: number }> {
+  const funde: Array<Randstein3d & { abstand: number }> = [];
+  for (const f of flaechen) {
+    const von = Math.max(0, Math.floor(f.von * n)), bis = Math.min(n, Math.ceil(f.bis * n));
+    if (!(bis >= von) || bis - von > n / 4) continue;
+    let s = 0;
+    for (let i = von; i <= bis; i++) s += abstand(i);
+    const mittel = s / (bis - von + 1);
+    if (!(Math.abs(mittel) >= 1.5)) continue; // zu dicht an der Mitte: Seite nicht sicher
+    funde.push({ art: f.art, von: f.von, bis: f.bis, seite: mittel > 0 ? 1 : -1, abstand: Math.abs(mittel) });
+  }
+  return funde;
 }
 
 /** überlappende Abschnitte gleicher Art und Seite zusammenlegen (höchstens 400) */

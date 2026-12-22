@@ -60,7 +60,7 @@ pub struct Leser {
     sitzung_roh: String,
 }
 
-/// Eine Variable der Simulation mit aktuellem Wert (bei Feldern je Auto bis zu 64 Werte)
+/// Eine Variable der Simulation mit aktuellem Wert (bei Feldern je Auto ein Wert je Platz)
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct AlleWert {
     pub name: String,
@@ -148,7 +148,7 @@ impl Leser {
         if kopf.sitzung_laenge > 0 && self.sitzung_stand != Some(kopf.sitzung_stand) {
             let mut b = vec![0u8; kopf.sitzung_laenge as usize];
             if s.kopieren(kopf.sitzung_offset as usize, &mut b) {
-                let text = irsdk::latin1(&b);
+                let text = irsdk::text_lesen(&b);
                 lesung.sitzung = Some(irsdk::sitzung_lesen(&text));
                 self.sitzung_roh = text.chars().take(2_000_000).collect();
                 self.sitzung_stand = Some(kopf.sitzung_stand);

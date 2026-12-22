@@ -12,7 +12,7 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { sb, zufall } from "./konto.ts";
 import { MAX_DATEI, rundeDekodieren, rundeKodieren } from "./konto-runden.ts";
-import { lackFelder, packen, type ArchivRunde } from "./rundenarchiv.ts";
+import { bewegungDazu, lackFelder, packen, type ArchivRunde } from "./rundenarchiv.ts";
 import type { Runde } from "./runden.ts";
 
 export const LINK_BASIS = "https://gsra-webseite.vercel.app/telemetrie/";
@@ -78,7 +78,7 @@ export type TeilenAuftrag = { strecke: string; fahrzeug: string | null; laengeM:
 
 async function rundePacken(t: TeilenRunde): Promise<string> {
   const r = t.runde;
-  const datei = await rundeKodieren({ daten: packen(r.punkte), linie: r.linie, flaechen: r.flaechen ?? [], grund: r.grund, bedingungen: r.bedingungen, ...lackFelder(t) });
+  const datei = await rundeKodieren({ daten: packen(r.punkte), ...bewegungDazu(r.punkte), linie: r.linie, flaechen: r.flaechen ?? [], grund: r.grund, bedingungen: r.bedingungen, ...lackFelder(t) });
   return zuBase64(datei);
 }
 
@@ -128,7 +128,7 @@ async function archivRunde(z: Zeile, daten: unknown, zeit: number, id: number): 
   const d = await rundeDekodieren(ausBase64(daten));
   return {
     id, strecke: z.strecke, fahrzeug: z.fahrzeug, laengeM: z.laengeM, sitzung: "Geteilt", datum: z.erstellt, nr: 0, zeit, gueltig: !d.grund, grund: d.grund,
-    daten: d.daten, flaechen: d.flaechen, ...(d.linie ? { linie: d.linie } : {}), ...(d.bedingungen ? { bedingungen: d.bedingungen } : {}), ...lackFelder(d),
+    daten: d.daten, ...(d.bewegung ? { bewegung: d.bewegung } : {}), flaechen: d.flaechen, ...(d.linie ? { linie: d.linie } : {}), ...(d.bedingungen ? { bedingungen: d.bedingungen } : {}), ...lackFelder(d),
   };
 }
 

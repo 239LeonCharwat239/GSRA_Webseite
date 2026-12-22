@@ -5,7 +5,8 @@
 //!   numVars, varHeaderOffset, numBuf, bufLen, 2× Füllung, dann 4× { tickCount, bufOffset, 2× Füllung }
 //! * Variablenbeschreibungen, je 144 Byte: type, offset, count, countAsTime(+3 Füllung), name[32], desc[64], unit[32]
 //! * bis zu 4 Datenzeilen (Ringpuffer); gültig ist die mit dem höchsten tickCount
-//! * Sitzungsinfo: Text im YAML-Format (Strecke, Fahrzeuge, Fahrer …), Zeichensatz Latin-1
+//! * Sitzungsinfo: Text im YAML-Format (Strecke, Fahrzeuge, Fahrer …); seit Dezember 2026 UTF-8 mit sauber
+//!   geschützten Texten, davor Latin-1 – beides wird gelesen
 
 use serde::Serialize;
 
@@ -274,11 +275,11 @@ pub fn werte(zeile: &[u8], v: &Variable, max: usize) -> Vec<Option<f64>> {
         .collect()
 }
 
-/// Höchstens so viele Autos (iRacing: 64)
-pub const MAX_AUTOS: usize = 64;
+/// Höchstens so viele Autos. Bis Dezember 2026 lieferte iRacing 64 Plätze, seitdem alle Autos der Sitzung (gesehen: 72)
+pub const MAX_AUTOS: usize = 256;
 
 /// Werte je Auto für Rennbericht und Zweikämpfe (Namen wie im iRacing-SDK)
-const FELD_NAMEN: [&str; 8] = [
+const FELD_NAMEN: [&str; 10] = [
     "PlayerCarIdx",
     "CarIdxLapDistPct",
     "CarIdxLap",
@@ -288,7 +289,70 @@ const FELD_NAMEN: [&str; 8] = [
     "CarIdxBestLapTime",
     // Flaggen je Auto (Strafe = schwarze Flagge, Verwarnung, Fleischball) – Wunsch 28.11.
     "CarIdxSessionFlags",
+    // Platz in der eigenen Klasse und Reifenmischung je Auto (21.12.: Renningenieur nutzt alle Daten)
+    "CarIdxClassPosition",
+    "CarIdxTireCompound",
 ];
+
+/// Zustand des eigenen Autos (21.12., „alle Daten rausziehen“) – viermal je Sekunde mit dem Feld. Reifen: Rest und
+/// Temperatur je Reifen aus drei Messstellen; iRacing aktualisiert sie nur in der Box.
+const ZUSTAND_NAMEN: [&str; 32] = [
+    "dcBrakeBias",
+    "dcTractionControl",
+    "dcABS",
+    "OilTemp",
+    "WaterTemp",
+    "FuelUsePerHour",
+    "TireSetsAvailable",
+    "PlayerCarTowTime",
+    "LFwearL",
+    "LFwearM",
+    "LFwearR",
+    "RFwearL",
+    "RFwearM",
+    "RFwearR",
+    "LRwearL",
+    "LRwearM",
+    "LRwearR",
+    "RRwearL",
+    "RRwearM",
+    "RRwearR",
+    "LFtempCL",
+    "LFtempCM",
+    "LFtempCR",
+    "RFtempCL",
+    "RFtempCM",
+    "RFtempCR",
+    "LRtempCL",
+    "LRtempCM",
+    "LRtempCR",
+    "RRtempCL",
+    "RRtempCM",
+    "RRtempCR",
+];
+
+/// Zustand des eigenen Autos; fehlende Werte bleiben leer (nicht jedes Auto hat z. B. ABS)
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Zustand {
+    /// Bremsbalance vorn in Prozent
+    pub bremsbalance: Option<f64>,
+    /// eingestellte Stufe Traktionskontrolle / ABS
+    pub tc: Option<f64>,
+    pub abs: Option<f64>,
+    pub oel_temp: Option<f64>,
+    pub wasser_temp: Option<f64>,
+    /// Sprit je Stunde in kg (Momentanwert)
+    pub sprit_kg_h: Option<f64>,
+    /// noch verfügbare Reifensätze
+    pub reifensaetze: Option<i32>,
+    /// Sekunden, die das Abschleppen noch dauert (0 = nicht abgeschleppt)
+    pub abschleppen: Option<f64>,
+    /// Profil je Reifen (VL, VR, HL, HR): 1 = neu, 0 = weg (schlechteste der drei Messstellen)
+    pub reifen_rest: Vec<Option<f64>>,
+    /// Temperatur je Reifen in °C (Mittel der drei Messstellen)
+    pub reifen_temp: Vec<Option<f64>>,
+}
 
 /// Stand aller Autos (Index = Startnummer-unabhängiger Platz im Feld der Simulation, „CarIdx“)
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
@@ -308,10 +372,15 @@ pub struct Feld {
     pub beste: Vec<Option<f64>>,
     /// Flaggen je Auto (Bitfeld wie SessionFlags); leer, wenn die Simulation sie nicht liefert
     pub flaggen: Vec<Option<f64>>,
+    /// Platz in der eigenen Fahrzeugklasse und Reifenmischung je Auto; leer, wenn nicht geliefert
+    pub klassenplatz: Vec<Option<f64>>,
+    pub mischung: Vec<Option<f64>>,
+    /// Zustand des eigenen Autos
+    pub zustand: Zustand,
 }
 
 /// Die Werte, die die App braucht (Namen wie im iRacing-SDK)
-const NAMEN: [&str; 52] = [
+const NAMEN: [&str; 56] = [
     "SessionTime",
     "Lap",
     "LapDistPct",
@@ -377,6 +446,12 @@ const NAMEN: [&str; 52] = [
     "SessionUniqueID",
     // Untergrund unter dem Auto (Wunsch 02.12.: Randsteine auf der Karte) – Asphalt, Randstein, Gras, Kies …
     "PlayerTrackSurfaceMaterial",
+    // Bewegung des Autos (Fund 21.12., Fahrlinie 1:1 und echtes Über-/Untersteuern): Tempo längs, quer (+ = links) und
+    // hoch gegenüber der Nase, dazu die Neigung längs
+    "VelocityX",
+    "VelocityY",
+    "VelocityZ",
+    "Pitch",
 ];
 
 /// Zuordnung Name → Variable (fehlende Werte bleiben leer)
@@ -384,7 +459,8 @@ const NAMEN: [&str; 52] = [
 pub struct Karte {
     // Vec statt Array: Arrays über 32 Einträge haben kein Default (je Name aus NAMEN ein Platz, gleiche Reihenfolge)
     felder: Vec<Option<Variable>>,
-    feld: [Option<Variable>; 8],
+    feld: [Option<Variable>; 10],
+    zustand: Vec<Option<Variable>>,
 }
 
 impl Karte {
@@ -394,7 +470,41 @@ impl Karte {
         for (i, name) in FELD_NAMEN.iter().enumerate() {
             k.feld[i] = vars.iter().find(|v| v.name == *name).cloned();
         }
+        k.zustand = ZUSTAND_NAMEN.iter().map(|name| vars.iter().find(|v| v.name == *name).cloned()).collect();
         k
+    }
+
+    /// Zustand des eigenen Autos (Bremsbalance, Temperaturen, Reifen …)
+    fn zustand(&self, zeile: &[u8]) -> Zustand {
+        let z = |i: usize, von: f64, bis: f64| {
+            self.zustand.get(i).and_then(|f| f.as_ref()).and_then(|v| wert(zeile, v)).filter(|x| (von..=bis).contains(x))
+        };
+        let reifen = |start: usize, von: f64, bis: f64, kleinster: bool| -> Vec<Option<f64>> {
+            (0..4)
+                .map(|r| {
+                    let w: Vec<f64> = (0..3).filter_map(|k| z(start + r * 3 + k, von, bis)).collect();
+                    if w.is_empty() {
+                        None
+                    } else if kleinster {
+                        w.into_iter().reduce(f64::min)
+                    } else {
+                        Some(w.iter().sum::<f64>() / w.len() as f64)
+                    }
+                })
+                .collect()
+        };
+        Zustand {
+            bremsbalance: z(0, 20.0, 90.0),
+            tc: z(1, 0.0, 50.0),
+            abs: z(2, 0.0, 50.0),
+            oel_temp: z(3, 1.0, 250.0),
+            wasser_temp: z(4, 1.0, 250.0),
+            sprit_kg_h: z(5, 0.0, 1000.0),
+            reifensaetze: z(6, 0.0, 250.0).map(|x| x as i32),
+            abschleppen: z(7, 0.0, 10_000.0),
+            reifen_rest: reifen(8, 0.0, 1.0, true),
+            reifen_temp: reifen(20, 1.0, 300.0, false),
+        }
     }
 
     /// Stand aller Autos; `None`, wenn die Simulation keine Werte je Auto liefert
@@ -411,6 +521,9 @@ impl Karte {
             letzte: alle(5),
             beste: alle(6),
             flaggen: alle(7),
+            klassenplatz: alle(8),
+            mischung: alle(9),
+            zustand: self.zustand(zeile),
         })
     }
     pub fn vorhanden(&self) -> usize {
@@ -477,6 +590,10 @@ impl Karte {
             box_mischung: z(49).map(|x| x as i32).filter(|x| (0..10).contains(x)),
             sitzung_id: z(50).filter(|x| x.is_finite()).map(|x| x as i64),
             untergrund: z(51).map(|x| x as i32).filter(|x| (-1..=40).contains(x)),
+            tempo_laengs: z(52).filter(|x| x.abs() < 200.0),
+            tempo_links: z(53).filter(|x| x.abs() < 200.0),
+            tempo_hoch: z(54).filter(|x| x.abs() < 200.0),
+            neigung: z(55).filter(|x| x.abs() < 3.2),
         }
     }
 }
@@ -559,6 +676,12 @@ pub struct Probe {
     pub sitzung_id: Option<i64>,
     /// Untergrund unter dem Auto (PlayerTrackSurfaceMaterial): 11–14 Randstein, 15–27 Gras, Erde, Sand, Kies, Kunstrasen
     pub untergrund: Option<i32>,
+    /// Tempo gegenüber der Nase in m/s: längs, quer (+ = links), hoch (VelocityX/Y/Z)
+    pub tempo_laengs: Option<f64>,
+    pub tempo_links: Option<f64>,
+    pub tempo_hoch: Option<f64>,
+    /// Neigung längs im Bogenmaß (Pitch)
+    pub neigung: Option<f64>,
 }
 
 /// Strecke und Fahrzeug aus der Sitzungsinfo (nur, was die App anzeigt)
@@ -581,6 +704,40 @@ pub struct Sitzung {
     pub lack: String,
     /// Startnummer des eigenen Autos (für die Nummer auf dem 3D-Auto)
     pub nummer: String,
+    /// Eckdaten der Veranstaltung für das gesprochene Briefing (21.12.)
+    pub briefing: Briefing,
+}
+
+/// Eckdaten der Veranstaltung (WeekendInfo, WeekendOptions, SessionInfo) – fehlende Angaben bleiben leer
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Briefing {
+    pub ort: Option<String>,
+    pub land: Option<String>,
+    /// Tempolimit der Boxengasse in km/h
+    pub box_tempo_kmh: Option<f64>,
+    /// true = stehender Start, false = fliegend
+    pub stehend: Option<bool>,
+    /// ab so vielen X gibt es eine Strafe bzw. den Ausschluss (fehlt = unbegrenzt/unbekannt)
+    pub vorfall_grenze: Option<i32>,
+    /// Fast Repairs je Auto (fehlt = unbegrenzt/unbekannt)
+    pub fast_repairs: Option<i32>,
+    /// Anzahl Fahrzeugklassen
+    pub klassen: Option<i32>,
+    /// Nummer der laufenden Sitzung und alle Sitzungen der Veranstaltung
+    pub aktuell: Option<i32>,
+    pub sitzungen: Vec<SitzungsTeil>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SitzungsTeil {
+    pub nr: i32,
+    /// „Practice“, „Lone Qualify“, „Race“ …
+    pub art: String,
+    /// Länge: Runden und/oder Sekunden (fehlt = unbegrenzt)
+    pub runden: Option<i32>,
+    pub sekunden: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
@@ -608,7 +765,7 @@ pub struct FahrerInfo {
 /// Lackierung aus „CarDesignStr: 22,ff0000,ffffff,000000“: nur Musternummer (1–3 Ziffern) und bis zu vier Farben aus je
 /// sechs Hex-Ziffern – alles andere ergibt „“ (die Oberfläche zeigt dann ihre eigene Farbe)
 pub fn lack_pruefen(w: &str) -> String {
-    let w = w.trim().trim_matches('"');
+    let w = yaml_text(w);
     let mut teile = w.split(',');
     let Some(muster) = teile.next().filter(|m| (1..=3).contains(&m.len()) && m.chars().all(|c| c.is_ascii_digit())) else { return String::new() };
     let farben: Vec<String> = teile.take(4).map(|f| f.trim().to_ascii_lowercase()).take_while(|f| f.len() == 6 && f.chars().all(|c| c.is_ascii_hexdigit())).collect();
@@ -703,11 +860,117 @@ pub fn latin1(b: &[u8]) -> String {
     b[..ende].iter().map(|&c| c as char).collect()
 }
 
+/// Sitzungsinfo als Text: gültiges UTF-8 (iRacing seit Dezember 2026), sonst Latin-1 (davor); endet am ersten Nullbyte.
+/// Ein am Ende abgeschnittenes Zeichen zählt nicht als Fehler.
+pub fn text_lesen(b: &[u8]) -> String {
+    let ende = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    match std::str::from_utf8(&b[..ende]) {
+        Ok(t) => t.to_string(),
+        Err(e) if e.error_len().is_none() => String::from_utf8_lossy(&b[..e.valid_up_to()]).into_owned(),
+        Err(_) => latin1(b),
+    }
+}
+
+/// Löst einen geschützten YAML-Text auf: "…" mit Rückstrich-Zeichen, '…' mit doppeltem Hochkomma; alles andere bleibt
+fn yaml_text(s: &str) -> String {
+    let s = s.trim();
+    let innen = |c: char| (s.len() >= 2 && s.starts_with(c) && s.ends_with(c)).then(|| &s[1..s.len() - 1]);
+    if let Some(t) = innen('\'') {
+        return t.replace("''", "'");
+    }
+    let Some(t) = innen('"') else { return s.trim_matches('"').to_string() };
+    let mut aus = String::with_capacity(t.len());
+    let mut z = t.chars();
+    while let Some(c) = z.next() {
+        if c != '\\' {
+            aus.push(c);
+            continue;
+        }
+        let stellen = match z.next() {
+            Some('x') => 2,
+            Some('u') => 4,
+            Some('U') => 8,
+            Some(c @ ('"' | '\\' | '/')) => {
+                aus.push(c);
+                continue;
+            }
+            // Zeilenumbruch, Tabulator und Ähnliches: ein Leerzeichen genügt für die Anzeige
+            Some(_) => {
+                aus.push(' ');
+                continue;
+            }
+            None => break,
+        };
+        let hex: String = z.by_ref().take(stellen).collect();
+        if let Some(c) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+            aus.push(c);
+        }
+    }
+    aus
+}
+
 /// Bereinigt einen Wert für die Anzeige: ohne Steuerzeichen, ohne Anführungszeichen außen, höchstens 80 Zeichen
 fn sauber(s: &str) -> Option<String> {
-    let t: String = s.trim().trim_matches('"').chars().filter(|c| !c.is_control()).take(80).collect();
+    let t: String = yaml_text(s).chars().filter(|c| !c.is_control()).take(80).collect();
     let t = t.trim().to_string();
     (!t.is_empty()).then_some(t)
+}
+
+/// Ganze Zahl aus einem Wert („17“, "17"); „unlimited“ und Ähnliches ergibt nichts
+fn ganzzahl(w: &str) -> Option<i32> {
+    sauber(w)?.split_whitespace().next()?.parse::<i32>().ok()
+}
+
+/// Eckdaten der Veranstaltung für das Briefing
+fn briefing_lesen(yaml: &str) -> Briefing {
+    let wert = |name: &str| yaml_wert(yaml.lines(), name);
+    let zahl = |name: &str, von: i32, bis: i32| wert(name).as_deref().and_then(ganzzahl).filter(|x| (von..=bis).contains(x));
+    let box_tempo_kmh = wert("TrackPitSpeedLimit").and_then(|w| {
+        let mut teile = w.split_whitespace();
+        let v: f64 = teile.next()?.parse().ok()?;
+        let kmh = match teile.next() {
+            Some("mph") => v * 1.609_344,
+            _ => v,
+        };
+        (kmh.is_finite() && (10.0..=200.0).contains(&kmh)).then_some(kmh)
+    });
+    let mut sitzungen: Vec<SitzungsTeil> = Vec::new();
+    let mut drin = false;
+    for z in yaml.lines() {
+        let t = z.trim_start();
+        if let Some(w) = t.strip_prefix("- SessionNum:") {
+            drin = false;
+            if let Some(nr) = ganzzahl(w).filter(|x| (0..100).contains(x)) {
+                if sitzungen.len() < 20 {
+                    sitzungen.push(SitzungsTeil { nr, ..Default::default() });
+                    drin = true;
+                }
+            }
+            continue;
+        }
+        if !z.starts_with(' ') && !t.is_empty() {
+            drin = false;
+        }
+        let Some(s) = sitzungen.last_mut().filter(|_| drin) else { continue };
+        if let Some(w) = t.strip_prefix("SessionLaps:") {
+            s.runden = ganzzahl(w).filter(|x| (1..32_000).contains(x));
+        } else if let Some(w) = t.strip_prefix("SessionTime:") {
+            s.sekunden = sauber(w).and_then(|w| w.split_whitespace().next().and_then(|x| x.parse::<f64>().ok())).filter(|x| (1.0..604_000.0).contains(x));
+        } else if let Some(w) = t.strip_prefix("SessionType:") {
+            s.art = sauber(w).map(|x| x.chars().take(40).collect()).unwrap_or_default();
+        }
+    }
+    Briefing {
+        ort: wert("TrackCity"),
+        land: wert("TrackCountry"),
+        box_tempo_kmh,
+        stehend: zahl("StandingStart", 0, 1).map(|x| x == 1),
+        vorfall_grenze: zahl("IncidentLimit", 1, 10_000),
+        fast_repairs: zahl("FastRepairsLimit", 0, 99).or_else(|| zahl("NumFastRepairs", 0, 99)),
+        klassen: zahl("NumCarClasses", 1, 30),
+        aktuell: zahl("CurrentSessionNum", 0, 99),
+        sitzungen,
+    }
 }
 
 /// Erster Wert zu `schluessel:` in den Zeilen (einfaches YAML, wie iRacing es schreibt)
@@ -791,7 +1054,8 @@ pub fn sitzung_lesen(yaml: &str) -> Sitzung {
     let eigen = ich.and_then(|i| fahrer.iter().find(|f| f.idx == i));
     let lack = eigen.map(|f| f.lack.clone()).unwrap_or_default();
     let nummer = eigen.map(|f| f.nummer.clone()).unwrap_or_default();
-    Sitzung { strecke, streckenlaenge_m, fahrzeug, sitzungsart, fahrer, tank_l, kurven_anzahl, reifen_mischungen, lack, nummer }
+    let briefing = briefing_lesen(yaml);
+    Sitzung { strecke, streckenlaenge_m, fahrzeug, sitzungsart, fahrer, tank_l, kurven_anzahl, reifen_mischungen, lack, nummer, briefing }
 }
 
 /// Reifenmischungen des eigenen Autos („DriverInfo › DriverTires: - TireIndex: 0 / TireCompoundType: "Hard"“), nach Index
@@ -1184,7 +1448,7 @@ mod tests {
 
     #[test]
     fn fahrerliste_ohne_pace_car_und_zuschauer() {
-        let yaml = "DriverInfo:\n DriverCarIdx: 1\n Drivers:\n - CarIdx: 0\n   UserName: Pace Car\n   CarNumber: \"0\"\n   CarIsPaceCar: 1\n - CarIdx: 1\n   UserName: Anna Beispiel\n   CarNumber: \"27\"\n   CarScreenName: BMW M4 GT3\n   IRating: 2345\n   LicString: A 4.99\n   CurDriverIncidentCount: 3\n   CarIsPaceCar: 0\n   IsSpectator: 0\n - CarIdx: 2\n   UserName: <script>alert(1)</script>\u{0007}Böse\n   CarNumber: \"7<b>\"\n - CarIdx: 3\n   UserName: Zuschauer Zoe\n   IsSpectator: 1\n - CarIdx: 99\n   UserName: Zu Hoch\nSplitTimeInfo:\n Sectors:\n - CarIdx: 5\n";
+        let yaml = "DriverInfo:\n DriverCarIdx: 1\n Drivers:\n - CarIdx: 0\n   UserName: Pace Car\n   CarNumber: \"0\"\n   CarIsPaceCar: 1\n - CarIdx: 1\n   UserName: Anna Beispiel\n   CarNumber: \"27\"\n   CarScreenName: BMW M4 GT3\n   IRating: 2345\n   LicString: A 4.99\n   CurDriverIncidentCount: 3\n   CarIsPaceCar: 0\n   IsSpectator: 0\n - CarIdx: 2\n   UserName: <script>alert(1)</script>\u{0007}Böse\n   CarNumber: \"7<b>\"\n - CarIdx: 3\n   UserName: Zuschauer Zoe\n   IsSpectator: 1\n - CarIdx: 999\n   UserName: Zu Hoch\nSplitTimeInfo:\n Sectors:\n - CarIdx: 5\n";
         let f = fahrer_lesen(yaml);
         assert_eq!(f.len(), 2, "{f:?}");
         assert_eq!(f[0], FahrerInfo { idx: 1, name: "Anna Beispiel".into(), nummer: "27".into(), fahrzeug: "BMW M4 GT3".into(), irating: Some(2345), lizenz: "A 4.99".into(), vorfaelle: Some(3), klasse: None, vorfaelle_ergebnis: None, lack: String::new() });
@@ -1213,5 +1477,66 @@ mod tests {
     #[test]
     fn latin1_wird_umgewandelt() {
         assert_eq!(latin1(&[0x4e, 0xfc, 0x72, 0x62, 0, 0x41]), "Nürb");
+    }
+
+    #[test]
+    fn utf8_und_latin1_werden_beide_gelesen() {
+        // iRacing seit Dezember 2026: UTF-8; ältere Stände: Latin-1
+        assert_eq!(text_lesen("Lédenon Nürburgring 日本\0Rest".as_bytes()), "Lédenon Nürburgring 日本");
+        assert_eq!(text_lesen(&[0x4e, 0xfc, 0x72, 0x62, 0, 0x41]), "Nürb");
+        // mitten im Zeichen abgeschnitten: der gültige Anfang zählt
+        assert_eq!(text_lesen(&"Nür".as_bytes()[..2]), "N");
+        assert_eq!(text_lesen(&[]), "");
+    }
+
+    #[test]
+    fn geschuetzte_yaml_texte() {
+        let s = sitzung_lesen("TrackDisplayName: \"Circuit de L\\u00e9denon \\\"Nord\\\"\"\nTrackLength: \"3.15 km\"\nDriverCarIdx: 70\nDrivers:\n - CarIdx: 70\n   UserName: 'Pat O''Hara'\n   CarNumber: \"07\"\n   CarDesignStr: \"3,ff0000,ffffff\"\n   CarScreenName: \"Audi R8\"\n");
+        assert_eq!(s.strecke.as_deref(), Some("Circuit de Lédenon \"Nord\""));
+        assert_eq!(s.streckenlaenge_m, Some(3150.0));
+        assert_eq!(s.fahrer[0].name, "Pat O'Hara", "Auto 70 (über 64) zählt mit");
+        assert_eq!((s.lack.as_str(), s.nummer.as_str(), s.fahrzeug.as_deref()), ("3,ff0000,ffffff", "07", Some("Audi R8")));
+        assert_eq!(yaml_text("\"a\\nb\\"), "\"a\\nb\\".trim_matches('"'));
+        assert_eq!(yaml_text("\"\\u00zz!\""), "!", "kaputte Zeichen fallen weg");
+        assert_eq!(yaml_text("\""), "");
+        assert_eq!(yaml_text("'"), "'");
+    }
+
+    #[test]
+    fn briefing_aus_der_sitzungsinfo() {
+        let y = "WeekendInfo:\n TrackCity: Lédenon\n TrackCountry: France\n TrackPitSpeedLimit: 60.00 kph\n NumCarClasses: 1\n WeekendOptions:\n  StandingStart: 0\n  IncidentLimit: 17\n  FastRepairsLimit: 1\nSessionInfo:\n CurrentSessionNum: 1\n Sessions:\n - SessionNum: 0\n   SessionLaps: unlimited\n   SessionTime: 480.0000 sec\n   SessionType: Practice\n - SessionNum: 1\n   SessionLaps: 25\n   SessionTime: 2700.0000 sec\n   SessionType: Race\nDriverInfo:\n SessionLaps: 9\n";
+        let b = sitzung_lesen(y).briefing;
+        assert_eq!((b.ort.as_deref(), b.land.as_deref(), b.box_tempo_kmh), (Some("Lédenon"), Some("France"), Some(60.0)));
+        assert_eq!((b.stehend, b.vorfall_grenze, b.fast_repairs, b.klassen, b.aktuell), (Some(false), Some(17), Some(1), Some(1), Some(1)));
+        assert_eq!(b.sitzungen.len(), 2);
+        assert_eq!(b.sitzungen[0], SitzungsTeil { nr: 0, art: "Practice".into(), runden: None, sekunden: Some(480.0) });
+        assert_eq!(b.sitzungen[1], SitzungsTeil { nr: 1, art: "Race".into(), runden: Some(25), sekunden: Some(2700.0) });
+        assert_eq!(sitzung_lesen("IncidentLimit: unlimited\nTrackPitSpeedLimit: 45.00 mph\n").briefing.vorfall_grenze, None);
+        assert_eq!(sitzung_lesen("TrackPitSpeedLimit: 45.00 mph\n").briefing.box_tempo_kmh.map(|v| v.round()), Some(72.0));
+        assert_eq!(sitzung_lesen("").briefing, Briefing::default());
+    }
+
+    #[test]
+    fn bewegung_und_zustand_des_autos() {
+        let v = |name: &str, offset: usize| Variable { name: name.into(), typ: Typ::Zahl, offset, anzahl: 1 };
+        let vars = vec![
+            Variable { name: "CarIdxLapDistPct".into(), typ: Typ::Zahl, offset: 64, anzahl: 72 },
+            v("VelocityX", 0), v("VelocityY", 4), v("VelocityZ", 8), v("Pitch", 12),
+            v("dcBrakeBias", 16), v("WaterTemp", 20), v("LFwearL", 24), v("LFwearM", 28), v("LFwearR", 32), v("RRtempCL", 36), v("RRtempCR", 40), v("dcABS", 44),
+        ];
+        let mut z = vec![0u8; 64 + 72 * 4];
+        for (o, x) in [(0, 50.0f32), (4, -1.5), (8, 0.25), (12, -0.02), (16, 54.5), (20, 88.0), (24, 0.93), (28, 0.9), (32, 0.95), (36, 80.0), (40, 90.0), (44, 900.0)] {
+            z[o..o + 4].copy_from_slice(&x.to_le_bytes());
+        }
+        let k = Karte::aus(&vars);
+        let p = k.probe(&z, 1);
+        assert_eq!((p.tempo_laengs, p.tempo_links, p.tempo_hoch), (Some(50.0), Some(-1.5), Some(0.25)));
+        assert!((p.neigung.unwrap() + 0.02).abs() < 1e-6);
+        let f = k.feld(&z).unwrap();
+        assert_eq!(f.anteil.len(), 72, "mehr als 64 Autos");
+        assert_eq!((f.zustand.bremsbalance, f.zustand.wasser_temp, f.zustand.abs), (Some(54.5), Some(88.0), None));
+        assert!((f.zustand.reifen_rest[0].unwrap() - 0.9).abs() < 1e-6, "schlechteste Messstelle");
+        assert_eq!(f.zustand.reifen_temp, vec![None, None, None, Some(85.0)]);
+        assert_eq!(f.zustand.reifen_rest[1], None);
     }
 }

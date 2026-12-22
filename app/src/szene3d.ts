@@ -18,17 +18,23 @@
 // sichtbare 2D-Leinwand kopiert und dort mit Schrift (Kurvennummern, Namen) ergänzt. Ohne WebGL2 bleibt die bisherige
 // Canvas-Ansicht (ansicht3d.ts).
 import { RASTER } from "./analyse.ts";
-import { bandBauen, seiteFuer } from "./ansicht3d.ts";
 import { blickAnwenden, blickVeraendert, massstabFuer, type Blick } from "./blick-steuerung.ts";
 import { aufbau } from "./fahrzeug-bewegung.ts";
-import { tempoText } from "./einheiten.ts";
+import { tempoName, tempoWert } from "./einheiten.ts";
+import { eckenTeilen } from "./ecken-teilen.ts";
+import { gangText, LenkradAnzeige, logoLaden } from "./lenkrad-anzeige.ts";
 import { COCKPIT, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, VORDERRAD, innenraumFuer, koerperFuer, lenkradFuer, radFuer, type AutoTyp } from "./automodelle.ts";
-import { gelaendeBauen } from "./gelaende.ts";
-import { geraetLesen, PROFILE, type GeraetInfo, type GrafikProfil } from "./grafik.ts";
+import { RADHAUS_LUFT } from "./karosserie.ts";
+import { Gitter, halmBueschel, M, streckenBauen, type Stueck } from "./strecken-bau.ts";
+import { bildmasse, Bildregler, geraetLesen, PROFILE, type GeraetInfo, type GrafikProfil } from "./grafik.ts";
+import { balanceStaerke } from "./fahrverhalten.ts";
 import type { Streckenprofil } from "./profil.ts";
-import type { Flaeche } from "./runden.ts";
 import type { Karte } from "./strecke.ts";
 import type { AutoLack } from "./lackierung.ts";
+import { FS_AUTO, FS_BODEN, FS_HIMMEL, FS_TIEFE, LICHT_GLSL, VS, VS_HIMMEL, VS_TIEFE } from "./szene-shader.ts";
+import { Himmel } from "./himmel.ts";
+import { Nachbild, type NachBereich } from "./nachbild.ts";
+import { asphaltTextur, fleckenTextur, gummiBild, gummiHochladen, rasenTextur, type GummiSpur } from "./oberflaechen.ts";
 
 const FEIN = 4; // Zwischenpunkte je Rasterpunkt
 const wrap = (i: number, n: number) => ((i % n) + n) % n;
@@ -43,7 +49,7 @@ export type Strecke3d = {
    *  je Seite (Fund 07.12.): halbR rechts (+), halbL links (−) */
   breite: number; halbR: Float64Array; halbL: Float64Array;
   randsteine: Abschnitt[]; neben: Abschnitt[];
-  /** echte Höhen/Seiten aus einer Telemetrie-Datei */
+  /** echte Höhen (aus einer Telemetrie-Datei oder gemessen) */
   mitHoehe: boolean;
 };
 export type Pfad = { x: Float64Array; y: Float64Array };
@@ -75,7 +81,7 @@ function fertigstellen(x: Float64Array, y: Float64Array, z: Float64Array, halbR:
   return { x, y, z, h, kr, s, n, laenge, breite, halbR, halbL, mitHoehe };
 }
 
-/** Strecke aus dem Profil einer Telemetrie-Datei: echte Höhen, Breite je Stelle und Randstein-Seiten */
+/** Strecke aus einem Profil (Telemetrie-Datei oder aus den Fahrdaten, strecke-aus-runden.ts): Höhen, Breite je Stelle, Randstein-Seiten */
 export function streckeAusProfil(p: Streckenprofil): Strecke3d {
   const m = p.x.length - 1;
   const z = fein(p.z, m);
@@ -84,7 +90,7 @@ export function streckeAusProfil(p: Streckenprofil): Strecke3d {
   const halb = grenzen(halbRoh);
   // je Seite, wenn aus eigenen Fahrlinien bekannt (profil.ts: seitenBreiten) – sonst beide Seiten gleich
   const seiten = p.seiten && p.seiten.r.length === m + 1 && p.seiten.l.length === m + 1 ? p.seiten : null;
-  const basis = fertigstellen(fein(p.x, m), fein(p.y, m), z, seiten ? grenzen(seiten.r) : halb, seiten ? grenzen(seiten.l) : halb, true);
+  const basis = fertigstellen(fein(p.x, m), fein(p.y, m), z, seiten ? grenzen(seiten.r) : halb, seiten ? grenzen(seiten.l) : halb, !p.ausRunden || p.ausRunden.mitHoehe);
   const ab = (f: { von: number; bis: number; seite: 1 | -1 }): Abschnitt => ({ von: Math.floor(f.von * basis.n), bis: Math.ceil(f.bis * basis.n), seite: f.seite });
   return {
     ...basis,
@@ -93,21 +99,11 @@ export function streckeAusProfil(p: Streckenprofil): Strecke3d {
   };
 }
 
-/** Strecke aus der Streckenkarte (ohne Höhen, Breite 12 m, Randstein-Seite aus der Kurve geschätzt) */
-export function streckeAusKarte(k: Karte, flaechen: Flaeche[], spiegeln: boolean): Strecke3d {
-  const m = k.x.length - 1;
-  const sp = spiegeln ? -1 : 1;
-  const x = fein(k.x, m).map((v) => v * sp);
-  const sechs = new Float64Array(m * FEIN + 1).fill(6);
-  const basis = fertigstellen(x, fein(k.y, m), new Float64Array(m * FEIN + 1), sechs, sechs, false);
-  const band = bandBauen(k);
-  const randsteine: Abschnitt[] = [], neben: Abschnitt[] = [];
-  for (const f of flaechen) {
-    if (!(f.bis >= f.von) || f.bis - f.von > 0.25) continue;
-    const seite = (seiteFuer(band, Math.floor(f.von * band.n), Math.ceil(f.bis * band.n)) * sp) as 1 | -1;
-    (f.art === "randstein" ? randsteine : neben).push({ von: Math.floor(f.von * basis.n), bis: Math.ceil(f.bis * basis.n), seite });
-  }
-  return { ...basis, randsteine, neben };
+/** Notbehelf ohne auswertbare Runde: nur die Form aus der Streckenkarte (flach, 10 m breit). Keine Randsteine – ihre
+ *  Seite wäre geraten (Fund 21.12.: „ganz rechts gefahren, links angezeigt“) */
+export function streckeAusKarte(k: Karte): Strecke3d {
+  const m = k.x.length - 1, halb = new Float64Array(m * FEIN + 1).fill(5);
+  return { ...fertigstellen(fein(k.x, m), fein(k.y, m), new Float64Array(m * FEIN + 1), halb, halb, false), randsteine: [], neben: [] };
 }
 
 /** Echte Fahrlinie einer Runde (aus der Telemetrie-Datei, Raster x/y/z) fein auf die Strecke gelegt */
@@ -121,10 +117,10 @@ export function pfadAusLinie(linie: Float32Array, s: Strecke3d): Pfad | null {
   return { x: fein(x, RASTER), y: fein(y, RASTER) };
 }
 
-// ---------------------------------------------------------------- Fahrlinie ohne Telemetrie-Datei
-// Die gefahrene Linie wird aus der Runde nachgerechnet (gefahrene-linie.ts). Nur wenn das nicht geht (keine Richtung in
-// den Daten), fährt das Auto auf der Mitte – Referenz leicht links, du leicht rechts, damit sie nicht ineinander stehen.
-// Eine geschätzte Ideallinie gibt es bewusst nicht mehr (Fund 07.12.: „keine Pseudo-Ideallinie“).
+// ---------------------------------------------------------------- Runde ohne Fahrlinie
+// Ohne Telemetrie-Datei kommt die Fahrlinie aus den Fahrdaten (fahrspur.ts). Nur wenn das nicht geht (Lücke in der Runde,
+// keine Richtung), fährt das Auto auf der Mitte – Referenz leicht links, du leicht rechts, damit sie nicht ineinander
+// stehen; unter dem Bild steht dann, dass es keine echte Linie ist.
 const ersatz = new WeakMap<Strecke3d, Map<number, Pfad>>();
 /** Mitte der Strecke, seitlich versetzt (Meter, + = rechts) – gemerkt je Strecke */
 export function ersatzlinie(s: Strecke3d, versatz: number): Pfad {
@@ -142,161 +138,7 @@ export function ersatzlinie(s: Strecke3d, versatz: number): Pfad {
   return p;
 }
 // ---------------------------------------------------------------- Geometrie
-/** Material je Fläche (vierter Farbwert): 0 matt, 1 Lack, 2 Asphalt, 3 Gras, 4 Glas, 5 Leuchte, 6 Schatten, 7 Randstein, 8 Linie */
-const M = { matt: 0, lack: 1, asphalt: 2, gras: 3, glas: 4, licht: 5, schatten: 6, randstein: 7, linie: 8, metall: 9 } as const;
-
-class Gitter {
-  w: number[] = [];
-  dreieck(a: number[], b: number[], c: number[], f: number[], m = 0) {
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    nx /= l; ny /= l; nz /= l;
-    for (const p of [a, b, c]) this.w.push(p[0], p[1], p[2], nx, ny, nz, f[0], f[1], f[2], m);
-  }
-  viereck(a: number[], b: number[], c: number[], d: number[], f: number[], m = 0) {
-    this.dreieck(a, b, c, f, m);
-    this.dreieck(a, c, d, f, m);
-  }
-  /** Viereck mit eigenem Farbwert je Ecke (Asphalt: Lage auf der Fahrbahn statt Farbe) */
-  viereckF(a: number[], fa: number[], b: number[], fb: number[], c: number[], fc: number[], d: number[], fd: number[], m = 0) {
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    nx /= l; ny /= l; nz /= l;
-    for (const [p, f] of [[a, fa], [b, fb], [c, fc], [a, fa], [c, fc], [d, fd]] as const) this.w.push(p[0], p[1], p[2], nx, ny, nz, f[0], f[1], f[2], m);
-  }
-  /** Dreieck mit Normale je Ecke (weich, z. B. Gelände) */
-  dreieckN(a: number[], na: number[], b: number[], nb: number[], c: number[], nc: number[], f: number[], m = 0) {
-    for (const [p, q] of [[a, na], [b, nb], [c, nc]] as const) this.w.push(p[0], p[1], p[2], q[0], q[1], q[2], f[0], f[1], f[2], m);
-  }
-  daten() {
-    return new Float32Array(this.w);
-  }
-}
-
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
-const LINIE = [0.9, 0.9, 0.9];
-// Farben als Albedo (Anteil des zurückgestrahlten Lichts, sRGB): echtes Gras ist dunkler, als es in der Sonne wirkt
-const GRAS = [0.25, 0.33, 0.15], GRAS2 = [0.235, 0.315, 0.14], LAND = [0.22, 0.3, 0.135];
-const ROT = [0.82, 0.1, 0.1], WEISS = [0.94, 0.94, 0.94], SAND = [0.72, 0.6, 0.42];
-/** Gelände weiter draußen: dieselbe Farbe wie das Land neben der Strecke (keine sichtbare Naht) */
-const BODEN = LAND;
-const RAND_GRAS = 7, RAND_LAND = 45;
-/** Höhe neben der Strecke (relativ zur Mitte): Gras fällt leicht ab (das Land dahinter läuft aufs Gelände aus) */
-const gelaende = (q: number, halb: number) => {
-  const a = Math.abs(q) - halb;
-  if (a <= 0) return 0;
-  if (a <= RAND_GRAS) return (-0.25 * a) / RAND_GRAS;
-  return -0.25 - (4.75 * Math.min(1, (a - RAND_GRAS) / (RAND_LAND - RAND_GRAS)));
-};
-
-/** Nur, was aus den Daten kommt (Wunsch 04.12.: „nichts, was falsch dort steht“): Asphalt in echter Breite und Höhe,
- *  Randsteine und Stellen neben der Strecke dort, wo Autos sie berührt haben, die Ziellinie bei 0 %. Drumherum neutrales
- *  Gelände – keine erfundenen Mauern, Bäume oder Tribünen. Das Gelände folgt den Höhen der Strecke (gelaende.ts, Wunsch
- *  07.12.) – der Grasstreifen läuft genau darauf aus, ohne Kante. zellen = Feinheit des Geländes. */
-function streckenGeometrie(s: Strecke3d, zellen = 96): { boden: Float32Array; auflage: Float32Array } {
-  const boden = new Gitter(), auflage = new Gitter();
-  const gel = gelaendeBauen(s.x, s.y, s.z, s.n, zellen);
-  const P = (i: number, q: number, dz: number) => [s.x[i] + Math.cos(s.h[i]) * q, s.y[i] - Math.sin(s.h[i]) * q, s.z[i] + dz];
-  // Streifen längs der Strecke; Abstände zur Mitte je Punkt (die Breite ändert sich entlang der Strecke):
-  // q(j, halb) = seitlicher Abstand am Punkt j, dz(j, halb) = Höhe darüber
-  // seite: welche Hälfte (rechts +1, links −1) – die Breite kann je Seite anders sein
-  const streifen = (g: Gitter, i: number, seite: number, q0: (h: number) => number, q1: (h: number) => number, dz0: (h: number) => number, dz1: (h: number) => number, f: number[], m = 0) => {
-    const halb = seite > 0 ? s.halbR : s.halbL;
-    const j = wrap(i + 1, s.n), ha = halb[i], hb = halb[j];
-    g.viereck(P(i, q0(ha), dz0(ha)), P(i, q1(ha), dz1(ha)), P(i + 1, q1(hb), dz1(hb)), P(i + 1, q0(hb), dz0(hb)), f, m);
-  };
-  const k = (v: number) => () => v;
-  for (let i = 0; i < s.n; i++) {
-    const takt = Math.floor(s.s[i] / 12) % 2 === 0;
-    // Asphalt; Körnung, Ränder und Flicken macht der Shader – die Farbe trägt dafür quer/längs (siehe FS)
-    {
-      const j = wrap(i + 1, s.n), ra = s.halbR[i], rb = s.halbR[j], la = s.halbL[i], lb = s.halbL[j];
-      const sa = s.s[i] / 1000, sb = (i + 1 < s.n ? s.s[i + 1] : s.s[i] + s.laenge / s.n) / 1000;
-      boden.viereckF(P(i, -la, 0), [0, sa, 0], P(i, ra, 0), [1, sa, 0], P(i + 1, rb, 0), [1, sb, 0], P(i + 1, -lb, 0), [0, sb, 0], M.asphalt);
-    }
-    for (const seite of [1, -1]) {
-      streifen(boden, i, seite, (h) => seite * h, (h) => seite * (h + RAND_GRAS), k(0), (h) => gelaende(h + RAND_GRAS, h), takt ? GRAS : GRAS2, M.gras);
-      // Land bis RAND_LAND: endet genau auf dem Gelände (gleiche Höhe wie dessen Dreiecke dort)
-      {
-        const halb = seite > 0 ? s.halbR : s.halbL, j = wrap(i + 1, s.n);
-        const a0 = P(i, seite * (halb[i] + RAND_GRAS), gelaende(halb[i] + RAND_GRAS, halb[i])), b0 = P(i + 1, seite * (halb[j] + RAND_GRAS), gelaende(halb[j] + RAND_GRAS, halb[j]));
-        const a1 = P(i, seite * (halb[i] + RAND_LAND), 0), b1 = P(i + 1, seite * (halb[j] + RAND_LAND), 0);
-        a1[2] = gel.hoehe(a1[0], a1[1]);
-        b1[2] = gel.hoehe(b1[0], b1[1]);
-        boden.viereck(a0, a1, b1, b0, LAND, M.gras);
-      }
-      streifen(auflage, i, seite, (h) => seite * (h - 0.36), (h) => seite * (h - 0.2), k(0.012), k(0.012), LINIE);
-    }
-  }
-  // Randsteine: rot-weiß im 2-m-Takt, leicht erhöht mit Kante, vom Asphalt bis etwas ins Gras
-  for (const r of s.randsteine) {
-    for (let i = r.von; i < r.bis; i++) {
-      const j = wrap(i, s.n);
-      const f = Math.floor(s.s[j] / 2) % 2 === 0 ? ROT : WEISS;
-      streifen(auflage, j, r.seite, (h) => r.seite * (h - 1.0), (h) => r.seite * (h - 0.85), k(0.015), k(0.06), mix(f, [0, 0, 0], 0.15), M.randstein);
-      streifen(auflage, j, r.seite, (h) => r.seite * (h - 0.85), (h) => r.seite * (h + 0.7), k(0.06), (h) => gelaende(h + 0.7, h) + 0.05, f, M.randstein);
-    }
-  }
-  // Stellen neben der Strecke (dort waren Autos neben dem Asphalt): Kies/Sand
-  for (const r of s.neben) {
-    for (let i = r.von; i < r.bis; i++) {
-      const j = wrap(i, s.n);
-      streifen(auflage, j, r.seite, (h) => r.seite * (h + 0.4), (h) => r.seite * (h + 5), k(0.015), (h) => gelaende(h + 5, h) + 0.015, SAND, M.gras);
-    }
-  }
-  // Start/Ziel: Schachbrett quer über die Strecke (bei 0 % der Runde)
-  const halbL0 = s.halbL[0], quer0 = s.halbR[0] + halbL0;
-  const felder = Math.max(6, Math.round(quer0 / 1.2)), b = quer0 / felder;
-  const vx = Math.sin(s.h[0]), vy = Math.cos(s.h[0]), rx = Math.cos(s.h[0]), ry = -Math.sin(s.h[0]);
-  const Q = (a: number, q: number) => [s.x[0] + vx * a + rx * q, s.y[0] + vy * a + ry * q, s.z[0] + 0.045];
-  for (let k = 0; k < felder; k++) {
-    for (let r = 0; r < 2; r++) {
-      const q0 = -halbL0 + k * b, a0 = (r - 1) * b;
-      auflage.viereck(Q(a0, q0), Q(a0, q0 + b), Q(a0 + b, q0 + b), Q(a0 + b, q0), (k + r) % 2 ? WEISS : [0.08, 0.08, 0.09]);
-    }
-  }
-  // Gelände: Gitter mit weichen Normalen, dahinter flach bis zum Horizont
-  const { nx, ny, z: gz, schritt } = gel, ecke = (i: number, j: number) => [gel.x0 + i * schritt, gel.y0 + j * schritt, gz[j * (nx + 1) + i]];
-  const zAt = (i: number, j: number) => gz[Math.max(0, Math.min(ny, j)) * (nx + 1) + Math.max(0, Math.min(nx, i))];
-  const normale = (i: number, j: number) => {
-    const dx = (zAt(i + 1, j) - zAt(i - 1, j)) / (2 * schritt), dy = (zAt(i, j + 1) - zAt(i, j - 1)) / (2 * schritt), l = Math.hypot(dx, dy, 1);
-    return [-dx / l, -dy / l, 1 / l];
-  };
-  for (let j = 0; j < ny; j++) {
-    for (let i = 0; i < nx; i++) {
-      const a = ecke(i, j), b = ecke(i + 1, j), c = ecke(i + 1, j + 1), e = ecke(i, j + 1);
-      const na = normale(i, j), nb = normale(i + 1, j), nc = normale(i + 1, j + 1), ne = normale(i, j + 1);
-      boden.dreieckN(a, na, b, nb, c, nc, BODEN, M.gras);
-      boden.dreieckN(a, na, c, nc, e, ne, BODEN, M.gras);
-    }
-  }
-  let zFern = 0;
-  for (let i = 0; i <= nx; i++) zFern += zAt(i, 0) + zAt(i, ny) + zAt(0, i) + zAt(nx, i);
-  zFern /= 4 * (nx + 1);
-  const weit = 9000, oben = [0, 0, 1];
-  const ax = gel.x0, bx = gel.x0 + nx * schritt, ay = gel.y0, by = gel.y0 + ny * schritt;
-  for (let i = 0; i < nx; i++) {
-    const xa = ax + i * schritt, xb = xa + schritt;
-    boden.dreieckN([xa, ay, zAt(i, 0)], oben, [xa, ay - weit, zFern], oben, [xb, ay, zAt(i + 1, 0)], oben, BODEN, M.gras);
-    boden.dreieckN([xb, ay, zAt(i + 1, 0)], oben, [xa, ay - weit, zFern], oben, [xb, ay - weit, zFern], oben, BODEN, M.gras);
-    boden.dreieckN([xa, by, zAt(i, ny)], oben, [xb, by, zAt(i + 1, ny)], oben, [xa, by + weit, zFern], oben, BODEN, M.gras);
-    boden.dreieckN([xb, by, zAt(i + 1, ny)], oben, [xb, by + weit, zFern], oben, [xa, by + weit, zFern], oben, BODEN, M.gras);
-  }
-  for (let j = 0; j < ny; j++) {
-    const ya = ay + j * schritt, yb = ya + schritt;
-    boden.dreieckN([ax, ya, zAt(0, j)], oben, [ax - weit, ya, zFern], oben, [ax, yb, zAt(0, j + 1)], oben, BODEN, M.gras);
-    boden.dreieckN([ax, yb, zAt(0, j + 1)], oben, [ax - weit, ya, zFern], oben, [ax - weit, yb, zFern], oben, BODEN, M.gras);
-    boden.dreieckN([bx, ya, zAt(nx, j)], oben, [bx, yb, zAt(nx, j + 1)], oben, [bx + weit, ya, zFern], oben, BODEN, M.gras);
-    boden.dreieckN([bx, yb, zAt(nx, j + 1)], oben, [bx + weit, yb, zFern], oben, [bx + weit, ya, zFern], oben, BODEN, M.gras);
-  }
-  // Ecken weit draußen
-  for (const [cx, cy, sx, sy] of [[ax, ay, -1, -1], [bx, ay, 1, -1], [bx, by, 1, 1], [ax, by, -1, 1]] as const) {
-    boden.viereck([cx, cy, zFern], [cx + sx * weit, cy, zFern], [cx + sx * weit, cy + sy * weit, zFern], [cx, cy + sy * weit, zFern], BODEN, M.gras);
-  }
-  return { boden: boden.daten(), auflage: auflage.daten() };
-}
 
 export type Pedale = { g: ArrayLike<number>; b: ArrayLike<number> };
 /** Farbe für Gas & Bremse: rot = Bremse (je fester, desto kräftiger), grün = Gas, hellgrau = rollen */
@@ -306,9 +148,12 @@ export function pedalFarbe(g: number, b: number): number[] {
   return [0.82, 0.82, 0.85];
 }
 
+/** Farben für Unter- und Übersteuern – anders als Gelb/Blau (Autos) und Grün/Rot (Pedale) */
+export const UEBER_FARBE = "#ff3da8", UNTER_FARBE = "#19e3d2";
+
 /** Linie eines Autos auf der Strecke: in seiner Farbe; bei „Gas & Bremse“ innen die Pedalfarben, außen ein Rand in der
  *  Farbe des Autos (Wunsch 04.12.: „jeder seine eigene Linie, blau und gelb“) */
-function linienGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number[], pedale: Pedale | null, hoeher: number): Float32Array {
+function linienGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number[], pedale: Pedale | null, hoeher: number, balance: ArrayLike<number> | null = null): Float32Array {
   const g = new Gitter();
   const px = pfad.x, py = pfad.y;
   const richtung = (i: number) => Math.atan2(px[wrap(i + 1, s.n)] - px[wrap(i - 1, s.n)], py[wrap(i + 1, s.n)] - py[wrap(i - 1, s.n)]);
@@ -318,10 +163,19 @@ function linienGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number
     const r = i / FEIN, a = Math.floor(r), t = r - a, c = Math.min(RASTER, a + 1);
     return pedalFarbe(pedale.g[a] + (pedale.g[c] - pedale.g[a]) * t, pedale.b[a] + (pedale.b[c] - pedale.b[a]) * t);
   };
+  // Unter-/Übersteuern: Linie wird breiter und wechselt die Farbe, je stärker, desto kräftiger
+  const rutschen = (i: number) => {
+    const r = i / FEIN, a = Math.min(RASTER, Math.floor(r)), g = balance![a] + ((balance![Math.min(RASTER, a + 1)] ?? 0) - balance![a]) * (r - a);
+    const st = balanceStaerke(g);
+    return { b: (breite / 2) * (1 + 0.9 * Math.min(1, st * 3)), f: st > 0 ? mix(farbe, farbeRgb(g > 0 ? UEBER_FARBE : UNTER_FARBE), Math.min(1, 0.45 + st)) : farbe };
+  };
   let h0 = richtung(0);
   for (let i = 0; i < s.n; i++) {
     const h1 = richtung(i + 1);
-    if (pedale) {
+    if (balance) {
+      const u = rutschen(i), v = rutschen(i + 1);
+      g.viereck(P(i, h0, -u.b, 0), P(i, h0, u.b, 0), P(i + 1, h1, v.b, 0), P(i + 1, h1, -v.b, 0), u.f, M.linie);
+    } else if (pedale) {
       g.viereck(P(i, h0, -breite / 2, 0), P(i, h0, breite / 2, 0), P(i + 1, h1, breite / 2, 0), P(i + 1, h1, -breite / 2, 0), farbe, M.linie);
       const w = breite * 0.3;
       g.viereck(P(i, h0, -w, 0.004), P(i, h0, w, 0.004), P(i + 1, h1, w, 0.004), P(i + 1, h1, -w, 0.004), pedal(i), M.linie);
@@ -340,8 +194,8 @@ function schattenGeometrie(): Float32Array {
   const n = 20;
   for (let k = 0; k < n; k++) {
     const w = (k / n) * 2 * Math.PI, c = Math.cos(w), s = Math.sin(w);
-    kern.push(innen(c * 0.85, s * 2.0));
-    ring.push(innen(c * 1.45, s * 2.85));
+    kern.push(innen(Math.sign(c) * Math.abs(c) ** 0.6 * 0.86, Math.sign(s) * Math.abs(s) ** 0.6 * 2.05));
+    ring.push(innen(Math.sign(c) * Math.abs(c) ** 0.7 * 1.22, Math.sign(s) * Math.abs(s) ** 0.7 * 2.55));
   }
   for (let k = 0; k < n; k++) {
     const j = (k + 1) % n;
@@ -349,6 +203,11 @@ function schattenGeometrie(): Float32Array {
     // Rand: innen Stärke 1, außen 0
     g.w.push(...kern[k], 0, 0, 1, 1, 0, 0, M.schatten, ...ring[k], 0, 0, 1, 0, 0, 0, M.schatten, ...ring[j], 0, 0, 1, 0, 0, 0, M.schatten);
     g.w.push(...kern[k], 0, 0, 1, 1, 0, 0, M.schatten, ...ring[j], 0, 0, 1, 0, 0, 0, M.schatten, ...kern[j], 0, 0, 1, 1, 0, 0, M.schatten);
+    // dunkle Aufstandsflächen der Räder (sonst scheint das Auto zu schweben)
+    for (const [mx, my] of [[-0.83, 1.42], [0.83, 1.42], [-0.83, -1.35], [0.83, -1.35]]) {
+      const w0 = (k / n) * 2 * Math.PI, w1 = (j / n) * 2 * Math.PI, P = (w: number, f: number) => [mx + Math.cos(w) * 0.27 * f, my + Math.sin(w) * 0.36 * f, 0.032];
+      g.w.push(mx, my, 0.032, 0, 0, 1, 0.9, 0, 0, M.schatten, ...P(w0, 1), 0, 0, 1, 0, 0, 0, M.schatten, ...P(w1, 1), 0, 0, 1, 0, 0, 0, M.schatten);
+    }
   }
   return g.daten();
 }
@@ -413,6 +272,20 @@ function bremsLicht(a: Auto3d): number {
   const w = b[Math.max(0, Math.min(b.length - 1, Math.round(a.stelle)))];
   return Number.isFinite(w) ? Math.max(0, Math.min(1, (w - 0.03) / 0.12)) : 0;
 }
+/** Glut der Bremsscheiben 0…1: Bremspedal über die letzten rund 150 m (nur fürs Auge, keine gemessene Temperatur) */
+function bremsGlut(a: Auto3d, laenge: number): number {
+  const b = a.pedale?.b;
+  if (!b || !b.length || !Number.isFinite(a.stelle)) return 0;
+  const ds = laenge / RASTER, n = Math.min(b.length, Math.ceil(150 / ds)), i0 = Math.round(a.stelle);
+  let w = 0;
+  for (let k = 0; k < n; k++) w += (b[(((i0 - k) % b.length) + b.length) % b.length] || 0) * Math.exp((-k * ds) / 45) * (ds / 45);
+  return Math.max(0, Math.min(1, (w - 0.35) / 0.5));
+}
+type Teil = { p: Puffer; m: M4; rad: number; koerper?: boolean };
+const KEIN_RADHAUS = [0, 0, 0, 0] as const;
+/** Öffnungen der Radhäuser: [y vorn, y hinten, Halbmesser vorn, hinten]; Formelwagen haben keine */
+const radhausMasse = (t: AutoTyp) => (t === "formel" ? KEIN_RADHAUS
+  : [VORDERRAD[t].y, HINTERRAD[t].y, VORDERRAD[t].r + RADHAUS_LUFT.vorn, HINTERRAD[t].r + RADHAUS_LUFT.hinten] as const);
 const punktIn = (m: M4, p: V3): V3 => [
   m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
 ];
@@ -446,22 +319,27 @@ export type Kamera3d = "verfolger" | "cockpit" | "oben";
 export type Auto3d = {
   /** Raster-Stelle mit Bruchteil */
   stelle: number; farbe: string; name: string; typ: AutoTyp;
-  /** Fahrlinie (echt aus der Telemetrie-Datei oder aus der Runde nachgerechnet, siehe gefahrene-linie.ts) */
+  /** Fahrlinie (GPS aus der Telemetrie-Datei oder aus den Fahrdaten, siehe fahrspur.ts) */
   pfad: Pfad | null; pedale: Pedale | null;
   /** seitlich versetzen (nur ohne Pfad) */
   versatz?: number;
   /** im Cockpit: Lenkwinkel (Bogenmaß, + = links wie bei iRacing), Tempo km/h, Gang */
   lenkung?: number; tempo?: number; gang?: number;
-  /** Schwimmwinkel (Bogenmaß, + = Nase rechts der Fahrtrichtung) aus Gierwinkel und echter Linie – fahrzeug-bewegung.ts */
+  /** für den Bildschirm im Lenkrad: Zeit seit der Ziellinie (s) und Abstand zur anderen Runde (s, + = hinten) */
+  zeit?: number; abstand?: number | null;
+  /** Schwimmwinkel (Bogenmaß, + = Nase rechts der Fahrtrichtung) – gemessen (fahrverhalten.ts: balance) */
   schwimm?: number;
+  /** Unter-/Übersteuern je Raster-Stelle in Grad (+ = Übersteuern, − = Untersteuern) und Gegenlenken – fahrverhalten.ts */
+  balance?: { grad: ArrayLike<number>; gegen: ArrayLike<number> } | null;
   /** Lackierung (Wunsch 07.12., lackierung.ts): Stil, drei Farben, Startnummer – fehlt = einfarbig in „farbe“ */
   lack?: AutoLack;
 };
 /** Wo die Startnummer sitzt (Meter am Auto): Seite [y0, y1, z0, z1] bei |x| von–bis, oben [halbe Breite, y0, y1, z ab] */
 const NUMMER_FELD: Record<AutoTyp, { seite: [number, number, number, number]; seiteX: [number, number]; dach: [number, number, number, number] }> = {
-  gt: { seite: [-0.45, 0.45, 0.3, 0.72], seiteX: [0.7, 1.2], dach: [0.3, -0.55, 0.0, 1.15] },
+  gt: { seite: [-0.5, 0.42, 0.28, 0.76], seiteX: [0.7, 1.2], dach: [0.3, -0.62, -0.02, 1.1] },
+  cup: { seite: [-0.42, 0.44, 0.34, 0.8], seiteX: [0.6, 1.1], dach: [0.3, -0.72, -0.1, 1.15] },
   formel: { seite: [-1.15, -0.45, 0.62, 0.95], seiteX: [0.06, 0.2], dach: [0.13, 1.5, 2.25, 0.33] },
-  prototyp: { seite: [-2.35, -1.35, 0.76, 1.1], seiteX: [0.0, 0.1], dach: [0.32, 1.25, 1.95, 0.55] },
+  prototyp: { seite: [-2.4, -1.4, 0.72, 1.02], seiteX: [0.0, 0.1], dach: [0.32, 1.25, 1.95, 0.55] },
 };
 /** Bild der Startnummer (256×128): helles Feld mit dunkler Zahl – Schrift über die Leinwand, Text nie als HTML */
 function nummerBildMalen(nummer: string): HTMLCanvasElement | null {
@@ -488,7 +366,7 @@ export type Bild3d = {
   /** Einzeln: Kamera am Auto „folgen“, die Referenz (Index 0) durchscheinend. Geteilt: je Auto ein Bild */
   geteilt: boolean;
   folgen: number;
-  linie: "keine" | "renn" | "pedale";
+  linie: "keine" | "renn" | "pedale" | "balance";
   marken?: Array<{ i: number; text: string; wichtig?: boolean }>;
   text?: string;
   /** Minikarte oben rechts (Standard: an) */
@@ -501,363 +379,21 @@ export type Bild3d = {
 /** Klickbare Stellen im letzten Bild (CSS-Pixel): Kurvennummern und die Minikarte */
 type Treffer = { marken: Array<{ x: number; y: number; w: number; h: number; i: number }>; karte: { x: number; y: number; groesse: number } | null };
 
-const VS = `#version 300 es
-in vec3 aPos; in vec3 aNor; in vec4 aCol;
-uniform mat4 uVP; uniform mat4 uM; uniform vec3 uFarbe;
-out vec3 vNor; out vec3 vCol; out vec3 vWelt; out float vHoehe; flat out float vMat; out vec3 vObj; out vec3 vObjNor;
-void main() {
-  vec4 w = uM * vec4(aPos, 1.0);
-  vWelt = w.xyz;
-  vObj = aPos;
-  vObjNor = aNor;
-  vHoehe = aPos.z;
-  vNor = mat3(uM) * aNor;
-  float lack = aCol.a > 0.5 && aCol.a < 1.5 ? 1.0 : 0.0;
-  vCol = mix(aCol.rgb, aCol.rgb * uFarbe, lack);
-  vMat = aCol.a;
-  gl_Position = uVP * w;
-}`;
-// Licht wie bei einer Kamera (Wunsch 07.12.: „viel realistischer“): gerechnet wird linear in physikalischen Helligkeiten
-// (Sonne viel heller als der Himmel), am Ende filmisch abgebildet (ACES) – helle Glanzpunkte laufen weich aus statt
-// abzuschneiden, Schatten bleiben satt. Himmel und Dunst nutzen dieselbe Farbe, so geht die Ferne nahtlos in den Himmel über.
-const LICHT_GLSL = `
-const float BELICHTUNG = 0.86;
-vec3 linear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
-vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
-vec3 abbilden(vec3 x) { return pow(aces(x * BELICHTUNG), vec3(1.0 / 2.2)); }
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float rauschen(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-// Himmel in Richtung d (linear): tiefes Blau oben, heller Dunst am Horizont, warmer Schein um die Sonne
-vec3 himmelFarbe(vec3 d, vec3 sonne) {
-  float h = clamp(d.z, 0.0, 1.0);
-  vec3 c = mix(vec3(0.64, 0.72, 0.83), vec3(0.1, 0.25, 0.64), pow(h, 0.42));
-  float s = max(dot(d, sonne), 0.0);
-  c += vec3(1.0, 0.78, 0.5) * (pow(s, 5.0) * 0.26 + pow(s, 64.0) * 0.45) * (1.0 - 0.6 * h);
-  return c;
-}
-// Dunst in Blickrichtung: die Farbe des Horizonts dort (zur Sonne hin wärmer)
-vec3 dunstFarbe(vec3 d, vec3 sonne) { return himmelFarbe(normalize(vec3(d.xy, 0.03)), sonne) * 0.97; }
-`;
-// Bildpunkt-Rechner: Sonne mit echtem Schatten (Schattenkarte je Auto, weich gefiltert), Himmelslicht von oben,
-// Rückstrahlung vom Boden; Lack mit Klarlack (Fresnel, gespiegelter Himmel, scharfer Sonnenglanz, feine Flocken),
-// Karbon mit Gewebe, Reifen-Gummi, Metall, verwischte Felgen bei schneller Drehung; Asphalt mit Körnung und Flicken.
-// Alles in einem Durchgang – keine Nachbearbeitung, damit es auch auf dem Handy flüssig bleibt.
-const FS = `#version 300 es
-precision highp float;
-precision highp sampler2DShadow;
-in vec3 vNor; in vec3 vCol; in vec3 vWelt; in float vHoehe; flat in float vMat; in vec3 vObj; in vec3 vObjNor;
-uniform vec3 uLicht; uniform vec3 uAuge; uniform float uDichte; uniform float uAlpha; uniform float uHell; uniform float uAo; uniform float uBremse;
-// Lackierung (Wunsch 07.12.): Stil −1 = einfarbig, sonst eigener Stil je iRacing-Muster in deren Farben; Startnummer als
-// Bild auf einer Seitenfläche (Türen bzw. Finne/Motorabdeckung: y0, y1, z0, z1 und |x| von–bis) und oben (halbe Breite, y0, y1, z ab)
-uniform vec3 uFarbe2; uniform vec3 uFarbe3; uniform float uStil; uniform int uTyp;
-uniform sampler2D uNummer; uniform float uMitNummer; uniform vec4 uSeite; uniform vec2 uSeiteX; uniform vec4 uDach;
-// Sonnenschatten: bis zu vier Felder (je Auto eins) in einer Tiefenkarte
-uniform sampler2DShadow uSchattenKarte; uniform mat4 uLichtVP[4]; uniform int uSchattenZahl; uniform float uSchattenTexel; uniform float uSchattenVersatz; uniform int uProben;
-uniform float uDetail; uniform float uRadR;
-out vec4 farbe;
-${LICHT_GLSL}
-const vec3 SONNE_LICHT = vec3(1.0, 0.93, 0.83) * 2.75;
-// gespiegelte Umgebung: Himmel oben, dunkler Boden unten, weiche Horizontlinie – die typische Linie im Lack
-vec3 umgebung(vec3 r) {
-  vec3 oben = himmelFarbe(normalize(vec3(r.xy, max(r.z, 0.0) + 0.001)), uLicht);
-  return mix(vec3(0.045, 0.06, 0.035), oben, smoothstep(-0.05, 0.04, r.z));
-}
-// weiche Kante (ohne Treppen, auch weit weg): 0 vor d = 0, 1 dahinter
-float kante(float d) { float w = max(fwidth(d), 1e-4) * 0.8; return smoothstep(-w, w, d); }
-float band(float d, float a, float b) { return kante(d - a) * (1.0 - kante(d - b)); }
-// Lamellen (Kiemen) mit n je Meter; weit weg gemittelt statt flimmernd
-float lamellen(float y, float n) {
-  float f = fract(y * n), w = fwidth(y * n);
-  float l = smoothstep(0.45 - w, 0.45 + w, f) * (1.0 - smoothstep(0.95 - w, 0.95 + w, f));
-  return mix(l, 0.5, clamp(w * 2.0 - 0.5, 0.0, 1.0));
-}
-// eigener Stil je Musternummer (x rechts, y vorn, z oben – Meter am Auto)
-vec3 muster(vec3 p, vec3 c1) {
-  int s = int(uStil + 0.5);
-  vec3 c2 = uFarbe2, c3 = uFarbe3, c = c1;
-  float ax = abs(p.x);
-  if (s == 0) {
-    c = mix(c, c2, band(p.z, -1.0, 0.24));
-    c = mix(c, c3, band(p.z, 0.24, 0.27));
-  } else if (s == 1) {
-    c = mix(c, c2, band(ax, 0.07, 0.21));
-    c = mix(c, c3, band(ax, 0.21, 0.245));
-  } else if (s == 2) {
-    float d = p.y * 0.5 + p.z * 0.9 - 0.62;
-    c = mix(c2, c1, kante(d));
-    c = mix(c, c3, band(d, -0.04, 0.04));
-  } else if (s == 3) {
-    float d = p.z - 0.48 - 0.05 * sin(p.y * 1.3);
-    c = mix(c2, c1, kante(d));
-    c = mix(c, c3, band(d, 0.0, 0.035));
-  } else if (s == 4) {
-    float d = p.y - 0.25 + 0.9 * ax;
-    c = mix(c, c2, band(d, 0.0, 0.45));
-    c = mix(c, c3, band(d, -0.06, 0.0) + band(d, 0.45, 0.51));
-  } else if (s == 5) {
-    float seite = kante(ax - 0.35);
-    c = mix(c, c2, band(p.z, 0.36, 0.56) * seite);
-    c = mix(c, c3, (band(p.z, 0.56, 0.59) + band(p.z, 0.33, 0.36)) * seite);
-  } else if (s == 6) {
-    float d = abs(p.y) - 1.55;
-    c = mix(c, c2, kante(d));
-    c = mix(c, c3, band(d, -0.06, 0.0));
-  } else {
-    c = mix(c1, c2, smoothstep(-1.8, 1.2, -p.y));
-    c = mix(c, c3, band(p.z, 0.66, 0.69) * kante(ax - 0.4));
-  }
-  return c;
-}
-// Startnummer: Bild (2:1) mittig im Feld, Seitenverhältnis bleibt; auf der linken Seite gespiegelt gelesen
-vec4 nummerBild(vec2 q, vec2 mitte, vec2 groesse) {
-  float s = min(groesse.x * 0.5, groesse.y);
-  vec2 uv = (q - mitte) / vec2(2.0 * s, s) + 0.5;
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
-  return texture(uNummer, vec2(uv.x, 1.0 - uv.y));
-}
-vec3 nummerAuf(vec3 p, vec3 nObj, vec3 c) {
-  float ax = abs(p.x);
-  vec4 t = vec4(0.0);
-  if (abs(nObj.x) > 0.55 && ax >= uSeiteX.x && ax <= uSeiteX.y && p.z >= uSeite.z && p.z <= uSeite.w && p.y >= uSeite.x && p.y <= uSeite.y) {
-    float y = p.x > 0.0 ? p.y : uSeite.x + uSeite.y - p.y;
-    t = nummerBild(vec2(y, p.z), vec2((uSeite.x + uSeite.y) * 0.5, (uSeite.z + uSeite.w) * 0.5), vec2(uSeite.y - uSeite.x, uSeite.w - uSeite.z));
-  } else if (nObj.z > 0.55 && p.z >= uDach.w && ax <= uDach.x && p.y >= uDach.y && p.y <= uDach.z) {
-    t = nummerBild(vec2(p.x, p.y), vec2(0.0, (uDach.y + uDach.z) * 0.5), vec2(2.0 * uDach.x, uDach.z - uDach.y));
-  }
-  return mix(c, t.rgb, t.a);
-}
-// Einzelheiten der Karosserie (Wunsch 07.12.: „bessere Autos“): Lufteinlässe, Kühlergrill, Kiemen, Diffusor und Türfugen
-// als dunkle, matte Flächen bzw. feine Linien – je Fahrzeugart an der Stelle, wo sie bei echten Wagen sitzen.
-// Rückgabe: x = dunkle Öffnung (0…1), y = Fuge
-vec2 einzelheiten(vec3 p, vec3 nn) {
-  float ax = abs(p.x), d = 0.0, f = 0.0;
-  if (uTyp == 0) {
-    if (nn.y > 0.45) {
-      d = max(d, band(ax, -1.0, 0.5) * band(p.z, 0.17, 0.36) * kante(p.y - 2.0));
-      d = max(d, band(ax, 0.58, 0.84) * band(p.z, 0.15, 0.27) * kante(p.y - 1.9));
-    }
-    if (nn.z > 0.6) {
-      d = max(d, band(ax, 0.5, 0.84) * band(p.y, 1.3, 1.85) * lamellen(p.y, 14.0));
-      d = max(d, band(ax, -1.0, 0.33) * band(p.y, 1.78, 2.02) * 0.92);
-    }
-    if (abs(nn.x) > 0.6) {
-      d = max(d, band(p.y, -1.3, -0.86) * band(p.z, 0.45, 0.7));
-      f = max(f, (band(p.y, 0.93, 0.945) + band(p.y, -0.62, -0.605)) * band(p.z, 0.22, 0.92));
-      f = max(f, band(p.z, 0.205, 0.22) * band(p.y, -0.62, 0.945));
-    }
-    if (nn.y < -0.45) {
-      d = max(d, band(p.z, -1.0, 0.36));
-      d = max(d, band(ax, -1.0, 0.42) * band(p.z, 0.47, 0.58) * (0.45 + 0.35 * lamellen(p.z, 40.0)));
-    }
-  } else if (uTyp == 1) {
-    if (nn.y > 0.5) {
-      d = max(d, kante(ax - 0.36) * band(p.z, 0.14, 0.47) * band(p.y, -0.5, 0.6));
-      d = max(d, band(ax, -1.0, 0.12) * band(p.z, 0.8, 0.98) * band(p.y, -0.6, 0.0));
-    }
-  } else if (uTyp == 2) {
-    if (nn.y > 0.45) d = max(d, band(ax, -1.0, 0.52) * band(p.z, 0.12, 0.3) * kante(p.y - 2.1));
-    if (abs(nn.x) > 0.55) d = max(d, band(p.y, 0.2, 0.82) * band(p.z, 0.18, 0.5));
-    if (nn.z > 0.6) d = max(d, band(ax, 0.6, 0.9) * (band(p.y, 1.4, 2.0) + band(p.y, -2.1, -1.25)) * lamellen(p.y, 12.0));
-    if (nn.y < -0.45) d = max(d, band(p.z, -1.0, 0.38));
-  }
-  return vec2(clamp(d, 0.0, 1.0), clamp(f, 0.0, 1.0));
-}
-// Sonnenschatten: 1 = volle Sonne, 0 = im Schatten. Punkt leicht entlang der Normale versetzt (keine Streifen auf der
-// eigenen Fläche), je Feld 1, 4 oder 9 gefilterte Proben (weicher Rand)
-float sonnenSicht(vec3 w, vec3 n) {
-  if (uSchattenZahl == 0) return 1.0;
-  float sicht = 1.0;
-  vec3 p = w + n * uSchattenVersatz;
-  for (int k = 0; k < 4; k++) {
-    if (k >= uSchattenZahl) break;
-    vec3 d = (uLichtVP[k] * vec4(p, 1.0)).xyz * 0.5 + 0.5;
-    if (d.x < 0.02 || d.x > 0.98 || d.y < 0.02 || d.y > 0.98) continue;
-    vec2 uv = (d.xy + vec2(float(k % 2), float(k / 2))) * 0.5;
-    float ref = min(d.z, 1.0) - 0.0008;
-    float s;
-    if (uProben >= 9) {
-      s = 0.0;
-      for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += texture(uSchattenKarte, vec3(uv + vec2(float(i), float(j)) * uSchattenTexel * 1.3, ref));
-      s /= 9.0;
-    } else if (uProben >= 4) {
-      s = texture(uSchattenKarte, vec3(uv + vec2(-0.7, -0.7) * uSchattenTexel, ref)) + texture(uSchattenKarte, vec3(uv + vec2(0.7, -0.7) * uSchattenTexel, ref))
-        + texture(uSchattenKarte, vec3(uv + vec2(-0.7, 0.7) * uSchattenTexel, ref)) + texture(uSchattenKarte, vec3(uv + vec2(0.7, 0.7) * uSchattenTexel, ref));
-      s *= 0.25;
-    } else s = texture(uSchattenKarte, vec3(uv, ref));
-    sicht = min(sicht, s);
-  }
-  return sicht;
-}
-void main() {
-  int m = int(vMat + 0.5);
-  if (m == 6) { farbe = vec4(0.0, 0.0, 0.0, uAlpha * vCol.r); return; }
-  vec3 n = normalize(vNor);
-  vec3 v = normalize(uAuge - vWelt);
-  // zur sichtbaren Seite drehen – nach der echten Fläche (aus den Bildschirm-Ableitungen), nicht nach der gemittelten
-  // Normale: sonst flackert der Rand runder Flächen, wo die gemittelte Normale schon leicht vom Auge weg zeigt
-  vec3 fl = cross(dFdx(vWelt), dFdy(vWelt));
-  if (dot(fl, v) < 0.0) fl = -fl;
-  if (dot(n, fl) < 0.0) n = -n;
-  vec3 c = vCol;
-  float glanz = 1.0;
-  float abstand = length(vWelt - uAuge);
-  if (m == 1) {
-    if (uStil > -0.5) c = muster(vObj, vCol);
-    if (uMitNummer > 0.5) c = nummerAuf(vObj, normalize(vObjNor), c);
-    if (uTyp >= 0) {
-      vec2 e = einzelheiten(vObj, normalize(vObjNor));
-      c = mix(c, vec3(0.03, 0.03, 0.035), e.x);
-      c *= 1.0 - 0.6 * e.y;
-      glanz = 1.0 - 0.85 * e.x;
-    }
-  } else if (m == 2) {
-    // Asphalt (Wunsch 06.12.: „aufs nächste Level“): die Farbe trägt hier die Lage auf der Fahrbahn – r = quer (0 links,
-    // 1 rechts), g = Meter längs / 1000. Feine Körnung nah, längs gezogene Struktur (Walzrichtung), Flecken weit,
-    // staubigere Ränder, wo kaum jemand fährt, und hier und da ein quer liegender Flicken im Belag.
-    float q = clamp(vCol.r, 0.0, 1.0), sl = vCol.g * 1000.0;
-    c = vec3(0.27, 0.28, 0.305);
-    float nah = 1.0 - clamp(abstand / 90.0, 0.0, 1.0);
-    float fein = mix(rauschen(vWelt.xy * 9.0), 0.5, clamp(abstand / 60.0, 0.0, 1.0));
-    float grob = rauschen(vWelt.xy * 0.35) * 0.6 + rauschen(vWelt.xy * 0.045) * 0.4;
-    float laengs = rauschen(vec2(sl * 0.6, q * 70.0)) * 0.6 + rauschen(vec2(sl * 0.12, q * 18.0)) * 0.4;
-    // (die Farbe wird danach linear gerechnet – Schwankungen hier wirken etwa doppelt so stark, darum klein)
-    c *= 0.93 + 0.08 * fein + 0.08 * (grob - 0.5) + 0.035 * (laengs - 0.5) * nah;
-    if (uDetail > 0.5) c *= 1.0 + (rauschen(vWelt.xy * 38.0) - 0.5) * 0.07 * clamp(1.0 - abstand / 18.0, 0.0, 1.0);
-    float rand = min(q, 1.0 - q);
-    c = mix(c, c * 1.08 + vec3(0.012, 0.01, 0.003), smoothstep(0.1, 0.0, rand) * 0.85);
-    float feld = floor(sl / 64.0);
-    if (hash(vec2(feld, 7.0)) > 0.6) {
-      float s0 = fract(sl / 64.0), breit = 0.18 + 0.3 * hash(vec2(feld, 3.0)), von = hash(vec2(feld, 11.0)) * (1.0 - breit);
-      float lang = 0.06 + 0.16 * hash(vec2(feld, 5.0));
-      float drin = smoothstep(von, von + 0.004, q) * (1.0 - smoothstep(von + breit, von + breit + 0.004, q))
-        * smoothstep(0.3, 0.302, s0) * (1.0 - smoothstep(0.3 + lang, 0.302 + lang, s0));
-      c *= 1.0 - (0.035 + 0.03 * hash(vec2(feld, 9.0))) * drin;
-    }
-  } else if (m == 3) {
-    float k = rauschen(vWelt.xy * 0.7) * 0.5 + rauschen(vWelt.xy * 0.08) * 0.5;
-    c *= 0.9 + 0.17 * k;
-    if (uDetail > 0.5) {
-      // trockenere, hellere Stellen und feine Halme in der Nähe
-      float trocken = smoothstep(0.6, 0.85, rauschen(vWelt.xy * 0.021 + 3.1));
-      c = mix(c, c * vec3(1.14, 1.07, 0.86), trocken * 0.55);
-      c *= 1.0 + (rauschen(vWelt.xy * 13.0) - 0.5) * 0.14 * clamp(1.0 - abstand / 30.0, 0.0, 1.0);
-    }
-  } else if (m == 10) {
-    // Felge in schneller Drehung: Speichen verwischt zu einem Schleier mit feinen Kreisspuren, Nabe und Horn hell
-    float t = length(vObj.yz - vec2(0.0, uRadR)) / max(0.01, uRadR * 0.61);
-    c = mix(vec3(0.07, 0.07, 0.08), vec3(0.6, 0.62, 0.66), 0.42) * (0.82 + 0.36 * rauschen(vec2(t * 38.0, 0.5)));
-    c = mix(c, vec3(0.62, 0.64, 0.68), smoothstep(0.3, 0.22, t) + smoothstep(0.9, 0.98, t) * 0.6);
-  } else if (m == 11 && uDetail > 0.5) {
-    // Karbon: Köpergewebe aus feinen Feldern, nur nah sichtbar
-    vec3 nn = abs(normalize(vObjNor));
-    vec2 q = (nn.z > 0.6 ? vObj.xy : nn.x > 0.6 ? vObj.yz : vObj.xz) * 150.0;
-    float a = mod(floor(q.x) + floor(q.y * 0.5 + floor(q.x) * 0.5), 2.0);
-    c *= mix(1.0, 0.78 + 0.44 * a, clamp(1.0 - abstand / 7.0, 0.0, 1.0));
-  }
-  vec3 cs = c;
-  c = linear(c);
-  float sicht = m == 5 ? 1.0 : sonnenSicht(vWelt, n);
-  float diff = max(dot(n, uLicht), 0.0) * sicht;
-  vec3 himmelL = mix(vec3(0.08, 0.09, 0.06), vec3(0.43, 0.51, 0.66), smoothstep(-0.7, 0.6, n.z));
-  float ao = mix(1.0, 0.45 + 0.55 * smoothstep(0.04, 0.55, vHoehe), uAo);
-  vec3 col = c * (SONNE_LICHT * diff * mix(1.0, ao, 0.4) + himmelL * ao);
-  vec3 h = normalize(uLicht + v);
-  float nh = max(dot(n, h), 0.0), nv = max(dot(n, v), 0.0);
-  float fres = pow(1.0 - nv, 5.0);
-  if (m == 1 || m == 4 || m == 7 || m == 9 || m == 10 || m == 11 || m == 12) {
-    vec3 spiegel = umgebung(reflect(-v, n));
-    if (m == 1) {
-      // Lack mit Klarlack: Fresnel-Spiegelung, breiter Schimmer, sehr scharfer Sonnenglanz, feine Flocken (nah)
-      float F = (0.04 + 0.96 * fres) * glanz;
-      col += SONNE_LICHT * sicht * (pow(nh, 28.0) * 0.06 * glanz + pow(nh, 900.0) * 26.0 * glanz) * ao + spiegel * F * ao;
-      if (uDetail > 0.5) {
-        float flocke = step(0.985, hash(floor(vObj.xy * 900.0) + floor(vObj.z * 900.0) * 0.37));
-        col += SONNE_LICHT * sicht * flocke * pow(nh, 60.0) * 0.9 * glanz * clamp(1.0 - abstand / 12.0, 0.0, 1.0);
-      }
-    } else if (m == 4) {
-      col += SONNE_LICHT * sicht * pow(nh, 400.0) * 22.0 + spiegel * (0.05 + 0.75 * fres);
-    } else if (m == 9 || m == 10) {
-      // Metall: die Spiegelung trägt die Farbe des Metalls
-      col = c * (SONNE_LICHT * diff * 0.3 + himmelL * 0.25) * ao + c * spiegel * 0.75 * ao + c * SONNE_LICHT * sicht * pow(nh, m == 9 ? 90.0 : 30.0) * (m == 9 ? 2.2 : 0.8);
-    } else if (m == 11) {
-      col += SONNE_LICHT * sicht * pow(nh, 220.0) * 5.0 * (0.04 + 0.96 * fres) + spiegel * (0.03 + 0.45 * fres) * ao;
-    } else if (m == 12) {
-      col += SONNE_LICHT * sicht * pow(nh, 14.0) * 0.035 + spiegel * fres * 0.06;
-    } else {
-      col += SONNE_LICHT * sicht * pow(nh, 24.0) * 0.12 + spiegel * fres * 0.12;
-    }
-  } else if (m == 2) {
-    // Asphalt: bei flachem Blick spiegelt er etwas Himmel, gegen die Sonne ein matter Schimmer
-    col += umgebung(reflect(-v, n)) * fres * 0.14 + SONNE_LICHT * sicht * pow(nh, 12.0) * 0.02;
-  }
-  // Leuchten; rote Rücklichter leuchten beim Bremsen hell auf (Bremspedal der Runde, Wunsch 06.12.)
-  if (m == 5) col = (cs.r > 0.6 && cs.g < 0.3) ? mix(c * 0.6, vec3(7.0, 0.35, 0.18), uBremse) : c * 2.4;
-  // Fahrlinien: kräftig und gut lesbar, im Schatten etwas dunkler
-  if (m == 8) col = c * (1.25 + 0.9 * diff);
-  col *= uHell;
-  float e = abstand * uDichte;
-  col = mix(col, dunstFarbe(-v, uLicht), 1.0 - exp(-e * e));
-  farbe = vec4(abbilden(col), uAlpha);
-}`;
-// Tiefe aus Sicht der Sonne (Schattenkarte): nur die Autos; Glas wirft keinen Schatten
-const VS_TIEFE = `#version 300 es
-in vec3 aPos; in vec3 aNor; in vec4 aCol;
-uniform mat4 uVP; uniform mat4 uM;
-flat out float vMat;
-void main() { vMat = aCol.a; gl_Position = uVP * uM * vec4(aPos, 1.0); }`;
-const FS_TIEFE = `#version 300 es
-precision mediump float;
-flat in float vMat;
-out vec4 farbe;
-void main() { int m = int(vMat + 0.5); if (m == 4 || m == 6) discard; farbe = vec4(1.0); }`;
-// Himmel: ein Dreieck über das ganze Bild, Richtung je Bildpunkt aus der Kehrmatrix
-const VS_HIMMEL = `#version 300 es
-uniform mat4 uKehr;
-out vec3 vRichtung;
-void main() {
-  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
-  vec4 a = uKehr * vec4(p, 1.0, 1.0), b = uKehr * vec4(p, -1.0, 1.0);
-  vRichtung = a.xyz / a.w - b.xyz / b.w;
-  gl_Position = vec4(p, 0.0, 1.0);
-}`;
-// Himmel mit Schönwetterwolken (drei Lagen Rauschen, nur über dem Horizont): zur Sonne hin heller Rand, dichte Stellen
-// mit etwas dunklerer Unterseite; die Sonne selbst gleißend hell (läuft im filmischen Abbilden weich aus)
-const FS_HIMMEL = `#version 300 es
-precision highp float;
-in vec3 vRichtung;
-uniform vec3 uSonne;
-out vec4 farbe;
-${LICHT_GLSL}
-float wolken(vec2 p) { return rauschen(p) * 0.55 + rauschen(p * 2.3 + 7.1) * 0.3 + rauschen(p * 5.2 + 3.7) * 0.15; }
-void main() {
-  vec3 d = normalize(vRichtung);
-  vec3 c = d.z >= 0.0 ? himmelFarbe(d, uSonne) : dunstFarbe(d, uSonne);
-  float s = max(dot(d, uSonne), 0.0);
-  if (d.z > 0.0) {
-    vec2 p = d.xy / (d.z + 0.12) * 1.4;
-    float w = wolken(p), w2 = wolken(p + uSonne.xy * 0.16);
-    float wolke = smoothstep(0.55, 0.8, w) * smoothstep(0.0, 0.2, d.z);
-    float licht = clamp(1.12 - (w2 - w) * 2.6 - smoothstep(0.72, 0.95, w) * 0.3, 0.6, 1.25);
-    vec3 wf = vec3(1.0, 0.98, 0.95) * 1.02 * licht + vec3(1.0, 0.82, 0.58) * pow(s, 8.0) * 0.45;
-    c = mix(c, wf, wolke * 0.85);
-  }
-  c += vec3(1.0, 0.93, 0.8) * (pow(s, 1400.0) * 40.0 + pow(s, 220.0) * 1.1);
-  farbe = vec4(abbilden(c), 1.0);
-}`;
-const SONNE = norm([0.48, -0.55, 0.68]);
+/** Richtung zur Sonne: rund 31° hoch – lange, warme Schatten (vorher 43°) */
+const SONNE = norm([0.5, -0.64, 0.49]);
 /** Farbe hinter allem (nur sichtbar, solange noch nichts gezeichnet ist) */
 const GRUNDFARBE: V3 = [0.7, 0.75, 0.81];
 
-type Puffer = { vao: WebGLVertexArrayObject; buf: WebGLBuffer; ecken: number };
+/** ecken = Ecken zum Zeichnen (drei je Dreieck); idx = Nummern gemeinsamer Ecken (ecken-teilen.ts) */
+type Puffer = { vao: WebGLVertexArrayObject; buf: WebGLBuffer; ecken: number; idx?: WebGLBuffer };
 
 export class Szene3d {
   readonly leinwand: HTMLCanvasElement;
   private gl: WebGL2RenderingContext;
-  private prog: WebGLProgram;
+  /** Fassungen des Bildpunkt-Rechners: Boden (Strecke, Wiese, Linien) und je Fahrzeugart eine fürs Auto. u = null: läuft
+   *  noch im Hintergrund durch den Übersetzer des Grafiktreibers (nur beim allerersten Mal, danach liegt es im Speicher) */
+  private fassungen: Partial<Record<"boden" | AutoTyp, { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> | null }>> = {};
+  private parallel: { readonly COMPLETION_STATUS_KHR: number } | null = null;
   private progHimmel: WebGLProgram;
   private progTiefe: WebGLProgram;
   private ut: Record<string, WebGLUniformLocation | null> = {};
@@ -867,10 +403,30 @@ export class Szene3d {
   private strecke: Strecke3d | null = null;
   private boden: Puffer | null = null;
   private auflage: Puffer | null = null;
+  private stuecke: { liste: Stueck[]; rest: number; auflageRest: number } = { liste: [], rest: 0, auflageRest: 0 };
   private linien = new Map<string, Puffer>();
   private modelle = new Map<string, Puffer>();
   private schatten: Puffer;
   private kartenPfad: { s: Strecke3d; groesse: number; pfad: Path2D; x: (x: number) => number; y: (y: number) => number } | null = null;
+  /** Oberflächen und Nachbearbeitung (22.12.); null, solange nicht angelegt bzw. nicht möglich */
+  private flecken: WebGLTexture | null = null;
+  private asphalt: WebGLTexture | null = null;
+  private rasen: WebGLTexture | null = null;
+  private texturGroesse = 0;
+  private himmel: Himmel | null = null;
+  private nach: Nachbild | null = null;
+  private gummi: WebGLTexture | null = null;
+  private gummiSchluessel = "";
+  private leerBild: WebGLTexture;
+  private halme: { vao: WebGLVertexArrayObject; buf: WebGLBuffer; je: number; ecken: number } | null = null;
+  private halmForm: Puffer | null = null;
+  private programm: (vs: string, fs: string, attribute: string[]) => WebGLProgram;
+  /** Blick des letzten Bildes je Bildbereich (Bewegungsunschärfe) */
+  private altBlick: Array<{ vp: M4; auge: V3; zeit: number } | null> = [];
+  /** gerade gezeichnet: echte Helligkeiten ins Zwischenbild? */
+  private hdr = false;
+  /** ruft, wenn sich das Bild ohne neue Daten ändert (Himmel fertig gerechnet) */
+  neuZeichnen: (() => void) | null = null;
   /** Bilder der Startnummern (höchstens ein paar – meist nur deine) */
   private nummern = new Map<string, WebGLTexture>();
   verloren = false;
@@ -888,13 +444,18 @@ export class Szene3d {
   private drehZeit = 0;
   /** ruckelt es trotz kleinster Schärfe dauerhaft (für „Automatisch“: eine Stufe herunter) */
   zuLangsam: (() => void) | null = null;
-  private amBoden = 0;
 
   static erstellen(): Szene3d | null {
     try {
-      const c = document.createElement("canvas");
-      const gl = c.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true, alpha: false, powerPreference: "high-performance" });
-      return gl ? new Szene3d(c, gl) : null;
+      // Kantenglättung macht das Zwischenbild (nachbild.ts); in der Zeichenfläche selbst kostete sie nur doppelt. Ältere
+      // Geräte ohne solche Zwischenbilder bekommen sie wie bisher direkt
+      const holen = (antialias: boolean) => {
+        const c = document.createElement("canvas"), gl = c.getContext("webgl2", { antialias, alpha: false, powerPreference: "high-performance" });
+        return gl ? { c, gl } : null;
+      };
+      let a = holen(false);
+      if (a && !a.gl.getExtension("EXT_color_buffer_float") && !a.gl.getExtension("EXT_color_buffer_half_float")) a = holen(true) ?? a;
+      return a ? new Szene3d(a.c, a.gl) : null;
     } catch (e) {
       console.warn("3D-Ansicht nicht verfügbar:", e);
       return null;
@@ -912,6 +473,7 @@ export class Szene3d {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "Shader");
       return s;
     };
+    this.parallel = gl.getExtension("KHR_parallel_shader_compile") as { COMPLETION_STATUS_KHR: number } | null;
     const programm = (vs: string, fs: string, attribute: string[]) => {
       const p = gl.createProgram()!;
       gl.attachShader(p, shader(gl.VERTEX_SHADER, vs));
@@ -921,26 +483,138 @@ export class Szene3d {
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "Programm");
       return p;
     };
-    this.prog = programm(VS, FS, ["aPos", "aNor", "aCol"]);
-    for (const n of ["uVP", "uM", "uFarbe", "uLicht", "uAuge", "uDichte", "uAlpha", "uHell", "uAo", "uBremse", "uFarbe2", "uFarbe3", "uStil", "uTyp", "uNummer", "uMitNummer", "uSeite", "uSeiteX", "uDach",
-      "uSchattenKarte", "uLichtVP", "uSchattenZahl", "uSchattenTexel", "uSchattenVersatz", "uProben", "uDetail", "uRadR"]) this.u[n] = gl.getUniformLocation(this.prog, n);
+    this.programm = programm;
+    this.fassungStarten("boden");
     this.progHimmel = programm(VS_HIMMEL, FS_HIMMEL, []);
-    for (const n of ["uKehr", "uSonne"]) this.uh[n] = gl.getUniformLocation(this.progHimmel, n);
+    for (const n of ["uKehr", "uSonne", "uPano", "uMitPano", "uHdr"]) this.uh[n] = gl.getUniformLocation(this.progHimmel, n);
     this.progTiefe = programm(VS_TIEFE, FS_TIEFE, ["aPos", "aNor", "aCol"]);
-    for (const n of ["uVP", "uM"]) this.ut[n] = gl.getUniformLocation(this.progTiefe, n);
+    for (const n of ["uVP", "uM", "uRadhaus", "uGlas"]) this.ut[n] = gl.getUniformLocation(this.progTiefe, n);
     this.leer = gl.createVertexArray()!;
     this.schatten = this.hochladen(schattenGeometrie());
     this.schattenKarte(0);
+    this.leerBild = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.leerBild);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    this.nach = Nachbild.erstellen(gl, programm);
+    // Himmel als Rundum-Bild: braucht dieselben Zwischenbilder wie die Nachbearbeitung; sonst bleibt der einfache Himmel
+    if (this.nach) {
+      try {
+        this.himmel = new Himmel(gl, programm, LICHT_GLSL, SONNE);
+        this.himmel.bereit = () => this.neuZeichnen?.();
+    logoLaden(() => this.neuZeichnen?.());
+      } catch (e) {
+        console.warn("Himmel-Rundumbild nicht möglich:", e);
+      }
+    }
+    this.oberflaechenSetzen();
+  }
+
+  /** Übersetzen anstoßen, ohne darauf zu warten */
+  private fassungStarten(f: "boden" | AutoTyp) {
+    if (this.fassungen[f]) return;
+    const gl = this.gl, p = gl.createProgram()!;
+    const text = f === "boden" ? FS_BODEN : FS_AUTO(f === "formel" ? 1 : f === "prototyp" ? 2 : f === "cup" ? 3 : 0);
+    for (const [art, t] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, text]] as const) {
+      const s = gl.createShader(art)!;
+      gl.shaderSource(s, t);
+      gl.compileShader(s);
+      gl.attachShader(p, s);
+    }
+    ["aPos", "aNor", "aCol", "aInst"].forEach((a, i) => gl.bindAttribLocation(p, i, a));
+    gl.linkProgram(p);
+    this.fassungen[f] = { p, u: null };
+  }
+  /** fertiges Programm (wartet notfalls, bis der Treiber so weit ist) */
+  private fassung(f: "boden" | AutoTyp): { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> } {
+    this.fassungStarten(f);
+    const e = this.fassungen[f]!, gl = this.gl;
+    if (!e.u) {
+      if (!gl.getProgramParameter(e.p, gl.LINK_STATUS) && !gl.isContextLost()) {
+        const s = gl.getAttachedShaders(e.p)?.map((x) => gl.getShaderInfoLog(x)).filter(Boolean).join("; ");
+        throw new Error(gl.getProgramInfoLog(e.p) || s || "Programm");
+      }
+      e.u = {};
+      for (const n of ["uVP", "uM", "uFarbe", "uLicht", "uAuge", "uDichte", "uAlpha", "uHell", "uAo", "uBremse", "uFarbe2", "uFarbe3", "uStil", "uNummer", "uMitNummer", "uSeite", "uSeiteX", "uDach",
+        "uSchattenKarte", "uLichtVP", "uSchattenZahl", "uSchattenTexel", "uSchattenVersatz", "uProben", "uDetail", "uRadR",
+        "uPano", "uMitPano", "uAsphalt", "uRasen", "uGummi", "uMitGummi", "uLaenge", "uAnzeige", "uRadhaus", "uGlut", "uHdr", "uHalmWeit", "uFlecken"]) e.u[n] = gl.getUniformLocation(e.p, n);
+    }
+    return e as { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
+  }
+  /** Kann mit diesen Fahrzeugarten sofort gezeichnet werden? Fehlende Programme werden im Hintergrund übersetzt (beim
+   *  allerersten Öffnen einige Sekunden) – so bleibt die App dabei bedienbar statt zu stehen */
+  bereitFuer(typen: readonly AutoTyp[]): boolean {
+    if (this.verloren) return true;
+    for (const t of typen) this.fassungStarten(t);
+    if (!this.parallel) return true;
+    const gl = this.gl, status = this.parallel.COMPLETION_STATUS_KHR;
+    return (["boden", ...typen] as const).every((f) => this.fassungen[f]!.u || gl.getProgramParameter(this.fassungen[f]!.p, status) === true);
+  }
+
+  /** Oberflächen und Himmel in der Feinheit der Qualitätsstufe (nur, wenn sie sich ändert) */
+  private oberflaechenSetzen() {
+    const p = this.profil, gl = this.gl;
+    if (this.texturGroesse !== p.textur) {
+      this.texturGroesse = p.textur;
+      for (const t of [this.asphalt, this.rasen]) if (t) gl.deleteTexture(t);
+      if (!this.flecken) this.flecken = fleckenTextur(gl, p.aniso >= 8 ? 2 : 1);
+      this.asphalt = asphaltTextur(gl, this.programm, p.textur, p.aniso);
+      this.rasen = rasenTextur(gl, p.textur, p.aniso);
+    }
+    this.himmel?.rechnen(p.himmel[0], p.himmel[1]);
+  }
+
+  /** Gummiabrieb aus den gezeigten Fahrlinien (je Reifen), in Bremszonen und Kurven kräftiger, Striche beim Rutschen */
+  private gummiSetzen(autos: Auto3d[]) {
+    const s = this.strecke!, mit = autos.filter((a) => a.pfad), schl = mit.map((a) => `${this.id(a.pfad)}|${this.id((a.pedale?.b as object) ?? null)}|${this.id((a.balance?.grad as object) ?? null)}`).join(";");
+    const extra = this.spuren.map((p) => this.id(p)).join(",");
+    if (this.gummiSchluessel === `${schl}#${extra}`) return;
+    this.gummiSchluessel = `${schl}#${extra}`;
+    if (!mit.length && !this.spuren.length) {
+      if (this.gummi) this.gl.deleteTexture(this.gummi);
+      this.gummi = null;
+      return;
+    }
+    const quer = (p: Pfad) => {
+      const q = new Float32Array(s.n);
+      for (let i = 0; i < s.n; i++) q[i] = (p.x[i] - s.x[i]) * Math.cos(s.h[i]) - (p.y[i] - s.y[i]) * Math.sin(s.h[i]);
+      return q;
+    };
+    const gezeigt = new Set(mit.map((a) => a.pfad));
+    const spuren: GummiSpur[] = this.spuren.filter((p) => !gezeigt.has(p)).map((p) => ({ quer: quer(p), kraft: this.kurvenKraft() }));
+    for (const a of mit) {
+      const kraft = new Float32Array(s.n), strich = new Float32Array(s.n), kk = this.kurvenKraft();
+      for (let i = 0; i < s.n; i++) {
+        const j = Math.min(RASTER, Math.round(i / FEIN)), g = a.balance?.grad[j] ?? 0, br = a.pedale?.b[j] ?? 0;
+        kraft[i] = kk[i] + Math.max(0, br - 0.25) * 1.3;
+        strich[i] = Math.max(0, balanceStaerke(g) - 0.25) * 1.1;
+      }
+      spuren.push({ quer: quer(a.pfad!), kraft, strich });
+    }
+    const breite = this.profil.details ? 256 : 128;
+    this.gummi = gummiHochladen(this.gl, this.gummi, gummiBild(spuren, s.halbL, s.halbR, s.n, breite), breite, s.n, this.profil.aniso);
+  }
+  /** weitere gefahrene Linien dieser Strecke (nur für die Gummispur) */
+  private spuren: Pfad[] = [];
+  spurenSetzen(p: Pfad[]) {
+    this.spuren = p;
+  }
+  private kraftMerken: { s: Strecke3d; w: Float32Array } | null = null;
+  /** in Kurven bleibt mehr Gummi liegen als auf der Geraden */
+  private kurvenKraft(): Float32Array {
+    const s = this.strecke!;
+    if (this.kraftMerken?.s !== s) this.kraftMerken = { s, w: Float32Array.from(s.kr.subarray(0, s.n), (k) => 0.7 + 0.9 * Math.min(1, Math.abs(k) * 60)) };
+    return this.kraftMerken.w;
   }
 
   /** Qualitätsstufe setzen (grafik.ts): Schattenkarte, Pixeldichte, Details. Gleiche Stufe: nichts zu tun. */
   grafikSetzen(p: GrafikProfil) {
     if (this.profil === p) return;
-    const neuesGelaende = this.profil.details !== p.details;
+    const neuesGelaende = this.profil.details !== p.details || this.profil.halme !== p.halme;
     this.profil = p;
-    this.schaerfe = 1;
-    this.amBoden = 0;
+    this.regler.neu(p.minSchaerfe);
     this.schattenKarte(p.schatten);
+    this.oberflaechenSetzen();
+    this.gummiSchluessel = "";
     // Gelände in anderer Feinheit
     if (neuesGelaende && this.strecke) {
       const s = this.strecke;
@@ -990,7 +664,7 @@ export class Szene3d {
    * bleibt der Schatten auch bei weit auseinander fahrenden Autos scharf). werfer(k) = Teile des Autos k, die Schatten
    * werfen (null = keins, z. B. die durchscheinende Referenz).
    */
-  private schattenRechnen(autos: Auto3d[], lagen: Array<{ x: number; y: number; z: number }>, werfer: (k: number) => Array<{ p: Puffer; m: M4 }> | null) {
+  private schattenRechnen(autos: Auto3d[], lagen: Array<{ x: number; y: number; z: number }>, werfer: (k: number) => Teil[] | null) {
     this.schattenZahl = 0;
     const G = this.schattenGroesse;
     if (this.profil.schatten <= 0 || G < 256 || !this.schattenFb) return;
@@ -1020,10 +694,13 @@ export class Szene3d {
       gl.viewport((k % 2) * F, Math.floor(k / 2) * F, F, F);
       gl.scissor((k % 2) * F, Math.floor(k / 2) * F, F, F);
       gl.uniformMatrix4fv(this.ut.uVP, false, vp);
+      const rh = radhausMasse(a.typ);
       for (const t of teile) {
+        const o = t.koerper ? rh : KEIN_RADHAUS;
+        gl.uniform4f(this.ut.uRadhaus, o[0], o[1], o[2], o[3]);
         gl.uniformMatrix4fv(this.ut.uM, false, t.m);
         gl.bindVertexArray(t.p.vao);
-        gl.drawArrays(gl.TRIANGLES, 0, t.p.ecken);
+        this.dreiecke(t.p);
       }
       this.lichtVP.set(vp, k * 16);
       k++;
@@ -1055,10 +732,10 @@ export class Szene3d {
    * eingeschlagen (Wunsch 06.12.), alle um ihre Achse gedreht nach dem gefahrenen Weg (Wunsch 07.12.).
    * rad = Halbmesser (für die verwischte Felge), sonst 0.
    */
-  private autoTeile(a: Auto3d, m: M4, k: number, innen: boolean): Array<{ p: Puffer; m: M4; rad: number }> {
-    const liste = [innen
+  private autoTeile(a: Auto3d, m: M4, k: number, innen: boolean): Teil[] {
+    const liste: Teil[] = [innen
       ? { p: this.modell(`innen-${a.typ}`, () => innenraumFuer(a.typ).daten), m, rad: 0 }
-      : { p: this.modell(`koerper-${a.typ}`, () => koerperFuer(a.typ).daten), m, rad: 0 }];
+      : { p: this.modell(`koerper-${a.typ}`, () => koerperFuer(a.typ).daten), m, rad: 0, koerper: true }];
     // im geschlossenen Cockpit sieht man die Räder nicht
     if (innen && a.typ !== "formel") return liste;
     const s = this.strecke!, w = radEinschlag(a), unscharf = this.dreh[k]?.unscharf ?? false;
@@ -1103,7 +780,6 @@ export class Szene3d {
   /** Lackierung eines Autos für die folgenden Flächen setzen (null = einfarbig, ohne Nummer, ohne Einzelheiten) */
   private lackSetzen(a: Auto3d | null) {
     const gl = this.gl, l = a?.lack;
-    gl.uniform1i(this.u.uTyp, a ? (a.typ === "formel" ? 1 : a.typ === "prototyp" ? 2 : 0) : -1);
     gl.uniform1f(this.u.uStil, l && l.stil >= 0 ? l.stil : -1);
     if (l) {
       gl.uniform3f(this.u.uFarbe2, l.farben[1][0], l.farben[1][1], l.farben[1][2]);
@@ -1125,12 +801,20 @@ export class Szene3d {
   private freigeben(p: Puffer | null) {
     if (!p) return;
     this.gl.deleteBuffer(p.buf);
+    if (p.idx) this.gl.deleteBuffer(p.idx);
     this.gl.deleteVertexArray(p.vao);
   }
 
-  private hochladen(daten: Float32Array, alt?: Puffer | null): Puffer {
-    const gl = this.gl;
+  /** Dreiecke eines gebundenen Puffers zeichnen: ab Ecke `von`, `zahl` Ecken */
+  private dreiecke(p: Puffer, von = 0, zahl = p.ecken) {
+    if (p.idx) this.gl.drawElements(this.gl.TRIANGLES, zahl, this.gl.UNSIGNED_INT, von * 4);
+    else this.gl.drawArrays(this.gl.TRIANGLES, von, zahl);
+  }
+
+  private hochladen(roh: Float32Array, alt?: Puffer | null, teilen = true): Puffer {
+    const gl = this.gl, zahl = roh.length / 10;
     this.freigeben(alt ?? null);
+    const geteilt = teilen ? eckenTeilen(roh) : null, daten = geteilt?.ecken ?? roh;
     const vao = gl.createVertexArray()!, buf = gl.createBuffer()!;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -1141,20 +825,80 @@ export class Szene3d {
     gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);
     gl.enableVertexAttribArray(2);
     gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24);
+    let idx: WebGLBuffer | undefined;
+    if (geteilt) {
+      idx = gl.createBuffer()!;
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idx);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geteilt.folge, gl.STATIC_DRAW);
+    }
     gl.bindVertexArray(null);
-    return { vao, buf, ecken: daten.length / 10 };
+    return { vao, buf, ecken: zahl, idx };
   }
 
   /** neue Strecke (oder dieselbe: nichts zu tun) */
   streckeSetzen(s: Strecke3d) {
     if (this.strecke === s) return;
     this.strecke = s;
-    const g = streckenGeometrie(s, this.profil.details ? 96 : 56);
+    const g = streckenBauen(s, this.profil.details ? 96 : 56, this.profil.halme);
     this.boden = this.hochladen(g.boden, this.boden);
+    this.stuecke = { liste: g.stuecke, rest: g.rest, auflageRest: g.auflageRest };
     this.auflage = this.hochladen(g.auflage, this.auflage);
+    this.halmeHochladen(g.halme, g.halmeJe);
+    this.gummiSchluessel = "";
+    this.altBlick = [];
     for (const p of this.linien.values()) this.freigeben(p);
     this.linien.clear();
     this.kartenPfad = null;
+  }
+
+  /** Grasbüschel: eine Form, tausendfach an verschiedenen Stellen gezeichnet (Instanzen) */
+  private halmeHochladen(daten: Float32Array, je: number) {
+    const gl = this.gl;
+    if (this.halme) {
+      gl.deleteBuffer(this.halme.buf);
+      gl.deleteVertexArray(this.halme.vao);
+      this.halme = null;
+    }
+    if (!je) return;
+    if (!this.halmForm) this.halmForm = this.hochladen(halmBueschel(7), null, false);
+    const vao = gl.createVertexArray()!, buf = gl.createBuffer()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.halmForm.buf);
+    for (const [i, n, von] of [[0, 3, 0], [1, 3, 12], [2, 4, 24]] as const) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, n, gl.FLOAT, false, 40, von);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, daten, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, 0);
+    gl.vertexAttribDivisor(3, 1);
+    gl.bindVertexArray(null);
+    this.halme = { vao, buf, je, ecken: this.halmForm.ecken };
+  }
+
+  /** Halme rund um die Kamera zeichnen: nur die Streckenstücke in der Nähe */
+  private halmeMalen(auge: V3) {
+    const h = this.halme, s = this.strecke, weit = this.profil.halmWeite;
+    if (!h || !s || weit <= 0) return;
+    const gl = this.gl, abschnitte: Array<[number, number]> = [], F = 16;
+    for (let i = 0; i < s.n; i += F) {
+      const j = Math.min(s.n - 1, i + F / 2);
+      if (Math.hypot(s.x[j] - auge[0], s.y[j] - auge[1], s.z[j] - auge[2]) > weit + 22) continue;
+      const l = abschnitte.at(-1);
+      if (l && l[1] === i) l[1] = Math.min(s.n, i + F);
+      else abschnitte.push([i, Math.min(s.n, i + F)]);
+    }
+    if (!abschnitte.length) return;
+    gl.uniform1f(this.u.uHalmWeit, weit);
+    gl.bindVertexArray(h.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, h.buf);
+    for (const [von, bis] of abschnitte) {
+      gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, von * h.je * 16);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, h.ecken, (bis - von) * h.je);
+    }
+    gl.bindVertexArray(null);
+    gl.vertexAttrib4f(3, 0, 0, 0, 0);
   }
 
   /** Kennung je Objekt (Runde/Pfad) – damit gecachte Linien nur zur selben Runde passen */
@@ -1250,27 +994,30 @@ export class Szene3d {
         dichte: 0.001 / Math.max(1, f) };
     }
     const hinten = (6.2 + HALBE_LAENGE[a.typ] * 1.25) * f;
-    return { auge: [l.x - vx * hinten, l.y - vy * hinten, l.z + 1.2 + 1.4 * f], ziel: [l.x + vx * 9, l.y + vy * 9, l.z + 1.0], oben: [0, 0, 1], fov: (55 * Math.PI) / 180,
+    return { auge: [l.x - vx * hinten, l.y - vy * hinten, l.z + 1.2 + 1.4 * f], ziel: [l.x + vx * 9, l.y + vy * 9, l.z + 1.0], oben: [0, 0, 1],
+      // schneller = etwas weiterer Blick (wie im Film): man spürt das Tempo
+      fov: ((54 + 9 * Math.max(0, Math.min(1, ((Number.isFinite(a.tempo) ? a.tempo! : 0) - 80) / 200))) * Math.PI) / 180,
       dichte: 0.0019 / Math.max(1, f) };
   }
 
   /** Ein Bild der Szene in den gesetzten Bildbereich: Himmel, Strecke, Linien, Autos (fest, durchscheinend, Schatten).
-   *  Rückgabe: Stelle des Lenkrad-Bildschirms (nur im Cockpit) */
+   */
   private malen(vp: M4, auge: V3, dichte: number, autos: Auto3d[], lagen: Array<{ x: number; y: number }>, matrizen: M4[], folgen: number,
-    o: { linie: Bild3d["linie"]; geteilt: boolean; imAuto: boolean; alleFest?: boolean }): V3 | null {
+    o: { linie: Bild3d["linie"]; geteilt: boolean; imAuto: boolean; alleFest?: boolean }): void {
     const gl = this.gl, s = this.strecke!, imAuto = o.imAuto;
-    // Himmel
-    gl.disable(gl.DEPTH_TEST);
-    gl.depthMask(false);
-    gl.useProgram(this.progHimmel);
-    gl.uniformMatrix4fv(this.uh.uKehr, false, invertieren(vp));
-    gl.uniform3f(this.uh.uSonne, SONNE[0], SONNE[1], SONNE[2]);
-    gl.bindVertexArray(this.leer);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const pano = this.himmel?.textur ?? null;
+    const binden = (einheit: number, t: WebGLTexture | null, ort: WebGLUniformLocation | null) => {
+      gl.activeTexture(gl.TEXTURE0 + einheit);
+      gl.bindTexture(gl.TEXTURE_2D, t ?? this.leerBild);
+      gl.uniform1i(ort, einheit);
+    };
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
-
-    gl.useProgram(this.prog);
+    // gemeinsame Werte einer Fassung setzen (erst Boden, dann Autos)
+    const einrichten = (f: "boden" | AutoTyp) => {
+    const fertig = this.fassung(f);
+    this.u = fertig.u;
+    gl.useProgram(fertig.p);
     gl.uniform3f(this.u.uLicht, SONNE[0], SONNE[1], SONNE[2]);
     gl.uniformMatrix4fv(this.u.uVP, false, vp);
     gl.uniform3f(this.u.uAuge, auge[0], auge[1], auge[2]);
@@ -1280,8 +1027,20 @@ export class Szene3d {
     // Sonnenschatten (Karte auf Einheit 1) und Qualität
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.schattenTex);
-    gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(this.u.uSchattenKarte, 1);
+    binden(2, pano, this.u.uPano);
+    gl.uniform1f(this.u.uMitPano, pano ? 1 : 0);
+    gl.uniform1f(this.u.uHdr, this.hdr ? 1 : 0);
+    binden(3, this.asphalt, this.u.uAsphalt);
+    binden(4, this.rasen, this.u.uRasen);
+    binden(5, this.gummi, this.u.uGummi);
+    binden(7, this.flecken, this.u.uFlecken);
+    gl.uniform1f(this.u.uMitGummi, this.gummi ? 1 : 0);
+    gl.uniform1f(this.u.uLaenge, s.laenge);
+    binden(6, null, this.u.uAnzeige);
+    gl.uniform4f(this.u.uRadhaus, 0, 0, 0, 0);
+    gl.uniform1f(this.u.uGlut, 0);
+    binden(0, null, this.u.uNummer);
     gl.uniform1i(this.u.uSchattenZahl, this.schattenZahl);
     if (this.schattenZahl) gl.uniformMatrix4fv(this.u.uLichtVP, false, this.lichtVP);
     gl.uniform1f(this.u.uSchattenTexel, 1 / Math.max(1, this.schattenGroesse));
@@ -1289,6 +1048,7 @@ export class Szene3d {
     gl.uniform1i(this.u.uProben, this.profil.schattenProben);
     gl.uniform1f(this.u.uDetail, this.profil.details ? 1 : 0);
     this.lackSetzen(null);
+    };
     const eins = autoMatrix(0, 0, 0, 0, 0);
     // ao: 1 = Auto (unten dunkler, Höhe aus den Modellmaßen), 0 = Strecke, Linien, Lenkrad
     const flaeche = (p: Puffer, m: M4, farbe: number[] = [1, 1, 1], alpha = 1, hell = 1, ao = 0) => {
@@ -1298,15 +1058,113 @@ export class Szene3d {
       gl.uniform1f(this.u.uHell, hell);
       gl.uniform1f(this.u.uAo, ao);
       gl.bindVertexArray(p.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, p.ecken);
+      this.dreiecke(p);
     };
     gl.disable(gl.BLEND);
     gl.depthFunc(gl.LESS);
-    if (this.boden) flaeche(this.boden, eins);
+    // je Fahrzeugart ein eigenes Programm; gewechselt wird nur, wenn zwei verschiedene Autos im Bild sind
+    let artJetzt: "boden" | AutoTyp | null = null;
+    const autoArt = (t: "boden" | AutoTyp) => { if (artJetzt !== t) { einrichten(t); artJetzt = t; } };
+    // nur die Tiefe zeichnen: verdeckte Flächen (Sitze hinter dem Lenkrad, Innenseiten der Referenz) kosten danach nichts mehr
+    const nurTiefe = (liste: Teil[], typ: AutoTyp, glas: boolean, dazu?: { p: Puffer; m: M4 }) => {
+      gl.useProgram(this.progTiefe);
+      artJetzt = null;
+      gl.colorMask(false, false, false, false);
+      gl.uniformMatrix4fv(this.ut.uVP, false, vp);
+      gl.uniform1f(this.ut.uGlas, glas ? 1 : 0);
+      for (const t of dazu ? [...liste, { ...dazu, koerper: false }] : liste) {
+        const o2 = t.koerper ? radhausMasse(typ) : KEIN_RADHAUS;
+        gl.uniform4f(this.ut.uRadhaus, o2[0], o2[1], o2[2], o2[3]);
+        gl.uniformMatrix4fv(this.ut.uM, false, t.m);
+        gl.bindVertexArray(t.p.vao);
+        this.dreiecke(t.p);
+      }
+      gl.colorMask(true, true, true, true);
+    };
+    // feste Autos; im Cockpit statt des eigenen Autos der Innenraum mit Lenkrad; die Referenz einzeln durchscheinend.
+    // Im Cockpit wird ein anderes Auto, das (fast) im eigenen steckt – gleichauf, z. B. am Start –, durchscheinend und
+    // verschwindet unter 3 m ganz (sonst sähe man seine Lackflächen im eigenen Innenraum).
+    const nah = (k2: number) => this.naehe(k2, folgen, lagen, imAuto);
+    const geist = (k2: number) => this.geist(k2, folgen, autos.length, lagen, o);
+    // Räder: Halbmesser für die verwischte Felge
+    // (Alpha 0 bei festen Autos: Maske für die Bewegungsunschärfe – ohne Mischen hat Alpha sonst keine Wirkung)
+    const teilMalen = (t: Teil, farbe: number[], alpha: number, hell: number, typ?: AutoTyp) => {
+      const o2 = t.koerper && typ ? radhausMasse(typ) : KEIN_RADHAUS;
+      gl.uniform4f(this.u.uRadhaus, o2[0], o2[1], o2[2], o2[3]);
+      gl.uniform1f(this.u.uRadR, t.rad);
+      flaeche(t.p, t.m, farbe, alpha, hell, 1);
+    };
+    autos.forEach((a, k2) => {
+      if (imAuto && k2 === folgen) {
+        const lr = LENKRAD[a.typ], rad = this.modell(`lenkrad-${a.typ}`, () => lenkradFuer(a.typ).daten);
+        const radLage = mal(mal(mal(matrizen[k2], verschieben(lr.x, lr.y, lr.z)), drehX(-lr.neigung)), drehY(-(a.lenkung ?? 0)));
+        const innen = this.autoTeile(a, matrizen[k2], k2, true);
+        nurTiefe(innen, a.typ, false, { p: rad, m: radLage });
+        gl.depthFunc(gl.LEQUAL);
+        autoArt(a.typ);
+        // Innenraum: Haube und Spiegel in der Lackierung, Kiemen auf der Haube; beim Formelwagen die Räder (drehen mit)
+        const farbe = lackFarbe(a), p = (w?: ArrayLike<number>) => (w?.length && Number.isFinite(a.stelle) ? w[Math.max(0, Math.min(w.length - 1, Math.round(a.stelle)))] : null);
+        // Bildschirm im Lenkrad (bzw. im Armaturenbrett) mit Gang, Tempo, Abstand und Pedalen dieser Stelle
+        const tafel = (this.tafeln[k2] ??= new LenkradAnzeige()).holen(gl, { gang: a.gang, tempo: a.tempo, bremse: p(a.pedale?.b), gas: p(a.pedale?.g), zeit: a.zeit, abstand: a.abstand });
+        binden(6, tafel, this.u.uAnzeige);
+        this.lackSetzen(a);
+        for (const t of innen) teilMalen(t, farbe, 0, 1);
+        this.lackSetzen(null);
+        gl.uniform1f(this.u.uRadR, 0);
+        flaeche(rad, radLage, farbe, 0);
+        gl.depthFunc(gl.LESS);
+        return;
+      }
+      if (geist(k2)) return;
+      autoArt(a.typ);
+      gl.uniform1f(this.u.uBremse, bremsLicht(a));
+      gl.uniform1f(this.u.uGlut, bremsGlut(a, s.laenge));
+      this.lackSetzen(a);
+      for (const t of this.autoTeile(a, matrizen[k2], k2, false)) teilMalen(t, lackFarbe(a), 0, 1, a.typ);
+      this.lackSetzen(null);
+      gl.uniform1f(this.u.uBremse, 0);
+    });
+    autoArt("boden");
+    // Fahrbahn, Seitenstreifen und Randlinien nur dort, wo die Kamera hinsieht (Umkreis gegen die vier Bildränder), weiter
+    // weg in gröberen Stücken
+    let sichtbar: Array<{ st: Stueck; fein: number }> = [];
+    const stueckeMalen = (p: Puffer, art: "weg" | "linie", rest: number) => {
+      let von = -1, bis = -1;
+      for (const { st, fein } of sichtbar) {
+        const b = st[art][fein];
+        if (b.von === bis) { bis += b.zahl; continue; }
+        if (bis > von) this.dreiecke(p, von, bis - von);
+        von = b.von;
+        bis = b.von + b.zahl;
+      }
+      if (bis > von) this.dreiecke(p, von, bis - von);
+      if (p.ecken > rest) this.dreiecke(p, rest, p.ecken - rest);
+    };
+    if (this.boden) {
+      const raender = [0, 1, 2, 3].map((k) => {
+        const z = k >> 1, v = k & 1 ? -1 : 1, e = [vp[3] + v * vp[z], vp[7] + v * vp[4 + z], vp[11] + v * vp[8 + z], vp[15] + v * vp[12 + z]], l = Math.hypot(e[0], e[1], e[2]) || 1;
+        return e.map((x) => x / l);
+      });
+      gl.uniformMatrix4fv(this.u.uM, false, eins);
+      gl.uniform3f(this.u.uFarbe, 1, 1, 1);
+      gl.uniform1f(this.u.uAlpha, 1);
+      gl.uniform1f(this.u.uHell, 1);
+      gl.uniform1f(this.u.uAo, 0);
+      gl.bindVertexArray(this.boden.vao);
+      sichtbar = this.stuecke.liste.filter((st) => raender.every((e) => e[0] * st.x + e[1] * st.y + e[2] * st.z + e[3] > -st.r)).map((st) => {
+        let d = Infinity;
+        for (let i = 0; i < st.mitte.length; i += 3) d = Math.min(d, Math.hypot(st.mitte[i] - auge[0], st.mitte[i + 1] - auge[1], st.mitte[i + 2] - auge[2]));
+        return { st, fein: d < 45 ? 0 : d < 130 ? 1 : 2 };
+      });
+      stueckeMalen(this.boden, "weg", this.stuecke.rest);
+    }
     // Aufgemaltes (Randsteine, Linien) ohne Flimmern über dem Asphalt
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(-1, -2);
-    if (this.auflage) flaeche(this.auflage, eins);
+    if (this.auflage) {
+      gl.bindVertexArray(this.auflage.vao);
+      stueckeMalen(this.auflage, "linie", this.stuecke.auflageRest);
+    }
     if (o.linie !== "keine") {
       gl.polygonOffset(-2, -4);
       // jedes Auto seine eigene Linie in seiner Farbe; das gezeigte etwas breiter
@@ -1314,51 +1172,35 @@ export class Szene3d {
         if (!a.pfad) return;
         const eigen = k2 === folgen;
         const pedal = o.linie === "pedale" && !!a.pedale;
-        const schl = `${this.id(a.pfad)}|${this.id(a.pedale)}|${a.farbe}|${pedal ? "p" : "r"}|${eigen ? 1 : 0}|${k2}`;
-        const p = this.linie(schl, () => linienGeometrie(s, a.pfad!, eigen ? 0.62 : 0.44, farbeRgb(a.farbe), pedal ? a.pedale : null, 0.03 + k2 * 0.006));
+        const bal = o.linie === "balance" ? a.balance?.grad ?? null : null;
+        const schl = `${this.id(a.pfad)}|${this.id((bal as object) ?? (a.pedale?.b as object) ?? null)}|${a.farbe}|${bal ? "b" : pedal ? "p" : "r"}|${eigen ? 1 : 0}|${k2}`;
+        const p = this.linie(schl, () => linienGeometrie(s, a.pfad!, eigen ? 0.36 : 0.28, farbeRgb(a.farbe), pedal ? a.pedale : null, 0.03 + k2 * 0.006, bal));
         flaeche(p, eins);
       });
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
-    // feste Autos; im Cockpit statt des eigenen Autos der Innenraum mit Lenkrad; die Referenz einzeln durchscheinend.
-    // Im Cockpit wird ein anderes Auto, das (fast) im eigenen steckt – gleichauf, z. B. am Start –, durchscheinend und
-    // verschwindet unter 3 m ganz (sonst sähe man seine Lackflächen im eigenen Innenraum).
-    const nah = (k2: number) => this.naehe(k2, folgen, lagen, imAuto);
-    const geist = (k2: number) => this.geist(k2, folgen, autos.length, lagen, o);
-    // Räder: Halbmesser für die verwischte Felge
-    const teilMalen = (t: { p: Puffer; m: M4; rad: number }, farbe: number[], alpha: number, hell: number) => {
-      gl.uniform1f(this.u.uRadR, t.rad);
-      flaeche(t.p, t.m, farbe, alpha, hell, 1);
-    };
-    let lenkradBild: V3 | null = null;
-    autos.forEach((a, k2) => {
-      if (imAuto && k2 === folgen) {
-        // Innenraum: Haube und Spiegel in der Lackierung, Kiemen auf der Haube; beim Formelwagen die Räder (drehen mit)
-        const farbe = lackFarbe(a);
-        this.lackSetzen(a);
-        for (const t of this.autoTeile(a, matrizen[k2], k2, true)) teilMalen(t, farbe, 1, 1);
-        this.lackSetzen(null);
-        gl.uniform1f(this.u.uRadR, 0);
-        const lr = LENKRAD[a.typ];
-        const m = mal(mal(mal(matrizen[k2], verschieben(lr.x, lr.y, lr.z)), drehX(lr.neigung)), drehY(-(a.lenkung ?? 0)));
-        flaeche(this.modell(`lenkrad-${a.typ}`, () => lenkradFuer(a.typ).daten), m, farbe);
-        lenkradBild = punktIn(m, [0, -0.03, lr.eckig ? lr.r * 0.06 : 0.005]);
-        return;
-      }
-      if (geist(k2)) return;
-      gl.uniform1f(this.u.uBremse, bremsLicht(a));
-      this.lackSetzen(a);
-      for (const t of this.autoTeile(a, matrizen[k2], k2, false)) teilMalen(t, lackFarbe(a), 1, 1);
-      this.lackSetzen(null);
-      gl.uniform1f(this.u.uBremse, 0);
-    });
+    this.halmeMalen(auge);
+    // Himmel: nur dort, wo noch nichts steht
+    gl.useProgram(this.progHimmel);
+    artJetzt = null;
+    gl.uniformMatrix4fv(this.uh.uKehr, false, invertieren(vp));
+    gl.uniform3f(this.uh.uSonne, SONNE[0], SONNE[1], SONNE[2]);
+    binden(2, pano, this.uh.uPano);
+    gl.uniform1f(this.uh.uMitPano, pano ? 1 : 0);
+    gl.uniform1f(this.uh.uHdr, this.hdr ? 1 : 0);
+    gl.depthMask(false);
+    gl.depthFunc(gl.LEQUAL);
+    gl.bindVertexArray(this.leer);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthFunc(gl.LESS);
+    autoArt(autos[folgen].typ);
     // Schatten und durchscheinende Autos: erst Tiefe, dann Farbe (sonst sieht man Innenflächen)
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     gl.depthMask(false);
     // weicher Schatten unter dem Auto: mit Sonnenschatten nur noch als Abdunklung direkt darunter (dort kommt auch kaum
     // Himmelslicht hin), ohne Sonnenschatten kräftiger
-    const unter = this.schattenZahl ? 0.4 : 0.55;
+    const unter = this.schattenZahl ? 0.6 : 0.62;
     autos.forEach((_, k2) => {
       if ((imAuto && k2 === folgen) || nah(k2) <= 0) return;
       flaeche(this.schatten, matrizen[k2], [1, 1, 1], (geist(k2) ? 0.25 : unter) * nah(k2));
@@ -1367,22 +1209,69 @@ export class Szene3d {
       if (!geist(k2) || (imAuto && k2 === folgen) || nah(k2) <= 0) return;
       const liste = this.autoTeile(a, matrizen[k2], k2, false);
       gl.depthMask(true);
-      gl.colorMask(false, false, false, false);
-      for (const t of liste) flaeche(t.p, t.m);
-      gl.colorMask(true, true, true, true);
+      nurTiefe(liste, a.typ, true);
       gl.depthMask(false);
+      autoArt(a.typ);
       gl.depthFunc(gl.LEQUAL);
       gl.uniform1f(this.u.uBremse, bremsLicht(a));
       this.lackSetzen(a);
-      for (const t of liste) teilMalen(t, lackFarbe(a), 0.42 * nah(k2), 1.2);
+      for (const t of liste) teilMalen(t, lackFarbe(a), 0.42 * nah(k2), 1.2, a.typ);
       this.lackSetzen(null);
       gl.uniform1f(this.u.uBremse, 0);
       gl.uniform1f(this.u.uRadR, 0);
       gl.depthFunc(gl.LESS);
     });
+    gl.depthMask(false);
+    autoArt(autos[folgen].typ);
+    this.rauchMalen(autos, auge, flaeche, (k2) => (imAuto && k2 === folgen ? 0 : (geist(k2) ? 0.4 : 1) * nah(k2)));
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    return lenkradBild;
+  }
+  private tafeln: LenkradAnzeige[] = [];
+
+  private rauch: { vao: WebGLVertexArrayObject; buf: WebGLBuffer } | null = null;
+  /** Reifenrauch bei kräftigem Rutschen (aus Unter-/Übersteuern der Runde) und Staub neben der Strecke: weiche Wolken, die an
+   *  der Stelle stehen bleiben, wo sie entstanden sind, größer werden und verwehen. Nur aus Fahrdaten, nichts Zufälliges. */
+  private rauchMalen(autos: Auto3d[], auge: V3, flaeche: (p: Puffer, m: M4) => void, staerke: (k: number) => number) {
+    const s = this.strecke!, gl = this.gl;
+    if (!this.profil.details) return;
+    const w: number[] = [], DAUER = 1.7;
+    autos.forEach((a, k2) => {
+      const kraft = staerke(k2), v = (Number.isFinite(a.tempo) ? a.tempo! : 0) / 3.6;
+      if (kraft <= 0 || v < 4 || !a.pfad) return;
+      const weg = (a.stelle / RASTER) * s.laenge, schritt = Math.max(1.1, (v * DAUER) / 36), halb = HALBE_LAENGE[a.typ];
+      for (let j = Math.floor(weg / schritt); j * schritt > weg - v * DAUER; j--) {
+        const alter = (weg - j * schritt) / v, st = ((((j * schritt) / s.laenge) * RASTER) % RASTER + RASTER) % RASTER, i = Math.round(st);
+        const g = a.balance?.grad[i] ?? 0, rutsch = Math.max(0, (balanceStaerke(g) - 0.5) / 0.5);
+        const f = Math.min(s.n - 1, Math.round(st * FEIN)), q = (a.pfad.x[f] - s.x[f]) * Math.cos(s.h[f]) - (a.pfad.y[f] - s.y[f]) * Math.sin(s.h[f]);
+        const neben = Math.max(0, Math.min(1, (q > 0 ? q - s.halbR[f] : -q - s.halbL[f]) - 0.3));
+        const menge = Math.max(rutsch, neben);
+        if (menge <= 0) continue;
+        const l = this.lage({ ...a, stelle: st }), laengs = (g < 0 && rutsch >= neben ? 0.6 : -0.6) * halb, farbe = neben > rutsch ? [0.6, 0.53, 0.4] : [0.86, 0.87, 0.9];
+        const r = 0.3 + alter * 1.45, alpha = menge * 0.4 * kraft * Math.exp(-alter * 1.5) * Math.min(1, alter * 12) * (1 - alter / DAUER);
+        for (const seite of [-0.8, 0.8]) {
+          const streu = Math.sin(j * 12.9898 + seite * 78.2) * 0.5, x = l.x + Math.cos(l.h) * (seite + streu * r * 0.4) + Math.sin(l.h) * laengs, y = l.y - Math.sin(l.h) * (seite + streu * r * 0.4) + Math.cos(l.h) * laengs;
+          const z = l.z + r * 0.5 + alter * 0.35, dx = x - auge[0], dy = y - auge[1], dz = z - auge[2], lh = Math.hypot(dx, dy) || 1, ll = Math.hypot(lh, dz);
+          // rechts und oben aus Sicht der Kamera
+          const R = [dy / lh, -dx / lh, 0], U = [(-dz * dx) / (lh * ll), (-dz * dy) / (lh * ll), lh / ll];
+          // steckt die Kamera fast darin, blendet die Wolke aus
+          const al = alpha * Math.min(1, Math.max(0, (ll - r) / 2.5));
+          if (al < 0.004) continue;
+          const P = (u: number, o: number) => w.push(x + (R[0] * u + U[0] * o) * r, y + (R[1] * u + U[1] * o) * r, z + (R[2] * u + U[2] * o) * r, u, o, al, farbe[0], farbe[1], farbe[2], M.rauch);
+          P(-1, -1); P(1, -1); P(1, 1); P(-1, -1); P(1, 1); P(-1, 1);
+        }
+      }
+    });
+    if (!w.length) return;
+    const daten = new Float32Array(w);
+    if (!this.rauch) {
+      const p = this.hochladen(daten, null, false);
+      this.rauch = { vao: p.vao, buf: p.buf };
+    } else {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.rauch.buf);
+      gl.bufferData(gl.ARRAY_BUFFER, daten, gl.DYNAMIC_DRAW);
+    }
+    flaeche({ ...this.rauch, ecken: daten.length / 10 }, autoMatrix(0, 0, 0, 0, 0));
   }
 
   /** Im Cockpit: ein anderes Auto, das (fast) im eigenen steckt, wird durchscheinend und verschwindet unter 3 m (1 = normal) */
@@ -1396,8 +1285,26 @@ export class Szene3d {
     return !o.alleFest && ((o.geteilt ? k2 !== folgen : k2 === 0 && anzahl > 1) || this.naehe(k2, folgen, lagen, o.imAuto) < 1);
   }
 
-  /** Zeichenfläche mindestens so groß (wächst nur); Rückgabe: ihre Höhe */
+  /** Zwischenbild mit echten Helligkeiten einrichten, wenn die Stufe es vorsieht und das Gerät es kann */
+  private hdrBeginnen(w: number, h: number): boolean {
+    if (!this.nach || !this.profil.nach.proben) return false;
+    this.nach.beginnen(w, h, this.profil.nach.proben, this.profil.nach.bewegung);
+    return true;
+  }
+
+  private bedarf = { w: 0, h: 0, bis: 0 };
+  /** Zeichenfläche mindestens so groß; Rückgabe: ihre Höhe. Wurde sie zwei Sekunden lang nur zum Teil gebraucht (Bild wieder
+   *  klein), schrumpft sie – das Kopieren ins sichtbare Bild kostet sonst für die ganze Fläche */
   private flaecheMindestens(w: number, h: number): number {
+    const b = this.bedarf, jetzt = performance.now();
+    if (jetzt > b.bis) {
+      const nw = Math.max(b.w, w), nh = Math.max(b.h, h);
+      if (b.w && this.leinwand.width * this.leinwand.height > nw * nh * 1.4) { this.leinwand.width = nw; this.leinwand.height = nh; }
+      b.w = b.h = 0;
+      b.bis = jetzt + 2000;
+    }
+    b.w = Math.max(b.w, w);
+    b.h = Math.max(b.h, h);
     if (this.leinwand.width < w || this.leinwand.height < h) {
       this.leinwand.width = Math.max(this.leinwand.width, w);
       this.leinwand.height = Math.max(this.leinwand.height, h);
@@ -1414,7 +1321,7 @@ export class Szene3d {
   kurveZeichnen(ziel: HTMLCanvasElement, autos: Auto3d[], o: { von: number; scheitel: number; bis: number; folgen: number; linie: Bild3d["linie"]; zoom?: number; blick?: Blick }): boolean {
     const s = this.strecke;
     if (!s || this.verloren || !autos.length) return false;
-    const dpr = Math.min(this.profil.pixel, window.devicePixelRatio || 1);
+    const dpr = bildmasse(this.profil, ziel.clientWidth, ziel.clientHeight, window.devicePixelRatio || 1, 0.25).rechnen;
     const bw = Math.round(ziel.clientWidth * dpr), bh = Math.round(ziel.clientHeight * dpr);
     if (bw < 40 || bh < 30) return false;
     if (ziel.width !== bw || ziel.height !== bh) { ziel.width = bw; ziel.height = bh; }
@@ -1427,6 +1334,8 @@ export class Szene3d {
     const matrizen = lagen.map((l, i) => this.autoLage(autos[i], l));
     // hier sind beide Autos fest: beide werfen Schatten
     this.schattenRechnen(autos, lagen, (k) => this.autoTeile(autos[k], matrizen[k], k, false));
+    this.gummiSetzen(autos);
+    this.hdr = this.hdrBeginnen(bw, bh);
     gl.viewport(0, 0, bw, bh);
     gl.scissor(0, 0, bw, bh);
     gl.clearColor(GRUNDFARBE[0], GRUNDFARBE[1], GRUNDFARBE[2], 1);
@@ -1454,6 +1363,10 @@ export class Szene3d {
     this.kurveMassstab = massstabFuer(auge, blickZiel, fovK, bh / dpr);
     this.malen(vp, auge, 0.0012, autos, lagen, matrizen, folgen, { linie: o.linie, geteilt: false, imAuto: false, alleFest: true });
     gl.bindVertexArray(null);
+    if (this.hdr) {
+      this.nach!.abschliessen(bw, bh, [{ x: 0, y: 0, w: bw, h: bh, kehr: invertieren(vp), vpAlt: null, nah: 0.5, fern: 3000, fov: fovK }], this.profil.nach);
+      this.hdr = false;
+    }
     const c = ziel.getContext("2d");
     if (!c) return false;
     c.setTransform(1, 0, 0, 1, 0, 0);
@@ -1511,46 +1424,21 @@ export class Szene3d {
     return best >= 0 && bestD <= 18 * 18 ? best / FEIN : null;
   }
 
-  /** Anteil der Bildpunkte, mit denen die Szene rechnet (1 = volle Schärfe, mindestens laut Qualitätsstufe); passt sich der Bildrate an */
-  schaerfe = 1;
-  private takt = 0;
-  private letztesBild = 0;
-  private ruhe = 0;
-  private flott = 0;
-
-  /** Bildrate beobachten (nur bei laufendem Bild, z. B. Abspielen): unter ~42 Bildern/s weniger Bildpunkte, bei
-   *  dauerhaft flüssigen ~58 Bildern/s schrittweise wieder mehr. Ein Bild, das allein schon lange rechnet, zählt auch.
-   *  Ruckelt es auch mit der kleinsten Schärfe noch lange (gut 3 s Abspielen), meldet die Szene das (zuLangsam) –
-   *  „Automatisch“ schaltet dann eine Stufe herunter (grafik.ts). */
-  private anpassen(start: number, rechnen: number) {
-    const abstand = this.letztesBild ? start - this.letztesBild : Infinity;
-    this.letztesBild = start;
-    const wert = abstand < 120 ? Math.max(abstand, rechnen * 1.6) : rechnen * 1.6;
-    this.takt = this.takt ? this.takt * 0.85 + wert * 0.15 : wert;
-    const min = this.profil.minSchaerfe;
-    if (abstand < 120 && this.schaerfe <= min + 0.001 && this.takt > 30) {
-      if (++this.amBoden > 200 && this.zuLangsam) {
-        this.amBoden = 0;
-        this.zuLangsam();
-      }
-    } else if (this.takt < 24) this.amBoden = 0;
-    if (this.ruhe > 0) { this.ruhe--; return; }
-    if (this.takt > 24 && this.schaerfe > min) {
-      this.schaerfe = Math.max(min, Math.round(this.schaerfe * 0.85 * 100) / 100);
-      this.ruhe = 24;
-      this.flott = 0;
-    } else if (this.takt < 17.5 && this.schaerfe < 1) {
-      if (++this.flott > 90) {
-        this.schaerfe = Math.min(1, Math.round((this.schaerfe / 0.92) * 100) / 100);
-        this.flott = 0;
-        this.ruhe = 30;
-      }
-    } else this.flott = 0;
-  }
+  /** Bildrate und Schärfe (grafik.ts): scharf geht vor schnell */
+  private regler = new Bildregler(0.8);
+  private nachholen = 0;
+  /** hat zeichnen() dieses Bild wegen der halben Bildrate ausgelassen? */
+  ausgelassen = false;
+  private letztesZiel: HTMLCanvasElement | null = null;
+  /** Anteil der Bildpunkte je Richtung, mit denen die Szene rechnet (1 = volle Schärfe) */
+  get schaerfe(): number { return this.regler.schaerfe; }
+  set schaerfe(q: number) { this.regler.schaerfe = q; }
+  /** halbe Bildrate, weil das Gerät nicht jedes Bild schafft: dann darf auch der Rest der Ansicht seltener zeichnen */
+  get halbeRate(): boolean { return this.regler.halb; }
 
   /** Weicher roter Schein um die Rücklichter bremsender Autos (nur von hinten sichtbar; nicht am eigenen Auto im Cockpit) */
   private bremsSchein(c: CanvasRenderingContext2D, autos: Auto3d[], matrizen: M4[],
-    projektionen: Array<{ vp: M4; b: { x: number; y: number; w: number; h: number; folgen: number }; fov: number; auge: V3 }>, rp: number, imAuto: boolean) {
+    projektionen: Array<{ vp: M4; b: { x: number; y: number; w: number; h: number; folgen: number }; fov: number; auge: V3 }>, rp: number, imAuto: boolean, kraft = 1) {
     c.save();
     c.globalCompositeOperation = "lighter";
     for (const pr of projektionen) {
@@ -1561,7 +1449,7 @@ export class Szene3d {
       c.clip();
       autos.forEach((a, k2) => {
         if (imAuto && k2 === b.folgen) return;
-        const staerke = bremsLicht(a);
+        const staerke = bremsLicht(a) * kraft;
         if (staerke <= 0.02) return;
         const m = matrizen[k2];
         // Blick von vorn: die Lichter zeigen weg
@@ -1593,14 +1481,23 @@ export class Szene3d {
     const s = this.strecke;
     if (!s || this.verloren || !autos.length) return false;
     const start = performance.now();
-    // Pixeldichte je Qualitätsstufe (Handy mit 3× Pixeln rechnet sonst neunmal so viel wie nötig)
-    const dpr = Math.min(this.profil.pixel, window.devicePixelRatio || 1);
+    window.clearTimeout(this.nachholen);
+    // halbe Bildrate (Bildregler): dieses Bild auslassen; bleibt es das letzte, wird es gleich nachgeholt
+    if (!this.regler.faellig(start) && this.letztesZiel === ziel) {
+      this.nachholen = window.setTimeout(() => this.neuZeichnen?.(), 45);
+      this.ausgelassen = true;
+      return true;
+    }
+    this.ausgelassen = false;
+    this.letztesZiel = ziel;
+    // fertiges Bild (bw × bh) in der Auflösung des Bildschirms, gerechnet wird je Qualitätsstufe
+    const mass = bildmasse(this.profil, ziel.clientWidth, ziel.clientHeight, window.devicePixelRatio || 1), dpr = mass.aus;
     const bw = Math.max(1, Math.round(ziel.clientWidth * dpr)), bh = Math.max(1, Math.round(ziel.clientHeight * dpr));
     if (ziel.width !== bw || ziel.height !== bh) { ziel.width = bw; ziel.height = bh; }
     // gerechnet wird mit rw × rh Bildpunkten (Schärfe), ins sichtbare Bild hochskaliert; rp = Bildpunkte je CSS-Pixel
-    const q = this.schaerfe, rw = Math.max(1, Math.round(bw * q)), rh = Math.max(1, Math.round(bh * q)), rp = dpr * (rw / bw);
+    const q = this.schaerfe * (mass.rechnen / mass.aus), rw = Math.max(1, Math.round(bw * q)), rh = Math.max(1, Math.round(bh * q)), rp = dpr * (rw / bw);
     // die Zeichenfläche wächst nur (die kleine Kurvenansicht nutzt sie mit – kein Neuanlegen in jedem Bild)
-    const LH = this.flaecheMindestens(rw, rh);
+    const LH = this.flaecheMindestens(bw, bh);
     const gl = this.gl;
     gl.enable(gl.SCISSOR_TEST);
     gl.disable(gl.CULL_FACE);
@@ -1621,6 +1518,7 @@ export class Szene3d {
     const matrizen = lagen.map((l, i) => this.autoLage(autos[i], l));
     const imAuto = o.kamera === "cockpit";
     this.raederBewegen(autos);
+    this.gummiSetzen(autos);
     // Sonnenschatten: wer fest zu sehen ist, wirft einen (die durchscheinende Referenz nicht); im Cockpit wirft das eigene
     // Auto mit seinem Innenraum (Dach und Säulen schatten das Armaturenbrett ab, durchs Glas kommt die Sonne)
     this.schattenRechnen(autos, lagen, (k) => {
@@ -1629,16 +1527,17 @@ export class Szene3d {
       if (!innen && !o.geteilt && this.geist(k, bereiche[0].folgen, autos.length, lagen, { geteilt: false, imAuto })) return null;
       return this.autoTeile(autos[k], matrizen[k], k, innen);
     });
+    this.hdr = this.hdrBeginnen(rw, rh);
+    let direkt = true; // ohne Nachbearbeitung liegt das Bild noch in gerechneter Größe in der Zeichenfläche
     gl.viewport(0, 0, rw, rh);
     gl.scissor(0, 0, rw, rh);
     gl.clearColor(GRUNDFARBE[0], GRUNDFARBE[1], GRUNDFARBE[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const projektionen: Array<{ vp: M4; b: (typeof bereiche)[number]; lenkrad: V3 | null; fov: number; auge: V3 }> = [];
+    const projektionen: Array<{ vp: M4; b: (typeof bereiche)[number]; fov: number; auge: V3 }> = [];
     for (const b of bereiche) {
       const gy = rh - b.y - b.h; // WebGL zählt von unten
       gl.viewport(b.x, gy, b.w, b.h);
       gl.scissor(b.x, gy, b.w, b.h);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
       const k = this.kamera(autos[b.folgen], o.kamera, imAuto ? 1 : o.zoom ?? 1);
       // frei gedreht/verschoben (Wunsch 06.12.): um das Blickziel, das weiter mit dem Auto mitfährt
       if (!imAuto && o.blick && blickVeraendert(o.blick)) {
@@ -1653,28 +1552,45 @@ export class Szene3d {
       const vp = mal(perspektive(fov, seiten, imAuto ? 0.08 : 0.5, 4000), blick(k.auge, k.ziel, k.oben));
       this.massstab = massstabFuer(k.auge, k.ziel, fov, b.h / rp);
 
-      const lenkradBild = this.malen(vp, k.auge, k.dichte, autos, lagen, matrizen, b.folgen, { linie: o.linie, geteilt: o.geteilt, imAuto });
-      projektionen.push({ vp, b, lenkrad: lenkradBild, fov, auge: k.auge });
+      this.malen(vp, k.auge, k.dichte, autos, lagen, matrizen, b.folgen, { linie: o.linie, geteilt: o.geteilt, imAuto });
+      projektionen.push({ vp, b, fov, auge: k.auge });
     }
     gl.bindVertexArray(null);
+
+    if (this.hdr) {
+      const jetzt = performance.now();
+      const nachBereiche: NachBereich[] = projektionen.map((p, i) => {
+        // Bewegungsunschärfe nur bei weich laufendem Bild: kein Sprung (Klick in die Zeitleiste) und kein Standbild
+        const alt = this.altBlick[i], d = alt ? Math.hypot(alt.auge[0] - p.auge[0], alt.auge[1] - p.auge[1], alt.auge[2] - p.auge[2]) : 0;
+        const gueltig = !!alt && jetzt - alt.zeit < 120 && d > 0.02 && d < 7;
+        return { x: p.b.x, y: rh - p.b.y - p.b.h, w: p.b.w, h: p.b.h, kehr: invertieren(p.vp), vpAlt: gueltig ? alt!.vp : null, nah: imAuto ? 0.08 : 0.5, fern: 4000, fov: p.fov };
+      });
+      this.altBlick = projektionen.map((p) => ({ vp: p.vp, auge: p.auge, zeit: jetzt }));
+      this.nach!.abschliessen(rw, rh, nachBereiche, this.profil.nach, bw, bh);
+      this.hdr = false;
+      direkt = false;
+    }
 
     // ins sichtbare Bild kopieren (WebGL zeichnet unten links in die Fläche) und beschriften
     const c = ziel.getContext("2d");
     if (!c) return false;
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.imageSmoothingEnabled = true;
-    c.imageSmoothingQuality = "high";
-    c.drawImage(this.leinwand, 0, LH - rh, rw, rh, 0, 0, bw, bh);
+    if (direkt) c.drawImage(this.leinwand, 0, LH - rh, rw, rh, 0, 0, bw, bh);
+    else c.drawImage(this.leinwand, 0, LH - bh, bw, bh, 0, 0, bw, bh);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     const W = bw / dpr, H = bh / dpr;
-    // Bremslichter mit Lichtschein (Wunsch 06.12.): man sieht beim Mitfahren, wann die Referenz bremst
-    this.bremsSchein(c, autos, matrizen, projektionen, rp, o.kamera === "cockpit");
-    // leichte Abdunklung zum Rand (wirkt wie ein Kameraobjektiv)
+    // Bremslichter mit Lichtschein (Wunsch 06.12.): man sieht beim Mitfahren, wann die Referenz bremst; mit
+    // Nachbearbeitung strahlen sie von selbst, der gemalte Schein bleibt dann nur zart (weit weg gut zu sehen)
+    const nachBearbeitet = !!this.nach && !!this.profil.nach.proben;
+    this.bremsSchein(c, autos, matrizen, projektionen, rp, o.kamera === "cockpit", nachBearbeitet && this.profil.nach.schein ? 0.45 : 1);
+    // leichte Abdunklung zum Rand (wirkt wie ein Kameraobjektiv; macht sonst die Nachbearbeitung)
+    if (!nachBearbeitet) {
     const rand = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.78);
     rand.addColorStop(0, "rgba(0,0,0,0)");
     rand.addColorStop(1, "rgba(0,0,0,0.32)");
     c.fillStyle = rand;
     c.fillRect(0, 0, W, H);
+    }
     // Schilder dürfen sich nicht überdecken (Fund 04.12.: auf dem Handy kreuzten sich die Begriffe): belegte Flächen
     // merken – die Bedienung oben links, die Minikarte, der Text unten und jedes gezeichnete Schild. Was nicht mehr
     // frei passt, entfällt (Namen der Autos zuerst, dann die nächsten Kurven).
@@ -1682,6 +1598,17 @@ export class Szene3d {
     const kartenGroesse = o.karte !== false ? Math.round(Math.max(78, Math.min(180, W * 0.2))) : 0;
     if (kartenGroesse) belegt.push({ x: W - kartenGroesse - 14, y: 6, w: kartenGroesse + 14, h: kartenGroesse + 8 });
     if (o.text) belegt.push({ x: 0, y: H - 34, w: W, h: 34 });
+    // unten in jedem Bild: Gang mit Tempo und „Untersteuern – neutral – Übersteuern“ – Platz freihalten. Im Cockpit links
+    // unten, dort steht beides schon groß im Lenkrad (das man nicht verdecken will)
+    const anzeigen = projektionen.flatMap(({ b }) => {
+      const a = autos[b.folgen], bx = b.x / rp, bw2 = b.w / rp, gangB = a.gang == null ? 0 : a.tempo != null && bw2 >= 320 ? 118 : 30, luecke = gangB ? 6 : 0;
+      const breite = a.balance ? Math.min(250, bw2 - 28 - gangB - luecke) : 0;
+      if (!gangB && !breite) return [];
+      const ganz = gangB + (breite ? luecke + breite : 0), unten = (b.y + b.h) / rp - (o.text && b.y + b.h >= rh - 2 ? 42 : 12);
+      const x0 = imAuto && bw2 > 700 ? bx + 14 : bx + (bw2 - ganz) / 2, y0 = unten - 24;
+      belegt.push({ x: x0 - 6, y: y0 - 24, w: ganz + 12, h: 50 });
+      return [{ gang: { x: x0, y: y0, w: gangB, h: 24 }, balance: { x: x0 + gangB + luecke, y: y0 + 2, w: breite, h: 20 }, folgen: b.folgen }];
+    });
     const frei = (r: { x: number; y: number; w: number; h: number }) =>
       !belegt.some((q) => r.x < q.x + q.w && r.x + r.w > q.x && r.y < q.y + q.h && r.y + r.h > q.y);
     const schrift = (text: string, x: number, y: number, hinter: string, vorne = "#fff", gross = 12, immer = false) => {
@@ -1701,7 +1628,7 @@ export class Szene3d {
       return r;
     };
     const marken: Treffer["marken"] = [];
-    for (const { vp, b, lenkrad } of projektionen) {
+    for (const { vp, b } of projektionen) {
       c.save();
       c.beginPath();
       c.rect(b.x / rp, b.y / rp, b.w / rp, b.h / rp);
@@ -1722,6 +1649,9 @@ export class Szene3d {
           if (!schrift(a.name, p.x + seite, p.y + 8, a.farbe, "#0a0e14", 11)) schrift(a.name, p.x - seite, p.y + 8, a.farbe, "#0a0e14", 11);
         } else schrift(a.name, p.x, p.y, a.farbe, "#0a0e14", 11);
       });
+      // Rutscht eine Achse, zeigt ein Keil am Boden, wohin das Auto wirklich fährt und wohin es zeigen will:
+      // hinten (Übersteuern) zwischen Fahrzeug und Fahrspur, vorn (Untersteuern) zwischen Rädern und Fahrspur
+      if (!(imAuto)) autos.forEach((a, k2) => this.keilMalen(c, a, lagen[k2], bild, k2 === b.folgen || o.geteilt ? 1 : 0.6));
       // Kurvennummern über der Strecke (nur nahe und vor der Kamera; die nächsten zuerst) – anklickbar
       const kandidaten = (o.marken ?? []).flatMap((m) => {
         const i = wrap(Math.round(m.i * FEIN), s.n);
@@ -1732,22 +1662,14 @@ export class Szene3d {
         const r = schrift(m.text, p.x, p.y, m.wichtig ? "rgba(255,77,77,0.92)" : "rgba(10,14,20,0.78)", "#fff", p.tiefe < 120 ? 13 : 11);
         if (r) marken.push({ ...r, i: m.i });
       }
-      // Cockpit: Gang und Tempo auf dem Bildschirm des Lenkrads
       const a = autos[b.folgen];
-      if (lenkrad && a.tempo != null) {
-        const p = bild(lenkrad[0], lenkrad[1], lenkrad[2]);
-        if (p) {
-          c.textAlign = "center";
-          c.fillStyle = "#e8fbff";
-          c.font = `700 ${Math.round(Math.max(12, Math.min(26, b.h / rp / 22)))}px system-ui, sans-serif`;
-          c.fillText(a.gang != null && a.gang > 0 ? String(Math.round(a.gang)) : a.gang === -1 ? "R" : "N", p.x, p.y - 2);
-          c.font = `600 ${Math.round(Math.max(10, Math.min(15, b.h / rp / 36)))}px system-ui, sans-serif`;
-          c.fillText(tempoText(a.tempo), p.x, p.y + 14);
-        }
-      }
       // geteilt: Name des Bildes oben links im Bild (das obere/linke Bild hat dort die Bedienung → darunter)
       if (o.geteilt) schrift(a.name, b.x / rp + 50, b.y / rp + (b.x === 0 && b.y === 0 ? 72 : 24), a.farbe, "#0a0e14", 12, true);
       c.restore();
+    }
+    for (const r of anzeigen) {
+      if (r.gang.w) this.gangAnzeige(c, r.gang, autos[r.folgen]);
+      if (r.balance.w) this.balanceAnzeige(c, r.balance, autos, r.folgen, o.geteilt);
     }
     if (o.geteilt && bereiche.length === 2) {
       c.fillStyle = "#0a0e14";
@@ -1758,8 +1680,139 @@ export class Szene3d {
     if (kartenGroesse) this.minikarte(c, W, lagen, autos, bereiche[0].folgen, kartenGroesse);
     if (o.text) schrift(o.text, W / 2, H - 12, "rgba(10,14,20,0.82)", "#fff", W < 420 ? 11.5 : 13, true);
     this.treffer = { marken, karte: kartenGroesse ? { x: W - kartenGroesse - 10, y: 10, groesse: kartenGroesse } : null };
-    this.anpassen(start, performance.now() - start);
+    if (this.regler.bild(start)) this.zuLangsam?.();
     return true;
+  }
+
+  /** Balance eines Autos an seiner Stelle (zwischen den Raster-Stellen gemischt) */
+  private balanceBei(a: Auto3d): { grad: number; staerke: number; gegen: boolean } {
+    const g = a.balance?.grad;
+    if (!g || !g.length || !Number.isFinite(a.stelle)) return { grad: 0, staerke: 0, gegen: false };
+    const f = Math.max(0, Math.min(g.length - 1, a.stelle)), i = Math.floor(f), j = Math.min(g.length - 1, i + 1), grad = g[i] + (g[j] - g[i]) * (f - i);
+    return { grad, staerke: balanceStaerke(grad), gegen: !!(a.balance!.gegen[i] || a.balance!.gegen[j]) };
+  }
+
+  /** Keil am Boden, wenn eine Achse rutscht (Fund 21.12.: „ich erkenne nicht, wann ein Auto unter- oder übersteuert“).
+   *  Der Winkel ist der echte, nicht übertrieben. */
+  private keilMalen(c: CanvasRenderingContext2D, a: Auto3d, l: { x: number; y: number; z: number; h: number }, bild: (x: number, y: number, z: number) => { x: number; y: number; tiefe: number } | null, kraft: number) {
+    const { grad, staerke } = this.balanceBei(a);
+    if (staerke <= 0.02) return;
+    const ueber = grad > 0, nase = l.h + (Number.isFinite(a.schwimm) ? a.schwimm! : 0);
+    // Übersteuern: ab der Fahrzeugmitte nach hinten (Fahrzeugachse gegen Fahrspur). Untersteuern: ab der Vorderachse nach
+    // vorn – wohin die Räder zeigen gegen wohin es geht; Seite aus dem Radeinschlag
+    const halb = HALBE_LAENGE[a.typ], sx = ueber ? l.x : l.x + Math.sin(nase) * halb * 0.6, sy = ueber ? l.y : l.y + Math.cos(nase) * halb * 0.6;
+    const dreh = ueber ? Math.PI : 0, w0 = l.h + dreh;
+    const w1 = ueber ? nase + Math.PI : l.h + (-Math.sign(a.lenkung ?? 0) || 1) * ((Math.abs(grad) * Math.PI) / 180);
+    const von = ueber ? halb * 1.02 : halb * 0.6, bis = von + 7, z = l.z + 0.08;
+    const pkt = (w: number, r: number) => bild(sx + Math.sin(w) * r, sy + Math.cos(w) * r, z);
+    const ecken = [pkt(w0, von), pkt(w0, bis), pkt(w1, bis), pkt(w1, von)];
+    if (ecken.some((p) => !p)) return;
+    const farbe = ueber ? UEBER_FARBE : UNTER_FARBE;
+    c.save();
+    c.globalAlpha = kraft * (0.35 + 0.4 * staerke);
+    c.fillStyle = farbe;
+    c.beginPath();
+    ecken.forEach((p) => c.lineTo(p!.x, p!.y));
+    c.closePath();
+    c.fill();
+    c.globalAlpha = kraft;
+    c.lineWidth = 2;
+    c.strokeStyle = "rgba(255,255,255,0.9)";
+    c.setLineDash([5, 4]);
+    c.beginPath();
+    c.moveTo(ecken[0]!.x, ecken[0]!.y);
+    c.lineTo(ecken[1]!.x, ecken[1]!.y);
+    c.stroke();
+    c.setLineDash([]);
+    c.strokeStyle = farbe;
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(ecken[3]!.x, ecken[3]!.y);
+    c.lineTo(ecken[2]!.x, ecken[2]!.y);
+    c.stroke();
+    c.restore();
+  }
+
+  /** Gang (gelbes Feld) und Tempo unten im Bild – in jeder Kamera, auch wenn das Lenkrad gerade verdreht ist */
+  private gangAnzeige(c: CanvasRenderingContext2D, r: { x: number; y: number; w: number; h: number }, a: Auto3d) {
+    c.save();
+    c.fillStyle = "rgba(10,14,20,0.82)";
+    c.beginPath();
+    c.roundRect(r.x, r.y, r.w, r.h, 7);
+    c.fill();
+    c.fillStyle = "#ffcc00";
+    c.beginPath();
+    c.roundRect(r.x, r.y, 30, r.h, 7);
+    c.fill();
+    c.fillStyle = "#0a0e14";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.font = "800 18px system-ui, sans-serif";
+    c.fillText(gangText(a.gang), r.x + 15, r.y + r.h / 2 + 1);
+    if (r.w > 60 && a.tempo != null) {
+      c.fillStyle = "#fff";
+      c.textAlign = "right";
+      c.font = "700 14px system-ui, sans-serif";
+      c.fillText(String(Math.round(tempoWert(a.tempo))), r.x + r.w - 42, r.y + r.h / 2 + 1);
+      c.fillStyle = "rgba(220,226,236,0.75)";
+      c.textAlign = "left";
+      c.font = "600 11px system-ui, sans-serif";
+      c.fillText(tempoName(), r.x + r.w - 37, r.y + r.h / 2 + 1);
+    }
+    c.restore();
+  }
+
+  /** Balken unten: links Untersteuern, Mitte neutral, rechts Übersteuern – mit Klartext, sobald eine Achse rutscht */
+  private balanceAnzeige(c: CanvasRenderingContext2D, r: { x: number; y: number; w: number; h: number }, autos: Auto3d[], folgen: number, geteilt: boolean) {
+    const mitte = r.x + r.w / 2, y = r.y + r.h / 2, schmal = r.w < 200, weg = schmal ? 34 : 82, halb = r.w / 2 - weg;
+    const e = this.balanceBei(autos[folgen]);
+    c.save();
+    c.fillStyle = "rgba(10,14,20,0.78)";
+    c.beginPath();
+    c.roundRect(r.x, r.y, r.w, r.h, 10);
+    c.fill();
+    c.font = "600 10.5px system-ui, sans-serif";
+    c.textBaseline = "middle";
+    c.textAlign = "left";
+    c.fillStyle = e.grad < 0 && e.staerke > 0 ? UNTER_FARBE : "rgba(220,226,236,0.7)";
+    c.fillText(schmal ? "Unter" : "Untersteuern", r.x + 8, y + 0.5);
+    c.textAlign = "right";
+    c.fillStyle = e.grad > 0 && e.staerke > 0 ? UEBER_FARBE : "rgba(220,226,236,0.7)";
+    c.fillText(schmal ? "Über" : "Übersteuern", r.x + r.w - 8, y + 0.5);
+    c.fillStyle = "rgba(255,255,255,0.14)";
+    c.beginPath();
+    c.roundRect(mitte - halb, y - 3, halb * 2, 6, 3);
+    c.fill();
+    if (e.staerke > 0) {
+      const l = Math.max(4, halb * Math.min(1, 0.15 + e.staerke * 0.85));
+      c.fillStyle = e.grad > 0 ? UEBER_FARBE : UNTER_FARBE;
+      c.beginPath();
+      c.roundRect(e.grad > 0 ? mitte : mitte - l, y - 4, l, 8, 4);
+      c.fill();
+    }
+    c.fillStyle = "#fff";
+    c.fillRect(mitte - 1, y - 6, 2, 12);
+    // das andere Auto als kleiner Strich in seiner Farbe
+    if (!geteilt) autos.forEach((a, k) => {
+      if (k === folgen || !a.balance) return;
+      const f = this.balanceBei(a), x = mitte + Math.sign(f.grad) * halb * f.staerke;
+      c.fillStyle = a.farbe;
+      c.fillRect(x - 1.5, y - 7, 3, 14);
+    });
+    if (e.staerke > 0.05) {
+      const grad = `${Math.round(Math.abs(e.grad))}°`;
+      const text = e.grad > 0 ? `${autos[folgen].name}: Heck rutscht ${grad}${e.gegen ? " – Gegenlenken" : ""}` : `${autos[folgen].name}: schiebt über die Vorderräder ${grad}`;
+      c.font = "700 12px system-ui, sans-serif";
+      c.textAlign = "center";
+      const b = c.measureText(text).width + 16;
+      c.fillStyle = e.grad > 0 ? UEBER_FARBE : UNTER_FARBE;
+      c.beginPath();
+      c.roundRect(mitte - b / 2, r.y - 22, b, 18, 9);
+      c.fill();
+      c.fillStyle = "#0a0e14";
+      c.fillText(text, mitte, r.y - 12.5);
+    }
+    c.restore();
   }
 
   /** Minikarte oben rechts (Wunsch 04.12.): die ganze Strecke von oben (Norden oben), beide Autos als Punkte */

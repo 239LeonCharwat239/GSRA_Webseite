@@ -74,7 +74,7 @@
         });
         if (!owned.size) {
             submit.disabled = true;
-            submit.title = "Zu deinem Konto läuft kein Vertrag, der sich noch kündigen lässt.";
+            submit.title = "Kein kündbarer Vertrag";
         }
         const rows = [];
         if (m.plan === "pole" && m.pole) {

@@ -4,7 +4,7 @@ import { einheiten, einheitenSetzen, einheitenWahl, WAHL_NAME, type Einheiten, t
 import { lackWahl, lackWahlSetzen } from "./lackierung.ts";
 import { aktuelleStufe, beiGrafik, erkannteStufe, grafikWahl, grafikWahlPruefen, grafikWahlSetzen } from "./grafik.ts";
 
-const STUFE_NAME = { hoch: "Hoch", mittel: "Mittel", niedrig: "Niedrig" } as const;
+const STUFE_NAME = { ultra: "Ultra", hoch: "Hoch", mittel: "Mittel", niedrig: "Niedrig" } as const;
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
 

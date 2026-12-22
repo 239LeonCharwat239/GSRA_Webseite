@@ -915,7 +915,7 @@ function renderWelcomeInfo() {
             const gameChip = document.createElement("button");
             gameChip.type = "button";
             gameChip.className = `wa-stat-chip game${myGame ? " active" : ""}`;
-            gameChip.title = "Spielstatus für deine Freunde festlegen";
+            gameChip.title = "Spielstatus festlegen";
             gameChip.innerHTML = '<i class="fa-solid fa-gamepad"></i><span></span>';
             gameChip.querySelector("span").textContent = myGame ? `Spielt gerade ${myGame}` : "Spielstatus setzen";
             gameChip.addEventListener("click", openGameStatusDialog);

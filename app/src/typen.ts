@@ -70,6 +70,27 @@ export type Probe = {
   sitzungId?: number | null;
   /** Untergrund unter dem Auto (PlayerTrackSurfaceMaterial): 1–10 Asphalt/Beton, 11–14 Randstein, 15–27 Gras, Kies … */
   untergrund?: number | null;
+  /** Tempo in den Achsen des Autos (m/s): längs, links, hoch – und Neigung längs (Bogenmaß); siehe bewegung.ts */
+  tempoLaengs?: number | null;
+  tempoLinks?: number | null;
+  tempoHoch?: number | null;
+  neigung?: number | null;
+};
+
+/** Zustand des eigenen Autos (viermal je Sekunde); fehlt, was das Auto nicht hat. Reifen: VL, VR, HL, HR – iRacing
+ *  aktualisiert Profil (1 = neu) und Temperatur (°C) nur in der Box */
+export type Zustand = {
+  bremsbalance: number | null; tc: number | null; abs: number | null;
+  oelTemp: number | null; wasserTemp: number | null; spritKgH: number | null;
+  reifensaetze: number | null; abschleppen: number | null;
+  reifenRest: Array<number | null>; reifenTemp: Array<number | null>;
+};
+
+/** Eckdaten der Veranstaltung für das Briefing; fehlende Angaben = unbekannt oder unbegrenzt */
+export type Briefing = {
+  ort: string | null; land: string | null; boxTempoKmh: number | null; stehend: boolean | null;
+  vorfallGrenze: number | null; fastRepairs: number | null; klassen: number | null; aktuell: number | null;
+  sitzungen: Array<{ nr: number; art: string; runden: number | null; sekunden: number | null }>;
 };
 
 export type FahrerInfo = {
@@ -100,6 +121,8 @@ export type Sitzung = {
   /** Lackierung und Startnummer des eigenen Autos (Wunsch 07.12.) – leer/fehlt = unbekannt */
   lack?: string;
   nummer?: string;
+  /** fehlt bei älteren Ständen */
+  briefing?: Briefing;
 };
 
 /** Stand aller Autos (Index = Auto im Feld der Simulation); viermal pro Sekunde */
@@ -116,6 +139,10 @@ export type Feld = {
   beste?: Array<number | null>;
   /** Flaggen je Auto (Strafe, Verwarnung, Fleischball) – fehlt bei älteren Ständen */
   flaggen?: Array<number | null>;
+  /** Platz in der eigenen Klasse, Reifenmischung je Auto, Zustand des eigenen Autos (seit 21.12.) */
+  klassenplatz?: Array<number | null>;
+  mischung?: Array<number | null>;
+  zustand?: Zustand;
 };
 
 export type Status = {

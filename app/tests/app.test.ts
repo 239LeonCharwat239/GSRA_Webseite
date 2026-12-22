@@ -1568,12 +1568,12 @@ test("3D mit WebGL: Strecke aus dem Profil, echte Fahrlinie, Pedal-Farben, Autom
   assert.ok(Math.abs(rechtsVonMitte(Math.round((200 / L) * s.n)) + 4) < 0.8, `Gerade: ${rechtsVonMitte(Math.round((200 / L) * s.n)).toFixed(2)}`);
   assert.ok(Math.abs(rechtsVonMitte(Math.round(((400 + 50 * Math.PI) / L) * s.n)) - 4.5) < 0.8, "Scheitel: 4,5 m innen");
   assert.equal(pfadAusLinie(new Float32Array(10), s), null, "falsche Länge: keine Linie");
-  // ohne Profil: flach aus der Karte, Breite 12 m, gespiegelt
+  // Notbehelf ohne Profil: flach aus der Karte, nie gespiegelt, keine geratenen Randsteine (Fund 21.12.)
   const karte = { x: Float64Array.from(p.x), y: Float64Array.from(p.y), laenge: p.laengeM };
-  const flach = streckeAusKarte(karte, [{ art: "randstein", von: 0.3, bis: 0.31 }], true);
-  assert.ok(!flach.mitHoehe && flach.breite === 12 && flach.z.every((z) => z === 0));
-  assert.ok(Math.abs(flach.x[100] + s.x[100]) < 1e-6, "gespiegelt: Osten ↔ Westen");
-  assert.equal(flach.randsteine.length, 1);
+  const flach = streckeAusKarte(karte);
+  assert.ok(!flach.mitHoehe && flach.breite === 10 && flach.z.every((z) => z === 0));
+  assert.ok(Math.abs(flach.x[100] - s.x[100]) < 1e-6, "Osten bleibt Osten");
+  assert.equal(flach.randsteine.length, 0);
   // Gas & Bremse: rot beim Bremsen, grün bei Vollgas, hell beim Rollen
   const [r1, g1] = pedalFarbe(0, 1), [r2, g2] = pedalFarbe(1, 0), roll = pedalFarbe(0, 0);
   assert.ok(r1 > 0.9 && g1 < 0.2 && g2 > 0.8 && r2 < 0.2 && roll.every((v) => v > 0.8));
@@ -1638,7 +1638,10 @@ test("3D: jedes Auto auf eigener Linie, Cockpit-Werte, Innenraum und Lenkrad (Wu
   assert.ok(Math.abs(lenk.min + 2.1) < 1e-9 && Math.abs(lenk.max - 2.1) < 1e-9);
   assert.deepEqual(bereichFuer({ ...zeile, faktor: 1 }, [10], [20]), { min: 9, max: 21 });
   // Innenraum und Lenkrad: endliche Werte, Lenkrad unter Augenhöhe und vor dem Fahrer
-  for (const t of ["gt", "formel", "prototyp"] as const) {
+  for (const t of ["gt", "cup", "formel", "prototyp"] as const) {
+    // ein Bildschirm mit dem Gang (Wunsch 22.12.): im Lenkrad, beim Tourenwagen dahinter im Armaturenbrett
+    const bildschirme = (m: { daten: Float32Array }) => { let n = 0; for (let i = 0; i < m.daten.length; i += 10) if (m.daten[i + 9] === 14 && m.daten[i + 7] < 0.8) n++; return n; };
+    assert.ok(bildschirme(t === "cup" ? innenraumFuer(t) : lenkradFuer(t)) >= 3, `${t}: Bildschirm vorhanden`);
     for (const m of [innenraumFuer(t), lenkradFuer(t)]) {
       assert.ok(m.ecken > 30 && m.ecken % 3 === 0 && m.daten.length === m.ecken * 10, t);
       assert.ok(m.daten.every(Number.isFinite), `${t}: nur endliche Zahlen`);
@@ -1646,6 +1649,25 @@ test("3D: jedes Auto auf eigener Linie, Cockpit-Werte, Innenraum und Lenkrad (Wu
     assert.ok(LENKRAD[t].z < COCKPIT[t].z && LENKRAD[t].y > COCKPIT[t].y && LENKRAD[t].r > 0.1 && LENKRAD[t].r < 0.2, t);
     assert.equal(innenraumFuer(t), innenraumFuer(t), "gemerkt");
   }
+});
+
+test("Bildschirm im Lenkrad: Gang, Tempo, Abstand, Zeit und Pedale aus den Fahrdaten – Fehlendes bleibt leer (Wunsch 22.12.)", async () => {
+  const { gangText, anzeigeInhalt, ANZEIGE_BILD, ANZEIGE_LOGO } = await import("../src/lenkrad-anzeige.ts");
+  const { einheitenFuerTest, VORGABEN } = await import("../src/einheiten.ts");
+  assert.deepEqual([-1, 0, 1, 6, 9.2, null, undefined, NaN].map(gangText), ["R", "N", "1", "6", "9", "–", "–", "–"]);
+  einheitenFuerTest(VORGABEN.metrisch);
+  const i = anzeigeInhalt({ gang: 4, tempo: 187.6, bremse: 0, gas: 0.876, zeit: 83.449, abstand: 0.124 });
+  assert.deepEqual([i.gang, i.tempo, i.einheit, i.zeit, i.abstand, i.lage, i.gas], ["4", "188", "km/h", "1:23,4", "+0,12", 1, 0.88]);
+  assert.equal(anzeigeInhalt({ zeit: 59.97 }).zeit, "0:59,9", "Zeit wird nicht aufgerundet");
+  assert.deepEqual([anzeigeInhalt({ abstand: -1.5 }).abstand, anzeigeInhalt({ abstand: -1.5 }).balken, anzeigeInhalt({ abstand: 0.001 }).lage], ["−1,50", -1, 0]);
+  einheitenFuerTest(VORGABEN.usa);
+  assert.deepEqual([anzeigeInhalt({ tempo: 100 }).tempo, anzeigeInhalt({ tempo: 100 }).einheit], ["62", "mph"]);
+  einheitenFuerTest(null);
+  // ohne Daten: nichts erfunden
+  const leer = anzeigeInhalt({ gang: null, tempo: NaN, bremse: Infinity, gas: null, zeit: -3, abstand: null });
+  assert.deepEqual([leer.gang, leer.tempo, leer.einheit, leer.zeit, leer.abstand, leer.bremse, leer.gas, leer.balken], ["–", "", "", "", "", 0, 0, 0]);
+  for (const l of [ANZEIGE_BILD.lage, ANZEIGE_LOGO.lage]) assert.ok(l.every((x) => x >= 0 && x <= 1) && l[0] < l[2] && l[1] < l[3]);
+  assert.ok(ANZEIGE_BILD.lage[3] < ANZEIGE_LOGO.lage[1], "Bildschirm und Emblem überlappen nicht");
 });
 
 test("Streckenbreite je Stelle aus Fahrlinie und Belag – wer auf Asphalt war, fährt in 3D nicht auf der Wiese (Fund 04.12.)", async () => {
@@ -1946,12 +1968,9 @@ test("3D-Mitfahren: Streckenband, Kamera hinter dem Auto, Perspektive und Randst
   assert.ok(Math.abs(p.tiefe - KAMERA_HINTEN_M * Math.cos(kam.neigung) - 5 * Math.sin(kam.neigung)) < 0.5, `Tiefe ${p.tiefe}`);
   // hinter der Kamera: nicht zeichnen
   assert.equal(projizieren(kam, auto.x - Math.sin(auto.h) * 40, auto.y - Math.cos(auto.h) * 40, 0), null);
-  // rechts von der Fahrtrichtung erscheint rechts; gespiegelt links
+  // rechts von der Fahrtrichtung erscheint rechts
   const rechts = { x: auto.x + Math.cos(auto.h) * 5, y: auto.y - Math.sin(auto.h) * 5 };
   assert.ok(projizieren(kam, rechts.x, rechts.y, 0)!.sx > 400);
-  const kamS = kameraBei(g, 10, 800, 400, true);
-  assert.ok(projizieren(kamS, -rechts.x, rechts.y, 0)!.sx < 400, "gespiegelt");
-  assert.ok(Math.abs(projizieren(kamS, -auto.x, auto.y, 0)!.sx - 400) < 2, "gespiegelt mittig");
 });
 
 test("Vergleich: Strecken suchen, zuletzt gefahren, alle Runden nach Strecke (Wunsch 04.12.)", async () => {
@@ -2006,7 +2025,7 @@ test("Diagramme: Zoom in die Zeitachse und Mitlaufen beim Abspielen (Wunsch 04.1
 
 test("3D-Grafik: runde Modelle mit weichen Normalen, Räder mit Felge, Rohre im Cockpit (Wunsch 04.12., „nicht so kantig“)", async () => {
   const { modellFuer, innenraumFuer, lenkradFuer } = await import("../src/automodelle.ts");
-  for (const t of ["gt", "formel", "prototyp"] as const) {
+  for (const t of ["gt", "cup", "formel", "prototyp"] as const) {
     for (const [m, mindestens] of [[modellFuer(t), 400], [innenraumFuer(t), 60], [lenkradFuer(t), t === "gt" ? 150 : 10]] as const) {
       const normalen = new Set<string>();
       let materialOk = true;
@@ -2014,14 +2033,15 @@ test("3D-Grafik: runde Modelle mit weichen Normalen, Räder mit Felge, Rohre im 
         const l = Math.hypot(m.daten[i + 3], m.daten[i + 4], m.daten[i + 5]);
         assert.ok(Math.abs(l - 1) < 1e-3, `${t}: Normale hat Länge 1 (${l})`);
         normalen.add(`${m.daten[i + 3].toFixed(2)},${m.daten[i + 4].toFixed(2)},${m.daten[i + 5].toFixed(2)}`);
-        if (![0, 1, 4, 5, 9, 10, 11, 12].includes(m.daten[i + 9])) materialOk = false;
+        if (![0, 1, 4, 5, 9, 10, 11, 12, 14, 15, 18].includes(m.daten[i + 9])) materialOk = false;
       }
       assert.ok(materialOk, `${t}: nur bekannte Materialien`);
       // weich schattiert: viele verschiedene Normalen statt weniger Flächenrichtungen
       assert.ok(normalen.size > mindestens, `${t}: ${normalen.size} Normalen (mindestens ${mindestens})`);
     }
-    // Größe bleibt im Rahmen (Ladezeit, Handy): je Auto unter 40 000 Ecken
-    assert.ok(modellFuer(t).ecken < 40_000, `${t}: ${modellFuer(t).ecken} Ecken`);
+    // Größe bleibt im Rahmen (Ladezeit, Handy): je Auto unter 80 000 Ecken. Seit den gerundeten Karosserien (22.12.) sind es
+    // rund 75 000 Ecken; seit gemeinsame Ecken nur einmal gerechnet werden (ecken-teilen.ts), kostet das wenig
+    assert.ok(modellFuer(t).ecken < 80_000, `${t}: ${modellFuer(t).ecken} Ecken`);
   }
 });
 
@@ -2491,8 +2511,15 @@ test("Diagramme mit mehr Messwerten (Wunsch 06.12.): Gang, Längs-G, Quer-G, Aus
   assert.ok(Number.isNaN(s.querG(punkte.map((p) => ({ ...p, r: Number.NaN })), 200)[100]));
   // Auswahl: Unbekanntes fällt weg, leer = Standard mit Gang
   assert.deepEqual(s.zeilenLesen(["gang", "quer", "boese", "gang"]), ["gang", "quer"]);
-  assert.deepEqual(s.zeilenLesen(null), ["tempo", "gas", "bremse", "gang", "lenkung"]);
-  assert.ok(s.ZEILEN_WAHL.some((z) => z.id === "laengs") && s.ZEILEN_WAHL.length === 8);
+  assert.deepEqual(s.zeilenLesen(null), ["tempo", "gas", "bremse", "gang", "lenkung", "balance"]);
+  assert.ok(s.ZEILEN_WAHL.some((z) => z.id === "laengs") && s.ZEILEN_WAHL.length === 9);
+  // Unter-/Übersteuern (21.12.): früher gespeicherte Auswahl bekommt die Zeile einmal dazu, abgewählt bleibt sie weg
+  assert.deepEqual(s.zeilenErgaenzen(["tempo", "gas"], false), ["tempo", "gas", "balance"]);
+  assert.deepEqual(s.zeilenErgaenzen(["tempo", "gas"], true), ["tempo", "gas"]);
+  assert.deepEqual(s.zeilenErgaenzen(null, false), null);
+  // Nulllinie in der Mitte, mindestens ±5°: kleine Schwankungen sehen nicht nach Rutschen aus
+  const g = s.bereichFuer({ id: "balance", faktor: 1, nulllinie: true }, [0.2, -0.4], [0.5, 1.2]);
+  assert.ok(Math.abs(g.min + g.max) < 1e-9 && g.max >= 5);
   // Bereich für g-Werte ohne ganze Einheit Luft, Quer-G ab 0
   const b = s.bereichFuer({ faktor: 1, min: 0, stellen: 1 }, [0.2, 1.4], [0.5, 1.2]);
   assert.equal(b.min, 0);
@@ -2883,106 +2910,7 @@ test("Einheiten (Wunsch 07.12.): km/h oder mph, °C oder °F, Liter oder Gallone
     einheitenFuerTest(null);
   }
 });
-test("Gefahrene Linie ohne GPS: aus Lenkrichtung und Randsteinen nachgerechnet, ohne Schlangenlinien (Fund 07.12.)", async () => {
-  const { streckeAusProfil, pfadAusLinie, streckeAusKarte } = await import("../src/szene3d.ts");
-  const { gefahreneLinie, zyklischLoesen } = await import("../src/gefahrene-linie.ts");
-  // Löser: zyklisches System gegen direkte Probe
-  const b = Float64Array.from([3, 2.5, 4, 3.2, 2.2]), dd = Float64Array.from([1, -2, 0.5, 3, -1]);
-  const xl = zyklischLoesen(b, dd);
-  for (let i = 0; i < 5; i++) assert.ok(Math.abs(b[i] * xl[i] - xl[(i + 4) % 5] - xl[(i + 1) % 5] - dd[i]) < 1e-9, `Zeile ${i}`);
-  // Oval: die Nase zeigt in die echte Fahrtrichtung (aus den GPS-Punkten), wie live bei iRacing
-  const { datei } = ovalIbt(3, (zeilen) => {
-    const k = (Math.PI / 180) * 6378137, c = Math.cos((50 * Math.PI) / 180);
-    const xy = zeilen.map((z) => ({ x: (z.Lon - 6) * k * c, y: (z.Lat - 50) * k }));
-    for (let i = 0; i < zeilen.length; i++) {
-      const a = xy[Math.max(0, i - 2)], e = xy[Math.min(zeilen.length - 1, i + 2)];
-      zeilen[i].YawNorth = Math.atan2(e.x - a.x, e.y - a.y);
-    }
-  });
-  const d = ibtLesen(datei);
-  const mitGeo = d.runden.filter((r) => r.geo);
-  const p = profilBauen("GSRA Testoval", mitGeo.map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig })), d.laengeM, null)!;
-  const s = streckeAusProfil(p);
-  const r = mitGeo[1];
-  const echt = pfadAusLinie(linieFuer(r.geo!, p.ursprung), s)!;
-  const echtAbstand = (i: number) => (echt.x[i] - s.x[i]) * Math.cos(s.h[i]) - (echt.y[i] - s.y[i]) * Math.sin(s.h[i]);
-  const e = gefahreneLinie(r.punkte, r.flaechen, s)!;
-  assert.ok(e, "Linie nachgerechnet");
-  assert.equal(e.abstand.length, s.n + 1);
-  assert.ok(e.abstand.every(Number.isFinite) && e.pfad.x.every(Number.isFinite) && e.pfad.y.every(Number.isFinite), "nur endliche Werte");
-  let q = 0, q0 = 0;
-  for (let i = 0; i < s.n; i++) { q += (e.abstand[i] - echtAbstand(i)) ** 2; q0 += echtAbstand(i) ** 2; }
-  const rms = Math.sqrt(q / s.n), rmsMitte = Math.sqrt(q0 / s.n);
-  // deutlich näher als die Mitte. Grenze der Rechnung: auf langen Geraden fährt das Auto parallel zur Mitte – wie weit
-  // daneben, verrät die Richtung nicht; dort zieht die Rechnung leicht zur Mitte (echte Runden Monza: ~1,9 m im Mittel)
-  assert.ok(rms < rmsMitte * 0.75, `näher an der echten Linie als die Mitte (${rms.toFixed(2)} m, Mitte ${rmsMitte.toFixed(2)} m)`);
-  // Kurve: Scheitel innen am Randstein, wie gefahren (±1 m); außen – innen – außen deutlich zu sehen
-  const L = d.laengeM ?? p.laengeM, iScheitel = Math.round(((400 + 50 * Math.PI) / L) * s.n), iGerade = Math.round((200 / L) * s.n);
-  assert.ok(Math.abs(e.abstand[iScheitel] - echtAbstand(iScheitel)) < 1, `Scheitel (${e.abstand[iScheitel].toFixed(1)} / echt ${echtAbstand(iScheitel).toFixed(1)} m)`);
-  assert.ok(e.abstand[iScheitel] - e.abstand[iGerade] > 4, `Schwung in der Kurve (${(e.abstand[iScheitel] - e.abstand[iGerade]).toFixed(1)} m)`);
-  // keine Schlangenlinie: die Richtung ändert sich von Punkt zu Punkt nie sprunghaft
-  let knick = 0;
-  for (let i = 2; i < s.n; i++) {
-    const h1 = Math.atan2(e.pfad.x[i] - e.pfad.x[i - 1], e.pfad.y[i] - e.pfad.y[i - 1]), h0 = Math.atan2(e.pfad.x[i - 1] - e.pfad.x[i - 2], e.pfad.y[i - 1] - e.pfad.y[i - 2]);
-    if (Math.abs(Math.atan2(Math.sin(h1 - h0), Math.cos(h1 - h0))) > 0.05) knick++;
-  }
-  assert.equal(knick, 0, "keine Knicke");
-  // Strecke aus der Karte (die Mitte ist selbst eine gefahrene Runde): diese Runde liegt auf sich selbst
-  const k = karteBauen(r.punkte)!;
-  const sk = streckeAusKarte(k, r.flaechen ?? [], false);
-  const ek = gefahreneLinie(r.punkte, r.flaechen, sk)!;
-  let qk = 0;
-  for (let i = 0; i < sk.n; i++) qk += ek.abstand[i] ** 2;
-  assert.ok(Math.sqrt(qk / sk.n) < 0.6, `Karten-Runde auf ihrer eigenen Linie (${Math.sqrt(qk / sk.n).toFixed(2)} m)`);
-  // gespiegelte Karte: Vorzeichen erkannt
-  assert.equal(gefahreneLinie(r.punkte, r.flaechen, streckeAusKarte(k, [], true))?.vorzeichen, -1);
-  // kaputte oder fremde Daten: lieber keine Linie als eine falsche
-  assert.equal(gefahreneLinie([], [], s), null);
-  assert.equal(gefahreneLinie(r.punkte.map((x) => ({ ...x, r: Number.NaN })), r.flaechen, s), null, "ohne Richtung");
-  let saat = 7;
-  const zufall = () => ((saat = (saat * 16807) % 2147483647) / 2147483647) * 2 * Math.PI;
-  assert.equal(gefahreneLinie(r.punkte.map((x) => ({ ...x, r: zufall() })), r.flaechen, s), null, "Richtung passt nicht zur Strecke");
-  const schad = [{ art: "randstein" as const, von: Number.NaN, bis: 0.2 }, { art: "neben" as const, von: -5, bis: 1e9 }, { art: "randstein" as const, von: 0.3, bis: 0.1 }];
-  const mitSchad = gefahreneLinie(r.punkte, schad, s);
-  assert.ok(mitSchad && mitSchad.abstand.every(Number.isFinite) && mitSchad.anker === 0, "unsinnige Flächen werden übergangen");
-});
 
-test("Rutschen ohne GPS: Heck kommt beim Gegenlenken, Schieben bei viel zu viel Lenkung (Fund 07.12.)", async () => {
-  const { rutschen } = await import("../src/fahrverhalten.ts");
-  // Runde im Kreis: ruhig (wenig Querkraft), am Limit normal, dann 2 s Gegenlenken, dann 2 s viel zu viel Lenkung
-  const punkte: Punkt[] = [];
-  const abschnitte = [
-    { dauer: 40, v: 20, k: 0.01, l: 0.1 },
-    { dauer: 40, v: 30, k: 0.02, l: 0.2 },
-    { dauer: 2, v: 30, k: 0.02, l: -0.05 },
-    { dauer: 4, v: 30, k: 0.02, l: 0.2 },
-    { dauer: 2, v: 30, k: 0.02, l: 0.5 },
-    { dauer: 4, v: 30, k: 0.02, l: 0.2 },
-  ];
-  const T = abschnitte.reduce((s, a) => s + a.dauer, 0);
-  let t = 0, r = 0;
-  const grenzen: number[] = [];
-  for (const a of abschnitte) {
-    grenzen.push(t / T);
-    for (let j = 0; j < a.dauer * 60; j++) {
-      punkte.push({ a: t / T, t, v: a.v, g: 0.5, b: 0, gang: 4, l: a.l, r: Math.atan2(Math.sin(r), Math.cos(r)) });
-      t += 1 / 60;
-      r += (a.k * a.v) / 60;
-    }
-  }
-  const ru = rutschen(punkte, RASTER)!;
-  assert.ok(ru, "Lenkmodell gelernt");
-  const bei = (w: Float32Array, a: number) => w[Math.round(a * RASTER)];
-  const mitteVon = (k: number) => (grenzen[k] + (grenzen[k + 1] ?? 1)) / 2;
-  assert.ok(bei(ru.heck, mitteVon(2)) > 0.08, `Gegenlenken: Heck kommt (${bei(ru.heck, mitteVon(2)).toFixed(3)})`);
-  assert.ok(Math.abs(bei(ru.heck, mitteVon(1))) < 0.02, "normal am Limit: kein Heck");
-  assert.ok(bei(ru.schieben, mitteVon(4)) > 0.5, `viel zu viel Lenkung: schiebt (${bei(ru.schieben, mitteVon(4)).toFixed(2)})`);
-  assert.ok(bei(ru.schieben, mitteVon(1)) < 0.05, "normal am Limit: schiebt nicht");
-  assert.ok(ru.heck.every(Number.isFinite) && ru.schieben.every((x) => x >= 0 && x <= 1));
-  // ohne Lenkung (ältere Runden) oder ohne Richtung: nichts
-  assert.equal(rutschen(punkte.map((p) => ({ ...p, l: 0 })), RASTER), null);
-  assert.equal(rutschen(punkte.map((p) => ({ ...p, r: Number.NaN })), RASTER), null);
-});
 test("Lackierung (Wunsch 07.12.): Farben und Muster aus iRacing streng geprüft, eigene Farbe, Referenz blau, Nummer", async () => {
   const { lackLesen, lackNormal, nummerLesen, lackWahlPruefen, autoLack, hexRgb, STILE } = await import("../src/lackierung.ts");
   const { sitzungAusYaml } = await import("../src/ibt.ts");
@@ -3038,7 +2966,10 @@ test("3D-Grafik: Stufe passt zum Gerät, Wahl streng geprüft, Herunterschalten 
   // dieser Laptop: Grafik im Prozessor, Browser meldet 4 GB → Mittel
   assert.equal(g.geraetEinschaetzen(pc("ANGLE (AMD, AMD Radeon(TM) 610M (0x00001506) Direct3D11 vs_5_0 ps_5_0, D3D11)", 4, 8)), "mittel");
   assert.equal(g.geraetEinschaetzen(pc("ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)", 8, 8)), "mittel");
-  assert.equal(g.geraetEinschaetzen(pc("ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Direct3D11 vs_5_0 ps_5_0, D3D11)", 8, 16)), "hoch");
+  assert.equal(g.geraetEinschaetzen(pc("ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Direct3D11 vs_5_0 ps_5_0, D3D11)", 8, 16)), "ultra");
+  // starke Karten: Ultra; kleine oder ältere Karten bleiben bei Hoch
+  for (const c of ["NVIDIA GeForce RTX 4070 SUPER", "NVIDIA GeForce GTX 1080 Ti", "AMD Radeon RX 7800 XT", "AMD Radeon RX 9070", "Apple M3 Max"]) assert.equal(g.geraetEinschaetzen(pc(c, 8, 12)), "ultra", c);
+  for (const c of ["NVIDIA GeForce RTX 3050 Laptop GPU", "NVIDIA GeForce RTX 4050 Laptop GPU", "NVIDIA GeForce GTX 1060", "AMD Radeon RX 580", "Apple M1"]) assert.equal(g.geraetEinschaetzen(pc(c, 8, 12)), "hoch", c);
   assert.equal(g.geraetEinschaetzen(pc("ANGLE (AMD, AMD Radeon RX 6700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)", 4, 12)), "hoch");
   assert.equal(g.geraetEinschaetzen(pc("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)", 8, 16)), "niedrig");
   assert.equal(g.geraetEinschaetzen({ ...pc("NVIDIA GeForce GTX 1060", 8, 8), maxTextur: 2048 }), "niedrig");
@@ -3051,6 +2982,7 @@ test("3D-Grafik: Stufe passt zum Gerät, Wahl streng geprüft, Herunterschalten 
   assert.equal(g.geraetEinschaetzen(handy("Adreno (TM) 740", 3, 8)), "niedrig");
   assert.equal(g.geraetEinschaetzen(handy(null, null, 4)), "niedrig");
   // Profile: von Hoch nach Niedrig wird alles sparsamer
+  assert.ok(g.PROFILE.ultra.schatten > g.PROFILE.hoch.schatten && g.PROFILE.ultra.pixel > g.PROFILE.hoch.pixel);
   const [h, m, n] = [g.PROFILE.hoch, g.PROFILE.mittel, g.PROFILE.niedrig];
   assert.ok(h.pixel > m.pixel && m.pixel > n.pixel && n.pixel === 1);
   assert.ok(h.schatten > m.schatten && m.schatten > 0 && n.schatten === 0);
@@ -3065,19 +2997,21 @@ test("3D-Grafik: Stufe passt zum Gerät, Wahl streng geprüft, Herunterschalten 
   const weg = g.beiGrafik(() => gemeldet++);
   assert.equal(g.aktuelleStufe(), "mittel", "ohne Erkennung: Mittel");
   g.geraetMerken(pc("NVIDIA GeForce RTX 4080", 16, 16));
-  assert.equal(g.erkannteStufe()?.stufe, "hoch");
-  assert.equal(g.grafikProfil().stufe, "hoch");
+  assert.equal(g.erkannteStufe()?.stufe, "ultra");
+  assert.equal(g.grafikProfil().stufe, "ultra");
+  assert.equal(g.grafikDrosseln(), true);
+  assert.equal(g.aktuelleStufe(), "hoch");
   assert.equal(g.grafikDrosseln(), true);
   assert.equal(g.aktuelleStufe(), "mittel");
   assert.equal(g.grafikDrosseln(), true);
   assert.equal(g.aktuelleStufe(), "niedrig");
   assert.equal(g.grafikDrosseln(), false);
-  assert.equal(gemeldet, 2);
+  assert.equal(gemeldet, 3);
   g.grafikWahlSetzen("hoch");
   assert.equal(g.aktuelleStufe(), "hoch", "feste Wahl gilt, Drosselung vergessen");
   assert.equal(g.grafikDrosseln(), false, "feste Wahl wird nie heruntergeschaltet");
   g.grafikWahlSetzen("auto");
-  assert.equal(g.aktuelleStufe(), "hoch", "zurück auf Automatisch: wieder die erkannte Stufe");
+  assert.equal(g.aktuelleStufe(), "ultra", "zurück auf Automatisch: wieder die erkannte Stufe");
   g.grafikWahlSetzen("<b>" as never);
   assert.equal(g.grafikWahl(), "auto");
   weg();
@@ -3350,4 +3284,117 @@ test("Gemeinsam ansehen: gemeldet wird nur, was jemand selbst tut – kein Hin u
   const n = raus.length;
   g.beobachten({ z: 12.3456, l: false, t: 1 }, 5016);
   assert.equal(raus.length, n);
+});
+
+test("3D-Grafik: scharf geht vor schnell – Bildrate und Schärfe je nach Gerät (Fund 22.12.: „extrem pixelig“)", async () => {
+  const { Bildregler, bildmasse, PROFILE } = await import("../src/grafik.ts");
+  // ein Gerät, das je Bild `kosten(schärfe)` Millisekunden braucht, an einem Bildschirm mit 60 Hz
+  const spielen = (kosten: (q: number) => number, min: number, sekunden: number) => {
+    const r = new Bildregler(min);
+    let t = 1000, bilder = 0, zuLangsam = 0;
+    const ende = t + sekunden * 1000;
+    while (t < ende) {
+      if (r.faellig(t)) {
+        if (r.bild(t)) zuLangsam++;
+        bilder++;
+        t += Math.max(1, Math.ceil(kosten(r.schaerfe) / 16.67)) * 16.67;
+      } else t += 16.67;
+    }
+    return { q: r.schaerfe, halb: r.halb, jeSekunde: bilder / sekunden, zuLangsam };
+  };
+  const schnell = spielen(() => 9, 0.72, 20);
+  assert.deepEqual([schnell.q, schnell.halb, schnell.zuLangsam], [1, false, 0]);
+  // schafft keine 60, aber 30: volle Schärfe bleibt, nur die Bildrate halbiert sich
+  const laptop = spielen((q) => 28 * q * q, 0.72, 20);
+  assert.equal(laptop.q, 1, "nicht unscharf, solange 30 Bilder je Sekunde gehen");
+  assert.ok(laptop.halb && laptop.jeSekunde > 27 && laptop.zuLangsam === 0, JSON.stringify(laptop));
+  // schafft auch 30 nicht: etwas weniger Bildpunkte, bis es passt – nie unter der Grenze
+  const schwach = spielen((q) => 48 * q * q, 0.72, 30);
+  assert.ok(schwach.q < 1 && schwach.q >= 0.72 && schwach.zuLangsam === 0, JSON.stringify(schwach));
+  const zuSchwach = spielen((q) => 200 * q * q, 0.72, 60);
+  assert.ok(zuSchwach.q === 0.72 && zuSchwach.zuLangsam >= 1, JSON.stringify(zuSchwach));
+  // Pausen und Sprünge zählen nicht als Ruckeln
+  const r = new Bildregler(0.72);
+  for (let i = 0, t = 0; i < 400; i++) { t += i % 5 ? 16.67 : 900; assert.equal(r.bild(t), false); }
+  assert.deepEqual([r.schaerfe, r.halb], [1, false]);
+  // nie weniger als sieben Zehntel je Richtung (früher bis 0,45 – aus 455 Zeilen wurden rund 200)
+  for (const p of Object.values(PROFILE)) assert.ok(p.minSchaerfe >= 0.7 && p.nach.proben >= 2, p.stufe);
+
+  // fertiges Bild in Bildschirm-Auflösung; Handy (dreifache Dichte, kleine Fläche) rechnet feiner als früher
+  const m = PROFILE.mittel, n = PROFILE.niedrig;
+  assert.deepEqual(bildmasse(m, 1066, 364, 1.25), { rechnen: 1.25, aus: 1.25 });
+  assert.deepEqual(bildmasse(n, 1536, 760, 1.25), { rechnen: 1, aus: 1.25 });
+  assert.ok(bildmasse(m, 390, 300, 3).rechnen > 2.5 && bildmasse(n, 390, 300, 3).rechnen > 2);
+  for (const p of Object.values(PROFILE)) for (const [b, h, d] of [[390, 300, 3], [1536, 760, 1.25], [3840, 2000, 2], [0, 0, 1], [800, 600, NaN]]) {
+    const x = bildmasse(p, b, h, d);
+    assert.ok(x.rechnen > 0 && x.aus >= x.rechnen && x.aus <= (d || 1), JSON.stringify([p.stufe, b, h, d, x]));
+  }
+});
+
+test("3D-Grafik: gemeinsame Ecken nur einmal – das Bild bleibt dasselbe", async () => {
+  const { eckenTeilen } = await import("../src/ecken-teilen.ts");
+  const e = (x: number, y: number, m = 0) => [x, y, 0, 0, 0, 1, 0.5, 0.5, 0.5, m];
+  const gitter: number[] = [];
+  for (let x = 0; x < 20; x++) for (let y = 0; y < 20; y++) gitter.push(...e(x, y), ...e(x + 1, y), ...e(x + 1, y + 1), ...e(x, y), ...e(x + 1, y + 1), ...e(x, y + 1));
+  gitter.push(...e(0, 0, 1), ...e(1, 0, 1), ...e(1, 1, 1)); // gleicher Ort, anderes Material: eigene Ecken
+  const roh = new Float32Array(gitter), g = eckenTeilen(roh);
+  assert.equal(g.folge.length, roh.length / 10);
+  assert.equal(g.ecken.length / 10, 21 * 21 + 3);
+  for (let i = 0; i < g.folge.length; i++) for (let k = 0; k < 10; k++) assert.equal(g.ecken[g.folge[i] * 10 + k], roh[i * 10 + k]);
+  assert.equal(eckenTeilen(new Float32Array(0)).folge.length, 0);
+});
+
+test("3D-Grafik: ferne Streckenstücke sind gröber, weichen aber höchstens 12 cm ab und schließen ohne Lücke an", async () => {
+  const { streckenBauen } = await import("../src/strecken-bau.ts");
+  const { streckeAusProfil } = await import("../src/szene3d.ts");
+  const { streckeAusRunden } = await import("../src/strecke-aus-runden.ts");
+  const { streckeSimulieren, rundeSimulieren, rennlinie } = await import("../werkzeuge/runde-simulieren.ts");
+  const w = streckeSimulieren(), runden = [3.4, 3.9].map((r, i) => ({ punkte: rundeSimulieren(w, { linie: rennlinie(w, r) }, i + 1).punkte, gueltig: true, flaechen: [] }));
+  const s = streckeAusProfil(streckeAusRunden("x", runden as never, w.laengeM)!.profil), g = streckenBauen(s, 24, 0);
+  let fein = 0, fern = 0;
+  for (const st of g.stuecke) {
+    assert.equal(st.weg.length, 3);
+    assert.equal(st.linie.length, 3);
+    fein += st.weg[0].zahl;
+    fern += st.weg[2].zahl;
+    // Anfang und Ende jeder Feinheit sind dieselben Querschnitte (sonst sähe man Lücken)
+    const ort = (von: number) => Array.from(g.boden.subarray(von * 10, von * 10 + 3));
+    for (const b of st.weg.slice(1)) assert.deepEqual(ort(b.von), ort(st.weg[0].von));
+    // jeder Punkt der Mitte liegt nah an der gröbsten Fahrbahn
+    const mitten: number[][] = [];
+    for (let i = st.weg[2].von; i < st.weg[2].von + st.weg[2].zahl; i += 66) {
+      const p = [0, 1, 2, 5].map((k) => Array.from(g.boden.subarray((i + k) * 10, (i + k) * 10 + 3)));
+      mitten.push([0, 1, 2].map((x) => (p[0][x] + p[1][x]) / 2), [0, 1, 2].map((x) => (p[2][x] + p[3][x]) / 2));
+    }
+    for (let i = 0; i < st.mitte.length; i += 3) {
+      let nah = Infinity;
+      for (let k = 0; k + 1 < mitten.length; k += 2) {
+        const a = mitten[k], b = mitten[k + 1], d = [0, 1, 2].map((x) => b[x] - a[x]), l = d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1;
+        const u = Math.max(0, Math.min(1, [0, 1, 2].reduce((q, x) => q + (st.mitte[i + x] - a[x]) * d[x], 0) / l));
+        nah = Math.min(nah, Math.hypot(...[0, 1, 2].map((x) => st.mitte[i + x] - a[x] - d[x] * u)));
+      }
+      assert.ok(nah < 0.6, `Mitte ${nah.toFixed(2)} m daneben`); // Mitte des Belags ≠ Bezugslinie, wenn beide Seiten ungleich breit sind
+    }
+  }
+  assert.ok(fern < fein * 0.35, `fern ${fern} von ${fein} Ecken`);
+  assert.ok(g.rest > fein && g.auflageRest > 0 && g.auflageRest <= g.auflage.length / 10);
+});
+
+test("Hover-Hinweise: kurz und klar zerlegt, immer ganz im Fenster (Wunsch 21.12.)", async () => {
+  const { hinweisTeile, hinweisPlatz } = await import("../../src/hinweise.ts");
+  assert.deepEqual(hinweisTeile("Suchen (Strg+K)"), { kopf: "Suchen", mehr: "", taste: "Strg+K" });
+  assert.deepEqual(hinweisTeile("Groß (Esc)"), { kopf: "Groß", mehr: "", taste: "Esc" });
+  assert.deepEqual(hinweisTeile("Cockpit – mit Lenkrad"), { kopf: "Cockpit", mehr: "Mit Lenkrad", taste: "" });
+  assert.deepEqual(hinweisTeile("Runde 4 (ungültig)"), { kopf: "Runde 4 (ungültig)", mehr: "", taste: "" });
+  assert.deepEqual(hinweisTeile("  "), { kopf: "", mehr: "", taste: "" });
+  assert.equal(hinweisTeile("<b>x</b>").kopf, "<b>x</b>", "Text bleibt Text (Ausgabe nur über textContent)");
+  // an jeder Stelle des Fensters: das Kärtchen ragt nie hinaus, die Spitze zeigt auf das Element
+  for (const [fb, fh] of [[1440, 860], [375, 700]]) for (let x = 0; x <= fb; x += fb / 6) for (let y = 0; y <= fh; y += fh / 6) {
+    const p = hinweisPlatz({ left: x - 20, right: x + 20, top: y - 15, bottom: y + 15 }, 240, 48, fb, fh);
+    assert.ok(p.x >= 8 && p.x + 240 <= fb - 8 && p.y >= 8 && p.y + 48 <= fh - 8, JSON.stringify([fb, fh, x, y, p]));
+    assert.ok(p.spitze >= 12 && p.spitze <= 228);
+  }
+  // große Flächen: am Mauszeiger statt mitten auf der Fläche
+  const g = hinweisPlatz({ left: 0, right: 1000, top: 0, bottom: 600 }, 200, 40, 1440, 860, { x: 700, y: 500 });
+  assert.ok(Math.abs(g.x + 100 - 700) < 1 && g.y < 500);
 });

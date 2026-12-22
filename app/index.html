@@ -8,7 +8,7 @@
 </head>
 <body>
   <!-- Startbild: das Logo baut sich auf (Klick überspringt) -->
-  <div class="start" id="start" title="Klicken zum Überspringen"></div>
+  <div class="start" id="start" title="Überspringen"></div>
   <!-- Kopfzeile wie auf der Webseite: Logo, Slogan, durchlaufende Namen (Pole/Alliance) – zugleich die Fensterleiste
        der App (verschieben, Doppelklick = maximieren; eigene Knöpfe rechts) -->
   <header class="app-kopf" data-tauri-drag-region>
@@ -28,7 +28,7 @@
           <p>Angemeldet als <strong id="kontoName"></strong></p>
           <button class="knopf leise" id="abmeldenKnopf" type="button">In der App abmelden</button>
           <button class="knopf leise" type="button" data-web="dashboard.html">Mein Dashboard</button>
-          <button class="knopf leise" type="button" data-web="login.html" title="Für Messenger, Dashboard und die anderen GSRA-Seiten in der App">Auf den GSRA-Seiten anmelden</button>
+          <button class="knopf leise" type="button" data-web="login.html" title="Mit deinem GSRA-Konto anmelden">Auf den GSRA-Seiten anmelden</button>
           <button class="knopf leise" id="dsKnopf2" type="button">Datenschutz in der App</button>
         </div>
       </div>
@@ -77,10 +77,10 @@
 
     <div class="leiste-fuss">
       <!-- Neue Version heruntergeladen (src/aktualisierung.ts): installiert sich beim Neustart -->
-      <div class="upd-zeile"><span class="upd-stand" id="updStand" aria-live="polite"></span><button class="link-knopf" id="updSuchen" type="button" title="Jetzt bei GitHub nachsehen, ob es eine neue Version gibt">Nach Updates suchen</button></div>
+      <div class="upd-zeile"><span class="upd-stand" id="updStand" aria-live="polite"></span><button class="link-knopf" id="updSuchen" type="button" title="Nach neuer Version suchen">Nach Updates suchen</button></div>
       <div class="update-hinweis" id="updHinweis" role="status" hidden>
         <span id="updText">Neue Version bereit</span>
-        <button class="knopf" id="updKnopf" type="button" title="Die App schließt sich kurz, installiert die neue Version und startet neu">Jetzt neu starten</button>
+        <button class="knopf" id="updKnopf" type="button" title="Installieren – die App startet kurz neu">Jetzt neu starten</button>
         <button class="link-knopf" id="updSpaeter" type="button" hidden>Später</button>
       </div>
       <div class="verbindung">
@@ -110,10 +110,10 @@
         <button type="button" class="symbol-knopf" id="webZurueck" title="Zurück" aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
         <button type="button" class="symbol-knopf" id="webVor" title="Vor" aria-label="Vor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
         <button type="button" class="symbol-knopf" id="webNeu" title="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
-        <span class="web-ort" id="webOrt" title="Diese Seite wird gerade angezeigt"></span>
+        <span class="web-ort" id="webOrt" title="Angezeigte Seite"></span>
       </div>
       <!-- Anzeige (Wunsch 07.12.): Einheiten, Lackierung, Grafik – nur in dieser App gespeichert -->
-      <button type="button" class="symbol-knopf anzeige-knopf" id="anzeigeKnopf" title="Anzeige: Einheiten, Lackierung, Grafik" aria-label="Anzeige einstellen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+      <button type="button" class="symbol-knopf anzeige-knopf" id="anzeigeKnopf" title="Anzeige – Einheiten, Lackierung, Grafik" aria-label="Anzeige einstellen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
     </header>
 
   <!-- Zwei-Faktor-Code (nur für Konten, die ihn eingerichtet haben) -->
@@ -193,7 +193,7 @@
       <fieldset class="anz-gruppe">
         <legend>Grafik in 3D</legend>
         <div class="anz-raster">
-          <label class="anz-feld"><span>Qualität</span><select id="anzGrafik"><option value="auto">Automatisch (empfohlen)</option><option value="hoch">Hoch</option><option value="mittel">Mittel</option><option value="niedrig">Niedrig</option></select></label>
+          <label class="anz-feld"><span>Qualität</span><select id="anzGrafik"><option value="auto">Automatisch (empfohlen)</option><option value="ultra">Ultra (starker PC)</option><option value="hoch">Hoch</option><option value="mittel">Mittel</option><option value="niedrig">Niedrig</option></select></label>
         </div>
         <p class="hinweis" id="anzGrafikStand"></p>
         <p class="hinweis"><b>Hoch:</b> scharfe Sonnenschatten, volle Bildschärfe, feine Details in Lack, Karbon, Asphalt und Gras. <b>Mittel:</b> weichere Schatten, etwas weniger Bildpunkte. <b>Niedrig:</b> ohne Sonnenschatten, für ältere Handys. „Automatisch“ schätzt dein Gerät und schaltet eine Stufe herunter, wenn es beim Abspielen ruckelt.</p>
@@ -223,7 +223,7 @@
         </ol>
         <div class="live-warten-knoepfe">
           <button class="knopf" type="button" id="lDemo">Mit der Demo ausprobieren</button>
-          <label class="knopf leise datei" title="Eine aufgezeichnete Sitzung (.gsra) abspielen – wie ein echtes Rennen, aber ohne Uploads; der Renningenieur meldet sich nicht von selbst über die KI, deine Fragen beantwortet er">Aufzeichnung abspielen
+          <label class="knopf leise datei" title="Aufzeichnung abspielen – wie ein echtes Rennen, ohne Uploads">Aufzeichnung abspielen
             <input type="file" id="wDatei" accept=".gsra"></label>
         </div>
       </div>
@@ -270,7 +270,6 @@
           <h2>Strecke <small>Farben: deine letzte Runde gegen die Bestzeit</small></h2>
           <canvas id="lStrecke" class="strecke"></canvas>
           <p class="hinweis" id="lStreckeHinweis">Die Karte entsteht nach deiner ersten vollen Runde.</p>
-          <label class="schalter"><input type="checkbox" id="spiegeln"> Karte spiegeln</label>
         </div>
       </div>
 
@@ -281,15 +280,15 @@
           <h2>Funk <small id="lFunkQuelle">Kurz gesagt</small></h2>
         </div>
         <p id="lFunkText">Fahr eine Runde – danach sage ich dir, wo du Zeit liegen lässt.</p>
-        <div class="mitfahren"><button type="button" class="knopf leise" id="lMitfahren" aria-pressed="false" title="Piepton genau an den Bremspunkten der Referenzrunde (GSRA-Referenz mit Pedalen oder deine Bestzeit) – auch per Funk: „Fahr eine Runde mit mir“">Fahr eine Runde mit mir</button>
+        <div class="mitfahren"><button type="button" class="knopf leise" id="lMitfahren" aria-pressed="false" title="Bremspunkte mitfahren – Piepton genau am Bremspunkt der Referenz">Fahr eine Runde mit mir</button>
           <!-- Ansagen beim Mitfahren (Wunsch 06.12.): auch per Funk „Sag mir bei allen Kurven den Bremspunkt“ / „nur piepen“ -->
           <div class="segment klein" id="lMitfahrModus" role="group" aria-label="Ansagen beim Mitfahren">
-            <button type="button" data-modus="wichtig" aria-pressed="true" title="Vor den Kurven, wo du in der letzten Runde 5 m oder mehr daneben lagst: „Kurve 4: 10 Meter später bremsen – etwa beim 100er-Schild“">Wo ich daneben lag</button>
-            <button type="button" data-modus="alle" aria-pressed="false" title="Vor jeder Kurve der Bremspunkt – mit Korrektur in Metern, wo nötig">Jede Kurve</button>
-            <button type="button" data-modus="aus" aria-pressed="false" title="Nur der Piepton am Bremspunkt, ohne Sätze">Nur Piepton</button>
+            <button type="button" data-modus="wichtig" aria-pressed="true" title="Nur, wo du letzte Runde 5 m oder mehr daneben lagst">Wo ich daneben lag</button>
+            <button type="button" data-modus="alle" aria-pressed="false" title="Bremspunkt vor jeder Kurve">Jede Kurve</button>
+            <button type="button" data-modus="aus" aria-pressed="false" title="Nur Piepton, keine Sätze">Nur Piepton</button>
           </div>
           <small id="lMitfahrenText"></small></div>
-        <div class="mitfahren"><button type="button" class="knopf leise" id="lCoach" aria-pressed="false" title="Vor den Kurven, in denen du gegenüber deiner Geist-Runde (deine besten Abschnitte) am meisten verlierst, ein kurzer Satz – nach der Runde, ob es geholfen hat. Auch per Funk: „Coach mich“ / „Coaching aus“">Live-Coaching</button><small id="lCoachText"></small></div>
+        <div class="mitfahren"><button type="button" class="knopf leise" id="lCoach" aria-pressed="false" title="Live-Coaching – ein kurzer Tipp vor deinen langsamsten Kurven">Live-Coaching</button><small id="lCoachText"></small></div>
         <p class="hinweis">Vorlesen, Stimme, Lautstärke und Spotter stellst du im <button type="button" class="link-knopf" data-gehe="funkEinstellungen">Renningenieur</button> ein.</p>
       </div>
       <!-- Prüf-Fenster (Fund 28.11.: X und Schaden kamen nicht an) – zeigt, was iRacing gerade liefert -->
@@ -297,10 +296,10 @@
         <summary>Werte aus iRacing prüfen <small>X, Strecke, Flaggen, Schaden – zum Testen</small></summary>
         <dl class="roh-liste" id="lRohListe"></dl>
         <div class="aufz-leiste">
-          <label class="schalter" title="Jede Sitzung wird kompakt aufgezeichnet und beim Ende gespeichert (OneDrive bzw. Dokumente › GSRA › Aufzeichnungen, die 30 neuesten). Damit lassen sich Rennen später nachstellen und prüfen. Die Datei enthält die Namen der Fahrer deiner Sitzung."><input type="checkbox" id="lAufzAn"> Sitzungen aufzeichnen</label>
+          <label class="schalter" title="Speichert deine letzten 30 Sitzungen – enthält die Fahrernamen"><input type="checkbox" id="lAufzAn"> Sitzungen aufzeichnen</label>
           <button type="button" class="knopf leise" id="lAufzSpeichern">Jetzt speichern</button>
           <button type="button" class="knopf leise" id="lAufzOrdner">Ordner öffnen</button>
-          <label class="schalter" title="Nach dem Speichern zusätzlich in dein GSRA-Konto laden (privat, nur du) – so holst du sie auf einem anderen Rechner ab, ohne gemeinsamen Ordner. Höchstens 20 Aufzeichnungen im Konto."><input type="checkbox" id="lAufzKonto"> Auch in mein GSRA-Konto laden</label>
+          <label class="schalter" title="Auf jedem Rechner abrufbar – privat, höchstens 20"><input type="checkbox" id="lAufzKonto"> Auch in mein GSRA-Konto laden</label>
         </div>
         <details class="alle-werte" id="lKontoAufz">
           <summary>Meine Aufzeichnungen im GSRA-Konto <small>auf einem anderen Rechner hochgeladene Rennen abholen</small></summary>
@@ -311,7 +310,7 @@
           <summary>Alle Werte aus iRacing <small id="lAlleAnzahl">jede Variable, die iRacing gerade liefert</small></summary>
           <div class="alle-leiste">
             <input type="search" id="lAlleSuche" placeholder="Suchen, z. B. Incident, Repair, Tire, rideHeight" aria-label="Werte durchsuchen">
-            <button type="button" class="knopf leise" id="lAlleSpeichern" title="Speichert alle Werte und die Sitzungsinfo als Datei in Dokumente/GSRA – zum Auswerten oder Weitergeben. Enthält die Namen der Fahrer deiner Sitzung.">Als Datei speichern</button>
+            <button type="button" class="knopf leise" id="lAlleSpeichern" title="In Dokumente/GSRA speichern – enthält die Fahrernamen">Als Datei speichern</button>
           </div>
           <div class="alle-tabelle"><table><thead><tr><th>Name</th><th>Wert</th><th>Einheit</th><th>Bedeutung</th></tr></thead><tbody id="lAlleZeilen"></tbody></table></div>
           <p class="hinweis" id="lAlleHinweis">Nur in der App mit laufendem iRacing. Alles bleibt auf deinem PC.</p>
@@ -345,10 +344,10 @@
           <h3 class="strecken-titel">Deine Strecken <small>auf diesem PC gespeichert: je Auto die 5 schnellsten und die 20 letzten Runden</small></h3>
           <div class="strecken-werkzeuge">
             <input type="search" id="vStreckeSuche" class="strecken-suche" placeholder="Strecke oder Auto suchen …" aria-label="Strecken und Runden durchsuchen" maxlength="60" autocomplete="off" spellcheck="false">
-            <button type="button" class="knopf leise alle-runden" id="vAlleRunden" aria-haspopup="dialog" title="Alle gespeicherten Runden als Liste – Referenz und deine Runde direkt wählen"><span aria-hidden="true">≡</span> Alle Runden</button>
-            <button type="button" class="knopf leise" id="vIbtKnopf" title="Höhenmeter, Randsteine und echte Fahrlinie aus einer Telemetrie-Datei von iRacing">Telemetrie-Datei übernehmen …</button>
-            <button type="button" class="knopf leise" id="vKontoRunden" aria-haspopup="dialog" title="Runden in deinem GSRA-Konto – auf Laptop und Handy ansehen">Runden im Konto …</button>
-            <button type="button" class="knopf leise" id="vGeteiltKnopf" aria-haspopup="dialog" title="Einen Vergleich öffnen, den dir jemand geschickt hat – und deine eigenen geteilten Vergleiche verwalten">Geteilte Vergleiche …</button>
+            <button type="button" class="knopf leise alle-runden" id="vAlleRunden" aria-haspopup="dialog" title="Runden selbst auswählen"><span aria-hidden="true">≡</span> Alle Runden</button>
+            <button type="button" class="knopf leise" id="vIbtKnopf" title="Telemetrie-Datei laden – echte Fahrlinie, Höhen, Randsteine">Telemetrie-Datei übernehmen …</button>
+            <button type="button" class="knopf leise" id="vKontoRunden" aria-haspopup="dialog" title="Deine Runden auf jedem Gerät">Runden im Konto …</button>
+            <button type="button" class="knopf leise" id="vGeteiltKnopf" aria-haspopup="dialog" title="Geteilte Vergleiche öffnen und verwalten">Geteilte Vergleiche …</button>
             <!-- Wunsch 05.12. („weniger scrollen“): läuft ein Vergleich, klappt die Streckenliste ein -->
             <button type="button" class="knopf leise" id="vStreckenAuf" aria-expanded="true" aria-controls="vZuletzt vStrecken"><span id="vStreckenAufText">Strecken ausblenden</span> <span class="auf-pfeil" aria-hidden="true">▾</span></button>
           </div>
@@ -379,7 +378,7 @@
         </div>
         <p class="ibt-stand" id="ibtStand" aria-live="polite"></p>
         <div class="dialog-knoepfe">
-          <button type="button" class="knopf leise" id="ibtAlle" title="Alle Dateien aus der Liste, die noch nicht übernommen sind – eine nach der anderen (auch ältere Sitzungen); die Runden kommen danach von selbst ins Konto">Alle übernehmen</button>
+          <button type="button" class="knopf leise" id="ibtAlle" title="Alle neuen Dateien nacheinander übernehmen">Alle übernehmen</button>
           <button type="button" class="knopf" id="ibtZu">Schließen</button>
         </div>
       </dialog>
@@ -470,17 +469,17 @@
       </dialog>
       <div class="leiste">
         <label>Referenz <select id="vRef"></select></label>
-        <button type="button" class="knopf leise geist-knopf" id="vGeist" aria-pressed="false" hidden title="Referenz mit einem Klick zwischen Geist (deine besten Abschnitte zusammengesetzt) und deiner echten Bestzeit wechseln">Geist</button>
+        <button type="button" class="knopf leise geist-knopf" id="vGeist" aria-pressed="false" hidden title="Referenz wechseln – Geist oder echte Bestzeit">Geist</button>
         <label>Deine Runde <select id="vX"></select></label>
-        <button type="button" class="knopf" id="vKi" title="Dein Renningenieur erklärt den Vergleich im Chat – danach kannst du nachfragen">Renningenieur erklärt</button>
-        <button type="button" class="knopf leise" id="vTeilen" title="Vergleich als Bild kopieren, speichern oder teilen – für Teamkollegen, Discord, WhatsApp oder den GSRA-Messenger">Teilen</button>
+        <button type="button" class="knopf" id="vKi" title="Vom Renningenieur erklären lassen">Renningenieur erklärt</button>
+        <button type="button" class="knopf leise" id="vTeilen" title="Als Bild oder Link teilen">Teilen</button>
         <div class="umschalter" role="tablist" aria-label="Ansicht">
-          <button type="button" role="tab" data-ebene="kurz" aria-selected="true" title="Das Wichtigste in Sätzen: wo du Zeit verlierst und was hilft">Kurz gesagt</button>
-          <button type="button" role="tab" data-ebene="genau" aria-selected="false" title="Kurve für Kurve: alle Messwerte im Vergleich und die Diagramme genau dieser Kurve">Kurve für Kurve</button>
+          <button type="button" role="tab" data-ebene="kurz" aria-selected="true" title="Wo du Zeit verlierst und was hilft">Kurz gesagt</button>
+          <button type="button" role="tab" data-ebene="genau" aria-selected="false" title="Alle Messwerte und Diagramme je Kurve">Kurve für Kurve</button>
           <!-- Wunsch 07.12. („Konstanz und Übungsplan habe ich noch nicht gesehen“): eigener Reiter statt ganz unten -->
-          <button type="button" role="tab" data-ebene="training" aria-selected="false" title="Aus all deinen Runden: Konstanz je Kurve, Übungsplan mit Abzeichen, optimale Runde und Fahrverhalten">Training</button>
+          <button type="button" role="tab" data-ebene="training" aria-selected="false" title="Konstanz, Übungsplan und optimale Runde">Training</button>
           <!-- Wunsch 07.12.: Setup-Vergleich und faire Vergleiche (Sprit, Temperaturen, Reifenalter) -->
-          <button type="button" role="tab" data-ebene="setup" aria-selected="false" title="Wie sich das Auto in beiden Runden verhält (Höchsttempo, Kurventempo, Traktion, Bremsen, Lenkung) – und ob die Bedingungen gleich waren: Sprit, Temperaturen, Reifenalter">Setup</button>
+          <button type="button" role="tab" data-ebene="setup" aria-selected="false" title="Fahrverhalten und Bedingungen im Vergleich">Setup</button>
         </div>
       </div>
       <!-- Geteilter Vergleich (SQL 069): Herkunft, gemeinsam ansehen, Notizen für den Coach -->
@@ -489,7 +488,7 @@
           <span class="geteilt-marke">Geteilter Vergleich</span>
           <span class="geteilt-text" id="vGeteiltInfo"></span>
           <div class="geteilt-knoepfe">
-            <button type="button" class="knopf" id="vGemeinsam" aria-pressed="false" title="Abspielen, Pause und Springen laufen bei allen mit, die diesen Vergleich gerade offen haben">Gemeinsam ansehen</button>
+            <button type="button" class="knopf" id="vGemeinsam" aria-pressed="false" title="Gemeinsam ansehen – läuft bei allen gleichzeitig">Gemeinsam ansehen</button>
             <button type="button" class="knopf leise" id="vGeteiltLink">Link kopieren</button>
             <button type="button" class="knopf leise" id="vGeteiltZu">Schließen</button>
           </div>
@@ -498,7 +497,7 @@
         <div class="notizen">
           <div class="notizen-kopf">
             <h3>Notizen <span class="zahl" id="vNotizenZahl"></span></h3>
-            <button type="button" class="knopf" id="vNotizNeu" title="Notiz an der Stelle, an der Abspielen oder Cursor gerade sind">+ Notiz an dieser Stelle</button>
+            <button type="button" class="knopf" id="vNotizNeu" title="Notiz an dieser Stelle">+ Notiz an dieser Stelle</button>
             <button type="button" class="knopf leise" id="vNotizenNeuLaden" title="Neue Notizen holen">Aktualisieren</button>
           </div>
           <p class="hinweis" id="vNotizAnmelden" hidden>Notizen schreiben können angemeldete GSRA-Mitglieder.</p>
@@ -557,30 +556,30 @@
           <div class="karten-kopf">
             <h2>Strecke <small id="vKarteLegende"><span class="punkt rot"></span>verloren <span class="punkt gruen"></span>gewonnen</small></h2>
             <div class="segment" role="group" aria-label="Ansicht">
-              <button type="button" data-ansicht="oben" aria-pressed="true" title="Streckenkarte von oben">Karte</button>
+              <button type="button" data-ansicht="oben" aria-pressed="true" title="Karte von oben">Karte</button>
               <button type="button" data-ansicht="3d" aria-pressed="false" title="Mitfahren in 3D">3D</button>
             </div>
-            <button type="button" class="symbol-knopf" id="vGross" aria-pressed="false" title="Groß – ganzer Bildschirm (Esc = zurück)" aria-label="Groß"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="gross-an" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="gross-aus" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+            <button type="button" class="symbol-knopf" id="vGross" aria-pressed="false" title="Groß (Esc)" aria-label="Groß"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="gross-an" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="gross-aus" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
           </div>
           <div class="buehne" id="vBuehne">
-            <canvas id="vStrecke" class="strecke" title="Kurvennummer anklicken: Zoom auf die Kurve und abspielen"></canvas>
+            <canvas id="vStrecke" class="strecke" title="Kurve anklicken – Zoom und Abspielen"></canvas>
             <canvas id="vStrecke3d" class="strecke-3d" hidden aria-label="Mitfahren in 3D – ziehen dreht den Blick, Kurvennummer oder Mini-Karte anklicken springt dorthin"></canvas>
             <p class="buehne-hinweis" id="v3dZoomHinweis" hidden></p>
             <!-- 3D-Bedienung im Bild: Kamera als drei Symbole, der Rest in einem kleinen Menü -->
             <div class="drei-leiste" id="v3dLeiste" hidden>
               <div class="segment dunkel" role="group" aria-label="Kamera">
-                <button type="button" data-kamera="verfolger" title="Verfolger – hinter dem Auto" aria-label="Verfolger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 15l1.4-4.2A2 2 0 0 1 9.8 9.5h4.4a2 2 0 0 1 1.9 1.3L17.5 15M4.5 15h15v3.5h-15zM7 18.5V20M17 18.5V20M8 3.5l4 3 4-3"/></svg></button>
-                <button type="button" data-kamera="cockpit" title="Cockpit – mit Lenkrad" aria-label="Cockpit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M3.5 12h6.3M14.2 12h6.3M12 14.2v6.3"/></svg></button>
-                <button type="button" data-kamera="oben" title="Von oben – dreht mit dem Auto" aria-label="Von oben"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3.5" width="8" height="17" rx="3"/><path d="M9.5 8.5h5M9.5 15.5h5"/></svg></button>
+                <button type="button" data-kamera="verfolger" title="Verfolger" aria-label="Verfolger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 15l1.4-4.2A2 2 0 0 1 9.8 9.5h4.4a2 2 0 0 1 1.9 1.3L17.5 15M4.5 15h15v3.5h-15zM7 18.5V20M17 18.5V20M8 3.5l4 3 4-3"/></svg></button>
+                <button type="button" data-kamera="cockpit" title="Cockpit" aria-label="Cockpit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M3.5 12h6.3M14.2 12h6.3M12 14.2v6.3"/></svg></button>
+                <button type="button" data-kamera="oben" title="Von oben" aria-label="Von oben"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3.5" width="8" height="17" rx="3"/><path d="M9.5 8.5h5M9.5 15.5h5"/></svg></button>
               </div>
-              <button type="button" class="symbol-knopf dunkel" id="v3dBlickZurueck" hidden title="Blick wieder gerade (auch: Doppelklick ins Bild)" aria-label="Blick zurücksetzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4"/></svg></button>
-              <button type="button" class="symbol-knopf dunkel" id="v3dMehr" aria-expanded="false" aria-controls="v3dMenue" title="Ansicht einstellen" aria-label="Ansicht einstellen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
+              <button type="button" class="symbol-knopf dunkel" id="v3dBlickZurueck" hidden title="Blick geradeaus" aria-label="Blick zurücksetzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4"/></svg></button>
+              <button type="button" class="symbol-knopf dunkel" id="v3dMehr" aria-expanded="false" aria-controls="v3dMenue" title="Ansicht" aria-label="Ansicht einstellen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
               <div class="drei-menue" id="v3dMenue" hidden>
                 <div class="menue-zeile" data-wahl="folgen"><span>Kamera bei</span><div class="segment"><button type="button" data-wert="x">Du</button><button type="button" data-wert="ref">Referenz</button></div></div>
                 <div class="menue-zeile" data-wahl="bild"><span>Bild</span><div class="segment"><button type="button" data-wert="einzeln">Ein Bild</button><button type="button" data-wert="geteilt">Geteilt</button></div></div>
                 <div class="menue-zeile" data-wahl="abgleich"><span>Autos</span><div class="segment"><button type="button" data-wert="zeit">Echter Abstand</button><button type="button" data-wert="strecke">Nebeneinander</button></div></div>
                 <p class="menue-hilfe" id="v3dHilfe"></p>
-                <div class="menue-zeile" data-wahl="linie"><span>Linien</span><div class="segment"><button type="button" data-wert="renn">Fahrlinie</button><button type="button" data-wert="pedale">Gas &amp; Bremse</button><button type="button" data-wert="keine">Aus</button></div></div>
+                <div class="menue-zeile" data-wahl="linie"><span>Linien</span><div class="segment"><button type="button" data-wert="balance">Über-/Untersteuern</button><button type="button" data-wert="renn">Einfarbig</button><button type="button" data-wert="pedale">Gas &amp; Bremse</button><button type="button" data-wert="keine">Aus</button></div></div>
                 <p class="menue-hilfe">Verfolger und von oben: Ziehen dreht den Blick um das Auto, Shift- oder Rechts-Ziehen (zwei Finger) verschiebt ihn, Mausrad, Touchpad oder zwei Finger zoomen – Doppelklick setzt zurück. Kurvennummer oder Mini-Karte anklicken springt dorthin.</p>
               </div>
             </div>
@@ -595,7 +594,7 @@
               <div class="notiz-marken" id="vNotizMarken" hidden></div>
               <input type="range" id="vZeit" min="0" max="100000" step="1" value="0" aria-label="Stelle in der Runde">
             </div>
-            <button type="button" class="tempo-knopf" id="vTempo" title="Abspieltempo (klicken zum Wechseln)">1×</button>
+            <button type="button" class="tempo-knopf" id="vTempo" title="Abspieltempo">1×</button>
           </div>
           <div class="spiel-stand">
             <span id="vStand">Kurvennummer anklicken: Zoom auf die Kurve</span>
@@ -604,8 +603,8 @@
             <div class="wahl-gruppe" role="group" aria-label="Was abspielen">
               <span class="wahl-titel">Abspielen</span>
               <div class="segment klein">
-                <button type="button" id="vGanzeRunde" aria-pressed="true" title="Die ganze Runde abspielen – die Tipps folgen der Kurve, in der du gerade bist">Ganze Runde</button>
-                <button type="button" id="vNurKurve" aria-pressed="false" title="Nur eine Kurve abspielen: vom Bremsen bis zum Ausgang">Eine Kurve</button>
+                <button type="button" id="vGanzeRunde" aria-pressed="true" title="Ganze Runde abspielen">Ganze Runde</button>
+                <button type="button" id="vNurKurve" aria-pressed="false" title="Eine Kurve – vom Bremsen bis zum Ausgang">Eine Kurve</button>
               </div>
               <span class="kurven-wahl" id="vKurvenWahl" hidden>
                 <button type="button" class="mini-knopf" id="vKurveZurueck" title="Vorige Kurve" aria-label="Vorige Kurve"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l-5 5 5 5"/></svg></button>
@@ -616,34 +615,34 @@
             <!-- feine Schritte (Wunsch 04./05.12.): ‹ › springen um die gewählte Zeit; Pfeiltasten in der großen Ansicht -->
             <div class="wahl-gruppe" role="group" aria-label="Springen um">
               <span class="wahl-titel">Springen um</span>
-              <button type="button" class="mini-knopf" id="vFeinZurueck" title="Um die gewählte Zeit zurück (←)" aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l-5 5 5 5"/></svg></button>
+              <button type="button" class="mini-knopf" id="vFeinZurueck" title="Zurück (←)" aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7l-5 5 5 5"/></svg></button>
               <div class="segment klein" id="vSchritte">
-                <button type="button" data-schritt="0.1" aria-pressed="false" title="Eine Zehntelsekunde">0,1 s</button>
-                <button type="button" data-schritt="0.01" aria-pressed="true" title="Eine Hundertstelsekunde">0,01 s</button>
-                <button type="button" data-schritt="0.001" aria-pressed="false" title="Eine Tausendstelsekunde">0,001 s</button>
+                <button type="button" data-schritt="0.1" aria-pressed="false" title="0,1 Sekunden">0,1 s</button>
+                <button type="button" data-schritt="0.01" aria-pressed="true" title="0,01 Sekunden">0,01 s</button>
+                <button type="button" data-schritt="0.001" aria-pressed="false" title="0,001 Sekunden">0,001 s</button>
               </div>
-              <button type="button" class="mini-knopf" id="vFeinVor" title="Um die gewählte Zeit vor (→)" aria-label="Vor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg></button>
+              <button type="button" class="mini-knopf" id="vFeinVor" title="Vor (→)" aria-label="Vor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg></button>
             </div>
           </div>
           <!-- groß: Kopf der Diagramme mit „größer/kleiner“ (Wunsch 05.12.: nicht mehr unbeschriftet oben neben 3D) -->
           <div class="spur-kopf" id="vSpurKopf" hidden>
             <!-- Wunsch 07.12.: Höhe der Diagramme selbst wählen – 3D bekommt den Rest -->
-            <div class="spur-griff" id="vSpurGriff" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Höhe der Diagramme" title="Ziehen: Diagramme höher oder niedriger (Pfeiltasten auch) · Doppelklick: automatisch"></div>
-            <span><strong><span class="nur-breit">Mitlaufende </span>Diagramme</strong> <span class="spur-hilfe" title="Diese Diagramme zeigen die Stelle, an der die Autos gerade fahren. Auf den Namen einer Zeile zeigen oder tippen erklärt sie. Eine Kurve mit allen Zahlen im Vergleich: „Kurve für Kurve“ (unter dem Vergleich).">ziehen = Stelle · Mausrad oder zwei Finger = Ausschnitt · Doppelklick = ganze Runde · Name anklicken = nur diese Zeile</span></span>
+            <div class="spur-griff" id="vSpurGriff" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Höhe der Diagramme" title="Höhe ziehen – Doppelklick: automatisch"></div>
+            <span><strong><span class="nur-breit">Mitlaufende </span>Diagramme</strong> <span class="spur-hilfe" title="Laufen mit den Autos mit – Name anklicken für die Erklärung">ziehen = Stelle · Mausrad oder zwei Finger = Ausschnitt · Doppelklick = ganze Runde · Name anklicken = nur diese Zeile</span></span>
             <!-- Wunsch 07.12.: ein Diagramm anklicken = nur dieses groß (3D bleibt oben); hier dazunehmen oder zurück zu allen -->
             <div class="spur-einzeln-wahl" id="vSpurEinzeln" role="toolbar" aria-label="Diagramme in der Großansicht" hidden></div>
             <!-- Wunsch 07.12.: auf einen Blick, welche Farbe wer ist (die Linien sind immer blau = Referenz, gelb = du) -->
             <span class="spur-legende" aria-hidden="true"><i class="blau"></i>Referenz<i class="gelb"></i>Du</span>
             <!-- Wunsch 06.12.: Gang und alle sinnvollen Messwerte – hier an- und abwählen -->
             <span class="spur-werte">
-              <button type="button" class="text-knopf" id="vWerteKnopf" aria-expanded="false" aria-controls="vWerteMenue" title="Welche Messwerte in den Diagrammen stehen: Tempo, Gas, Bremse, Gang, Lenkung, Längs-G, Quer-G, Abstand">Werte</button>
+              <button type="button" class="text-knopf" id="vWerteKnopf" aria-expanded="false" aria-controls="vWerteMenue" title="Messwerte auswählen">Werte</button>
               <span class="werte-menue" id="vWerteMenue" role="group" aria-label="Messwerte in den Diagrammen" hidden></span>
             </span>
-            <button type="button" class="text-knopf" id="vFokus" aria-pressed="false" title="Diagramme größer – genauer hinschauen (Taste D)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="gross-an" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="gross-aus" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg><span id="vFokusText">Größer</span></button>
+            <button type="button" class="text-knopf" id="vFokus" aria-pressed="false" title="Diagramme größer (Taste D)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="gross-an" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="gross-aus" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg><span id="vFokusText">Größer</span></button>
           </div>
           <!-- groß: Tempo, Gas, Bremse, Lenkung – ziehen, und das Auto fährt mit -->
           <div class="spur-leiste" id="vSpurLeiste" hidden><canvas id="vSpurBild" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-label="Tempo, Gas, Bremse, Gang und Lenkung (mehr über „Werte“) – ziehen, um die Stelle zu wählen"></canvas></div>
-          <p class="legende" id="vLegende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Du <span class="randstein-muster"></span>Randstein <span class="punkt orange"></span>neben der Strecke</p>
+          <p class="legende" id="vLegende"><span class="punkt blau"></span>Referenz <span class="punkt gelb"></span>Du <span class="randstein-muster"></span>Randstein <span class="punkt orange"></span>neben der Strecke <span class="punkt ueber"></span>Übersteuern <span class="punkt unter"></span>Untersteuern</p>
           <p class="hinweis" id="vStreckeHinweis"></p>
         </aside>
       </div>
@@ -804,17 +803,17 @@
       <div class="karte funk-einstellungen" id="funkEinstellungen">
         <h2>Funk &amp; Stimme <small>Vorlesen, Stimme, Lautstärke, Spotter</small></h2>
         <div class="funk-leiste">
-          <label class="schalter" title="An: Nach jeder Runde meldet sich der Renningenieur von selbst am Funk – Rundenzeit, neue Bestzeit, Abstand nach vorn und hinten, Sprit und die Bremspunkt-Bilanz. Aus: Er spricht nur, wenn du ihn fragst. Crash, Strafen und Schaden sagt er immer an, sobald du per Sprechtaste funkst."><input type="checkbox" id="fVorlesen"> Funk nach jeder Runde (Zeit, Bestzeit, Abstände)</label>
-          <label class="schalter" title="Kurzer Ton im Kopfhörer: zwei helle Töne, wenn das Mikrofon zuhört (Taste gedrückt, angetippt oder Signalwort gehört), ein tiefer Ton, wenn deine Frage aufgenommen ist"><input type="checkbox" id="fSignaltoene"> Signaltöne der Sprechtaste</label>
-          <label class="feld-klein" title="Wann der Renningenieur die Sitzung von selbst bespricht (kostet KI) – erst ab 5 ganzen Runden, vorher streuen die Werte zu stark. Per Knopf „Nachbesprechung“ geht es immer.">Nachbesprechung von selbst <select id="fNachbesprechung"><option value="rennen">nur nach Rennen</option><option value="immer">nach jeder Sitzung</option><option value="nie">nie</option></select></label>
+          <label class="schalter" title="Meldet sich nach jeder Runde – sonst nur auf Nachfrage"><input type="checkbox" id="fVorlesen"> Funk nach jeder Runde (Zeit, Bestzeit, Abstände)</label>
+          <label class="schalter" title="Töne – hell: Mikrofon offen, tief: Frage angekommen"><input type="checkbox" id="fSignaltoene"> Signaltöne der Sprechtaste</label>
+          <label class="feld-klein" title="Ab 5 ganzen Runden – per Knopf jederzeit">Nachbesprechung von selbst <select id="fNachbesprechung"><option value="rennen">nur nach Rennen</option><option value="immer">nach jeder Sitzung</option><option value="nie">nie</option></select></label>
           <label class="schalter"><input type="checkbox" id="fKlang"> Funk-Klang</label>
-          <label class="schalter" title="Sagt sofort „Auto links“, „Auto rechts“, „Frei“ – ohne KI, in der Sprache deines Renningenieurs"><input type="checkbox" id="fSpotter"> Spotter</label>
-          <label class="schalter" title="Aus: Der KI-Renningenieur bekommt von anderen Fahrern nur die Startnummer, keine Namen (Spotter und Ansagen ohne KI bleiben auf deinem PC)"><input type="checkbox" id="fNamen"> Fahrernamen an die KI</label>
-          <label class="schalter" title="An: Die schnellste Runde eines anderen Fahrers mit deinem Auto wird anonym als GSRA-Referenzrunde gespeichert – nur Strecke, Auto und Zeitverlauf, ohne Namen, Startnummer oder Kennung"><input type="checkbox" id="fFeldTeilen"> Schnellste Runden anonym teilen</label>
+          <label class="schalter" title="Sagt „Auto links“, „Auto rechts“, „Frei“"><input type="checkbox" id="fSpotter"> Spotter</label>
+          <label class="schalter" title="Aus: die KI bekommt nur Startnummern"><input type="checkbox" id="fNamen"> Fahrernamen an die KI</label>
+          <label class="schalter" title="Teilt Strecke, Auto und Zeiten – ohne Namen und Startnummer"><input type="checkbox" id="fFeldTeilen"> Schnellste Runden anonym teilen</label>
           <label class="feld-klein">Stimme <select id="fStimme"></select></label>
           <label class="feld-klein">Lautstärke <input type="range" id="fLaut" min="0" max="1" step="0.05"></label>
           <button class="knopf leise" id="fProbe" type="button">Probe-Funk</button>
-          <label class="knopf leise datei" title="Die Datei bleibt auf deinem PC – sie wird nur abgespielt, nicht hochgeladen">Eigene Aufnahme durch den Funk
+          <label class="knopf leise datei" title="Bleibt auf deinem PC">Eigene Aufnahme durch den Funk
             <input type="file" id="fAufnahme" accept="audio/*,.ogg,.opus,.m4a,.mp3,.wav"></label>
         </div>
         <details class="sprech-einstellung" id="esBereich">

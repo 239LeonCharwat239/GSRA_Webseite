@@ -552,7 +552,7 @@ function leisteAktualisieren() {
   name.value = konto.name;
   loeschen.hidden = konto.rolle !== "eigentuemer" || !konto.planId;
   team.disabled = !konto.planId;
-  team.title = konto.planId ? "Team verwalten" : "Speichere den Plan zuerst (einfach etwas ändern)";
+  team.title = konto.planId ? "Team verwalten" : "Speichere den Plan zuerst";
 }
 
 async function listeLaden(): Promise<boolean> {

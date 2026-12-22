@@ -1,0 +1,40 @@
+// Mock-Server für Browser-Tests der Webseite („gsra-mock-test“ in .claude/launch.json):  node tests/web/attrappe.mjs [Port]
+//
+// Liefert die Seiten aus dem Hauptordner (TypeScript-Module werden beim Ausliefern übersetzt) und tauscht das
+// Supabase-Skript gegen eine Attrappe aus (attrappe-supabase.js): Alles läuft im Speicher des Browsers, die echte
+// Datenbank wird nie berührt. Nur auf diesem Rechner erreichbar.
+//   ?als=gast | mitglied | admin   (merkt sich der Browser-Tab; Standard: mitglied)
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
+import { extname, join, normalize, resolve, sep } from "node:path";
+
+const HIER = import.meta.dirname, WURZEL = resolve(HIER, "../.."), PORT = Number(process.argv[2] ?? process.env.PORT ?? 8765);
+const ART = { ".html": "text/html", ".js": "text/javascript", ".ts": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".woff2": "font/woff2" };
+// nichts ausliefern, was nicht zur Webseite gehört (auch nicht auf dem eigenen Rechner)
+const GESPERRT = /(^|[\\/])(\.|(node_modules|supabase|tests|app|dist)[\\/]|privat)/;
+
+const server = http.createServer(async (anfrage, antwort) => {
+  const pfad = decodeURIComponent(new URL(anfrage.url ?? "/", "http://x").pathname);
+  const senden = (status, art, inhalt) => {
+    antwort.writeHead(status, { "Content-Type": /^(text|application)/.test(art) ? `${art}; charset=utf-8` : art, "Cache-Control": "no-store" });
+    antwort.end(inhalt);
+  };
+  try {
+    if (pfad === "/attrappe-supabase.js") return senden(200, "text/javascript", await readFile(join(HIER, "attrappe-supabase.js")));
+    let name = normalize(pfad === "/" ? "index.html" : pfad.slice(1));
+    if (!extname(name)) name += /^src[\\/]/.test(name) ? ".ts" : ".html"; // Module ohne Endung (macht sonst Vite)
+    const datei = resolve(WURZEL, name);
+    if (!datei.startsWith(WURZEL + sep) || GESPERRT.test(name)) return senden(404, "text/plain", "nicht gefunden");
+    const art = ART[extname(name)] ?? "application/octet-stream";
+    let inhalt = await readFile(datei);
+    if (extname(name) === ".ts") inhalt = stripTypeScriptTypes(inhalt.toString("utf8"), { mode: "transform" });
+    if (extname(name) === ".html") {
+      inhalt = inhalt.toString("utf8").replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase[^>]*><\/script>/g, '<script src="/attrappe-supabase.js"></script>');
+    }
+    senden(200, art, inhalt);
+  } catch (e) {
+    senden(e?.code === "ENOENT" ? 404 : 500, "text/plain", e?.code === "ENOENT" ? "nicht gefunden" : String(e?.message ?? e));
+  }
+});
+server.listen(PORT, "127.0.0.1", () => console.log(`Mock-Server: http://localhost:${PORT}/ (echte Datenbank wird nicht berührt)`));

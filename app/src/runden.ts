@@ -9,9 +9,14 @@
 
 import type { Probe } from "./typen.ts";
 import { AusflugErkennung } from "./ausflug.ts";
+import { bewegungEintragen, rohBewegung, rohMischen, type RohBewegung } from "./bewegung.ts";
 
 /** Ein Punkt der Runde: a = Anteil 0…1, t = Sekunden seit Rundenbeginn, r = Fahrtrichtung (Bogenmaß, NaN = unbekannt) */
-export type Punkt = { a: number; t: number; v: number; g: number; b: number; gang: number; l: number; r: number };
+export type Punkt = {
+  a: number; t: number; v: number; g: number; b: number; gang: number; l: number; r: number;
+  /** Querbewegung gegenüber der Nase in m/s (+ = nach rechts) und Steigen in m/s – gemessen seit 21.12., sonst fehlend */
+  q?: number; z?: number;
+};
 
 export type Runde = {
   nr: number;
@@ -71,6 +76,8 @@ type Laufend = {
   nr: number;
   start: number;
   punkte: Punkt[];
+  /** Rohwerte der Bewegung zu jedem Punkt (bis zur Ziellinie) */
+  roh: RohBewegung[];
   grund: string | null;
   spritStart: number | null;
   nachgetankt: boolean;
@@ -233,7 +240,10 @@ export class Rundenzaehler {
       }
       if (p.sprit != null && q.sprit != null && p.sprit > q.sprit + 0.3) l.nachgetankt = true;
       const letzter = l.punkte[l.punkte.length - 1];
-      if (!letzter || p.anteil > letzter.a) l.punkte.push(punkt(p, p.anteil, p.zeit - l.start));
+      if (!letzter || p.anteil > letzter.a) {
+        l.punkte.push(punkt(p, p.anteil, p.zeit - l.start));
+        l.roh.push(rohBewegung(p));
+      }
       return null;
     }
 
@@ -247,6 +257,9 @@ export class Rundenzaehler {
     if (l) {
       const zeit = tLinie - l.start;
       l.punkte.push(zwischen(q, p, f, 1, zeit));
+      l.roh.push(rohMischen(rohBewegung(q), rohBewegung(p), f));
+      bewegungEintragen(l.punkte, l.roh);
+      l.roh = [];
       if (p.inBox || q.inBox) {
         l.inBox = true;
         l.grund ??= "Boxengasse";
@@ -277,6 +290,7 @@ export class Rundenzaehler {
       nr,
       start: tLinie,
       punkte: [zwischen(q, p, f, 0, 0), punkt(p, p.anteil, p.zeit - tLinie)],
+      roh: [rohMischen(rohBewegung(q), rohBewegung(p), f), rohBewegung(p)],
       grund: p.inBox ? "Boxengasse" : null,
       spritStart: spritLinie,
       nachgetankt: false,

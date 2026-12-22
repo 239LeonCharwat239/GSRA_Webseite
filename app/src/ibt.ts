@@ -8,6 +8,7 @@
 // Die Datei kommt von außen: jede Position und Länge wird geprüft, nichts wird ausgeführt, Texte werden bereinigt.
 import { RASTER } from "./analyse.ts";
 import { AusflugErkennung } from "./ausflug.ts";
+import { bewegungEintragen, rohMischen, type RohBewegung } from "./bewegung.ts";
 import { lackNormal, nummerLesen } from "./lackierung.ts";
 import { bedingungenPruefen, flaechenArt, type Bedingungen, type Flaeche, type Punkt } from "./runden.ts";
 
@@ -59,10 +60,21 @@ export type IbtDatei = {
 type Var = { typ: number; offset: number };
 const GROESSE = [1, 1, 4, 4, 4, 8];
 
-/** Text wie in der Sitzungsinfo: Latin-1, ohne Steuerzeichen, ohne Anführungszeichen außen, höchstens 80 Zeichen */
+/** Geschützter YAML-Text (iRacing seit Dezember 2026): "…" mit Rückstrich-Zeichen, '…' mit doppeltem Hochkomma */
+function yamlText(roh: string): string {
+  const s = roh.trim();
+  if (s.length >= 2 && s.startsWith("'") && s.endsWith("'")) return s.slice(1, -1).replaceAll("''", "'");
+  if (!(s.length >= 2 && s.startsWith('"') && s.endsWith('"'))) return s.replace(/^"+|"+$/g, "");
+  return s.slice(1, -1).replace(/\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|U([0-9a-f]{8})|(.))/gi, (_, a?: string, b?: string, c?: string, d?: string) => {
+    if (d != null) return /["\\/]/.test(d) ? d : " ";
+    const n = parseInt((a ?? b ?? c)!, 16);
+    return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
+  });
+}
+/** Text wie in der Sitzungsinfo: ohne Steuerzeichen, ohne Anführungszeichen außen, höchstens 80 Zeichen */
 function sauber(s: string): string | null {
   // eslint-disable-next-line no-control-regex
-  const t = s.trim().replace(/^"+|"+$/g, "").replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 80).trim();
+  const t = yamlText(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 80).trim();
   return t || null;
 }
 function yamlWert(zeilen: string[], schluessel: string): string | null {
@@ -71,6 +83,12 @@ function yamlWert(zeilen: string[], schluessel: string): string | null {
     if (t.startsWith(`${schluessel}:`)) return sauber(t.slice(schluessel.length + 1));
   }
   return null;
+}
+/** Sitzungsinfo: gültiges UTF-8 (iRacing seit Dezember 2026), sonst Latin-1 */
+function infoText(b: Uint8Array): string {
+  const ende = b.indexOf(0);
+  const teil = ende >= 0 ? b.subarray(0, ende) : b;
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(teil); } catch { return latin1(teil); }
 }
 function latin1(b: Uint8Array): string {
   const ende = b.indexOf(0);
@@ -117,6 +135,7 @@ export function sitzungAusYaml(yaml: string): { strecke: string | null; fahrzeug
 type Roh = {
   t: number; a: number; dist: number | null; v: number; g: number; b: number; gang: number; l: number; r: number;
   lat: number | null; lon: number | null; alt: number | null; mat: number | null; lage: number | null; box: boolean; x: number | null; lap: number | null;
+  bew: RohBewegung;
 };
 
 /** Liest eine .ibt-Datei; wirft bei kaputten oder fremden Dateien einen verständlichen Fehler */
@@ -145,7 +164,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   const pflicht = ["SessionTime", "LapDistPct", "Speed"];
   for (const n of pflicht) if (!vars.has(n)) throw new Error(`In der Datei fehlt „${n}“ – keine Fahrt-Telemetrie.`);
 
-  const info = sitzungAusYaml(infoLaenge > 0 ? latin1(b.subarray(infoPos, infoPos + infoLaenge)) : "");
+  const info = sitzungAusYaml(infoLaenge > 0 ? infoText(b.subarray(infoPos, infoPos + infoLaenge)) : "");
   // Unterkopf: Startdatum (Sekunden seit 1970), Startzeit der Sitzung, Anzahl Zeilen
   const startSek = Number(dv.getBigInt64(KOPF, true));
   const startSitzung = dv.getFloat64(KOPF + 8, true);
@@ -165,7 +184,8 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   const vt = V("SessionTime"), va = V("LapDistPct"), vd = V("LapDist"), vv = V("Speed"), vg = V("Throttle"), vb = V("Brake"), vgang = V("Gear"),
     vl = V("SteeringWheelAngle"), vr = V("YawNorth"), vlat = V("Lat"), vlon = V("Lon"), valt = V("Alt"), vmat = V("PlayerTrackSurfaceMaterial"),
     vlage = V("PlayerTrackSurface"), vbox = V("OnPitRoad"), vx = V("PlayerCarMyIncidentCount"), vlap = V("Lap"),
-    vsprit = V("FuelLevel"), vstrecke = V("TrackTempCrew") ?? V("TrackTemp"), vluft = V("AirTemp");
+    vsprit = V("FuelLevel"), vstrecke = V("TrackTempCrew") ?? V("TrackTemp"), vluft = V("AirTemp"),
+    vbx = V("VelocityX"), vby = V("VelocityY"), vbz = V("VelocityZ"), vneig = V("Pitch"), vax = V("LongAccel");
   // Runden seit der Boxengasse (≈ Reifenalter), null = unbekannt
   let seitBox: number | null = null;
 
@@ -185,7 +205,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   };
   const mischen = (p: Roh, q: Roh, f: number, a: number): Roh => {
     const m = (x: number | null, y: number | null) => (x == null || y == null ? x ?? y : x + (y - x) * f);
-    return { ...q, t: p.t + (q.t - p.t) * f, a, dist: null, v: m(p.v, q.v)!, g: m(p.g, q.g)!, b: m(p.b, q.b)!, lat: m(p.lat, q.lat), lon: m(p.lon, q.lon), alt: m(p.alt, q.alt) };
+    return { ...q, t: p.t + (q.t - p.t) * f, a, dist: null, v: m(p.v, q.v)!, g: m(p.g, q.g)!, b: m(p.b, q.b)!, lat: m(p.lat, q.lat), lon: m(p.lon, q.lon), alt: m(p.alt, q.alt), bew: rohMischen(p.bew, q.bew, f) };
   };
 
   for (let i = 0; i < zeilen && runden.length < MAX_RUNDEN; i++) {
@@ -202,8 +222,9 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
     if (vorher && t === vorher.t) continue; // doppelte Zeile (gleiche Zeit) – kein Neubeginn
     const s: Roh = {
       t, a: Math.min(1, a), dist: lesen(vd, basis), v, g: lesen(vg, basis) ?? 0, b: lesen(vb, basis) ?? 0, gang: lesen(vgang, basis) ?? 0,
-      l: lesen(vl, basis) ?? 0, r: lesen(vr, basis) ?? 0, lat: lesen(vlat, basis), lon: lesen(vlon, basis), alt: lesen(valt, basis),
+      l: lesen(vl, basis) ?? 0, r: lesen(vr, basis) ?? NaN, lat: lesen(vlat, basis), lon: lesen(vlon, basis), alt: lesen(valt, basis),
       mat: lesen(vmat, basis), lage, box: (lesen(vbox, basis) ?? 0) !== 0, x: lesen(vx, basis), lap: lesen(vlap, basis),
+      bew: [lesen(vbx, basis) ?? NaN, lesen(vby, basis) ?? NaN, lesen(vbz, basis) ?? NaN, lesen(vneig, basis) ?? NaN, lesen(vax, basis) ?? NaN],
     };
     if (s.dist != null && s.a > 0.2 && s.a < 0.8) mitten.push(s.dist / s.a);
     if (s.box) seitBox = 0;
@@ -259,6 +280,7 @@ function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: strin
   const nr = [...zaehl.entries()].sort((p, q) => q[1] - p[1])[0]?.[0] ?? 0;
 
   const alle: Punkt[] = roh.map((p) => ({ a: p.a, t: p.t - start, v: p.v, g: p.g, b: p.b, gang: p.gang, l: p.l, r: p.r }));
+  bewegungEintragen(alle, roh.map((p) => p.bew));
   const schritt = Math.max(1, Math.ceil(alle.length / maxPunkte));
   const punkte = alle.filter((_, i) => i % schritt === 0 || i === alle.length - 1);
 

@@ -269,7 +269,7 @@ function gedaechtnisZeigen() {
   if (anzahl) {
     // Höchstens 100 Einträge (SQL 048) – so bleibt das Gedächtnis überschaubar und schnell
     anzahl.textContent = zustand.gedaechtnis.length ? `${zustand.gedaechtnis.length} von höchstens 100 Einträgen` : "";
-    anzahl.title = "Dein Renningenieur kann sich bis zu 100 Dinge über dich merken. Ältere Einträge kannst du jederzeit löschen.";
+    anzahl.title = "Merkt sich bis zu 100 Dinge über dich";
   }
   if (!liste) return;
   liste.replaceChildren();

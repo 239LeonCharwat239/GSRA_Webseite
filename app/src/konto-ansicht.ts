@@ -43,16 +43,16 @@ function zeigen() {
   knopf.disabled = false;
   if (wartet) {
     knopf.textContent = "Bestätige im Browser …";
-    knopf.title = "Klicken, um die Anmeldung abzubrechen";
+    knopf.title = "Anmeldung abbrechen";
   } else if (konto) {
     knopf.textContent = konto.braucheCode ? "Code eingeben" : konto.name;
     knopf.title = konto.braucheCode ? "Zwei-Faktor-Code bestätigen" : "Konto";
   } else if (offline) {
     knopf.textContent = "Verbinde …";
-    knopf.title = "Du bist angemeldet – die Verbindung zur GSRA fehlt gerade. Die App versucht es von selbst weiter (Klick: sofort).";
+    knopf.title = "Keine Verbindung – klicken für einen neuen Versuch";
   } else {
     knopf.textContent = "Anmelden";
-    knopf.title = "Mit deinem GSRA-Konto anmelden (über die Webseite)";
+    knopf.title = "Mit deinem GSRA-Konto anmelden";
   }
   $("kontoName").textContent = konto ? konto.name : "";
   // auch „ohne Verbindung“ melden, damit Hinweise nicht „Melde dich an“ stehen lassen

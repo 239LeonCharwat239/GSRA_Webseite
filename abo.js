@@ -119,7 +119,7 @@
                 button.disabled = true;
                 button.classList.add("current");
                 button.innerHTML = `<i class="fa-solid fa-calendar-xmark"></i> Gekündigt zum ${formatDay(ownSub.current_period_end)}`;
-                button.title = "Bis dahin nutzt du alle Vorteile. Unter „Abo verwalten“ kannst du das Abo wieder fortsetzen.";
+                button.title = "Bis dahin gilt alles weiter – fortsetzen unter „Abo verwalten“";
             } else if (ownSub) {
                 button.href = `kuendigen.html?vertrag=${plan}`;
                 button.classList.add("ghost", "cancel");
@@ -147,15 +147,15 @@
                 button.classList.add("ghost");
                 if (isTeamMemberOnly()) {
                     button.innerHTML = '<i class="fa-solid fa-arrow-right-arrow-left"></i> Erst Team verlassen';
-                    button.title = "Du nutzt Alliance über dein Team. Verlässt du das Team, kannst du ein eigenes Abo buchen.";
+                    button.title = "Alliance über dein Team – eigenes Abo erst nach dem Austritt";
                 } else {
                     const current = plan === "pole" ? aboMembership?.pole : aboMembership?.team;
                     if (current?.cancel_at_period_end) {
                         button.innerHTML = `<i class="fa-solid fa-calendar-check"></i> Buchbar ab ${formatDay(current.current_period_end)}`;
-                        button.title = "Sobald dein gekündigtes Abo ausgelaufen ist, kannst du hier wechseln.";
+                        button.title = "Wechseln geht, sobald das alte Abo ausgelaufen ist";
                     } else {
                         button.innerHTML = '<i class="fa-solid fa-arrow-right-arrow-left"></i> Zum Wechseln erst kündigen';
-                        button.title = "Kündige zuerst dein aktuelles Abo. Danach kannst du das andere Abo buchen.";
+                        button.title = "Kündige zuerst dein aktuelles Abo";
                     }
                 }
             } else {
@@ -210,7 +210,7 @@
             manage.type = "button";
             manage.className = "abo-plan-btn ghost";
             manage.innerHTML = '<i class="fa-solid fa-gear"></i> Abo verwalten';
-            manage.title = "Zahlungsart ändern, Rechnungen herunterladen oder kündigen";
+            manage.title = "Zahlungsart, Rechnungen, Kündigung";
             manage.addEventListener("click", () => openBillingPortal(manage));
             actions.appendChild(manage);
         }

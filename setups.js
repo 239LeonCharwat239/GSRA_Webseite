@@ -615,9 +615,9 @@ function renderSetupCard(item) {
     const dislikes = Number(item.dislikes) || 0;
     const id = escapeHtml(item.id);
     const myVote = myVotes[item.id] || 0;
-    const voteAttrs = (vote) => isOwner ? ' disabled title="Eigene Setups kannst du nicht bewerten."'
-        : locked ? ' disabled title="Pro Setups bewerten nur Abonnenten."'
-        : myVote === vote ? ' title="Deine Stimme – nochmal klicken zum Zurücknehmen"' : '';
+    const voteAttrs = (vote) => isOwner ? ' disabled title="Eigene Setups sind nicht bewertbar"'
+        : locked ? ' disabled title="Nur mit Abo bewertbar"'
+        : myVote === vote ? ' title="Deine Stimme – klicken zum Zurücknehmen"' : '';
     const downloadUrl = safeDownloadUrl(item.file_url);
     const date = item.created_at ? new Date(item.created_at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
     const uploader = uploaderNames[item.uploader_id] || 'GSRA-Mitglied';
@@ -630,7 +630,7 @@ function renderSetupCard(item) {
     else action = `<span class="sh-btn disabled" title="Kein sicherer Download-Link">Download</span>`;
     // Download-Zähler (SQL 039): erst sichtbar, wenn die Datenbank ihn kennt; Setups mit Werten statt Datei haben keinen
     const downloads = !manual && item.download_count !== undefined && item.download_count !== null
-        ? `<span class="vote-btn sh-dl-count" title="So viele Mitglieder haben dieses Setup heruntergeladen"><i class="fa-solid fa-download"></i> <span data-downloads="${id}">${Number(item.download_count) || 0}</span></span>`
+        ? `<span class="vote-btn sh-dl-count" title="Downloads"><i class="fa-solid fa-download"></i> <span data-downloads="${id}">${Number(item.download_count) || 0}</span></span>`
         : '';
 
     return `
@@ -835,7 +835,7 @@ async function renderReviews(setup, box) {
             const del = document.createElement('button');
             del.type = 'button';
             del.className = 'sh-rev-mod-delete';
-            del.title = 'Kommentar entfernen (Moderation)';
+            del.title = 'Als Moderation entfernen';
             del.innerHTML = '<i class="fa-solid fa-trash"></i>';
             del.addEventListener('click', () => deleteReview(setup, box, r));
             item.querySelector('.sh-rev-head').appendChild(del);

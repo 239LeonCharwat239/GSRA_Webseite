@@ -95,7 +95,7 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
       du: x.bremsVorM == null ? "ohne Bremse" : m(x.bremsVorM),
       unterschied: d == null || Math.abs(d) < TOL() ? (d == null ? "" : gleich(d)) : `${mz(Math.abs(d))} ${d > 0 ? "früher" : "später"}`,
       art: d == null || Math.abs(d) < TOL() ? "" : d > 0 ? "verlust" : "",
-      hilfe: "Wo die Bremse über 15 % geht – gemessen bis zum Scheitel der Kurve",
+      hilfe: "Wo die Bremse über 15 % geht",
     });
   }
   {
@@ -106,7 +106,7 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
       du: x.bremsMax == null ? "–" : `${Math.round(x.bremsMax * 100)} %`,
       unterschied: d == null || Math.abs(d) < 3 ? (d == null ? "" : gleich(d)) : `${Math.round(Math.abs(d))} % ${d > 0 ? "mehr" : "weniger"}`,
       art: "",
-      hilfe: "Wie fest maximal gebremst wird – weniger Druck heißt meist: früher bremsen müssen",
+      hilfe: "Stärkster Druck – weniger heißt meist: früher bremsen",
     });
   }
   {
@@ -117,7 +117,7 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
       du: kmhT(x.minKmh),
       unterschied: Math.abs(d) < 1 ? "gleich" : `${Math.abs(d)} ${tempoName()} ${d > 0 ? "schneller" : "langsamer"}`,
       art: Math.abs(d) < 1 ? "" : d < 0 ? "verlust" : "gewinn",
-      hilfe: "Mindesttempo in der Kurve – meist kurz vor oder am Scheitel",
+      hilfe: "Langsamster Punkt der Kurve",
     });
   }
   zeilen.push({
@@ -137,7 +137,7 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
       du: text(x.vollgasNachM),
       unterschied: d == null || Math.abs(d) < TOL() ? (d == null ? "" : gleich(d)) : `${mz(Math.abs(d))} ${d > 0 ? "später" : "früher"}`,
       art: d == null || Math.abs(d) < TOL() ? "" : d > 0 ? "verlust" : "gewinn",
-      hilfe: "Ab wo das Gas über 90 % steht – gemessen ab dem Scheitel",
+      hilfe: "Ab wo das Gas über 90 % steht",
     });
   }
   {
@@ -148,7 +148,7 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
       du: `${Math.round(x.lenkGrad)}°`,
       unterschied: Math.abs(d) < 3 ? gleich(d) : `${Math.round(Math.abs(d))}° ${d > 0 ? "mehr" : "weniger"}`,
       art: "",
-      hilfe: "Mehr Lenkung bei gleichem Tempo deutet auf Schieben über die Vorderräder (Untersteuern)",
+      hilfe: "Mehr Lenkung bei gleichem Tempo heißt meist: Untersteuern",
     });
   }
   {
@@ -159,7 +159,7 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
       du: kmhT(x.ausgangKmh),
       unterschied: Math.abs(d) < 1 ? "gleich" : `${Math.abs(d)} ${tempoName()} ${d > 0 ? "schneller" : "langsamer"}`,
       art: Math.abs(d) < 1 ? "" : d < 0 ? "verlust" : "gewinn",
-      hilfe: "Wer hier schneller ist, gewinnt auf der ganzen folgenden Geraden",
+      hilfe: "Zählt für die ganze Gerade danach",
     });
   }
   {
@@ -170,7 +170,7 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
       du: `${zahl(x.zeitS, 2)} s`,
       unterschied: Math.abs(d) < 0.005 ? "gleich" : `${zahl(Math.abs(d), 2)} s ${d > 0 ? "länger" : "kürzer"}`,
       art: Math.abs(d) < 0.005 ? "" : d > 0 ? "verlust" : "gewinn",
-      hilfe: "Vom Beginn der Bremszone bis zum Ende der Kurve – derselbe Abschnitt wie der Zeitverlust oben",
+      hilfe: "Vom Bremsen bis zum Kurvenausgang",
     });
   }
   return zeilen;

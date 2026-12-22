@@ -16,9 +16,10 @@
 import { feinVon, kurveKurz, type Kurve, type Spur } from "./analyse.ts";
 import { stelleBeiZeit } from "./abspielen.ts";
 import { einheitenKennung, tempoFaktor, tempoName } from "./einheiten.ts";
+import { balance, type LenkModell } from "./fahrverhalten.ts";
 import type { Punkt } from "./runden.ts";
 
-export type ZeilenId = "tempo" | "gas" | "bremse" | "gang" | "lenkung" | "laengs" | "quer" | "abstand";
+export type ZeilenId = "tempo" | "gas" | "bremse" | "gang" | "lenkung" | "laengs" | "quer" | "abstand" | "balance";
 export type ZeilenGruppe = "vergleich" | "tempo" | "pedale" | "auto";
 type Zeile = { id: ZeilenId; titel: string; einheit: string; werte: (s: Spur) => ArrayLike<number>; faktor: number; min?: number; max?: number; nulllinie?: boolean; gewicht: number; kurz?: string;
   /** Erkennungsfarbe der Zeile (Strich links, Name im Diagramm) – die Linien bleiben blau (Referenz) und gelb (du) */
@@ -30,7 +31,7 @@ type Zeile = { id: ZeilenId; titel: string; einheit: string; werte: (s: Spur) =>
   /** Gang: als Stufen zeichnen und nicht mitteln */
   stufen?: boolean;
   /** abgeleitete Werte (Längs-/Quer-G): beim Setzen einmal gerechnet */
-  abgeleitet?: "laengs" | "quer";
+  abgeleitet?: "laengs" | "quer" | "balance";
   /** ausführliche Erklärung (Menü „Werte“, Tooltip) */
   hilfe: string;
   /** kurze Erklärung im Diagramm, wenn man auf den Namen zeigt oder tippt (Wunsch 07.12.: „man weiß gar nicht, was mit
@@ -54,6 +55,10 @@ const ZEILEN: Zeile[] = [
   { id: "lenkung", titel: "Lenkradwinkel", kurz: "Lenkung", einheit: "°", werte: (s) => s.l, faktor: 57.2958, nulllinie: true, gewicht: 1, farbe: "#4fd3e8", gruppe: "auto",
     hilfe: "Wie weit das Lenkrad eingeschlagen ist, in Grad – über der Mittellinie nach links, darunter nach rechts",
     kurzHilfe: "Lenkeinschlag – über der Linie links, darunter rechts" },
+  { id: "balance", titel: "Unter- und Übersteuern", kurz: "Balance", einheit: "°", werte: (s) => s.v, faktor: 1, nulllinie: true, gewicht: 1.1, vorzeichen: true, abgeleitet: "balance",
+    farbe: "#ff3da8", gruppe: "auto",
+    hilfe: "So viel Grad rutscht eine Achse mehr, als es dieses Auto am Limit sonst tut: über der Linie das Heck (Übersteuern), darunter die Vorderräder (Untersteuern). Auf der Linie = ausgewogen",
+    kurzHilfe: "oben: Heck rutscht (Über-), unten: Front schiebt (Untersteuern)" },
   { id: "laengs", titel: "Bremsen & Beschleunigen", kurz: "Längskraft", einheit: "g", werte: (s) => s.v, faktor: 1, nulllinie: true, gewicht: 1, stellen: 1, vorzeichen: true, abgeleitet: "laengs",
     farbe: "#ffa24c", gruppe: "auto",
     hilfe: "Längskraft in g (1 g = Erdanziehung): unter null bremst das Auto, über null beschleunigt es – zeigt, wie hart du bremst und wie gut du herausbeschleunigst",
@@ -67,18 +72,23 @@ export const GRUPPEN_NAME: Record<ZeilenGruppe, string> = { vergleich: "Vergleic
 /** Für die Auswahl „Werte“: Kennung, Name, Gruppe, Farbe und Erklärung (Reihenfolge = Reihenfolge im Diagramm) */
 export const ZEILEN_WAHL: readonly { id: ZeilenId; titel: string; hilfe: string; gruppe: ZeilenGruppe; farbe: string }[] =
   ZEILEN.map(({ id, titel, hilfe, gruppe, farbe }) => ({ id, titel, hilfe, gruppe, farbe }));
-export const ZEILEN_STANDARD: readonly ZeilenId[] = ["tempo", "gas", "bremse", "gang", "lenkung"];
+export const ZEILEN_STANDARD: readonly ZeilenId[] = ["tempo", "gas", "bremse", "gang", "lenkung", "balance"];
 /** Schnellwahl im Menü „Werte“ (Wunsch 07.12.: weniger auf einmal, wenn man nur das Wichtigste sehen will) */
 export const ZEILEN_VORLAGEN: readonly { name: string; hilfe: string; ids: readonly ZeilenId[] }[] = [
-  { name: "Einfach", hilfe: "Nur Tempo, Gas und Bremse – das Wichtigste auf einen Blick", ids: ["tempo", "gas", "bremse"] },
-  { name: "Standard", hilfe: "Dazu Gang und Lenkung", ids: ZEILEN_STANDARD },
-  { name: "Alles", hilfe: "Alle Messwerte, auch Abstand, Bremsen & Beschleunigen und Kurvenkraft", ids: ZEILEN.map((z) => z.id) },
+  { name: "Einfach", hilfe: "Tempo, Gas und Bremse", ids: ["tempo", "gas", "bremse"] },
+  { name: "Standard", hilfe: "Dazu Gang, Lenkung und Unter-/Übersteuern", ids: ZEILEN_STANDARD },
+  { name: "Alles", hilfe: "Alle Messwerte", ids: ZEILEN.map((z) => z.id) },
 ];
 /** gespeicherte Auswahl lesen – Unbekanntes fällt weg, leer = Standard; Reihenfolge wie im Diagramm */
 export function zeilenLesen(roh: unknown): ZeilenId[] {
   const ids = new Set(ZEILEN.map((z) => z.id));
   const liste = Array.isArray(roh) ? roh.filter((x): x is ZeilenId => typeof x === "string" && ids.has(x as ZeilenId)) : [];
   return liste.length ? [...new Set(liste)] : [...ZEILEN_STANDARD];
+}
+
+/** Auswahl, die vor dem 21.12. gespeichert wurde: die neue Zeile „Unter- und Übersteuern“ einmal dazunehmen */
+export function zeilenErgaenzen(roh: unknown, schonErgaenzt: boolean): unknown {
+  return Array.isArray(roh) && !schonErgaenzt && !roh.includes("balance") ? [...roh, "balance"] : roh;
 }
 
 const G = 9.81;
@@ -223,7 +233,7 @@ export function gangBei(w: ArrayLike<number>, i: number): number {
 }
 
 /** Bereich einer Zeile über beide Runden (feste Grenzen bei Gas/Bremse, sonst mit etwas Luft) – nur im Ausschnitt */
-export function bereichFuer(z: Pick<Zeile, "min" | "max" | "faktor" | "nulllinie" | "stellen">, a: ArrayLike<number>, b: ArrayLike<number>, von = 0, bis = Infinity): { min: number; max: number } {
+export function bereichFuer(z: Pick<Zeile, "min" | "max" | "faktor" | "nulllinie" | "stellen"> & { id?: ZeilenId }, a: ArrayLike<number>, b: ArrayLike<number>, von = 0, bis = Infinity): { min: number; max: number } {
   if (z.min != null && z.max != null) return { min: z.min, max: z.max };
   let lo = Infinity, hi = -Infinity;
   for (const w of [a, b]) {
@@ -231,7 +241,7 @@ export function bereichFuer(z: Pick<Zeile, "min" | "max" | "faktor" | "nulllinie
     for (let i = Math.max(0, Math.floor(von)); i <= ende; i++) { const v = w[i] * z.faktor; if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
   }
   if (!Number.isFinite(lo)) return { min: z.min ?? 0, max: z.max ?? 1 };
-  if (z.nulllinie) { const m = Math.max(Math.abs(lo), Math.abs(hi), z.faktor === 1 ? 0.05 : 1); return { min: -m * 1.05, max: m * 1.05 }; }
+  if (z.nulllinie) { const m = Math.max(Math.abs(lo), Math.abs(hi), z.id === "balance" ? 5 : z.faktor === 1 ? 0.05 : 1); return { min: -m * 1.05, max: m * 1.05 }; }
   // g-Werte (eine Nachkommastelle) brauchen feine Luft, km/h und Gänge eine ganze Einheit
   const luft = Math.max(z.stellen ? 0.05 : 1, (hi - lo) * 0.08);
   return { min: z.min ?? lo - luft, max: z.max ?? hi + luft };
@@ -284,7 +294,7 @@ export class SpurLeiste {
   private c: HTMLCanvasElement;
   /** sr/sx auf dem Raster (Stellen, Ausschnitt), fr/fx fein (f Punkte je Raster-Punkt) zum Zeichnen und Ablesen */
   private daten: { sr: Spur; sx: Spur; fr: Spur; fx: Spur; f: number; kurven: Kurve[]; farben: [string, string]; abstand: ArrayLike<number>;
-    laengs: [Float64Array, Float64Array]; quer: [Float64Array, Float64Array] } | null = null;
+    laengs: [Float64Array, Float64Array]; quer: [Float64Array, Float64Array]; balance: [ArrayLike<number>, ArrayLike<number>] } | null = null;
   /** gewählte Zeilen („Werte“); Abstand kommt bei „Diagramme größer“ immer dazu */
   sichtbar: ZeilenId[] = [...ZEILEN_STANDARD];
   private vorlage: HTMLCanvasElement | null = null;
@@ -537,14 +547,14 @@ export class SpurLeiste {
       return b;
     };
     // vorn „Alle“ (immer sichtbar), dann die großen Diagramme (✕ = herausnehmen), dann „+“ zum Dazunehmen
-    const teile: HTMLElement[] = [knopf("← Alle", "gross-alle", "Wieder alle gewählten Werte zeigen (Esc)", () => this.einzelnSetzen([]))];
+    const teile: HTMLElement[] = [knopf("← Alle", "gross-alle", "Alle Werte zeigen (Esc)", () => this.einzelnSetzen([]))];
     const alle = this.alleZeilen();
     for (const z of alle.filter((x) => this.einzeln.includes(x.id))) {
-      teile.push(knopf(`${z.kurz ?? z.titel} ✕`, "gross-an", `${z.titel} wieder herausnehmen`, () => this.einzelnSetzen(this.einzeln.filter((x) => x !== z.id)), z.farbe));
+      teile.push(knopf(`${z.kurz ?? z.titel} ✕`, "gross-an", `${z.titel} herausnehmen`, () => this.einzelnSetzen(this.einzeln.filter((x) => x !== z.id)), z.farbe));
     }
     if (this.einzeln.length < GROSS_MAX) {
       for (const z of alle.filter((x) => !this.einzeln.includes(x.id))) {
-        teile.push(knopf(`+ ${z.kurz ?? z.titel}`, "gross-dazu", `${z.titel} dazunehmen – höchstens ${GROSS_MAX} Diagramme groß`, () => this.einzelnSetzen([...this.einzeln, z.id]), z.farbe));
+        teile.push(knopf(`+ ${z.kurz ?? z.titel}`, "gross-dazu", `${z.titel} dazunehmen (höchstens ${GROSS_MAX})`, () => this.einzelnSetzen([...this.einzeln, z.id]), z.farbe));
       }
     }
     box.replaceChildren(...teile);
@@ -556,7 +566,7 @@ export class SpurLeiste {
   }
 
   /** punkte = Messpunkte beider Runden (für Quer-G aus der Fahrtrichtung) */
-  setzen(sr: Spur, sx: Spur, kurven: Kurve[], farben: [string, string], punkte?: [readonly Punkt[], readonly Punkt[]]) {
+  setzen(sr: Spur, sx: Spur, kurven: Kurve[], farben: [string, string], punkte?: [readonly Punkt[], readonly Punkt[]], modelle?: [LenkModell | null, LenkModell | null]) {
     const a = feinVon(sr), b = feinVon(sx);
     const f = a.f === b.f ? a.f : 1;
     const fr = f > 1 ? a.s : sr, fx = f > 1 ? b.s : sx;
@@ -567,6 +577,7 @@ export class SpurLeiste {
       abstand: Float64Array.from(fx.t, (t, i) => t - fr.t[Math.min(i, fr.t.length - 1)]),
       laengs: [laengsG(fr), laengsG(fx)],
       quer: punkte ? [querG(punkte[0], n), querG(punkte[1], n)] : [leer(), leer()],
+      balance: punkte ? [balance([...punkte[0]], n, modelle?.[0])?.grad ?? leer(), balance([...punkte[1]], n, modelle?.[1])?.grad ?? leer()] : [leer(), leer()],
     };
     this.nullen = new Float64Array(fr.t.length);
     this.ausschnitt = null;
@@ -882,25 +893,31 @@ export class SpurLeiste {
         if (fl && flOffen) { fl.lineTo(letztes, basisY!); fl.closePath(); }
         return { p, fl, erstes, letztes };
       };
-      if (z.paar) {
-        // Abstand: Fläche zur Nulllinie – rot, wo du hinten liegst, grün, wo du vorn bist
-        const y0 = Y(0);
+      if (z.paar || z.id === "balance") {
+        // Abstand: Fläche zur Nulllinie – rot, wo du hinten liegst, grün, wo du vorn bist; Balance: oben Übersteuern
+        // (pink), unten Untersteuern (türkis), wie in der 3D-Ansicht
+        const y0 = Y(0), [obenF, untenF] = z.paar ? ["rgba(255,92,92,0.26)", "rgba(56,210,124,0.26)"] : ["rgba(255,61,168,0.5)", "rgba(25,227,210,0.45)"];
         const { p, fl, erstes } = pfad(b, y0);
         if (fl && Number.isFinite(erstes)) {
           c.save();
           c.beginPath();
           c.rect(links, y, breite, Math.max(0, y0 - y));
           c.clip();
-          c.fillStyle = "rgba(255,92,92,0.26)";
+          c.fillStyle = obenF;
           c.fill(fl);
           c.restore();
           c.save();
           c.beginPath();
           c.rect(links, y0, breite, Math.max(0, y + h - y0));
           c.clip();
-          c.fillStyle = "rgba(56,210,124,0.26)";
+          c.fillStyle = untenF;
           c.fill(fl);
           c.restore();
+        }
+        if (!z.paar) {
+          c.strokeStyle = d.farben[0];
+          c.lineWidth = 1.3;
+          c.stroke(pfad(a).p);
         }
         c.strokeStyle = d.farben[1];
         c.lineWidth = 1.6;

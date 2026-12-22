@@ -13,10 +13,15 @@
 // Reifenschultern und Speichenfelge, Rohre für Halo, Käfig und Griffe. Alles wird einmal je Art gebaut (wenige
 // Tausend Ecken) – Ladezeit und Bildrate bleiben auch auf schwachen Geräten gleich.
 
-export type AutoTyp = "gt" | "formel" | "prototyp";
+import { abgerundet, formelCockpit, innenraumBauen, lenkradBauen } from "./cockpit.ts";
+import { CUP, CUP_KANZEL, GT, GT_KANZEL, PROTO, PROTO_KANZEL, RADHAUS_LUFT, type Form } from "./karosserie.ts";
+
+/** cup = Tourenwagen und Markenpokale (kompaktes Coupé ohne großen Flügel, z. B. GR86 oder MX-5) */
+export type AutoTyp = "gt" | "formel" | "prototyp" | "cup";
 export type Modell = { daten: Float32Array; ecken: number };
-/** Material (siehe szene3d.ts): 0 matt, 1 Lack, 4 Glas, 5 Leuchte, 9 Metall, 10 Felge in schneller Drehung, 11 Karbon, 12 Reifen */
-type Mat = 0 | 1 | 4 | 5 | 9 | 10 | 11 | 12;
+/** Material (siehe szene3d.ts): 0 matt, 1 Lack, 4 Glas, 5 Leuchte, 9 Metall, 10 Felge in schneller Drehung, 11 Karbon, 12 Reifen,
+ *  14 Bildschirm (Farbe = Lage im Bild), 15 Bremsscheibe, 18 Kanzel (Lack mit Scheiben, die der Bildpunkt-Rechner einsetzt) */
+export type Mat = 0 | 1 | 4 | 5 | 9 | 10 | 11 | 12 | 14 | 15 | 18;
 const mat = (m: boolean | Mat): Mat => (m === true ? 1 : m === false ? 0 : m);
 
 /** Fahrzeugart aus dem Namen (iRacing CarScreenName); unbekannt = GT */
@@ -24,18 +29,18 @@ export function autoTyp(name: string | null | undefined): AutoTyp {
   const n = (name ?? "").toLowerCase();
   if (/(formula|formel|\bf[1-4]\b|fr2\.0|fr3\.5|super formula|sf2[0-9]|dallara (f3|ir|dw)|\bir-?(18|01|05)\b|indy|skip barber|pro mazda|usf ?2000|star mazda|lotus (49|79)|williams fw|mclaren mp4|mercedes-amg w1[0-9]|\bvee\b)/.test(n)) return "formel";
   if (/(lmp|lmdh|\bgtp\b|hypercar|\bdpi\b|ligier js|radical|v-series\.r|arx-0|m hybrid|\b963\b|\b499p\b|p217|p320|riley|r18|\b919\b|ts0[0-9]0)/.test(n)) return "prototyp";
+  if (/gt[1-4e]\b|gt3|gt4/.test(n)) return "gt";
+  if (/(gr ?86|\bbrz\b|mx-5|miata|clio|\bm2\b|tcr\b|\btc\b|rs ?3 lms|jetta|wrx|optima|solstice|cruze|civic|elantra|i30|\bcup\b|nascar|stock|camaro|mustang|xfinity|truck|legends|late model|street stock|charger|silverado|tundra|sports? ?coupe)/.test(n) && !/porsche|\b992\b|\b991\b|ferrari|lamborghini/.test(n)) return "cup";
   return "gt";
 }
 
-type Farbe = [number, number, number];
+export type Farbe = [number, number, number];
 type V = number[];
 const LACK: Farbe = [1, 1, 1];
 const KOHLE: Farbe = [0.13, 0.13, 0.15];
-const GLAS: Farbe = [0.07, 0.09, 0.12];
 const REIFEN: Farbe = [0.07, 0.07, 0.075];
 const FELGE: Farbe = [0.6, 0.62, 0.66];
 const FELGE_TIEF: Farbe = [0.05, 0.05, 0.06];
-const SCHEINWERFER: Farbe = [1, 0.96, 0.82];
 const RUECKLICHT: Farbe = [0.95, 0.12, 0.1];
 
 const minus = (a: V, b: V) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -46,10 +51,94 @@ const normiert = (a: V) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return
 /** Querschnitt an der Stelle y: halbe Breite w, Unterkante z0, Oberkante z1, Rundung r (0,2 eckig … 0,6 rund) */
 type Spant = { y: number; w: number; z0: number; z1: number; r: number };
 
-class Bauer {
+export class Bauer {
   private w: number[] = [];
+  private tf: { o: V; c: number; s: number; cg: number; sg: number } | null = null;
   private ecke(p: V, n: V, f: Farbe, m: Mat) {
+    const t = this.tf;
+    if (t) {
+      const dreh = (a: V) => { const y = a[1] * t.c - a[2] * t.s, z = a[1] * t.s + a[2] * t.c; return [a[0] * t.cg - y * t.sg, a[0] * t.sg + y * t.cg, z]; };
+      const q = dreh(p);
+      p = [q[0] + t.o[0], q[1] + t.o[1], q[2] + t.o[2]];
+      n = dreh(n);
+    }
     this.w.push(p[0], p[1], p[2], n[0], n[1], n[2], f[0], f[1], f[2], m);
+  }
+  /** alles in f an die Stelle o setzen: die Vorderseite (−y) schaut um `neigung` nach oben und um `gier` nach links (Bogenmaß) */
+  mit(o: V, neigung: number, gier: number, f: () => void) {
+    const alt = this.tf;
+    this.tf = { o, c: Math.cos(neigung), s: -Math.sin(neigung), cg: Math.cos(gier), sg: -Math.sin(gier) };
+    f();
+    this.tf = alt;
+  }
+  /** Bildschirm-Fläche a (links unten), b (rechts unten), c (rechts oben), d (links oben); lage = Ausschnitt der Bildtafel */
+  bild(a: V, b: V, c: V, d: V, lage: readonly [number, number, number, number]) {
+    const n = normiert(kreuz(minus(b, a), minus(d, a))), [u0, v0, u1, v1] = lage;
+    const e = (p: V, u: number, v: number) => this.ecke(p, n, [u, v, 0], 14);
+    e(a, u0, v1); e(b, u1, v1); e(c, u1, v0);
+    e(a, u0, v1); e(c, u1, v0); e(d, u0, v0);
+  }
+  /**
+   * Schlauch entlang einer Punktfolge (weich verbunden): Griffe, Säulen, Käfig. bezug = Richtung, die im Querschnitt fest
+   * bleibt (nicht gleichlaufend mit dem Weg); flach = Dicke in dieser Richtung. zu = geschlossener Ring (letzter Punkt =
+   * erster), offen = ohne Kappen, sonst enden beide Seiten rund.
+   */
+  schlauch(punkte: V[], r: number | number[], f: Farbe, m: Mat, o: { flach?: number; bezug?: V; seiten?: number; unter?: number; zu?: boolean; offen?: boolean } = {}) {
+    const { flach = 1, bezug = [0, 0, 1], seiten = 12, unter = 5, zu = false, offen = false } = o, n = punkte.length;
+    const P = (i: number) => (zu ? punkte[(((i % (n - 1)) + n - 1) % (n - 1))] : punkte[Math.max(0, Math.min(n - 1, i))]), Ra = (i: number) => (typeof r === "number" ? r : r[Math.max(0, Math.min(n - 1, i))]);
+    const mitte: V[] = [], dick: number[] = [];
+    for (let i = 0; i + 1 < n; i++) {
+      for (let k = 0; k < unter; k++) {
+        const u = k / unter, [a, b, c, d] = [P(i - 1), P(i), P(i + 1), P(i + 2)];
+        mitte.push([0, 1, 2].map((j) => 0.5 * (2 * b[j] + (-a[j] + c[j]) * u + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * u * u + (-a[j] + 3 * b[j] - 3 * c[j] + d[j]) * u * u * u)));
+        dick.push(Ra(i) + (Ra(i + 1) - Ra(i)) * (u * u * (3 - 2 * u)));
+      }
+    }
+    mitte.push(P(n - 1));
+    dick.push(Ra(n - 1));
+    const L = mitte.length, ringe: Array<{ p: V[]; n: V[] }> = [];
+    const ring = (i: number, schrumpf: number, vor: number) => {
+      const t = normiert(zu ? minus(mitte[(i + 1) % (L - 1)], mitte[(i - 1 + L - 1) % (L - 1)]) : minus(mitte[Math.min(L - 1, i + 1)], mitte[Math.max(0, i - 1)]));
+      const q = punkt(bezug, t), v = normiert([bezug[0] - t[0] * q, bezug[1] - t[1] * q, bezug[2] - t[2] * q]), w = kreuz(t, v), rr = dick[i];
+      const p: V[] = [], nn: V[] = [];
+      for (let k = 0; k <= seiten; k++) {
+        const a = (k / seiten) * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a);
+        p.push([0, 1, 2].map((j) => mitte[i][j] + (w[j] * c + v[j] * s * flach) * rr * schrumpf + t[j] * vor * rr));
+        nn.push(normiert([0, 1, 2].map((j) => (w[j] * c + (v[j] * s) / flach) * schrumpf + t[j] * vor)));
+      }
+      ringe.push({ p, n: nn });
+    };
+    const kappe = !zu && !offen;
+    if (kappe) for (const w of [1.5, 1.0, 0.5]) ring(0, Math.cos(w), -Math.sin(w));
+    for (let i = 0; i < L; i++) ring(i, 1, 0);
+    if (kappe) for (const w of [0.5, 1.0, 1.5]) ring(L - 1, Math.cos(w), Math.sin(w));
+    for (let i = 0; i + 1 < ringe.length; i++) for (let k = 0; k < seiten; k++) {
+      const a = ringe[i], b = ringe[i + 1];
+      this.viereckN(a.p[k], a.n[k], a.p[k + 1], a.n[k + 1], b.p[k + 1], b.n[k + 1], b.p[k], b.n[k], f, m);
+    }
+  }
+  /** Platte mit beliebigem Umriss (x, z) von y0 (vorn, zum Fahrer) bis y1, vorn mit Fase */
+  platte(umriss: ReadonlyArray<readonly [number, number]>, y0: number, y1: number, fase: number, f: Farbe, m: Mat) {
+    const n = umriss.length, mx = umriss.reduce((s, p) => s + p[0], 0) / n, mz = umriss.reduce((s, p) => s + p[1], 0) / n;
+    const innen = umriss.map(([x, z]) => { const l = Math.hypot(x - mx, z - mz) || 1, k = Math.max(0, 1 - fase / l); return [mx + (x - mx) * k, mz + (z - mz) * k]; });
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, [ax, az] = umriss[i], [bx, bz] = umriss[j], [cx, cz] = innen[i], [dx, dz] = innen[j];
+      this.dreieck([mx, y0, mz], [cx, y0, cz], [dx, y0, dz], f, m);
+      this.viereck([cx, y0, cz], [ax, y0 + fase, az], [bx, y0 + fase, bz], [dx, y0, dz], f, m);
+      this.viereck([ax, y0 + fase, az], [ax, y1, az], [bx, y1, bz], [bx, y0 + fase, bz], f, m);
+      this.dreieck([mx, y1, mz], [bx, y1, bz], [ax, y1, az], f, m);
+    }
+  }
+  /** runder Knopf auf der Ebene durch p, Kappe zeigt nach −y, h hoch, Kante gebrochen */
+  knopf(p: V, r: number, h: number, f: Farbe, m: Mat, n = 14) {
+    const P = (k: number, rr: number, y: number) => [p[0] + Math.cos((k / n) * 2 * Math.PI) * rr, p[1] - y, p[2] + Math.sin((k / n) * 2 * Math.PI) * rr];
+    const N = (k: number, vor: number) => normiert([Math.cos((k / n) * 2 * Math.PI), -vor, Math.sin((k / n) * 2 * Math.PI)]);
+    const weich = n > 9, kn = (k: number, s: number, vor: number) => (weich ? N(k + s, vor) : N(k + 0.5, vor));
+    for (let k = 0; k < n; k++) {
+      this.viereckN(P(k, r, 0), kn(k, 0, 0), P(k + 1, r, 0), kn(k, 1, 0), P(k + 1, r, h * 0.7), kn(k, 1, 0.25), P(k, r, h * 0.7), kn(k, 0, 0.25), f, m);
+      this.viereckN(P(k, r, h * 0.7), kn(k, 0, 0.6), P(k + 1, r, h * 0.7), kn(k, 1, 0.6), P(k + 1, r * 0.82, h), kn(k, 1, 2), P(k, r * 0.82, h), kn(k, 0, 2), f, m);
+      this.dreieck([p[0], p[1] - h, p[2]], P(k, r * 0.82, h), P(k + 1, r * 0.82, h), f, m);
+    }
   }
   dreieck(a: V, b: V, c: V, f: Farbe, lack: boolean | Mat) {
     const n = normiert(kreuz(minus(b, a), minus(c, a)));
@@ -127,10 +216,16 @@ class Bauer {
       }
     }
     // Deckel hinten und vorn (klein, weil die Enden eingezogen sind)
-    for (const ring of [G[0], G[G.length - 1]]) {
+    // (Umlaufsinn so, dass die Normale nach außen zeigt – daran erkennt der Bildpunkt-Rechner Lufteinlässe)
+    const vorn = s[s.length - 1].y > s[0].y ? 1 : 0;
+    [G[0], G[G.length - 1]].forEach((ring, e) => {
       const m = [0, 1, 2].map((a) => ring.reduce((s2, p) => s2 + p[a], 0) / um);
-      for (let i = 0; i < um; i++) this.dreieck(m, ring[i], ring[(i + 1) % um], f, lack);
-    }
+      for (let i = 0; i < um; i++) {
+        const p = ring[i], q = ring[(i + 1) % um];
+        if (e === vorn) this.dreieck(m, q, p, f, lack);
+        else this.dreieck(m, p, q, f, lack);
+      }
+    });
   }
   /** Rohr von a nach b (Halo, Käfig, Querlenker, Griffe), weich schattiert, Enden zu */
   rohr(a: V, b: V, r: number, f: Farbe, lack: boolean | Mat, seiten = 10) {
@@ -167,7 +262,7 @@ class Bauer {
    *  unscharf: statt der Speichen eine Scheibe, auf der die Szene die verwischten Speichen einer schnell drehenden Felge
    *  zeichnet (Wunsch 07.12.: drehende Räder – ab etwa 40 km/h sieht man wie im Video keine einzelnen Speichen mehr) */
   rad(x: number, y: number, r: number, breite: number, unscharf = false) {
-    const n = 24, s = Math.sign(x) || 1, innen = x - (s * breite) / 2, aussen = x + (s * breite) / 2;
+    const n = 36, s = Math.sign(x) || 1, innen = x - (s * breite) / 2, aussen = x + (s * breite) / 2;
     const profil: Array<[number, number]> = [
       [innen, r * 0.66], [innen + s * 0.006, r * 0.9], [innen + s * 0.028, r * 0.985], [innen + s * 0.065, r],
       [aussen - s * 0.065, r], [aussen - s * 0.028, r * 0.985], [aussen - s * 0.006, r * 0.9], [aussen, r * 0.66],
@@ -186,11 +281,12 @@ class Bauer {
         this.viereckN(P(xa, ra, k), Nr(pn[i][0], pn[i][1], k), P(xa, ra, k + 1), Nr(pn[i][0], pn[i][1], k + 1),
           P(xb, rb, k + 1), Nr(pn[i + 1][0], pn[i + 1][1], k + 1), P(xb, rb, k), Nr(pn[i + 1][0], pn[i + 1][1], k), REIFEN, 12);
       }
-      // Felgenhorn (Metall), Felgenbett nach innen und dunkle Tiefe (Bremse) dahinter
-      const xh = aussen - s * 0.004, xt = aussen - s * 0.06;
-      this.viereck(P(xh, r * 0.6, k), P(xh, r * 0.6, k + 1), P(xh, r * 0.66, k + 1), P(xh, r * 0.66, k), FELGE, 9);
-      this.viereck(P(xh, r * 0.6, k), P(xt, r * 0.6, k), P(xt, r * 0.6, k + 1), P(xh, r * 0.6, k + 1), [0.3, 0.31, 0.34], 9);
-      this.dreieck([xt, y, r], P(xt, r * 0.6, k), P(xt, r * 0.6, k + 1), FELGE_TIEF, 0);
+      // Felgenhorn (Metall), Felgenbett nach innen, dunkle Tiefe und davor die Bremsscheibe
+      const xh = aussen - s * 0.004, xt = aussen - s * 0.12, xb = aussen - s * 0.098;
+      this.viereck(P(xh, r * 0.63, k), P(xh, r * 0.63, k + 1), P(xh, r * 0.66, k + 1), P(xh, r * 0.66, k), FELGE, 9);
+      this.viereck(P(xh, r * 0.63, k), P(xt, r * 0.59, k), P(xt, r * 0.59, k + 1), P(xh, r * 0.63, k + 1), [0.3, 0.31, 0.34], 9);
+      this.dreieck([xt, y, r], P(xt, r * 0.59, k), P(xt, r * 0.59, k + 1), FELGE_TIEF, 0);
+      this.viereck(P(xb, r * 0.24, k), P(xb, r * 0.24, k + 1), P(xb, r * 0.53, k + 1), P(xb, r * 0.53, k), [0.4, 0.4, 0.42], 15);
     }
     const xs = aussen - s * 0.018;
     if (unscharf) {
@@ -202,11 +298,16 @@ class Bauer {
       }
       return;
     }
-    // fünf Speichen (zur Mitte breiter) und die Nabe
-    for (let k = 0; k < 5; k++) {
-      const w = (k / 5) * 2 * Math.PI + 0.3, c = Math.cos(w), sn = Math.sin(w), qc = -sn, qs = c;
-      const Q = (rho: number, q: number) => [xs, y + c * rho + qc * q, r + sn * rho + qs * q];
-      this.viereck(Q(r * 0.13, -r * 0.1), Q(r * 0.13, r * 0.1), Q(r * 0.61, r * 0.055), Q(r * 0.61, -r * 0.055), FELGE, 9);
+    // fünf Doppelspeichen: zur Nabe hin nach innen gewölbt, mit Flanken; dazu die Nabe
+    for (let k = 0; k < 10; k++) {
+      const w = (Math.floor(k / 2) / 5) * 2 * Math.PI + 0.3 + (k % 2 ? 0.17 : -0.17), wi = (Math.floor(k / 2) / 5) * 2 * Math.PI + 0.3 + (k % 2 ? 0.1 : -0.1);
+      const Q = (rho: number, q: number, tief: number, ww: number) => [xs - s * tief, y + Math.cos(ww) * rho - Math.sin(ww) * q, r + Math.sin(ww) * rho + Math.cos(ww) * q];
+      const stufen = [[0.1, 0.05, 0.036, wi], [0.3, 0.036, 0.03, wi + (w - wi) * 0.45], [0.48, 0.03, 0.016, wi + (w - wi) * 0.8], [0.635, 0.036, 0.002, w]] as const;
+      for (let i = 0; i + 1 < stufen.length; i++) {
+        const [r0, b0, t0, w0] = stufen[i], [r1, b1, t1, w1] = stufen[i + 1];
+        this.viereck(Q(r * r0, -r * b0, t0, w0), Q(r * r0, r * b0, t0, w0), Q(r * r1, r * b1, t1, w1), Q(r * r1, -r * b1, t1, w1), FELGE, 9);
+        for (const f of [-1, 1]) this.viereck(Q(r * r0, f * r * b0, t0, w0), Q(r * r1, f * r * b1, t1, w1), Q(r * r1, f * r * b1, t1 + 0.03, w1), Q(r * r0, f * r * b0, t0 + 0.03, w0), [0.34, 0.35, 0.38], 9);
+      }
     }
     for (let k = 0; k < 12; k++) {
       const a = (k / 12) * 2 * Math.PI, b = ((k + 1) / 12) * 2 * Math.PI;
@@ -219,52 +320,89 @@ class Bauer {
   }
 }
 
+/** Kotflügelkanten und Radschalen für alle vier Räder */
+function radhaeuser(b: Bauer, form: Form, typ: AutoTyp, kante: { farbe: Farbe; mat: Mat; dick: number }, innen = 0.53) {
+  const v = VORDERRAD[typ], h = HINTERRAD[typ];
+  form.radhaus(b, v.y, v.r, v.r + RADHAUS_LUFT.vorn, kante, innen);
+  form.radhaus(b, h.y, h.r, h.r + RADHAUS_LUFT.hinten, kante, innen);
+}
+/** Außenspiegel mit Fuß und Glas */
+function spiegel(b: Bauer, x: number, y: number, z: number) {
+  for (const s of [-1, 1]) {
+    b.rohr([s * (x - 0.16), y - 0.02, z - 0.07], [s * (x - 0.02), y + 0.03, z], 0.012, KOHLE, 11, 6);
+    b.koerper([{ y: y - 0.035, w: 0.085, z0: z - 0.045, z1: z + 0.055, r: 0.42 }, { y: y + 0.03, w: 0.08, z0: z - 0.042, z1: z + 0.052, r: 0.5 }, { y: y + 0.1, w: 0.045, z0: z - 0.02, z1: z + 0.03, r: 0.6 }], LACK, true, s * (x + 0.04), 14, 3);
+    b.platte(abgerundet([[s * (x + 0.04) - 0.064, z - 0.03], [s * (x + 0.04) + 0.064, z - 0.03], [s * (x + 0.04) + 0.064, z + 0.04], [s * (x + 0.04) - 0.064, z + 0.04]], 0.022), y - 0.0455, y - 0.041, 0.001, [0.3, 0.35, 0.42], 4);
+  }
+}
+/** Flügelprofil quer über das Auto: oben fast eben, unten gewölbt, hinten angestellt */
+function fluegel(b: Bauer, halb: number, y: number, z: number, tief: number, anstellung: number, f: Farbe, m: Mat) {
+  const n = 12, prof: Array<[number, number]> = [];
+  for (let i = 0; i <= n; i++) { const u = i / n; prof.push([u, 0.045 * Math.sqrt(u) * (1 - u) * 1.6 + 0.008]); }
+  for (let i = n - 1; i >= 0; i--) { const u = i / n; prof.push([u, -0.1 * Math.sqrt(u) * (1 - u) * 1.9]); }
+  const c = Math.cos(anstellung), s = Math.sin(anstellung);
+  const pkt = prof.map(([u, h]) => { const a = -u * tief, k = h * tief; return [y + a * c - k * s, z - a * s + k * c] as [number, number]; });
+  b.leiste(-halb, halb, [...pkt, pkt[0]], f, m);
+}
+
 function gt(raeder = true): Modell {
   const b = new Bauer();
-  // Karosserie: eingezogene Taille zwischen den Radhäusern („Coke bottle“), breite Radhäuser
-  b.koerper([
-    { y: -2.34, w: 0.84, z0: 0.16, z1: 0.78, r: 0.32 }, { y: -2.16, w: 0.97, z0: 0.12, z1: 0.94, r: 0.24 },
-    { y: -1.62, w: 1.02, z0: 0.1, z1: 0.98, r: 0.28 }, { y: -1.1, w: 1.0, z0: 0.1, z1: 0.97, r: 0.3 },
-    { y: -0.3, w: 0.93, z0: 0.1, z1: 0.9, r: 0.32 }, { y: 0.55, w: 0.95, z0: 0.1, z1: 0.84, r: 0.34 },
-    { y: 1.2, w: 1.01, z0: 0.1, z1: 0.79, r: 0.36 }, { y: 1.72, w: 1.0, z0: 0.11, z1: 0.7, r: 0.38 },
-    { y: 2.12, w: 0.94, z0: 0.12, z1: 0.56, r: 0.44 }, { y: 2.36, w: 0.82, z0: 0.14, z1: 0.42, r: 0.5 },
-  ], LACK, true);
-  // Kanzel (Glas) und Dach (Lack)
-  b.koerper([
-    { y: -1.2, w: 0.58, z0: 0.92, z1: 0.97, r: 0.5 }, { y: -0.75, w: 0.66, z0: 0.86, z1: 1.2, r: 0.45 },
-    { y: 0.05, w: 0.69, z0: 0.84, z1: 1.24, r: 0.45 }, { y: 0.9, w: 0.74, z0: 0.8, z1: 0.9, r: 0.5 },
-  ], GLAS, 4);
-  b.koerper([{ y: -0.6, w: 0.5, z0: 1.18, z1: 1.255, r: 0.5 }, { y: 0.0, w: 0.53, z0: 1.2, z1: 1.272, r: 0.5 }], LACK, true, 0, 16, 2);
-  // Splitter, Diffusor, Heckflügel mit Stützen, Schweller, Spiegel, Lichter
-  b.quader(-1.0, 1.0, 2.12, 2.48, 0.06, 0.11, KOHLE, 11);
-  b.quader(-0.9, 0.9, -2.44, -2.2, 0.06, 0.2, KOHLE, 11);
-  // Diffusor-Finnen und Auspuff (Metallrohr, innen schwarz)
-  for (const x of [-0.62, -0.31, 0, 0.31, 0.62]) b.quader(x - 0.012, x + 0.012, -2.5, -2.16, 0.06, 0.27, KOHLE, 11);
+  GT.bauen(b, LACK, 1, 72);
+  GT_KANZEL.bauen(b, LACK, 18, 48);
+  radhaeuser(b, GT, "gt", { farbe: LACK, mat: 1, dick: 0.014 });
+  // Splitter mit Seitenplatten und Streben, Schwellerbretter, Diffusor mit Finnen, Auspuff
+  b.quader(-0.97, 0.97, 1.9, 2.5, 0.055, 0.085, KOHLE, 11);
+  b.quader(-0.9, 0.9, -2.44, -1.75, 0.075, 0.1, KOHLE, 11);
+  b.viereck([-0.88, -1.78, 0.1], [0.88, -1.78, 0.1], [0.88, -2.36, 0.27], [-0.88, -2.36, 0.27], KOHLE, 11);
+  for (const x of [-0.72, -0.48, -0.24, 0, 0.24, 0.48, 0.72]) b.quader(x - 0.008, x + 0.008, -2.48, -1.95, 0.075, 0.27, KOHLE, 11);
   for (const s of [-1, 1]) {
-    b.rohr([s * 0.3, -2.22, 0.29], [s * 0.3, -2.43, 0.29], 0.05, FELGE, 9, 14);
-    b.rohr([s * 0.3, -2.26, 0.29], [s * 0.3, -2.436, 0.29], 0.036, FELGE_TIEF, 0, 14);
-  }
-  b.koerper([{ y: -2.46, w: 0.94, z0: 1.13, z1: 1.16, r: 0.3 }, { y: -2.28, w: 0.94, z0: 1.12, z1: 1.19, r: 0.4 }, { y: -2.1, w: 0.94, z0: 1.14, z1: 1.17, r: 0.3 }], KOHLE, 11, 0, 12, 2);
-  for (const s of [-1, 1]) {
-    b.quader(s * 1.0 - 0.03, s * 1.0 + 0.03, -0.95, 0.95, 0.07, 0.17, KOHLE, 11);
-    b.quader(s * 0.94 - 0.015, s * 0.94 + 0.015, -2.48, -2.06, 1.0, 1.27, KOHLE, 11);
-    b.quader(s * 0.38 - 0.03, s * 0.38 + 0.03, -2.32, -2.22, 0.9, 1.13, KOHLE, 11);
-    b.koerper([{ y: 0.6, w: 0.075, z0: 0.94, z1: 1.03, r: 0.5 }, { y: 0.78, w: 0.075, z0: 0.94, z1: 1.03, r: 0.5 }], LACK, true, s * 1.0, 12, 1);
-    b.quader(s * 0.62 - 0.18, s * 0.62 + 0.18, 2.2, 2.3, 0.42, 0.5, SCHEINWERFER, 5);
-    b.quader(s * 0.68 - 0.19, s * 0.68 + 0.19, -2.37, -2.3, 0.66, 0.73, RUECKLICHT, 5);
+    b.quader(s * 0.965 - 0.012, s * 0.965 + 0.012, 1.98, 2.46, 0.06, 0.2, KOHLE, 11);
+    b.rohr([s * 0.45, 2.42, 0.085], [s * 0.45, 2.27, 0.27], 0.008, FELGE, 9, 6);
+    b.quader(Math.min(s * 0.86, s * 1.0), Math.max(s * 0.86, s * 1.0), -0.88, 0.98, 0.065, 0.09, KOHLE, 11);
+    // Leitbleche vorn (Dive Planes)
+    for (const [z, y] of [[0.3, 2.06], [0.42, 1.98]] as const) b.viereck([s * 0.9, y + 0.12, z], [s * 1.03, y + 0.06, z - 0.02], [s * 1.045, y - 0.2, z + 0.1], [s * 0.96, y - 0.2, z + 0.1], KOHLE, 11);
+    b.rohr([s * 0.16, -2.2, 0.37], [s * 0.16, -2.41, 0.37], 0.048, FELGE, 9, 18);
+    b.rohr([s * 0.16, -2.24, 0.37], [s * 0.16, -2.414, 0.37], 0.038, FELGE_TIEF, 0, 18);
+    // Flügelstützen von oben (Schwanenhals) und Endplatten
+    b.viereck([s * 0.36, -1.72, 0.93], [s * 0.36, -1.98, 0.93], [s * 0.36, -2.36, 1.215], [s * 0.36, -2.24, 1.255], KOHLE, 11);
+    b.rohr([s * 0.36, -2.18, 1.25], [s * 0.36, -2.36, 1.215], 0.014, KOHLE, 11, 6);
+    b.viereck([s * 0.955, -2.06, 1.06], [s * 0.955, -2.5, 1.02], [s * 0.955, -2.5, 1.265], [s * 0.955, -2.1, 1.235], KOHLE, 11);
     if (raeder) radPaar(b, "gt", s);
   }
+  fluegel(b, 0.955, -2.1, 1.18, 0.33, -0.12, KOHLE, 11);
+  // Dachluke, Antenne, Regenlicht
+  b.rohr([0, -0.75, 1.19], [0, -0.8, 1.31], 0.004, KOHLE, 0, 5);
+  b.quader(-0.05, 0.05, -2.375, -2.35, 0.52, 0.56, RUECKLICHT, 5);
+  spiegel(b, 0.94, 0.62, 0.98);
+  return b.fertig();
+}
+
+/** Tourenwagen/Markenpokal: kompaktes Coupé mit Bürzel, dezentem Splitter und zwei Endrohren */
+function cup(raeder = true): Modell {
+  const b = new Bauer();
+  CUP.bauen(b, LACK, 1, 72);
+  CUP_KANZEL.bauen(b, LACK, 18, 48);
+  radhaeuser(b, CUP, "cup", { farbe: LACK, mat: 1, dick: 0.011 });
+  b.quader(-0.8, 0.8, 1.72, 2.14, 0.115, 0.14, KOHLE, 11);
+  b.viereck([-0.72, -1.72, 0.15], [0.72, -1.72, 0.15], [0.72, -2.14, 0.3], [-0.72, -2.14, 0.3], KOHLE, 11);
+  for (const x of [-0.4, -0.13, 0.13, 0.4]) b.quader(x - 0.007, x + 0.007, -2.17, -1.85, 0.14, 0.3, KOHLE, 11);
+  // Abrisskante auf dem Heckdeckel
+  b.koerper([{ y: -2.17, w: 0.7, z0: 1.03, z1: 1.062, r: 0.3 }, { y: -2.06, w: 0.72, z0: 1.0, z1: 1.042, r: 0.4 }, { y: -1.92, w: 0.72, z0: 0.98, z1: 1.008, r: 0.3 }], LACK, true, 0, 16, 3);
+  for (const s of [-1, 1]) {
+    b.quader(Math.min(s * 0.77, s * 0.875), Math.max(s * 0.77, s * 0.875), -0.86, 0.82, 0.12, 0.145, KOHLE, 11);
+    b.rohr([s * 0.52, -2.0, 0.27], [s * 0.52, -2.2, 0.27], 0.042, FELGE, 9, 18);
+    b.rohr([s * 0.52, -2.05, 0.27], [s * 0.52, -2.204, 0.27], 0.033, FELGE_TIEF, 0, 18);
+    if (raeder) radPaar(b, "cup", s);
+  }
+  b.rohr([0, -0.95, 1.25], [0, -1.0, 1.35], 0.004, KOHLE, 0, 5);
+  spiegel(b, 0.84, 0.56, 1.0);
   return b.fertig();
 }
 
 /** Halo: zwei Bügel, Bogen vorn, Mittelstrebe – runde Rohre, offen in der Mitte (vom Cockpit aus sieht man durch) */
 function halo(b: Bauer) {
-  for (const s of [-1, 1]) {
-    b.rohr([s * 0.3, -0.2, 0.9], [s * 0.29, 0.3, 0.95], 0.028, KOHLE, 11);
-    b.rohr([s * 0.29, 0.3, 0.95], [s * 0.15, 0.47, 0.955], 0.028, KOHLE, 11);
-    b.rohr([s * 0.15, 0.47, 0.955], [0, 0.5, 0.955], 0.028, KOHLE, 11);
-  }
-  b.rohr([0, 0.5, 0.95], [0, 0.62, 0.64], 0.03, KOHLE, 11);
+  const halb = (s: number) => [[s * 0.3, -0.34, 0.8], [s * 0.305, -0.16, 0.9], [s * 0.295, 0.14, 0.945], [s * 0.235, 0.37, 0.957], [s * 0.11, 0.485, 0.96]];
+  b.schlauch([...halb(-1), [0, 0.505, 0.96], ...halb(1).reverse()], 0.027, KOHLE, 11, { flach: 1.15 });
+  b.schlauch([[0, 0.5, 0.955], [0, 0.545, 0.86], [0, 0.63, 0.63]], [0.024, 0.017, 0.022], KOHLE, 11, { flach: 1.9, bezug: [0, 1, 0.3] });
 }
 
 function formel(cockpit = false, raeder = true): Modell {
@@ -310,156 +448,28 @@ function formel(cockpit = false, raeder = true): Modell {
   // Helm nur von außen (im Cockpit sitzt dort die Kamera)
   if (!cockpit) b.koerper([{ y: -0.14, w: 0.12, z0: 0.68, z1: 0.92, r: 0.6 }, { y: 0.0, w: 0.13, z0: 0.67, z1: 0.94, r: 0.6 }, { y: 0.15, w: 0.12, z0: 0.68, z1: 0.9, r: 0.6 }], [0.92, 0.92, 0.95], 1, 0, 16, 2);
   else {
-    // Cockpitrand innen und kleines Armaturenbrett
-    for (const s of [-1, 1]) b.rohr([s * 0.36, -0.35, 0.64], [s * 0.36, 0.6, 0.64], 0.04, KOHLE, 11);
-    b.leiste(-0.3, 0.3, [[0.66, 0.5], [0.52, 0.52], [0.5, 0.6], [0.55, 0.645], [0.66, 0.64]], KOHLE, 11);
+    formelCockpit(b);
   }
   return b.fertig();
 }
 
 function prototyp(raeder = true): Modell {
   const b = new Bauer();
-  b.koerper([
-    { y: -2.5, w: 0.95, z0: 0.12, z1: 0.72, r: 0.3 }, { y: -1.5, w: 1.0, z0: 0.08, z1: 0.82, r: 0.3 },
-    { y: -0.6, w: 0.95, z0: 0.08, z1: 0.66, r: 0.35 }, { y: 0.4, w: 0.92, z0: 0.08, z1: 0.62, r: 0.35 },
-    { y: 1.2, w: 1.0, z0: 0.08, z1: 0.72, r: 0.3 }, { y: 2.0, w: 1.0, z0: 0.08, z1: 0.62, r: 0.35 },
-    { y: 2.5, w: 0.9, z0: 0.1, z1: 0.3, r: 0.5 },
-  ], LACK, true);
-  b.koerper([
-    { y: -1.8, w: 0.2, z0: 0.7, z1: 0.8, r: 0.5 }, { y: -1.2, w: 0.36, z0: 0.64, z1: 0.96, r: 0.5 },
-    { y: -0.4, w: 0.5, z0: 0.6, z1: 1.08, r: 0.5 }, { y: 0.4, w: 0.48, z0: 0.6, z1: 1.0, r: 0.5 }, { y: 1.0, w: 0.3, z0: 0.6, z1: 0.68, r: 0.5 },
-  ], GLAS, 4);
-  // Kotflügel vorn (beim Prototyp deutlich über der Haube)
+  PROTO.bauen(b, LACK, 1, 80);
+  PROTO_KANZEL.bauen(b, LACK, 18, 48);
+  radhaeuser(b, PROTO, "prototyp", { farbe: LACK, mat: 1, dick: 0.012 }, 0.67);
+  // Finne, Heckflügel mit Endplatten, Splitter, Diffusor mit Finnen
+  b.viereck([0, -0.55, 1.03], [0, -2.5, 0.62], [0, -2.5, 1.03], [0, -1.05, 1.05], LACK, true);
+  b.quader(-0.98, 0.98, 2.1, 2.62, 0.05, 0.075, KOHLE, 11);
+  b.viereck([-0.85, -1.95, 0.08], [0.85, -1.95, 0.08], [0.85, -2.58, 0.3], [-0.85, -2.58, 0.3], KOHLE, 11);
+  for (const x of [-0.7, -0.46, -0.22, 0, 0.22, 0.46, 0.7]) b.quader(x - 0.008, x + 0.008, -2.64, -2.1, 0.06, 0.3, KOHLE, 11);
+  fluegel(b, 0.95, -2.34, 0.985, 0.32, -0.1, KOHLE, 11);
   for (const s of [-1, 1]) {
-    b.koerper([{ y: 0.9, w: 0.2, z0: 0.4, z1: 0.62, r: 0.5 }, { y: 1.5, w: 0.24, z0: 0.4, z1: 0.8, r: 0.5 }, { y: 2.2, w: 0.2, z0: 0.35, z1: 0.66, r: 0.5 }], LACK, true, s * 0.74);
-  }
-  // Finne, Heckflügel, Lichter
-  b.koerper([{ y: -2.45, w: 0.025, z0: 0.72, z1: 1.12, r: 0.2 }, { y: -0.8, w: 0.025, z0: 0.95, z1: 1.04, r: 0.2 }], LACK, true, 0, 12, 2);
-  b.koerper([{ y: -2.62, w: 0.96, z0: 0.99, z1: 1.01, r: 0.3 }, { y: -2.46, w: 0.96, z0: 0.98, z1: 1.04, r: 0.4 }, { y: -2.3, w: 0.96, z0: 1.0, z1: 1.02, r: 0.3 }], KOHLE, 11, 0, 12, 2);
-  b.quader(-0.95, 0.95, -2.53, -2.5, 0.6, 0.64, RUECKLICHT, 5); // Leuchtband hinten
-  b.quader(-0.98, 0.98, 2.3, 2.6, 0.06, 0.1, KOHLE, 11);
-  // Diffusor hinten mit Finnen
-  b.quader(-0.85, 0.85, -2.62, -2.3, 0.06, 0.16, KOHLE, 11);
-  for (const x of [-0.56, -0.28, 0, 0.28, 0.56]) b.quader(x - 0.012, x + 0.012, -2.66, -2.25, 0.06, 0.3, KOHLE, 11);
-  for (const s of [-1, 1]) {
-    b.quader(s * 0.96 - 0.012, s * 0.96 + 0.012, -2.65, -2.25, 0.7, 1.08, LACK, true);
-    b.quader(s * 0.72 - 0.16, s * 0.72 + 0.16, 2.22, 2.32, 0.5, 0.56, SCHEINWERFER, 5);
-    b.koerper([{ y: 0.5, w: 0.06, z0: 0.74, z1: 0.82, r: 0.5 }, { y: 0.64, w: 0.06, z0: 0.74, z1: 0.82, r: 0.5 }], LACK, true, s * 0.95, 12, 1);
+    b.viereck([s * 0.95, -2.2, 0.62], [s * 0.95, -2.7, 0.66], [s * 0.95, -2.7, 1.07], [s * 0.95, -2.32, 1.04], LACK, true);
+    b.quader(Math.min(s * 0.9, s * 1.0), Math.max(s * 0.9, s * 1.0), -1.1, 1.05, 0.045, 0.07, KOHLE, 11);
+    b.rohr([s * 0.6, 0.86, 0.6], [s * 0.74, 0.92, 0.72], 0.01, KOHLE, 11, 6);
+    b.koerper([{ y: 0.88, w: 0.075, z0: 0.7, z1: 0.79, r: 0.45 }, { y: 0.99, w: 0.05, z0: 0.72, z1: 0.77, r: 0.6 }], LACK, true, s * 0.8, 12, 2);
     if (raeder) radPaar(b, "prototyp", s);
-  }
-  return b.fertig();
-}
-
-// ---------------------------------------------------------------- Cockpit
-// Innenraum: Karbon-Grau statt Schwarz – sonst wirken Armaturenbrett und Säulen im Bild wie schwarze Flächen
-const INNEN: Farbe = [0.12, 0.122, 0.135];
-const VERKLEIDUNG: Farbe = [0.22, 0.22, 0.24];
-const BILDSCHIRM: Farbe = [0.08, 0.3, 0.4];
-const KAEFIG: Farbe = [0.36, 0.37, 0.4];
-
-/** Geschlossenes Cockpit (GT, Prototyp): rundes Armaturenbrett mit Hutze und Anzeige, Haube, A-Säulen, Dachrahmen,
- *  Türen, Spiegel und ein Überrollkäfig aus Rohren (wie im echten Rennwagen) */
-function geschlossen(p: { hb: number; armZ: number; armY0: number; armY1: number; haubeY1: number; haubeZ: number; dachZ: number; dachY: number;
-  saeuleX: number; fahrerX: number; kotfluegel: boolean }): Modell {
-  const b = new Bauer();
-  const { hb, armZ, armY0, armY1, dachZ, dachY, saeuleX, fahrerX } = p;
-  // Armaturenbrett mit runder Vorderkante zum Fahrer
-  b.leiste(-hb, hb, [
-    [armY0 + 0.03, armZ - 0.34], [armY0, armZ - 0.2], [armY0 - 0.012, armZ - 0.07], [armY0 + 0.015, armZ - 0.012],
-    [armY0 + 0.08, armZ], [armY1 - 0.1, armZ - 0.004], [armY1, armZ - 0.03], [armY1, armZ - 0.34],
-  ], INNEN, 0);
-  // Hutze über der Anzeige vor dem Fahrer, Anzeige darunter, Mittelkonsole
-  b.leiste(fahrerX - 0.22, fahrerX + 0.22, [
-    [armY0 + 0.19, armZ - 0.002], [armY0 + 0.13, armZ + 0.066], [armY0 + 0.04, armZ + 0.09], [armY0 - 0.03, armZ + 0.083], [armY0 - 0.05, armZ + 0.062],
-  ], INNEN, 0);
-  b.viereck([fahrerX - 0.15, armY0 - 0.012, armZ + 0.004], [fahrerX + 0.15, armY0 - 0.012, armZ + 0.004],
-    [fahrerX + 0.15, armY0 - 0.012, armZ + 0.056], [fahrerX - 0.15, armY0 - 0.012, armZ + 0.056], BILDSCHIRM, 5);
-  b.quader(-0.13, 0.13, armY0 - 0.45, armY0, 0.3, armZ - 0.06, VERKLEIDUNG);
-  // Haube in Lackfarbe (sichtbar über dem Armaturenbrett), Seiten hinunter
-  b.viereck([-hb, armY1, armZ - 0.02], [hb, armY1, armZ - 0.02], [hb * 0.9, p.haubeY1, p.haubeZ], [-hb * 0.9, p.haubeY1, p.haubeZ], LACK, true);
-  for (const s of [-1, 1]) b.viereck([s * hb, armY1, armZ - 0.02], [s * hb * 0.9, p.haubeY1, p.haubeZ], [s * hb * 0.9, p.haubeY1, 0.3], [s * hb, armY1, 0.3], LACK, true);
-  if (p.kotfluegel) {
-    for (const s of [-1, 1]) b.koerper([{ y: armY1 + 0.1, w: 0.2, z0: armZ - 0.2, z1: armZ - 0.02, r: 0.5 }, { y: armY1 + 0.75, w: 0.25, z0: armZ - 0.2, z1: armZ + 0.1, r: 0.5 },
-      { y: p.haubeY1 - 0.1, w: 0.2, z0: p.haubeZ - 0.1, z1: p.haubeZ + 0.12, r: 0.5 }], LACK, true, s * (hb - 0.2));
-  }
-  // A-Säulen (innen dunkel), Dachrahmen und Himmel, B-Säulen, Türverkleidung
-  for (const s of [-1, 1]) {
-    const unten = (dx: number, dy: number) => [s * (saeuleX - dx), armY1 - 0.06 + dy, armZ];
-    const oben = (dx: number, dy: number) => [s * (saeuleX - 0.15 - dx), dachY + dy, dachZ];
-    b.viereck(unten(0, 0), unten(0.09, 0), oben(0.09, 0), oben(0, 0), INNEN, 0);
-    b.viereck(unten(0, -0.05), unten(0.09, -0.05), oben(0.09, -0.05), oben(0, -0.05), INNEN, 0);
-    b.viereck(unten(0.09, 0), unten(0.09, -0.05), oben(0.09, -0.05), oben(0.09, 0), VERKLEIDUNG, 0);
-    b.quader(s * (hb - 0.06), s * hb, -0.95, armY1, 0.32, armZ - 0.02, VERKLEIDUNG);
-    b.quader(s * (saeuleX - 0.2) - 0.04, s * (saeuleX - 0.2) + 0.04, -0.85, -0.75, armZ - 0.05, dachZ, INNEN);
-    // Außenspiegel (rund) mit Spiegelglas zum Fahrer
-    b.koerper([{ y: armY1 - 0.12, w: 0.075, z0: armZ + 0.04, z1: armZ + 0.15, r: 0.5 }, { y: armY1 + 0.04, w: 0.075, z0: armZ + 0.04, z1: armZ + 0.15, r: 0.5 }],
-      LACK, true, s * (hb + 0.125), 12, 1);
-    b.viereck([s * (hb + 0.07), armY1 - 0.131, armZ + 0.06], [s * (hb + 0.18), armY1 - 0.131, armZ + 0.06],
-      [s * (hb + 0.18), armY1 - 0.131, armZ + 0.13], [s * (hb + 0.07), armY1 - 0.131, armZ + 0.13], [0.35, 0.4, 0.48], 4);
-    // Käfig: Rohr an der A-Säule entlang, Türkreuz auf beiden Seiten
-    b.rohr([s * (saeuleX - 0.13), armY1 - 0.16, armZ - 0.02], [s * (saeuleX - 0.27), dachY - 0.06, dachZ - 0.05], 0.022, KAEFIG, 9);
-    b.rohr([s * (hb - 0.12), -0.8, 0.36], [s * (hb - 0.12), armY1 - 0.18, armZ - 0.04], 0.022, KAEFIG, 9);
-    b.rohr([s * (hb - 0.12), -0.8, armZ - 0.04], [s * (hb - 0.12), armY1 - 0.18, 0.36], 0.022, KAEFIG, 9);
-  }
-  const dh = saeuleX - 0.15;
-  b.quader(-dh, dh, dachY - 0.09, dachY + 0.03, dachZ - 0.07, dachZ, INNEN);
-  b.viereck([-dh, dachY - 0.09, dachZ], [dh, dachY - 0.09, dachZ], [dh, -1.3, dachZ], [-dh, -1.3, dachZ], VERKLEIDUNG, 0);
-  b.rohr([-(saeuleX - 0.27), dachY - 0.06, dachZ - 0.05], [saeuleX - 0.27, dachY - 0.06, dachZ - 0.05], 0.022, KAEFIG, 9);
-  // Innenspiegel
-  b.quader(-0.13, 0.13, dachY - 0.02, dachY + 0.02, dachZ - 0.14, dachZ - 0.08, INNEN);
-  b.viereck([-0.12, dachY - 0.021, dachZ - 0.135], [0.12, dachY - 0.021, dachZ - 0.135], [0.12, dachY - 0.021, dachZ - 0.085], [-0.12, dachY - 0.021, dachZ - 0.085], [0.35, 0.4, 0.48], 4);
-  // Käfig-Querrohr über dem Armaturenbrett
-  b.rohr([-hb + 0.1, armY0 + 0.24, armZ + 0.02], [hb - 0.1, armY0 + 0.24, armZ + 0.02], 0.02, KAEFIG, 9);
-  return b.fertig();
-}
-
-/** Lenkrad in eigenen Maßen: Ebene x–z, Mitte im Ursprung, die Fahrerseite zeigt nach −y. Oben eine gelbe Marke bzw. die
- *  Schaltlichter – daran sieht man, wie weit eingelenkt ist. */
-function lenkrad(eckig: boolean, r: number): Modell {
-  const b = new Bauer();
-  const GRIFF: Farbe = [0.06, 0.06, 0.065];
-  if (!eckig) {
-    // runder Kranz (Torus) mit weichen Normalen
-    const n = 40, m = 8, d = 0.017, R = r - d;
-    const P = (k: number, j: number) => {
-      const f = (k / n) * 2 * Math.PI, t = (j / m) * 2 * Math.PI;
-      const dir = [Math.cos(f) * Math.cos(t), Math.sin(t), Math.sin(f) * Math.cos(t)];
-      return { p: [Math.cos(f) * R + dir[0] * d, dir[1] * d, Math.sin(f) * R + dir[2] * d], n: dir };
-    };
-    for (let k = 0; k < n; k++) {
-      const winkel = ((k + 0.5) / n) * 360;
-      const f = Math.abs(winkel - 90) < 7 ? ([0.95, 0.78, 0.1] as Farbe) : GRIFF;
-      for (let j = 0; j < m; j++) {
-        const a = P(k, j), b2 = P(k + 1, j), c = P(k + 1, j + 1), e = P(k, j + 1);
-        b.viereckN(a.p, a.n, b2.p, b2.n, c.p, c.n, e.p, e.n, f, 0);
-      }
-    }
-    // Speichen links, rechts, unten (Rohre) und Nabe mit Anzeige
-    b.rohr([-0.05, 0, 0], [-R, 0, 0], 0.013, VERKLEIDUNG, 9, 8);
-    b.rohr([0.05, 0, 0], [R, 0, 0], 0.013, VERKLEIDUNG, 9, 8);
-    b.rohr([0, 0, -0.05], [0, 0, -R], 0.013, VERKLEIDUNG, 9, 8);
-    b.koerper([{ y: -0.02, w: 0.065, z0: -0.055, z1: 0.045, r: 0.45 }, { y: 0.025, w: 0.06, z0: -0.05, z1: 0.04, r: 0.45 }], INNEN, 0, 0, 16, 1);
-    b.viereck([-0.045, -0.03, -0.02], [0.045, -0.03, -0.02], [0.045, -0.03, 0.03], [-0.045, -0.03, 0.03], BILDSCHIRM, 5);
-  } else {
-    // Rennlenkrad: Platte mit Bildschirm, runde Griffe links und rechts, Schaltlichter oben, bunte Knöpfe
-    const w = r * 0.78;
-    b.quader(-w, w, -0.018, 0.018, -r * 0.5, r * 0.42, INNEN);
-    for (const s of [-1, 1]) {
-      b.rohr([s * r * 0.94, 0, -r * 0.6], [s * r * 0.94, 0, r * 0.44], 0.03, GRIFF, 0, 10);
-      b.quader(Math.min(s * w, s * r * 0.92), Math.max(s * w, s * r * 0.92), -0.016, 0.016, -r * 0.4, r * 0.3, GRIFF);
-    }
-    b.viereck([-r * 0.42, -0.019, -r * 0.12], [r * 0.42, -0.019, -r * 0.12], [r * 0.42, -0.019, r * 0.24], [-r * 0.42, -0.019, r * 0.24], BILDSCHIRM, 5);
-    const lichter: Farbe[] = [[0.1, 0.9, 0.2], [0.1, 0.9, 0.2], [0.1, 0.9, 0.2], [1, 0.8, 0.1], [1, 0.8, 0.1], [1, 0.15, 0.1], [1, 0.15, 0.1], [0.2, 0.4, 1]];
-    const breite = (r * 0.84) / lichter.length;
-    lichter.forEach((f, k) => {
-      const x0 = -r * 0.42 + k * breite;
-      b.viereck([x0 + 0.002, -0.019, r * 0.29], [x0 + breite - 0.002, -0.019, r * 0.29], [x0 + breite - 0.002, -0.019, r * 0.36], [x0 + 0.002, -0.019, r * 0.36], f, 5);
-    });
-    const knoepfe: Farbe[] = [[0.9, 0.15, 0.1], [0.1, 0.5, 1], [1, 0.8, 0.1], [0.95, 0.95, 0.95]];
-    knoepfe.forEach((f, k) => {
-      const s = k % 2 ? 1 : -1, z = -r * 0.25 - Math.floor(k / 2) * r * 0.16;
-      b.viereck([s * r * 0.5 - 0.012, -0.019, z], [s * r * 0.5 + 0.012, -0.019, z], [s * r * 0.5 + 0.012, -0.019, z + 0.024], [s * r * 0.5 - 0.012, -0.019, z + 0.024], f, 5);
-    });
   }
   return b.fertig();
 }
@@ -471,21 +481,21 @@ const gemerkt = (schluessel: string, bauen: () => Modell) => {
   return m;
 };
 export function modellFuer(typ: AutoTyp): Modell {
-  return gemerkt(typ, () => (typ === "formel" ? formel() : typ === "prototyp" ? prototyp() : gt()));
+  return gemerkt(typ, () => (typ === "formel" ? formel() : typ === "prototyp" ? prototyp() : typ === "cup" ? cup() : gt()));
 }
 
 /** Wagen ohne Räder (Wunsch 06.12.: die Vorderräder lenken mit dem echten Lenkwinkel ein; Wunsch 07.12.: alle vier drehen sich) */
 export function koerperFuer(typ: AutoTyp): Modell {
-  return gemerkt(`koerper-${typ}`, () => (typ === "formel" ? formel(false, false) : typ === "prototyp" ? prototyp(false) : gt(false)));
+  return gemerkt(`koerper-${typ}`, () => (typ === "formel" ? formel(false, false) : typ === "prototyp" ? prototyp(false) : typ === "cup" ? cup(false) : gt(false)));
 }
 type RadMass = { x: number; y: number; r: number; breite: number };
 /** Vorderräder: Mitte quer (x) und längs (y), Halbmesser, Breite */
 export const VORDERRAD: Record<AutoTyp, RadMass> = {
-  gt: { x: 0.87, y: 1.45, r: 0.34, breite: 0.31 }, formel: { x: 0.8, y: 1.75, r: 0.34, breite: 0.36 }, prototyp: { x: 0.84, y: 1.55, r: 0.35, breite: 0.32 },
+  gt: { x: 0.845, y: 1.42, r: 0.345, breite: 0.3 }, cup: { x: 0.755, y: 1.26, r: 0.322, breite: 0.235 }, formel: { x: 0.8, y: 1.75, r: 0.34, breite: 0.36 }, prototyp: { x: 0.84, y: 1.55, r: 0.35, breite: 0.32 },
 };
 /** Hinterräder (breiter, beim GT etwas größer) */
 export const HINTERRAD: Record<AutoTyp, RadMass> = {
-  gt: { x: 0.87, y: -1.35, r: 0.355, breite: 0.33 }, formel: { x: 0.78, y: -1.85, r: 0.36, breite: 0.42 }, prototyp: { x: 0.84, y: -1.6, r: 0.36, breite: 0.34 },
+  gt: { x: 0.845, y: -1.33, r: 0.355, breite: 0.31 }, cup: { x: 0.76, y: -1.31, r: 0.322, breite: 0.245 }, formel: { x: 0.78, y: -1.85, r: 0.36, breite: 0.42 }, prototyp: { x: 0.84, y: -1.6, r: 0.36, breite: 0.34 },
 };
 function radPaar(b: Bauer, typ: AutoTyp, s: number) {
   const v = VORDERRAD[typ], h = HINTERRAD[typ];
@@ -505,38 +515,53 @@ export function radFuer(typ: AutoTyp, achse: "vorn" | "hinten", seite: 1 | -1, u
   });
 }
 /** Lenkübersetzung (Lenkrad-Winkel : Rad-Winkel) – üblich für die Fahrzeugart */
-export const LENK_UEBERSETZUNG: Record<AutoTyp, number> = { gt: 13, formel: 11, prototyp: 12 };
+export const LENK_UEBERSETZUNG: Record<AutoTyp, number> = { gt: 13, formel: 11, prototyp: 12, cup: 13.5 };
 /** Mitte der Rücklichter (für den Lichtschein beim Bremsen) */
 export const RUECKLICHTER: Record<AutoTyp, Array<[number, number, number]>> = {
-  gt: [[-0.68, -2.37, 0.7], [0.68, -2.37, 0.7]], formel: [[0, -2.37, 0.28]], prototyp: [[-0.6, -2.53, 0.62], [0, -2.53, 0.62], [0.6, -2.53, 0.62]],
+  gt: [[-0.64, -2.34, 0.745], [0.64, -2.34, 0.745]], cup: [[-0.6, -2.14, 0.8], [0.6, -2.14, 0.8]], formel: [[0, -2.37, 0.28]], prototyp: [[-0.6, -2.53, 0.62], [0, -2.53, 0.62], [0.6, -2.53, 0.62]],
 };
 
 /** Innenraum für die Cockpit-Kamera (Formel: das offene Auto ohne Helm, sonst ein eigener Innenraum) */
 export function innenraumFuer(typ: AutoTyp): Modell {
   return gemerkt(`innen-${typ}`, () => {
     if (typ === "formel") return formel(true, false);
+    const b = new Bauer();
     if (typ === "prototyp") {
-      return geschlossen({ hb: 0.9, armZ: 0.74, armY0: 0.3, armY1: 0.78, haubeY1: 2.4, haubeZ: 0.4, dachZ: 1.07, dachY: 0.12, saeuleX: 0.6, fahrerX: COCKPIT.prototyp.x, kotfluegel: true });
+      PROTO_KANZEL.bauen(b, LACK, 1, 16, 4, 0.82);
+      innenraumBauen(b, { form: PROTO, hb: 0.72, armZ: 0.7, armY0: 0.36, armY1: 0.82, dachZ: 1.12, dachY: 0.1, saeuleX: 0.56, saeuleEin: 0.13, fahrerX: COCKPIT.prototyp.x });
+      spiegel(b, 0.86, 1.0, 0.86);
+      return b.fertig();
     }
-    return geschlossen({ hb: 0.93, armZ: 0.8, armY0: 0.32, armY1: 0.84, haubeY1: 2.25, haubeZ: 0.62, dachZ: 1.27, dachY: 0.1, saeuleX: 0.8, fahrerX: COCKPIT.gt.x, kotfluegel: false });
+    if (typ === "cup") {
+      innenraumBauen(b, { form: CUP, hb: 0.79, armZ: 0.83, armY0: 0.36, armY1: 0.8, dachZ: 1.3, dachY: 0.08, saeuleX: 0.71, saeuleEin: 0.14, fahrerX: COCKPIT.cup.x, tafel: { y: 0.44, z: 0.838, breite: 0.155 } });
+      spiegel(b, 0.84, 0.56, 1.0);
+      return b.fertig();
+    }
+    innenraumBauen(b, { form: GT, hb: 0.86, armZ: 0.8, armY0: 0.36, armY1: 0.84, dachZ: 1.28, dachY: 0.1, saeuleX: 0.77, saeuleEin: 0.15, fahrerX: COCKPIT.gt.x });
+    spiegel(b, 0.94, 0.62, 0.98);
+    return b.fertig();
   });
 }
 
 /** Lenkrad je Art (gedreht wird es in der Szene um seine Achse) */
 export function lenkradFuer(typ: AutoTyp): Modell {
-  const l = LENKRAD[typ];
-  return gemerkt(`lenkrad-${typ}`, () => lenkrad(l.eckig, l.r));
+  return gemerkt(`lenkrad-${typ}`, () => {
+    const b = new Bauer();
+    lenkradBauen(b, typ, LENKRAD[typ].r);
+    return b.fertig();
+  });
 }
 
 /** Halbe Länge (für Abstand der Kamera und Schatten) */
-export const HALBE_LAENGE: Record<AutoTyp, number> = { gt: 2.35, formel: 2.85, prototyp: 2.55 };
+export const HALBE_LAENGE: Record<AutoTyp, number> = { gt: 2.35, formel: 2.85, prototyp: 2.55, cup: 2.12 };
 /** Augenhöhe im Cockpit und Sitz seitlich (Linkslenker-Sitz bei GT) */
 export const COCKPIT: Record<AutoTyp, { z: number; x: number; y: number }> = {
-  gt: { z: 1.08, x: -0.34, y: -0.25 }, formel: { z: 0.88, x: 0, y: 0.05 }, prototyp: { z: 0.98, x: -0.2, y: -0.15 },
+  gt: { z: 1.08, x: -0.34, y: -0.25 }, cup: { z: 1.1, x: -0.36, y: -0.22 }, formel: { z: 0.88, x: 0, y: 0.05 }, prototyp: { z: 0.98, x: -0.2, y: -0.15 },
 };
-/** Lenkrad: Mitte (Auto-Maße), Halbmesser, Neigung zum Fahrer (Bogenmaß), Form */
-export const LENKRAD: Record<AutoTyp, { x: number; y: number; z: number; r: number; neigung: number; eckig: boolean }> = {
-  gt: { x: -0.34, y: 0.2, z: 0.82, r: 0.18, neigung: 0.38, eckig: false },
-  formel: { x: 0, y: 0.42, z: 0.7, r: 0.135, neigung: 0.3, eckig: true },
-  prototyp: { x: -0.2, y: 0.22, z: 0.76, r: 0.15, neigung: 0.32, eckig: true },
+/** Lenkrad: Mitte (Auto-Maße), Halbmesser, Neigung (Bogenmaß, die Fahrerseite schaut nach oben zum Auge); Form: cockpit.ts */
+export const LENKRAD: Record<AutoTyp, { x: number; y: number; z: number; r: number; neigung: number }> = {
+  gt: { x: -0.34, y: 0.2, z: 0.86, r: 0.15, neigung: 0.4 },
+  cup: { x: -0.36, y: 0.22, z: 0.84, r: 0.175, neigung: 0.38 },
+  formel: { x: 0, y: 0.42, z: 0.72, r: 0.138, neigung: 0.38 },
+  prototyp: { x: -0.2, y: 0.26, z: 0.78, r: 0.142, neigung: 0.4 },
 };

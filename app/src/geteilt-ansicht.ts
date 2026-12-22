@@ -250,7 +250,7 @@ export function geteiltEinrichten(w: GeteiltWirt) {
         const li = neu("li", n.vomErsteller ? "vom-fahrer" : "vom-coach");
         const sprung = neu("button", "notiz-sprung");
         sprung.type = "button";
-        sprung.title = "Zu dieser Stelle springen";
+        sprung.title = "Zur Stelle springen";
         const wer = n.von ?? (n.vomErsteller ? "Fahrer" : "Coach");
         sprung.append(neu("span", "notiz-stelle", w.stelleText(n.stelle)), neu("span", "notiz-text", n.text), neu("small", "", `${wer}${n.eigen ? " (du)" : ""} · ${datumText(n.erstellt)}`));
         sprung.addEventListener("click", () => w.springen(n.stelle));

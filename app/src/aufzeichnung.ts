@@ -13,7 +13,8 @@ export const VERSION = 1;
 /** höchstens so viele Messpunkte (60 Hz × 2,5 h) – danach endet die Aufzeichnung (Speicher schonen) */
 export const MAX_PROBEN = 60 * 60 * 150;
 const FELD_ABSTAND = 0.5; // s zwischen zwei gespeicherten Feld-Ständen
-const AUTOS = 64;
+const AUTOS = 64; // mindestens so viele Plätze; seit Dezember 2026 liefert iRacing auch mehr
+const MAX_AUTOS = 256;
 
 type Spalte = { name: string; typ: "f32" | "f64"; lesen: (p: Probe) => number | null | undefined; schreiben: (p: Probe, x: number | null) => void };
 const bool = (x: boolean | null | undefined) => (x == null ? null : x ? 1 : 0);
@@ -73,8 +74,13 @@ const SPALTEN: Spalte[] = [
   { name: "boxMischung", typ: "f32", lesen: (p) => p.boxMischung, schreiben: (p, x) => { p.boxMischung = ganz(x); } },
   { name: "sitzungId", typ: "f64", lesen: (p) => p.sitzungId, schreiben: (p, x) => { p.sitzungId = ganz(x); } },
   { name: "untergrund", typ: "f32", lesen: (p) => p.untergrund, schreiben: (p, x) => { p.untergrund = ganz(x); } },
+  // 21.12.: Bewegung in den Achsen des Autos (Fahrlinie 1:1, Über-/Untersteuern)
+  { name: "tempoLaengs", typ: "f32", lesen: (p) => p.tempoLaengs, schreiben: (p, x) => { p.tempoLaengs = x; } },
+  { name: "tempoLinks", typ: "f32", lesen: (p) => p.tempoLinks, schreiben: (p, x) => { p.tempoLinks = x; } },
+  { name: "tempoHoch", typ: "f32", lesen: (p) => p.tempoHoch, schreiben: (p, x) => { p.tempoHoch = x; } },
+  { name: "neigung", typ: "f32", lesen: (p) => p.neigung, schreiben: (p, x) => { p.neigung = x; } },
 ];
-const FELD_WERTE = ["anteil", "runde", "platz", "inBox", "letzte", "beste", "flaggen"] as const;
+const FELD_WERTE = ["anteil", "runde", "platz", "inBox", "letzte", "beste", "flaggen", "klassenplatz", "mischung"] as const;
 
 type Kopf = {
   format: string; version: number; erstellt: string; app: string;
@@ -125,6 +131,8 @@ export class Aufzeichner {
   private feldKopf = { zeit: new Block("f64"), ich: new Block("f32") };
   private probenAnzahl = 0;
   private feldAnzahl = 0;
+  /** Plätze je Feld-Stand – mit dem ersten Stand festgelegt (ein Wechsel mitten in der Sitzung kommt nicht vor) */
+  private autos = AUTOS;
   private naechstesFeld = -Infinity;
   private sitzungen: Array<{ zeit: number | null; sitzung: Sitzung }> = [];
   private letzteZeit: number | null = null;
@@ -144,12 +152,13 @@ export class Aufzeichner {
 
   feld(f: Feld) {
     if (this.voll || f.zeit == null || f.zeit < this.naechstesFeld) return;
+    if (!this.feldAnzahl) this.autos = Math.min(MAX_AUTOS, Math.max(AUTOS, f.anteil.length));
     this.naechstesFeld = f.zeit + FELD_ABSTAND;
     this.feldKopf.zeit.push(f.zeit);
     this.feldKopf.ich.push(f.ich);
     FELD_WERTE.forEach((k, i) => {
       const werte = (f as unknown as Record<string, Array<number | null> | undefined>)[k] ?? [];
-      for (let a = 0; a < AUTOS; a++) this.feldBloecke[i].push(werte[a] ?? null);
+      for (let a = 0; a < this.autos; a++) this.feldBloecke[i].push(werte[a] ?? null);
     });
     this.feldAnzahl++;
   }
@@ -166,7 +175,7 @@ export class Aufzeichner {
     const kopf: Kopf = {
       format: FORMAT, version: VERSION, erstellt: this.erstellt, app,
       proben: this.probenAnzahl, spalten: SPALTEN.map((s) => ({ name: s.name, typ: s.typ })),
-      felder: this.feldAnzahl, feldWerte: ["zeit", "ich", ...FELD_WERTE], autos: AUTOS,
+      felder: this.feldAnzahl, feldWerte: ["zeit", "ich", ...FELD_WERTE], autos: this.autos,
       sitzungen: this.sitzungen,
     };
     const teile = [
@@ -200,6 +209,7 @@ export async function lesen(daten: ArrayBuffer | Uint8Array): Promise<Aufnahme> 
   if (kopfLaenge > b.length - 8 || kopfLaenge > 50_000_000) throw new Error("Aufzeichnung beschädigt.");
   const kopf = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + kopfLaenge))) as Kopf;
   if (kopf.format !== FORMAT || kopf.version > VERSION) throw new Error("Diese Aufzeichnung ist von einer neueren App – bitte App aktualisieren.");
+  if (![kopf.proben, kopf.felder, kopf.autos].every((x) => Number.isInteger(x) && x >= 0) || kopf.autos > MAX_AUTOS) throw new Error("Aufzeichnung beschädigt.");
   let pos = 8 + kopfLaenge;
   const lies = (typ: "f32" | "f64", n: number) => {
     const breite = typ === "f64" ? 8 : 4;

@@ -8,6 +8,7 @@ import { bedingungenPruefen, type Bedingungen, type Flaeche, type Punkt, type Ru
 import type { Streckenprofil } from "./profil.ts";
 import { RASTER } from "./analyse.ts";
 import { lackNormal, nummerLesen } from "./lackierung.ts";
+import { bewegungEntpacken, bewegungPacken } from "./bewegung.ts";
 
 export type ArchivRunde = {
   id?: number;
@@ -22,6 +23,8 @@ export type ArchivRunde = {
   grund: string | null;
   /** je Punkt 8 Werte: a, t, v, g, b, gang, l, r */
   daten: Float32Array;
+  /** je Punkt 2 Werte: Querbewegung, Steigen (m/s, seit 21.12.) – fehlt bei älteren Runden */
+  bewegung?: Float32Array;
   /** Stellen über Randsteinen bzw. neben der Strecke (Streckenanteil von–bis, Wunsch 02.12.); fehlt bei älteren Runden */
   flaechen?: Flaeche[];
   /** echte Fahrlinie aus einer .ibt-Datei (Wunsch 04.12.): x, y, z abwechselnd auf dem Raster, im Maß des Streckenprofils */
@@ -41,20 +44,29 @@ const DB = "gsra-rundenarchiv";
 const SPEICHER = "runden";
 
 /** Messpunkte verdichten: höchstens max Punkte (jeder k-te, der letzte bleibt immer) */
-export function packen(punkte: Punkt[], max = MAX_PUNKTE): Float32Array {
+function verdichten(punkte: Punkt[], max: number): Punkt[] {
   const schritt = Math.max(1, Math.ceil(punkte.length / max));
-  const auswahl = punkte.filter((_, i) => i % schritt === 0 || i === punkte.length - 1);
+  return punkte.filter((_, i) => i % schritt === 0 || i === punkte.length - 1);
+}
+/** Bewegung zu denselben Punkten wie packen() */
+export const bewegungDazu = (punkte: Punkt[], max = MAX_PUNKTE): { bewegung?: Float32Array } => {
+  const b = bewegungPacken(verdichten(punkte, max));
+  return b ? { bewegung: b } : {};
+};
+export function packen(punkte: Punkt[], max = MAX_PUNKTE): Float32Array {
+  const auswahl = verdichten(punkte, max);
   const d = new Float32Array(auswahl.length * 8);
   auswahl.forEach((p, i) => d.set([p.a, p.t, p.v, p.g, p.b, p.gang, p.l, p.r], i * 8));
   return d;
 }
-export function entpacken(d: Float32Array): Punkt[] {
+export function entpacken(d: Float32Array, bewegung?: Float32Array): Punkt[] {
   const p: Punkt[] = [];
   for (let i = 0; i + 7 < d.length; i += 8) p.push({ a: d[i], t: d[i + 1], v: d[i + 2], g: d[i + 3], b: d[i + 4], gang: d[i + 5], l: d[i + 6], r: d[i + 7] });
+  bewegungEntpacken(p, bewegung);
   return p;
 }
 export function alsRunde(a: ArchivRunde): Runde {
-  return { nr: a.nr, zeit: a.zeit, gueltig: a.gueltig, grund: a.grund, sprit: null, spritEnde: null, inBox: false, punkte: entpacken(a.daten),
+  return { nr: a.nr, zeit: a.zeit, gueltig: a.gueltig, grund: a.grund, sprit: null, spritEnde: null, inBox: false, punkte: entpacken(a.daten, a.bewegung),
     flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined, bedingungen: bedingungenPruefen(a.bedingungen) };
 }
 /** Lackierung und Nummer nur geprüft übernehmen (aus Sitzung, Datei oder Konto) */
@@ -131,7 +143,7 @@ export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug
   const eintrag: ArchivRunde = {
     strecke, fahrzeug: info.fahrzeug?.trim().slice(0, 120) || null, laengeM: info.laengeM, sitzung: info.sitzung?.slice(0, 40) ?? null,
     datum: info.datum && !Number.isNaN(Date.parse(info.datum)) ? new Date(info.datum).toISOString() : new Date().toISOString(),
-    nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund?.slice(0, 80) ?? null, daten: packen(r.punkte),
+    nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund?.slice(0, 80) ?? null, daten: packen(r.punkte), ...bewegungDazu(r.punkte),
     flaechen: (r.flaechen ?? []).slice(0, 200), ...(linieOk(r.linie) ? { linie: r.linie } : {}),
     ...(bedingungenPruefen(r.bedingungen) ? { bedingungen: bedingungenPruefen(r.bedingungen) } : {}),
     ...lackFelder(info),

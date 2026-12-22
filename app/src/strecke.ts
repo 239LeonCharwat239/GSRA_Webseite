@@ -76,13 +76,15 @@ export type KartenOptionen = {
   verlust?: Float64Array | null;
   marken?: { i: number; text: string; wichtig?: boolean }[];
   punkt?: number | null;
-  spiegeln?: boolean;
   /** Ausschnitt (Raster-Stellen von–bis): nur diesen Teil der Strecke groß zeigen (Zoom auf eine Kurve) */
   ausschnitt?: { von: number; bis: number } | null;
   /** Autos beim Abspielen: Stelle im Raster (mit Bruchteil), Farbe */
   autos?: Array<{ i: number; farbe: string }>;
   /** Randsteine (rot-weiß) und Ausflüge neben die Strecke (orange) einer Runde – Streckenanteil 0…1 */
-  flaechen?: Array<{ art: "randstein" | "neben"; von: number; bis: number }>;
+  flaechen?: Array<{ art: "randstein" | "neben"; von: number; bis: number; seite?: 1 | -1 }>;
+  /** nah heran (Ausschnitt): Rand der Strecke je Seite in Metern und die wirklich gefahrenen Linien (21.12.) */
+  rand?: { r: ArrayLike<number>; l: ArrayLike<number> } | null;
+  linien?: Array<{ l: Float32Array; farbe: string; /** Farbe je Stelle (Unter-/Übersteuern), sonst farbe */ farbeBei?: (i: number) => string | null }>;
 };
 
 /** Lage auf dem Bildschirm (für Klicks auf Kurvennummern): Raster-Stelle → x/y in CSS-Pixeln */
@@ -101,14 +103,13 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, breite, hoehe);
 
-  const sx = o.spiegeln ? -1 : 1;
   const n = k.x.length - 1;
   // Grenzen: ganze Strecke oder nur der Ausschnitt (auch über Start/Ziel hinweg, wenn von > bis)
   const imAusschnitt = (i: number) => !o.ausschnitt || (o.ausschnitt.von <= o.ausschnitt.bis ? i >= o.ausschnitt.von && i <= o.ausschnitt.bis : i >= o.ausschnitt.von || i <= o.ausschnitt.bis);
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < k.x.length; i++) {
     if (!imAusschnitt(i)) continue;
-    const xx = k.x[i] * sx;
+    const xx = k.x[i];
     if (xx < minX) minX = xx;
     if (xx > maxX) maxX = xx;
     if (k.y[i] < minY) minY = k.y[i];
@@ -125,7 +126,7 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
   const mass = Math.min((breite - 2 * rand) / Math.max(1, maxX - minX), (hoehe - 2 * rand) / Math.max(1, maxY - minY));
   const ox = (breite - (maxX - minX) * mass) / 2;
   const oy = (hoehe - (maxY - minY) * mass) / 2;
-  const X = (i: number) => ox + (k.x[i] * sx - minX) * mass;
+  const X = (i: number) => ox + (k.x[i] - minX) * mass;
   const Y = (i: number) => hoehe - oy - (k.y[i] - minY) * mass;
   // Zwischenstellen (Autos beim Abspielen)
   const zwischen = (f: number, z: (i: number) => number) => {
@@ -145,11 +146,35 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
     c.closePath();
     c.stroke();
   };
-  linie("rgba(255,255,255,0.10)", 12);
-  linie("#2a3346", 7);
+  // Nah heran: echte Breite, Randsteine auf ihrer Seite, beide Fahrlinien – dort, wo wirklich gefahren wurde
+  const nah = !!o.ausschnitt && !!o.rand && !!o.linien?.length && o.rand.r.length === n + 1 && mass > 0.9;
+  const PX = (x: number) => ox + (x - minX) * mass, PY = (y: number) => hoehe - oy - (y - minY) * mass;
+  const neben = (i: number, q: number): [number, number] => {
+    const a = i === 0 ? n - 1 : i - 1, b = i === n ? 1 : i + 1, h = Math.atan2(k.x[b] - k.x[a], k.y[b] - k.y[a]);
+    return [PX(k.x[i] + Math.cos(h) * q), PY(k.y[i] - Math.sin(h) * q)];
+  };
+  if (nah && o.rand) {
+    const { r, l } = o.rand;
+    c.fillStyle = "#2a3346";
+    c.beginPath();
+    for (let i = 0; i <= n; i++) c.lineTo(...neben(i, r[i]));
+    for (let i = n; i >= 0; i--) c.lineTo(...neben(i, -l[i]));
+    c.closePath();
+    c.fill("evenodd");
+    c.strokeStyle = "rgba(255,255,255,0.75)";
+    c.lineWidth = 1.5;
+    for (const s of [1, -1]) {
+      c.beginPath();
+      for (let i = 0; i <= n; i++) c.lineTo(...neben(i, s > 0 ? r[i] : -l[i]));
+      c.stroke();
+    }
+  } else {
+    linie("rgba(255,255,255,0.10)", 12);
+    linie("#2a3346", 7);
+  }
 
   // Zeitverlust: rot / grün je Abschnitt
-  if (o.verlust && o.verlust.length === n) {
+  if (!nah && o.verlust && o.verlust.length === n) {
     let max = 0;
     for (const w of o.verlust) max = Math.max(max, Math.abs(w));
     if (max > 1e-6) {
@@ -171,6 +196,9 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
   for (const f of o.flaechen ?? []) {
     const von = Math.max(0, Math.floor(f.von * n)), bis = Math.min(n, Math.ceil(f.bis * n));
     if (bis < von) continue;
+    // nah heran: auf der Seite, auf der das Auto ihn berührt hat (ohne bekannte Seite lieber gar nicht)
+    if (nah && !f.seite) continue;
+    const ort = (i: number): [number, number] => (nah && o.rand && f.seite ? neben(i, f.seite * ((f.seite > 0 ? o.rand.r : o.rand.l)[i] + (f.art === "neben" ? 1.5 : 0))) : [X(i), Y(i)]);
     const strich = (farbe: string, muster: number[], versatz: number) => {
       c.strokeStyle = farbe;
       c.lineWidth = f.art === "randstein" ? 5 : 6;
@@ -178,8 +206,8 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
       c.setLineDash(muster);
       c.lineDashOffset = versatz;
       c.beginPath();
-      c.moveTo(X(von), Y(von));
-      for (let i = von + 1; i <= Math.max(bis, von + 1); i++) c.lineTo(X(Math.min(n, i)), Y(Math.min(n, i)));
+      c.moveTo(...ort(von));
+      for (let i = von + 1; i <= Math.max(bis, von + 1); i++) c.lineTo(...ort(Math.min(n, i)));
       c.stroke();
     };
     if (f.art === "randstein") {
@@ -187,6 +215,23 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
       strich("#e11d2e", [4, 4], 4);
     } else strich("rgba(255,140,0,0.9)", [], 0);
     c.setLineDash([]);
+  }
+
+  if (nah) {
+    c.lineJoin = "round";
+    c.lineCap = "round";
+    for (const z of o.linien ?? []) {
+      if (z.l.length !== (n + 1) * 3) continue;
+      const zug = (von: number, bis: number, farbe: string, dicke: number) => {
+        c.strokeStyle = farbe;
+        c.lineWidth = dicke;
+        c.beginPath();
+        for (let i = von; i <= bis; i++) c.lineTo(PX(z.l[i * 3]), PY(z.l[i * 3 + 1]));
+        c.stroke();
+      };
+      zug(0, n, z.farbe, 2.2);
+      if (z.farbeBei) for (let i = 0; i < n; i++) { const f = z.farbeBei(i); if (f) zug(i, i + 1, f, 5); }
+    }
   }
 
   // Start und Ziel: kurzer Querstrich
@@ -236,8 +281,11 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
     c.fillStyle = a.farbe;
     c.strokeStyle = "#0b0c10";
     c.lineWidth = 2.5;
+    // nah heran steht das Auto auf seiner eigenen Linie, sonst auf der Mitte der Strecke
+    const eigene = nah ? o.linien?.find((z) => z.farbe === a.farbe && z.l.length === (n + 1) * 3)?.l : undefined;
+    const ax = eigene ? zwischen(a.i, (i) => PX(eigene[i * 3])) : zwischen(a.i, X), ay = eigene ? zwischen(a.i, (i) => PY(eigene[i * 3 + 1])) : zwischen(a.i, Y);
     c.beginPath();
-    c.arc(zwischen(a.i, X), zwischen(a.i, Y), o.ausschnitt ? 8 : 6.5, 0, Math.PI * 2);
+    c.arc(ax, ay, o.ausschnitt ? 8 : 6.5, 0, Math.PI * 2);
     c.fill();
     c.stroke();
   }
