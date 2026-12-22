@@ -11,7 +11,8 @@
 //! * Modell nur nach Klick, feste Adresse mit fester Version, Größe und SHA-256 geprüft (beim Laden und vor der Nutzung).
 //! * Grenzen: Aufnahme 3–20 s, Text höchstens 600 Zeichen; Nullzeichen werden entfernt (sonst Absturz in der C-Schnittstelle).
 
-use crate::satzanfang::{mit_vorspann, vorspann_weg};
+use crate::aufnahme::referenz_kuerzen;
+use crate::satzanfang::{mit_vorspann, satz_gesprochen, vorspann_weg};
 use crate::sprache::{laden, modell_pruefen, threads_fuer_sprache, vollstaendig, zu_leise, Datei, Fortschritt};
 use std::collections::HashMap;
 use std::fs;
@@ -37,9 +38,6 @@ const EREIGNIS: &str = "gsra://stimme-laden";
 pub const MIN_REFERENZ_S: f32 = 3.0;
 pub const MAX_REFERENZ_S: f32 = 20.0;
 pub const MAX_TEXT: usize = 600;
-/// Davon genutzt: höchstens so viele Sekunden Sprache (ohne Stille am Anfang und Ende) – die Aufnahme wird bei jedem
-/// Satz mitverarbeitet, längere Aufnahmen machen jeden Satz langsamer, aber kaum besser
-pub const NUTZ_S: f32 = 10.0;
 
 #[derive(Default)]
 pub struct Stimme {
@@ -94,19 +92,6 @@ pub fn referenz_lesen(b: &[u8]) -> Option<(Vec<f32>, i32)> {
     let ton: Vec<f32> = b[4..].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
     let s = ton.len() as f32 / rate as f32;
     (MIN_REFERENZ_S..=MAX_REFERENZ_S + 0.5).contains(&s).then_some((ton, rate))
-}
-
-/// Stille am Anfang und Ende weg (Abschnitte von 20 ms unter etwa −40 dBFS), höchstens NUTZ_S Sekunden
-pub fn referenz_kuerzen(ton: &[f32], rate: u32) -> Vec<f32> {
-    let fenster = (rate as usize / 50).max(1);
-    let laut = |s: &[f32]| (s.iter().map(|x| x * x).sum::<f32>() / s.len().max(1) as f32).sqrt() > 0.01;
-    let stuecke: Vec<&[f32]> = ton.chunks(fenster).collect();
-    let anfang = stuecke.iter().position(|s| laut(s)).unwrap_or(0);
-    let ende = stuecke.iter().rposition(|s| laut(s)).map(|i| i + 1).unwrap_or(stuecke.len());
-    let von = (anfang * fenster).saturating_sub(fenster * 5); // 100 ms Luft davor
-    let bis = (ende * fenster + fenster * 5).min(ton.len());
-    let max = (NUTZ_S * rate as f32) as usize;
-    ton[von..bis.max(von)].iter().take(max).copied().collect()
 }
 
 /// Prüft die Aufnahme: Abtastrate, Länge, nicht stumm; Werte auf −1…1 begrenzt
@@ -272,24 +257,33 @@ pub async fn stimme_sprechen(app: AppHandle, text: String) -> Result<tauri::ipc:
         if abbruch.load(Ordering::SeqCst) != nr {
             return Err("abgebrochen".to_string());
         }
-        let (text, vorspann) = mit_vorspann(&text);
+        let (mit, vorspann) = mit_vorspann(&text);
         let gc = sherpa_onnx::GenerationConfig {
             reference_audio: Some(r.0.clone()),
             reference_sample_rate: r.1,
+            // 2 statt 5 Rechenschritte je Lautabschnitt: rund 10 % schneller, gleich gut verstanden (Messung 22.12.)
+            num_steps: 2,
             // kurze Sätze in einem Zug sprechen: Jeder einzeln erzeugte Abschnitt hätte wieder einen eigenen Anfang
             extra: Some(HashMap::from([("min_char_in_sentence".to_string(), serde_json::json!(200))])),
             ..Default::default()
         };
-        // Während der Erzeugung nachsehen, ob der Spruch noch gebraucht wird (sonst sofort aufhören)
-        let pruef = abbruch.clone();
-        let weiter = move |_: &[f32], _: f32| pruef.load(Ordering::SeqCst) == nr;
-        let audio = tts.generate_with_config(&text, &gc, Some(weiter)).ok_or_else(|| "Die Stimme konnte den Satz nicht sprechen.".to_string())?;
-        if abbruch.load(Ordering::SeqCst) != nr {
-            return Err("abgebrochen".to_string()); // halbe Sätze nie zurückgeben (sie landeten sonst im Speicher)
+        // Selten bleibt das Modell stumm – dann einmal neu; klappt es wieder nicht, spricht die Windows-Stimme den Satz
+        for _ in 0..2 {
+            // Während der Erzeugung nachsehen, ob der Spruch noch gebraucht wird (sonst sofort aufhören)
+            let pruef = abbruch.clone();
+            let weiter = move |_: &[f32], _: f32| pruef.load(Ordering::SeqCst) == nr;
+            let audio = tts.generate_with_config(&mit, &gc, Some(weiter)).ok_or_else(|| "Die Stimme konnte den Satz nicht sprechen.".to_string())?;
+            if abbruch.load(Ordering::SeqCst) != nr {
+                return Err("abgebrochen".to_string()); // halbe Sätze nie zurückgeben (sie landeten sonst im Speicher)
+            }
+            let rate = audio.sample_rate();
+            let hz = rate.max(1) as usize;
+            let ton = if vorspann { vorspann_weg(audio.samples(), hz) } else { audio.samples().to_vec() };
+            if satz_gesprochen(&ton, hz, &text) {
+                return Ok(tauri::ipc::Response::new(referenz_kodieren(&ton, rate)));
+            }
         }
-        let rate = audio.sample_rate();
-        let ton = if vorspann { vorspann_weg(audio.samples(), rate.max(1) as usize) } else { audio.samples().to_vec() };
-        Ok(tauri::ipc::Response::new(referenz_kodieren(&ton, rate)))
+        Err("Die Stimme blieb stumm.".to_string())
     })
     .await
     .map_err(|_| "Interner Fehler.".to_string())?
@@ -341,20 +335,6 @@ mod tests {
         let s = referenz_pruefen(&wild, 16_000).unwrap();
         assert_eq!(s[10], 0.0);
         assert_eq!(s[11], 1.0);
-    }
-
-    #[test]
-    fn aufnahme_kuerzen() {
-        let rate = 16_000u32;
-        let mut ton = vec![0.0f32; rate as usize * 2]; // 2 s Stille
-        ton.extend((0..rate as usize * 15).map(|i| (i as f32 * 0.05).sin() * 0.3)); // 15 s Sprache
-        ton.extend(vec![0.0f32; rate as usize * 3]); // 3 s Stille
-        let k = referenz_kuerzen(&ton, rate);
-        assert!((k.len() as f32 / rate as f32 - NUTZ_S).abs() < 0.01, "auf {NUTZ_S} s begrenzt");
-        assert!(k[..(rate as usize / 5)].iter().any(|x| x.abs() > 0.1), "Stille am Anfang entfernt");
-        let kurz: Vec<f32> = (0..rate as usize * 4).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
-        assert_eq!(referenz_kuerzen(&kurz, rate).len(), kurz.len(), "kurze Aufnahme bleibt");
-        assert!(referenz_kuerzen(&[0.0; 1000], rate).len() <= 1000);
     }
 
     #[test]

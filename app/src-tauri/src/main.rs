@@ -3,13 +3,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod anmeldung;
+mod aufnahme;
 mod aufzeichnung;
 mod boxenfunk;
 mod lenkrad;
 mod live;
+mod satzanfang;
 mod simulation;
 mod sprache;
-mod satzanfang;
 mod stimme;
 mod systemstimme;
 mod telemetriedateien;

@@ -86,7 +86,7 @@ export async function eigeneStimmeEinrichten(istApp: boolean, hinweis: (t: strin
     knopf.textContent = stand.fehlt_mb < stand.groesse_mb ? `Stimm-Modell ergänzen (noch ${stand.fehlt_mb} MB)` : `Stimm-Modell laden (einmalig ${stand.groesse_mb} MB)`;
     $("esBalken").hidden = !stand.laedt;
     $("esStand").textContent = !stand.installiert ? (stand.laedt ? "Wird geladen …" : "")
-      : stand.referenz_s != null ? `Bereit – Aufnahme mit ${stand.referenz_s.toFixed(1).replace(".", ",")} s gespeichert.` : "Modell bereit – jetzt eine Aufnahme wählen.";
+      : stand.referenz_s != null ? `Bereit – ${stand.referenz_s.toFixed(1).replace(".", ",")} Sekunden der Aufnahme werden genutzt.` : "Modell bereit – jetzt eine Aufnahme wählen.";
     const ohneModell = !stand.installiert;
     datei.disabled = ohneModell || !einverstanden.checked;
     $("esDateiKnopf").classList.toggle("aus", datei.disabled);
