@@ -1339,12 +1339,13 @@ button.strecke-karte:hover { border-color: var(--gelb); box-shadow: 0 0 14px rgb
 .t-gross { font-family: var(--anzeige); font-size: 26px; font-variant-numeric: tabular-nums; color: var(--blau-hell); }
 .t-text { margin: 0; font-size: 13px; color: var(--leise); line-height: 1.45; }
 .t-liste { display: flex; flex-direction: column; gap: 4px; }
-.t-zeile { display: grid; grid-template-columns: minmax(64px, auto) 1fr auto; grid-template-areas: "name balken wert" "name klein klein"; align-items: center; column-gap: 10px;
+/* feste Spalten: sonst beginnt jeder Balken woanders (jede Zeile ist ein eigenes Raster) */
+.t-zeile { display: grid; grid-template-columns: 94px 1fr 58px; grid-template-areas: "name balken wert" "name klein klein"; align-items: center; column-gap: 10px;
   width: 100%; padding: 5px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .t-zeile:hover, .t-zeile:focus-visible { border-color: var(--rand-stark); background: rgba(255, 255, 255, 0.04); outline: none; }
 .t-zeile .t-name { grid-area: name; font-weight: 600; }
 .t-zeile .t-balken { grid-area: balken; }
-.t-zeile > strong { grid-area: wert; font-variant-numeric: tabular-nums; }
+.t-zeile > strong { grid-area: wert; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .t-zeile > small { grid-area: klein; color: var(--leise); font-size: 11.5px; }
 /* Unter-/Übersteuern (Fund 06.12.): Zeile klappt die Erklärung auf, „?“ erklärt die Grundlagen */
 .t-zeile.verhalten { grid-template-columns: minmax(64px, auto) 1fr auto; grid-template-areas: "name was pfeil"; }
