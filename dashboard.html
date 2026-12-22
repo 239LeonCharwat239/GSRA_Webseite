@@ -43,6 +43,7 @@
 
     <main class="container">
         <!-- DAS PROFIL WIRD ERST PER JS EINGEBLENDET, WENN DER USER EINGELOGGT IST -->
+        <div id="dashLaden" class="dash-laden" data-gsra-laden="Dein Dashboard wird geladen …"></div>
         <div id="userContent" style="display: none;">
             <section class="hero-section">
                 <h1 class="hero-title">Fahrer <span class="text-blue">Dashboard</span></h1>
@@ -152,14 +153,14 @@
                         <h3><i class="fa-solid fa-tags text-yellow"></i> Meine Inserate <span class="dash-own-count" id="ownListingsCount"></span></h3>
                         <a href="marktplatz.html" class="dash-own-link">Zum Marktplatz <i class="fa-solid fa-arrow-right"></i></a>
                     </div>
-                    <div id="ownListings" class="dash-own-list"><p class="dash-own-empty">Lade …</p></div>
+                    <div id="ownListings" class="dash-own-list"><p class="dash-own-empty" data-gsra-laden-klein="Angebote werden geladen …">Angebote werden geladen …</p></div>
                 </div>
                 <div class="card">
                     <div class="dash-own-head">
                         <h3><i class="fa-solid fa-sliders text-blue"></i> Meine Setups <span class="dash-own-count" id="ownSetupsCount"></span></h3>
                         <a href="setups.html" class="dash-own-link">Zu den Setups <i class="fa-solid fa-arrow-right"></i></a>
                     </div>
-                    <div id="ownSetups" class="dash-own-list"><p class="dash-own-empty">Lade …</p></div>
+                    <div id="ownSetups" class="dash-own-list"><p class="dash-own-empty" data-gsra-laden-klein="Setups werden geladen …">Setups werden geladen …</p></div>
                 </div>
             </div>
 

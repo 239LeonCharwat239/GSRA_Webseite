@@ -529,7 +529,7 @@
         dialog.appendChild(el("h3", "gsra-dialog-title", `Bewertungen für ${nameOf(coachId)}`));
         const summary = el("div", "co-reviews-summary");
         const listBox = el("div", "co-reviews-list");
-        listBox.appendChild(el("p", "co-empty-inline", "Lade …"));
+        listBox.appendChild(el("p", "co-empty-inline", "Bewertungen werden geladen …")).dataset.gsraLadenKlein = "Bewertungen werden geladen …";
         dialog.append(summary, listBox);
         overlay.appendChild(dialog);
         const close = () => {

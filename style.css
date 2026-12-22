@@ -11294,6 +11294,11 @@ select option {
 .gsra-lade-logo { display: block; width: min(150px, 60%); height: auto; overflow: visible; }
 .gsra-lade-text { margin: 0; padding: 15px; font-size: 13px; color: var(--text-muted); }
 .gsra-lade .gsra-lade-text { padding: 0; }
+/* erst nach einem Wimpernschlag zeigen: Sind die Daten sofort da, blitzt nichts auf */
+.gsra-lade { animation: gsra-lade-ein 0.35s 0.12s both; }
+@keyframes gsra-lade-ein { from { opacity: 0; } }
+.gsra-lade.klein { flex-direction: row; gap: 12px; min-height: 0; padding: 16px; font-size: 26px; color: var(--gsra-blue-light); }
+.gsra-globus { width: 1.2em; height: 1.2em; flex: none; vertical-align: -0.22em; overflow: visible; }
 
 /* =========================================
    App-Ansicht (Messenger, Wunsch 25.11.): Die Seite selbst scrollt nicht – Kopfzeile oben, schlanke Fußzeile

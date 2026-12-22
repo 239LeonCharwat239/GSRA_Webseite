@@ -532,7 +532,7 @@ async function loadMarketplaceItems(append = false) {
     const supabase = window.supabaseClient || window.supabase;
     if (!marketplaceGrid || !supabase) return;
     const requestId = ++loadRequest;
-    if (!append) marketplaceGrid.innerHTML = "<p>Lade Marktplatz-Angebote...</p>";
+    if (!append) marketplaceGrid.innerHTML = '<p data-gsra-laden="Angebote werden geladen …">Angebote werden geladen …</p>';
 
     const category = filterCategory ? filterCategory.value : "all";
     const subcategory = filterSubcategory ? filterSubcategory.value : "all";

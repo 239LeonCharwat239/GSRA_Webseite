@@ -6,6 +6,7 @@ import { alleRunden, einfuegen, streckeLoeschen, type ArchivRunde } from "./rund
 import { hochladeReihenfolge, istDemoRunde, kontoRundeHochladen, kontoRundeHolen, kontoRundeLoeschen, kontoRunden, rundenSchluessel, sperrFehler, type KontoRunde } from "./konto-runden.ts";
 import { anmeldeText } from "./konto-ansicht.ts";
 import { webAnsicht } from "./web-ansicht.ts";
+import { ladeAnzeige } from "../../src/ladeanimation.ts";
 
 const AUTO = "gsra_konto_runden_auto";
 const HOCH = "gsra_konto_runden_hoch"; // schon hochgeladen (Schlüssel), damit nichts doppelt geht
@@ -86,7 +87,7 @@ export function kontoRundenEinrichten(o: {
       liste.replaceChildren(neu("p", "hinweis", anmeldeText("Melde dich an, um Runden in deinem Konto zu speichern und auf anderen Geräten anzusehen.")));
       return;
     }
-    liste.replaceChildren(neu("p", "hinweis", "Lade …"));
+    liste.replaceChildren(ladeAnzeige("Runden werden geladen …", true));
     try {
       const [konto, hier] = await Promise.all([kontoRunden(), alleRunden().catch(() => [] as ArchivRunde[])]);
       const lokal = new Set(hier.map((r) => rundenSchluessel(r)));

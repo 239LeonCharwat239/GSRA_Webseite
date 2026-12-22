@@ -701,7 +701,7 @@ function openReportDialog(userId, context = {}) {
         messagesBox.classList.remove("invalid");
         syncScope();
         if (!chatId) return;
-        messagesBox.innerHTML = '<p class="wa-empty-note"><i class="fa-solid fa-spinner fa-spin"></i> Lade Nachrichten …</p>';
+        messagesBox.innerHTML = '<p class="wa-empty-note" data-gsra-laden-klein="Nachrichten werden geladen …">Nachrichten werden geladen …</p>';
         const { data: rows, error } = await socialDb().rpc("reportable_messages", { _chat_id: chatId, _user: userId });
         if (chatSelect.value !== chatId) return;
         // Systemnachrichten (z. B. „… hat den Chat eröffnet“) lassen sich nicht melden

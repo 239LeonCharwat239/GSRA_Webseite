@@ -965,6 +965,11 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .gsra-lade { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 28px 16px; color: var(--leise); text-align: center; }
 .gsra-lade-logo { display: block; width: min(150px, 60%); height: auto; overflow: visible; }
 .gsra-lade-text { margin: 0; font-size: 13px; }
+.gsra-lade { animation: gsra-lade-ein 0.35s 0.12s both; }
+@keyframes gsra-lade-ein { from { opacity: 0; } }
+.gsra-lade.klein { flex-direction: row; gap: 12px; padding: 16px; font-size: 26px; color: var(--blau-hell); }
+.gsra-lade.klein .gsra-lade-text { color: var(--leise); }
+.gsra-globus { width: 1.2em; height: 1.2em; flex: none; vertical-align: -0.22em; overflow: visible; }
 .start { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: radial-gradient(900px 420px at 50% 40%, rgba(0, 85, 255, 0.16), transparent 65%), var(--grund); transition: opacity 0.4s ease, visibility 0.4s; cursor: pointer; }
 .start .gsra-lade-logo { width: min(380px, 62vw); }
 .start.weg { opacity: 0; visibility: hidden; pointer-events: none; }

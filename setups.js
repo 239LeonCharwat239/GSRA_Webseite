@@ -706,7 +706,7 @@ async function openSetupDetails(setup, { reviews = false } = {}) {
     const body = document.getElementById('detailBody');
     document.getElementById('detailTitle').textContent = `${setup.car_model} – ${setup.track_name}`;
     document.getElementById('detailSub').textContent = [simLabel(setup.simulation), setup.setup_type, uploaderNames[setup.uploader_id]].filter(Boolean).join(' · ');
-    body.innerHTML = '<p class="sh-empty">Lade …</p>';
+    body.innerHTML = '<p class="sh-empty" data-gsra-laden-klein="Wird geladen …">Wird geladen …</p>';
     modal.style.display = 'flex';
     const contents = await loadContents(setup);
     const hasValues = Boolean(contents && (contents.manual_values || (contents.screenshots || []).length));
@@ -740,7 +740,7 @@ async function openSetupDetails(setup, { reviews = false } = {}) {
 // Bewertungen und Kommentare zu einem Setup: Zusammenfassung, eigenes Formular, Liste
 async function renderReviews(setup, box) {
     const setupId = String(setup.id);
-    box.innerHTML = '<h4><i class="fa-regular fa-comments"></i> Bewertungen &amp; Kommentare</h4><p class="sh-empty">Lade …</p>';
+    box.innerHTML = '<h4><i class="fa-regular fa-comments"></i> Bewertungen &amp; Kommentare</h4><p class="sh-empty" data-gsra-laden-klein="Wird geladen …">Wird geladen …</p>';
     const { data: reviews, error } = await supabase.from('setup_reviews').select('*').eq('setup_id', setupId).order('created_at', { ascending: false });
     if (error) {
         box.innerHTML = `<h4><i class="fa-regular fa-comments"></i> Bewertungen &amp; Kommentare</h4><p class="sh-empty">${/setup_reviews|schema cache|does not exist/i.test(error.message || '')

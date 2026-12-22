@@ -27,7 +27,10 @@
   // Beispiel-Inhalte für alle Seiten (?leer=1 zeigt die Seiten ohne Inhalte)
   if (new URLSearchParams(location.search).get("leer")) sessionStorage.setItem("attrappe-leer", "1");
   if (new URLSearchParams(location.search).get("leer") === "0") sessionStorage.removeItem("attrappe-leer");
-  const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne Hintergrund.png", in_ = (min) => vor(-min);
+  // ?langsam=3000 antwortet erst nach 3 s (Ladeanzeigen ansehen), ?langsam=0 wieder schnell
+if (new URLSearchParams(location.search).get("langsam")) sessionStorage.setItem("attrappe-langsam", new URLSearchParams(location.search).get("langsam"));
+const DAUER = Number(sessionStorage.getItem("attrappe-langsam")) || 5;
+const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne Hintergrund.png", in_ = (min) => vor(-min);
   const anzeige = (n, title, price, mehr = {}) => ({ id: ID(400 + n), seller_id: ID(3), seller_name: "Max Bremser", title, price, description: `${title} in gutem Zustand, Versand möglich.`, category: "wheelbases",
     condition: "used", location: "Köln, Deutschland", manufacturer: "GSRA Testwerk", model: "TW-1", image_urls: [BILD], status: "active", highlighted: false, created_at: vor(n * 700), ...mehr });
   const anzeigen = [
@@ -101,7 +104,7 @@
     };
     const q = new Proxy({}, {
       get: (_, name) => {
-        if (name === "then") return (ja, nein) => new Promise((f) => setTimeout(() => f(laufen()), 5)).then(ja, nein);
+        if (name === "then") return (ja, nein) => new Promise((f) => setTimeout(() => f(laufen()), DAUER)).then(ja, nein);
         if (name === "catch" || name === "finally") return () => q;
         return (...a) => {
           if (name === "select") { if (a[1]?.count) zaehlen = true; if (a[1]?.head) nurZahl = true; }
@@ -128,7 +131,7 @@
       aufrufe.push(`rpc ${name}`);
       const e = name in rpc ? rpc[name](werte) : [];
       f(e?.__fehler ? { data: null, error: { message: e.__fehler } } : { data: ein && Array.isArray(e) ? e[0] ?? null : e, error: null });
-    }, 5)).then(ja, nein) };
+    }, DAUER)).then(ja, nein) };
     p.single = p.maybeSingle = () => { ein = true; return p; };
     for (const n of ["select", "order", "limit", "eq", "abortSignal"]) p[n] = () => p;
     return p;

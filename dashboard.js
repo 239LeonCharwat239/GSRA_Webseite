@@ -370,6 +370,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             });
         }
 
+        document.getElementById("dashLaden")?.remove();
         if (userContent) userContent.style.display = "block";
 
         // Profil speichern

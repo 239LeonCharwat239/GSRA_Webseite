@@ -232,7 +232,7 @@
             <div class="abo-team-invite">
                 <div class="abo-team-block abo-team-friends">
                     <h4><i class="fa-solid fa-user-group"></i> Freunde hinzufügen</h4>
-                    <div class="abo-friend-list"><p class="abo-team-hint">Lade Freundesliste …</p></div>
+                    <div class="abo-friend-list"><p class="abo-team-hint" data-gsra-laden-klein="Freundesliste wird geladen …">Freundesliste wird geladen …</p></div>
                 </div>
                 <div class="abo-team-block">
                     <h4><i class="fa-solid fa-link"></i> Per Link einladen</h4>

@@ -183,30 +183,69 @@ export function ladeLogo(optionen: { schleife?: boolean } = {}): LadeLogo {
   };
 }
 
-/** Ladeanzeige mit Logo und Text (z. B. „Chats werden geladen …“) – für Listen und leere Bereiche. */
-export function ladeAnzeige(text = "Wird geladen …"): HTMLDivElement {
+/** Kleiner GSRA-Globus, der sich dreht – für Knöpfe und Zeilen. Farbe und Größe kommen vom Text daneben. */
+export function drehGlobus(): SVGSVGElement {
+  const svg = el("svg", { viewBox: "0 0 24 24", class: "gsra-globus", "aria-hidden": "true", focusable: "false", fill: "none", stroke: "currentColor", "stroke-width": 1.9, "stroke-linecap": "round" });
+  svg.append(el("circle", { cx: 12, cy: 12, r: 10 }), el("path", { d: "M4.2 8.2Q12 10.8 19.8 8.2M4.2 15.8Q12 13.2 19.8 15.8" }));
+  const ruhig = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Drei Längengrade wandern über die Vorderseite von links nach rechts: So dreht sich eine Kugel
+  for (let i = 0; i < 3; i++) {
+    const grad = el("path", { d: "M12 2A10 10 0 0 1 12 22", "vector-effect": "non-scaling-stroke" });
+    grad.style.transformBox = "view-box";
+    grad.style.transformOrigin = "12px 12px";
+    if (ruhig || typeof grad.animate !== "function") grad.style.transform = `scaleX(${[-0.6, 0, 0.6][i]})`;
+    else grad.animate([{ transform: "scaleX(-1)" }, { transform: "scaleX(1)" }], { duration: 2400, delay: -800 * i, iterations: Infinity, easing: "cubic-bezier(.36,0,.64,1)" });
+    svg.append(grad);
+  }
+  if (ruhig && typeof svg.animate === "function") svg.animate([{ opacity: 1 }, { opacity: 0.5 }, { opacity: 1 }], { duration: 1800, iterations: Infinity });
+  return svg;
+}
+
+/** Ladeanzeige mit Logo und Text (z. B. „Chats werden geladen …“) – für Listen und leere Bereiche; klein = Globus in einer Zeile. */
+export function ladeAnzeige(text = "Wird geladen …", klein = false): HTMLDivElement {
   const box = document.createElement("div");
-  box.className = "gsra-lade";
+  box.className = klein ? "gsra-lade klein" : "gsra-lade";
   box.setAttribute("role", "status");
-  const logo = ladeLogo();
   const zeile = document.createElement("p");
   zeile.className = "gsra-lade-text";
   zeile.textContent = text;
-  box.append(logo.element, zeile);
+  box.append(klein ? drehGlobus() : ladeLogo().element, zeile);
   return box;
 }
 
-/** Ersetzt jeden Platzhalter <… data-gsra-laden="Text"> durch die Ladeanzeige (Webseite). */
-export function ladeAnzeigenEinsetzen(wurzel: ParentNode = document): void {
-  for (const platz of Array.from(wurzel.querySelectorAll<HTMLElement>("[data-gsra-laden]"))) {
-    if (platz.dataset.gsraLadenAktiv) continue;
-    platz.dataset.gsraLadenAktiv = "1";
-    const text = (platz.dataset.gsraLaden || platz.textContent || "").trim().slice(0, 80) || "Wird geladen …";
-    platz.replaceChildren(ladeAnzeige(text));
+const PLATZHALTER = "[data-gsra-laden], [data-gsra-laden-klein], i.fa-spin";
+
+/**
+ * Macht aus Platzhaltern die GSRA-Ladeanzeige:
+ *   data-gsra-laden="Text"        ganzer Bereich (Logo baut sich auf)
+ *   data-gsra-laden-klein="Text"  Liste oder Zeile (drehender Globus)
+ *   <i class="… fa-spin">         Dreh-Symbol in Knöpfen und Zeilen
+ * Steht im Platzhalter schon etwas anderes als der Ladetext (die Daten waren schneller), bleibt es stehen.
+ */
+export function ladeAnzeigenEinsetzen(wurzel: Document | Element = document): void {
+  const plaetze = Array.from(wurzel.querySelectorAll<HTMLElement>(PLATZHALTER));
+  if (wurzel instanceof HTMLElement && wurzel.matches(PLATZHALTER)) plaetze.unshift(wurzel);
+  for (const platz of plaetze) {
+    if (platz.matches("i.fa-spin")) { platz.replaceWith(drehGlobus()); continue; }
+    const klein = platz.dataset.gsraLadenKlein !== undefined;
+    const text = ((klein ? platz.dataset.gsraLadenKlein : platz.dataset.gsraLaden) ?? "").trim(), steht = (platz.textContent ?? "").trim();
+    platz.removeAttribute("data-gsra-laden");
+    platz.removeAttribute("data-gsra-laden-klein");
+    if (steht && text && steht !== text) continue;
+    platz.replaceChildren(ladeAnzeige((text || steht).slice(0, 80) || "Wird geladen …", klein));
   }
 }
 
-if (typeof document !== "undefined") {
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => ladeAnzeigenEinsetzen());
-  else ladeAnzeigenEinsetzen();
+let beobachtet = false;
+/** Einmal je Seite: vorhandene Platzhalter umsetzen und alle, die später dazukommen (hinweise.ts startet das überall) */
+export function ladeAnzeigenBeobachten(): void {
+  if (beobachtet) return;
+  beobachtet = true;
+  const los = () => {
+    ladeAnzeigenEinsetzen();
+    new MutationObserver((aenderungen) => {
+      for (const a of aenderungen) for (const n of Array.from(a.addedNodes)) if (n instanceof HTMLElement && n.isConnected) ladeAnzeigenEinsetzen(n);
+    }).observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", los); else los();
 }

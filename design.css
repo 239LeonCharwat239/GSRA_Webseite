@@ -472,6 +472,13 @@ main a:not([class]) { color: var(--gsra-blue-light); }
 }
 
 
+/* Ladeanzeige: solange nichts da ist, in der Mitte der Seite – ohne Rahmen „leer“ */
+.dash-laden { display: grid; place-items: center; min-height: 56vh; }
+.mk-grid > p:has(> .gsra-lade), .co-empty:has(> .gsra-lade), .sh-empty:has(> .gsra-lade), .kal-empty:has(> .gsra-lade), .ut-leer:has(> .gsra-lade), .dash-own-empty:has(> .gsra-lade) {
+  grid-column: 1 / -1; max-width: none; border-color: transparent; background: none;
+}
+.gsra-lade.klein { justify-content: flex-start; }
+
 /* ================================================================================================ 8. Bewegung reduzieren */
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: 0.01ms !important; }

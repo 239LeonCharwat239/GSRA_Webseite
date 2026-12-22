@@ -2,6 +2,7 @@
 // öffnen und verwalten (eigener Dialog), Leiste über dem Vergleich mit Notizen für den Coach und „gemeinsam ansehen“.
 // Logik und Datenbank: vergleich-teilen.ts. Alle Texte über textContent; Links nur https und nur zur GSRA-Webseite.
 
+import { ladeAnzeige } from "../../src/ladeanimation.ts";
 import {
   Gleichlauf, gemeinsamVerbinden, kennungAus, linkFuer, meineVergleiche, MAX_NOTIZ, notizenHolen, notizLoeschen, notizSchreiben,
   vergleichHolen, vergleichLoeschen, vergleichTeilen,
@@ -142,7 +143,9 @@ export function geteiltEinrichten(w: GeteiltWirt) {
       return;
     }
     bereich.hidden = false;
-    liste.replaceChildren(neu("li", "hinweis", "Wird geladen …"));
+    const laedt = neu("li", "hinweis");
+    laedt.append(ladeAnzeige("Wird geladen …", true));
+    liste.replaceChildren(laedt);
     let eigene;
     try {
       eigene = await meineVergleiche();

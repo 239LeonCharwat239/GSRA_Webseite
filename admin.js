@@ -281,7 +281,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     async function render() {
-        list.innerHTML = '<div class="admin-empty"><i class="fa-solid fa-spinner fa-spin"></i> Lade …</div>';
+        list.innerHTML = '<div class="admin-empty" data-gsra-laden-klein="Wird geladen …">Wird geladen …</div>';
         updateCounts();
         if (currentTab === "sperren") return renderBans();
         if (currentTab === "coaching") return renderDisputes();
