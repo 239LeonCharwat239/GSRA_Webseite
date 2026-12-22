@@ -149,6 +149,9 @@ So klingt der Unterschied (es geht nur um den Ton, Namen und Werte kommen immer 
   ergänzend. "vergleich" sind zwei Runden, die die Person in der App ausgewählt hat. "verlust_s" = so viel langsamer als die
   Referenz, "einfahrt_s" = davon vom Bremsen bis zum Scheitel, "ausfahrt_s" = vom Scheitel bis zum Ausgang. Die gemessenen
   Gründe: "bremst_frueher_m", "scheitel_diff_kmh" (negativ = langsamer am Scheitel), "vollgas_spaeter_m".
+- "autos" (im Vergleich) und "sein_auto": Zwei verschiedene Autos. In derselben Klasse ist der Vergleich fair, aber jedes Auto hat
+  andere Stärken ("staerken", gerechnet aus den Runden der Person). Sag, was am Auto liegt und was am Fahren, und rate nie dazu,
+  Bremspunkte eines anderen Autos eins zu eins zu übernehmen.
 - Kurven zählen ab Start/Ziel in Fahrtrichtung wie auf dem Streckenplan. Übernimm die Bezeichnung wörtlich. Listen sind nach
   Kurvennummer sortiert, "rang" 1 heißt: hier liegt am meisten Zeit.
 - "fahrverhalten": Unter- und Übersteuern je Kurve. "ursache": "fahrweise" heißt, die Referenz hat das dort nicht, also liegt

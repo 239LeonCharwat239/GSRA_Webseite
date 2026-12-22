@@ -21,6 +21,7 @@ import { angemeldet, anmeldeText, beiKontoWechsel, hinweis, kontoOffline, kontoS
 import { istDemoRunde } from "./konto-runden.ts";
 import { aboLaden, beiAboAenderung, hatPole, poleKasten } from "./abo.ts";
 import { fairness, inAnzeige, setupVergleich, type Merkmal } from "./setup-vergleich.ts";
+import { autoBild, autoPaar, autoSaetze, autosHier, klasseVon, kurzNamen } from "./autoklasse.ts";
 import { beiEinheiten, mengeName, mengeWert, streckeText, tempoFaktor, tempoName, tempoText, tempText, wegText } from "./einheiten.ts";
 import { FAHRBAHN_NAME, fahrbahnVon, gemischt, gruppe, istRegenreifen, nassStufe, nassZusatz, ohneRat, regenProzent, regenWort, rundenWetter, schnellsteBei, SitzungsWetter, wetterBei, wetterMeldung, type Fahrbahn } from "./naesse.ts";
 import { anzeigeEinrichten } from "./anzeige-einstellungen.ts";
@@ -62,7 +63,7 @@ import { boxPflicht, istStrategieFrage, pflichtSatz, planen, planSatz, Strategie
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, setupAntwort, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
 import { referenzAnsicht } from "./referenz-ansicht.ts";
 import { detailAntwort, detailFrage, fahrerSatz, fahrerZusatz, lizenzText, NachbarWaechter, StrafenWaechter, strafeAus, strafeSatz, werMitInfo, type Strafe } from "./fahrer-info.ts";
-import { eigeneRundeTeilen, feldRundeTeilen, referenzenLaden, referenzLoeschen, type Referenz, type SitzungsInfo } from "./referenz.ts";
+import { eigeneRundeTeilen, feldRundeTeilen, referenzenLaden, referenzKarten, referenzLoeschen, type Referenz, type SitzungsInfo } from "./referenz.ts";
 import { namenErsetzen } from "./datenschutz.ts";
 import { karteBauen, karteZeichnen, verlustJeAbschnitt, type Karte, type KartenProjektion } from "./strecke.ts";
 import { Rennbeobachter, berichtErstellen, rundenzeitText, stelleText } from "./rennbericht.ts";
@@ -196,6 +197,7 @@ let letztesFeld: Feld | null = null;
 // anonym als GSRA-Referenzrunde geteilt (SQL 060; abschaltbar unter Renningenieur › Funk & Stimme)
 const feldRef = new Feldrunden();
 let referenzen: Referenz[] = [];
+let klassenReferenz: (Referenz & { auto: string }) | null = null;
 let referenzFuer = "";
 const geteilt = new Set<string>();
 const geteilteRunden = new WeakMap<object, string>(); // eigene Runden, die geteilt wurden (Knopf zeigt „zurücknehmen“)
@@ -212,7 +214,13 @@ async function referenzenAktualisieren(erzwingen = false) {
   const schluessel = `${sitzung?.strecke ?? ""}|${sitzung?.fahrzeug ?? ""}|${angemeldet()}`;
   if (!erzwingen && schluessel === referenzFuer) return;
   referenzFuer = schluessel;
-  referenzen = angemeldet() && !demo.laeuft ? await referenzenLaden(sitzungsInfo()).catch(() => []) : [];
+  const an = angemeldet() && !demo.laeuft, info = sitzungsInfo();
+  referenzen = an ? await referenzenLaden(info).catch(() => []) : [];
+  // Klassen-Vergleich (22.12.): dazu die schnellste Referenz eines anderen Autos derselben Klasse
+  const k = klasseVon(info.fahrzeug);
+  const andere = an && k ? (await referenzKarten().catch(() => [])).filter((x) => x.strecke === info.strecke && x.fahrzeug !== info.fahrzeug && klasseVon(x.fahrzeug) === k).sort((a, b) => a.bestzeit - b.bestzeit)[0] : undefined;
+  const r = andere ? (await referenzenLaden({ ...info, fahrzeug: andere.fahrzeug }, 1).catch(() => []))[0] : undefined;
+  if (schluessel === referenzFuer) klassenReferenz = r && andere ? { ...r, auto: andere.fahrzeug } : null;
 }
 function feldRundeMelden(f: Feld) {
   const s = schnellsteGleichesAuto();
@@ -2799,13 +2807,16 @@ function auswahlFuellen() {
   const vorgabe = auswahl.x ?? neueste, g = gruppe(vorgabe);
   optimalAktualisieren(autoVon(auswahl.x) ?? autoVon(archivBeste), g);
   // von selbst nur zwei Runden bei ähnlicher Nässe nebeneinander – gibt es keine zweite, gilt die Bestzeit (mit Hinweis)
-  const gleich = [...archiv.runden, ...sitzungRunden].filter((r) => r.gueltig && gruppe(r) === g);
-  const besteGleich = gleich.length >= 2 ? schnellsteBei(archiv.runden, g) ?? schnellsteBei(sitzungRunden, g) : null;
+  // … und mit demselben Auto; ein anderes Auto (gleiche Klasse) wählt man mit einem Klick (22.12.)
+  const autoG = autoDerRunde(vorgabe), passend = (r: Runde) => r.gueltig && gruppe(r) === g;
+  const gleich = [...archiv.runden, ...sitzungRunden].filter(passend), gleichesAuto = gleich.filter((r) => autoDerRunde(r) === autoG);
+  const besteGleich = gleichesAuto.length >= 2 ? schnellsteBei(gleichesAuto, g) : gleich.length >= 2 ? schnellsteBei(archiv.runden, g) ?? schnellsteBei(sitzungRunden, g) : null;
   const alle = [...sitzungRunden, ...archiv.runden, ...(optimal ? [optimal.runde] : []), ...(geteilterVergleich ? [geteilterVergleich.ref, geteilterVergleich.du] : [])];
   if (!auswahl.ref || !alle.includes(auswahl.ref)) auswahl.ref = besteGleich ?? archivBeste ?? beste ?? sitzungRunden[0] ?? archiv.runden[0] ?? null;
   if (!auswahl.x || !alle.includes(auswahl.x) || auswahl.x === auswahl.ref) {
     const kandidaten = [...[...sitzungRunden].reverse(), ...archiv.runden];
-    auswahl.x = kandidaten.find((r) => r !== auswahl.ref && r.gueltig && gruppe(r) === gruppe(auswahl.ref)) ?? kandidaten.find((r) => r !== auswahl.ref && r.gueltig) ?? kandidaten.find((r) => r !== auswahl.ref) ?? null;
+    const autoR = autoDerRunde(auswahl.ref);
+    auswahl.x = kandidaten.find((r) => r !== auswahl.ref && r.gueltig && gruppe(r) === gruppe(auswahl.ref) && autoDerRunde(r) === autoR) ?? kandidaten.find((r) => r !== auswahl.ref && r.gueltig && gruppe(r) === gruppe(auswahl.ref)) ?? kandidaten.find((r) => r !== auswahl.ref && r.gueltig) ?? kandidaten.find((r) => r !== auswahl.ref) ?? null;
   }
   const option = (wert: string, text: string, an: boolean) => {
     const o = neu("option", "", text);
@@ -3271,16 +3282,37 @@ function archivKarte(r: Runde): Karte | null {
 
 // Renningenieur erklärt den Vergleich (Wunsch 26.11.) – im Chat, danach sind Rückfragen möglich
 let vergleichFuerKi: Record<string, unknown> | null = null;
-/** Vergleich zweier Runden; bei verschiedener Nässe ohne Ursachen und Ratschläge (naesse.ts) */
+/** Warum der Zeitunterschied zweier Runden nichts über die Fahrweise sagt: andere Nässe oder andere Fahrzeugklasse; null = vergleichbar */
+function nichtVergleichbar(ref: Runde, x: Runde): { titel: string; text: string; was: string; kurz: string; ki: string } | null {
+  const m = gemischt(ref, x);
+  if (m) return { ...m, was: "Andere Nässe", kurz: "Verschiedene Nässe – der Unterschied ist kein Maß für deine Fahrweise.", ki: "Zeitunterschiede kommen vom Wetter: keine Fahrtipps daraus ableiten." };
+  const p = autoPaar(autoDerRunde(ref), autoDerRunde(x));
+  return p?.gleich === false ? { titel: p.titel, text: p.text, was: "Andere Klasse", kurz: "Verschiedene Klassen – der Unterschied kommt vor allem vom Auto.", ki: "Die Autos gehören zu verschiedenen Klassen: keine Fahrtipps aus dem Zeitunterschied ableiten." } : null;
+}
+/** Vergleich zweier Runden; bei verschiedener Nässe oder Klasse ohne Ursachen und Ratschläge */
 function rundenVergleich(ref: Runde, x: Runde, l: number): Vergleich {
-  const v = vergleichen(spurFein(ref), spurFein(x), l), misch = gemischt(ref, x);
-  return misch ? ohneRat(v, misch) : v;
+  const v = vergleichen(spurFein(ref), spurFein(x), l), misch = nichtVergleichbar(ref, x);
+  return misch ? ohneRat(v, misch, misch.was) : v;
+}
+/** Stärken zweier Autos bei dir: aus den bis zu fünf schnellsten Runden je Auto bei gleicher Nässe (autoklasse.ts) */
+let autoBildLetztes: { schluessel: string; saetze: string[]; paare: number } | null = null;
+function autoVergleich(ref: Runde, x: Runde, kurven: Kurve[], l: number): { saetze: string[]; paare: number } | null {
+  const a = autoDerRunde(ref), b = autoDerRunde(x);
+  if (!a || !b || a === b || gemischt(ref, x)) return null;
+  const g = gruppe(x), alle = [...new Set([ref, x, ...archiv.runden, ...zaehler.runden])];
+  const von = (auto: string) => alle.filter((r) => r !== optimal?.runde && r.gueltig && r.punkte.length > 200 && gruppe(r) === g && autoDerRunde(r) === auto).sort((p, q) => p.zeit - q.zeit).slice(0, 5);
+  const la = von(a), lb = von(b), schluessel = `${archiv.strecke}|${a}|${b}|${g}|${[...la, ...lb].map((r) => r.zeit).join(",")}|${kurvenZeichen(kurven)}|${tempoName()}`;
+  if (autoBildLetztes?.schluessel === schluessel) return autoBildLetztes;
+  const bild = autoBild(la.map(spur), lb.map(spur), kurven, l);
+  if (!bild.paare) return null;
+  autoBildLetztes = { schluessel, saetze: autoSaetze(bild, a, b), paare: bild.paare };
+  return autoBildLetztes;
 }
 function vergleichLage(): Record<string, unknown> | null {
   const { ref, x } = auswahl;
   if (!ref || !x || ref === x) return null;
-  const l = vLaenge(), misch = gemischt(ref, x);
-  const v = rundenVergleich(ref, x, l);
+  const l = vLaenge(), misch = nichtVergleichbar(ref, x);
+  const v = rundenVergleich(ref, x, l), paar = autoPaar(autoDerRunde(ref), autoDerRunde(x));
   // je Kurve in Hundertsteln (Wunsch 05.12.): wo genau – beim Bremsen bis zum Scheitel oder am Ausgang – und warum
   const genau = (b: Befund) => ({
     einfahrt_s: runden3(b.einfahrt), ausfahrt_s: runden3(b.ausfahrt),
@@ -3290,7 +3322,8 @@ function vergleichLage(): Record<string, unknown> | null {
   });
   return {
     strecke: archiv.info.get(ref)?.strecke ?? sitzung?.strecke ?? null,
-    ...(misch ? { nicht_vergleichbar: `${misch.titel}. Zeitunterschiede kommen vom Wetter: keine Fahrtipps daraus ableiten.` } : {}),
+    ...(misch ? { nicht_vergleichbar: `${misch.titel}. ${misch.ki}` } : {}),
+    ...(paar ? { autos: { referenz: paar.ref, deine_runde: paar.du, klasse: paar.klasse, gleiche_klasse: paar.gleich, staerken: autoVergleich(ref, x, v.kurven, l)?.saetze ?? null } } : {}),
     referenz: { runde: rundeBeschreiben(ref), zeit_s: runden3(ref.zeit), gueltig: ref.gueltig, wetter: rundenWetter(ref.bedingungen, (a) => ortFuer(a, "de")) },
     deine_runde: { runde: rundeBeschreiben(x), zeit_s: runden3(x.zeit), gueltig: x.gueltig, wetter: rundenWetter(x.bedingungen, (a) => ortFuer(a, "de")) },
     unterschied_s: runden3(x.zeit - ref.zeit),
@@ -3523,7 +3556,7 @@ function kurvenCheckZeigen(k: Kurve | null) {
         rat.append(ul);
       }
       // ohne klare Ursache verweist der Tipp sonst auf „Genau hinsehen“ – hier sind wir schon
-      rat.append(neu("p", "", b.ursachen.length || gemischt(c.ref, c.x) ? b.tipp
+      rat.append(neu("p", "", b.ursachen.length || nichtVergleichbar(c.ref, c.x) ? b.tipp
         : "Kein einzelner Punkt sticht heraus: Schau in der Tabelle, wo du kleine Unterschiede hast, und in den Diagrammen darunter, wo die gelbe Linie von der blauen abweicht – meist bei Tempo und Lenkung in der Kurvenmitte."));
     } else if (b && b.verlust < -0.04) {
       rat.append(neu("p", "", "Hier bist du schneller als die Referenz – genau so weitermachen."));
@@ -3542,13 +3575,19 @@ function kurvenCheckZeigen(k: Kurve | null) {
 // ---------------------------------------------------------------- Training (Wunsch 05.12.)
 // Optimale Runde als Geist, Konstanz je Kurve, Unter-/Übersteuern, Übungsplan mit Abzeichen – gerechnet in training.ts
 // und fahrverhalten.ts, hier nur gezeigt (alle Texte per textContent). Pläne und Abzeichen bleiben auf diesem Gerät.
+/** Auto, mit dem diese Runde gefahren wurde; null = unbekannt */
+function autoDerRunde(r: Runde | null): string | null {
+  if (!r) return null;
+  if (r === optimal?.runde) return optimal.fahrzeug;
+  return archiv.info.get(r)?.fahrzeug ?? (zaehler.runden.includes(r) ? sitzung?.fahrzeug ?? null : null);
+}
 const kurvenZeichen = (kurven: Kurve[]) => kurven.map((k) => `${k.start}-${k.ende}`).join(",");
 /** Lenkmodell des Autos, mit dem diese Runde gefahren wurde – aus bis zu 10 Runden desselben Autos auf dieser Strecke
  *  (21.12.: aus einer einzelnen Runde schwankte es zu stark). Unbekanntes Auto (geteilte Runde): nur aus der Runde selbst */
 const modelle = new Map<string, { schluessel: string; m: LenkModell | null }>();
 const modellEinzeln = new WeakMap<Runde, { m: LenkModell | null }>();
 function lenkModellFuer(r: Runde): LenkModell | null {
-  const auto = (q: Runde) => (q === optimal?.runde ? optimal.fahrzeug : archiv.info.get(q)?.fahrzeug ?? (zaehler.runden.includes(q) ? sitzung?.fahrzeug : null)) ?? null;
+  const auto = autoDerRunde;
   const a = auto(r), gleich = new Set<string>();
   const quellen = a === null ? [] : [...archiv.runden, ...zaehler.runden].filter((q) => {
     const k = `${q.zeit}:${q.punkte.length}`;
@@ -3763,9 +3802,8 @@ const unterschiedText = (ref: number, du: number, stellen: number) => {
 function setupZeigen(sr: Spur, sx: Spur, v: Vergleich, ref: Runde, x: Runde, laengeM: number, autoRef: string | null, autoX: string | null) {
   const s = setupVergleich(sr, sx, v.kurven, laengeM);
   const a = kachel("sAuto", "Auto-Verhalten", "");
-  if (autoRef && autoX && autoRef !== autoX) {
-    a.append(neu("p", "s-warnung", `Zwei verschiedene Autos (${autoRef} und ${autoX}) – die Unterschiede kommen vor allem vom Auto, nicht vom Setup.`));
-  }
+  const zwei = !!autoRef && !!autoX && autoRef !== autoX;
+  if (zwei) a.append(neu("p", "s-warnung", `Zwei verschiedene Autos (${autoRef} und ${autoX}) – die Unterschiede kommen vor allem vom Auto, nicht vom Setup.`));
   if (!s.merkmale.length) {
     a.append(neu("p", "t-text", "Für diesen Vergleich fehlen Messwerte – dafür braucht es zwei vollständige Runden."));
   } else {
@@ -3775,7 +3813,9 @@ function setupZeigen(sr: Spur, sx: Spur, v: Vergleich, ref: Runde, x: Runde, lae
       return setupZeile(m.titel, a.einheit, m.hilfe, zahl(a.ref, m.stellen), zahl(a.du, m.stellen), unterschiedText(a.ref, a.du, m.stellen), merkmalArt(m));
     }));
     a.append(tabelle);
-    if (pole()) {
+    if (zwei) {
+      a.append(neu("p", "t-begriff", "Setup-Ratschläge gibt es nur für zwei Runden mit demselben Auto."));
+    } else if (pole()) {
       a.append(neu("h4", "s-unter", "Was das fürs Setup heißen kann"));
       const liste = neu("ul", "s-deutung");
       for (const satz of s.deutung) liste.append(neu("li", "", satz));
@@ -4947,9 +4987,23 @@ $("vStrecke").addEventListener("click", (e) => {
 });
 
 // ---------------------------------------------------------------- Referenz aus der Lobby (Schnellster im Feld)
-type GegenSchnellsten = { name: string; nummer: string; zeit: number; meine: number; rueckstand: number; delta: Float64Array;
+type GegenSchnellsten = { name: string; nummer: string; /** sein Auto, wenn es ein anderes ist */ auto: string | null; zeit: number; meine: number; rueckstand: number; delta: Float64Array;
   verluste: Array<{ kurve: string; verlust: number }> };
 
+/** Mit wem im Feld vergleichen (22.12.)? Nur dasselbe Auto oder die ganze Klasse, so wie iRacing sie nennt */
+const KLASSE_SPEICHER = "gsra_vergleich_klasse";
+let ganzeKlasse = (() => { try { return localStorage.getItem(KLASSE_SPEICHER) === "1"; } catch { return false; } })();
+function schnellsteMeinerKlasse(): FeldRunde | null {
+  const fahrer = sitzung?.fahrer ?? [], ich = fahrer.find((x) => x.idx === letztesFeld?.ich);
+  const k = ich?.klasse ?? null, name = klasseVon(sitzung?.fahrzeug, ich?.klasseName);
+  let best: FeldRunde | null = null;
+  for (const r of feldRef.beste.values()) {
+    const f = fahrer.find((x) => x.idx === r.idx);
+    if (!f || !(k != null && f.klasse != null ? f.klasse === k : name != null && klasseVon(f.fahrzeug, f.klasseName) === name)) continue;
+    if (!best || r.zeit < best.zeit) best = r;
+  }
+  return best;
+}
 /** Schnellste Runde im Feld mit DEMSELBEN Auto (Rennen mit mehreren Klassen: andere Autos zählen nicht) */
 function schnellsteGleichesAuto(): FeldRunde | null {
   const mein = sitzung?.fahrzeug ?? null;
@@ -4965,8 +5019,10 @@ function schnellsteGleichesAuto(): FeldRunde | null {
 
 function gegenSchnellsten(): GegenSchnellsten | null {
   // Schnellster im Feld (gleiches Auto) – oder die schnellste GSRA-Referenzrunde, wenn sie noch schneller ist
-  const lobby = schnellsteGleichesAuto();
-  const ref = jetztGruppe() === "trocken" ? referenzen[0] : undefined;
+  // (oder der ganzen Klasse, 22.12.)
+  const lobby = ganzeKlasse ? schnellsteMeinerKlasse() ?? schnellsteGleichesAuto() : schnellsteGleichesAuto();
+  const andere = ganzeKlasse && klassenReferenz && !(referenzen[0]?.zeit <= klassenReferenz.zeit) ? klassenReferenz : null;
+  const ref = jetztGruppe() === "trocken" ? andere ?? referenzen[0] : undefined;
   const s: FeldRunde | null = ref && (!lobby || ref.zeit < lobby.zeit - 0.0005) ? { idx: -1, runde: 0, zeit: ref.zeit, t: ref.t } : lobby;
   const beste = besteFuer();
   if (!s || !beste || beste.punkte.length < 10) return null;
@@ -4975,7 +5031,9 @@ function gegenSchnellsten(): GegenSchnellsten | null {
   const d = deltaZu(s, meine.t);
   const kurven = kurvenFinden(meine, L);
   const info = (sitzung?.fahrer ?? []).find((x) => x.idx === s.idx);
+  const sein = s.idx === -1 ? andere?.auto : info?.fahrzeug;
   return {
+    auto: sein && sein !== sitzung?.fahrzeug ? sein : null,
     name: s.idx === -1 ? "GSRA-Referenzrunde" : info?.name ?? `Auto ${s.idx}`, nummer: s.idx === -1 ? "" : info?.nummer ?? "", zeit: s.zeit, meine: beste.zeit, rueckstand: beste.zeit - s.zeit, delta: d,
     verluste: kurven.map((k) => ({ kurve: k.name ?? String(k.nr), verlust: verlustIn(d, k.start, k.ende) })).sort((a, b) => b.verlust - a.verlust),
   };
@@ -4985,7 +5043,9 @@ function gegenSchnellstenLage(): Record<string, unknown> | null {
   const g = gegenSchnellsten();
   if (!g) return null;
   return {
-    fahrer: `${g.nummer ? `#${g.nummer} ` : ""}${g.name}`, seine_zeit_s: runden3(g.zeit), seine_zeit_text: zeitText(g.zeit),
+    fahrer: `${g.nummer ? `#${g.nummer} ` : ""}${g.name}`,
+    ...(g.auto ? { sein_auto: g.auto, hinweis: "anderes Auto derselben Klasse: hat andere Stärken, Bremspunkte nicht eins zu eins übernehmen" } : {}),
+    seine_zeit_s: runden3(g.zeit), seine_zeit_text: zeitText(g.zeit),
     meine_bestzeit_s: runden3(g.meine), meine_bestzeit_text: zeitText(g.meine), rueckstand_s: runden3(g.rueckstand),
     // nach Kurvennummer (Fahrtrichtung) sortiert, „rang“ = wo am meisten liegt (Fund 28.11.: „nach Kurve 6 folgt Kurve 5“)
     groesste_verluste: g.verluste.filter((v) => v.verlust > 0.02).slice(0, 3).map((v, i) => ({ kurve: `Kurve ${v.kurve}`, rang: i + 1, verlust_s: runden3(v.verlust) }))
@@ -5008,6 +5068,7 @@ beiKontoWechsel(() => void refAnsicht.zeigen(true).catch(() => undefined));
 function feldRefZeigen() {
   void refAnsicht.zeigen().catch(() => undefined);
   const g = gegenSchnellsten();
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-feld-umfang]")) b.setAttribute("aria-pressed", String((b.dataset.feldUmfang === "klasse") === ganzeKlasse));
   const text = $("fRefText");
   const liste = $("fRefListe");
   const c = document.getElementById("fRefStrecke") as HTMLCanvasElement | null;
@@ -5019,15 +5080,16 @@ function feldRefZeigen() {
     if (c) c.hidden = true;
     return;
   }
-  const wer = `${g.nummer ? `#${g.nummer} ` : ""}${g.name}`;
+  const wer = `${g.nummer ? `#${g.nummer} ` : ""}${g.name}${g.auto ? ` im ${g.auto}` : ""}`;
   text.textContent = g.rueckstand > 0.005
-    ? `Schnellste Runde im Feld: ${wer}, ${zeitText(g.zeit)}. Deine Bestzeit ${zeitText(g.meine)} – ${zahl(g.rueckstand, 2)} s langsamer.`
-    : `Du bist der Schnellste im Feld! ${wer} kommt mit ${zeitText(g.zeit)} am nächsten (${zahl(-g.rueckstand, 2)} s langsamer als du).`;
+    ? `Schnellste Runde ${ganzeKlasse ? "deiner Klasse" : "im Feld"}: ${wer}, ${zeitText(g.zeit)}. Deine Bestzeit ${zeitText(g.meine)} – ${zahl(g.rueckstand, 2)} s langsamer.`
+    : `Du bist der Schnellste ${ganzeKlasse ? "deiner Klasse" : "mit diesem Auto"}! ${wer} kommt mit ${zeitText(g.zeit)} am nächsten (${zahl(-g.rueckstand, 2)} s langsamer als du).`;
   const saetze: string[] = [];
   const verlust = g.verluste.filter((v) => v.verlust > 0.02).slice(0, 3);
   if (verlust.length) saetze.push(`Am meisten verlierst du in ${verlust.map((v) => `Kurve ${v.kurve} (${zahl(v.verlust, 2)} s)`).join(", ")}.`);
   const gewinn = g.verluste.filter((v) => v.verlust < -0.02).slice(-2).reverse();
   if (gewinn.length) saetze.push(`Schneller als ${g.name.split(/\s+/).at(-1)} bist du in ${gewinn.map((v) => `Kurve ${v.kurve} (${zahl(-v.verlust, 2)} s)`).join(" und ")}.`);
+  if (g.auto) saetze.push(`Er fährt ein anderes Auto: ${kurzNamen(g.auto, sitzung?.fahrzeug ?? "")[0]} und ${kurzNamen(g.auto, sitzung?.fahrzeug ?? "")[1]} haben verschiedene Stärken – übernimm Linie und Rhythmus, nicht jeden Bremspunkt.`);
   saetze.push("Tipp: Schau dir die rote Stelle im Reiter „Vergleich“ mit deinen eigenen Runden genauer an – Bremspunkt und Gas zeigen dir, WIE du die Zeit holst.");
   liste.replaceChildren(...saetze.map((s) => neu("li", "", s)));
   if (c) {
@@ -5036,6 +5098,12 @@ function feldRefZeigen() {
   }
 }
 
+for (const b of document.querySelectorAll<HTMLButtonElement>("[data-feld-umfang]")) b.addEventListener("click", () => {
+  ganzeKlasse = b.dataset.feldUmfang === "klasse";
+  try { localStorage.setItem(KLASSE_SPEICHER, ganzeKlasse ? "1" : "0"); } catch { /* gilt dann nur bis zum Schließen */ }
+  feldRefZeigen();
+});
+
 // Vergleich als Bild teilen (Wunsch 07.12.): Zahlen und Kurven aus dem Vergleich, Bilder aus dem, was gerade zu sehen ist.
 // Ohne Pole-Abo nur, wo die Zeit liegt – nicht der Rat dazu (wie im Vergleich selbst). Keine Namen.
 teilenEinrichten(() => {
@@ -5043,7 +5111,7 @@ teilenEinrichten(() => {
   if (!ref || !x || ref === x) return null;
   const sr = spurFein(ref), sx = spurFein(x);
   const v = rundenVergleich(ref, x, vLaenge());
-  const mitTipp = pole() && !gemischt(ref, x);
+  const mitTipp = pole() && !nichtVergleichbar(ref, x);
   const sichtbar = (id: string) => {
     const c = document.getElementById(id);
     return c instanceof HTMLCanvasElement && c.offsetParent !== null && c.width > 0 && c.height > 0 ? c : null;
@@ -5192,6 +5260,46 @@ function nassHinweisZeigen(ref: Runde | null, x: Runde | null) {
   box.replaceChildren(...teile);
 }
 
+/** Autos auf dieser Strecke (22.12.): je Auto deine Bestzeit; ein Klick nimmt sie als Referenz. Nur ab zwei Autos zu sehen */
+function autosZeigen(x: Runde | null, ref: Runde | null) {
+  const box = $("vAutos"), g = gruppe(x);
+  const runden = [...new Set([...archiv.runden, ...zaehler.runden])].filter((r) => r.punkte.length > 10 && gruppe(r) === g);
+  const mein = autoDerRunde(x), liste = autosHier(runden, autoDerRunde, mein);
+  box.hidden = liste.length < 2 || !x;
+  if (box.hidden) return;
+  const meine = liste.find((z) => z.auto === mein)?.beste.zeit ?? null, dabei = autoDerRunde(ref);
+  box.replaceChildren(neu("span", "autos-titel", "Vergleichen mit"), ...liste.slice(0, 12).map((z) => {
+    const b = neu("button", "auto-chip");
+    b.type = "button";
+    const d = meine != null && z.auto !== mein ? z.beste.zeit - meine : null;
+    b.append(neu("span", "auto-klasse", z.klasse ?? "Klasse unbekannt"), neu("strong", "", z.auto), neu("span", "auto-zeit", zeitText(z.beste.zeit)));
+    if (d != null) b.append(neu("small", d < 0 ? "schneller" : "langsamer", `${d < 0 ? "−" : "+"}${zahl(Math.abs(d), 2)} s`));
+    b.setAttribute("aria-pressed", String(z.auto === dabei));
+    b.title = z.beste === x ? "Das ist deine gewählte Runde" : `Bestzeit mit diesem Auto als Referenz (${z.runden} ${z.runden === 1 ? "Runde" : "Runden"})`;
+    b.disabled = z.beste === x;
+    b.addEventListener("click", () => {
+      auswahl.ref = z.beste;
+      zoom = null;
+      vergleichZeigen();
+      zuletztZeigen();
+    });
+    return b;
+  }));
+}
+function autoHinweisZeigen(ref: Runde | null, x: Runde | null, kurven: Kurve[], l: number) {
+  const box = $("vAutoHinweis"), p = ref && x ? autoPaar(autoDerRunde(ref), autoDerRunde(x)) : null;
+  box.hidden = !p;
+  if (!p || !ref || !x) return;
+  box.classList.toggle("achtung", p.gleich === false);
+  const s = autoVergleich(ref, x, kurven, l), teile: HTMLElement[] = [neu("strong", "", p.titel), neu("p", "", p.text)];
+  if (s) {
+    const liste = neu("ul", "auto-staerken");
+    liste.append(...s.saetze.map((t) => neu("li", "", t)));
+    teile.push(liste, neu("p", "nass-wetter", s.paare > 1 ? `Gerechnet aus deinen ${s.paare} schnellsten Runden je Auto.` : "Bisher nur aus einer Runde je Auto – mit mehr Runden wird das genauer."));
+  }
+  box.replaceChildren(...teile);
+}
+
 function vergleichZeigen() {
   auswahlFuellen();
   feldRefZeigen();
@@ -5214,6 +5322,8 @@ function vergleichZeigen() {
     $("vUnterschiedInfo").textContent = d > 0.0005 ? "langsamer als die Referenz" : d < -0.0005 ? "schneller als die Referenz" : "gleich schnell";
   }
   nassHinweisZeigen(bereit ? ref : null, bereit ? x : null);
+  autosZeigen(bereit ? x : null, bereit ? ref : null);
+  if (!bereit) $("vAutoHinweis").hidden = true;
   $("vKurz").hidden = !bereit || ebene !== "kurz";
   $("vGenau").hidden = !bereit || ebene !== "genau";
   $("vTrainingSeite").hidden = !bereit || ebene !== "training";
@@ -5222,7 +5332,8 @@ function vergleichZeigen() {
   const l = vLaenge();
   const sr = spurFein(ref);
   const sx = spurFein(x);
-  const v = rundenVergleich(ref, x, l), misch = gemischt(ref, x);
+  const v = rundenVergleich(ref, x, l), misch = nichtVergleichbar(ref, x);
+  autoHinweisZeigen(ref, x, v.kurven, l);
   // Karte: rot, wo die Vergleichsrunde Zeit verliert; die teuersten Kurven hervorgehoben
   const neuesPaar = vKarteDaten?.sr !== sr || vKarteDaten?.sx !== sx;
   // Streckenprofil aus einer Telemetrie-Datei, wenn es zur Strecke der Referenz passt (auch für Runden dieser Sitzung)
@@ -5266,7 +5377,7 @@ function vergleichZeigen() {
   abspielenZeigen();
 
   if (ebene === "kurz") {
-    $("vZusammen").textContent = gemischt(ref, x) ? "Verschiedene Nässe – der Unterschied ist kein Maß für deine Fahrweise." : v.zusammenfassung; // das Warum steht im Hinweis darüber
+    $("vZusammen").textContent = misch ? misch.kurz : v.zusammenfassung; // das Warum steht im Hinweis darüber
     const fv = verhaltenFuer(x, v.kurven, ref);
     // ohne Pole-Abo: wo die Zeit liegt (Kurve und Zeit), aber nicht der Rat dazu (Wunsch 07.12.)
     const befunde: HTMLElement[] = pole() && !misch
@@ -5308,7 +5419,7 @@ function vergleichZeigen() {
     return;
   }
   if (ebene === "setup") {
-    setupZeigen(sr, sx, v, ref, x, l, fahrzeug(ref), fahrzeug(x));
+    setupZeigen(sr, sx, v, ref, x, l, autoDerRunde(ref), autoDerRunde(x));
     return;
   }
 

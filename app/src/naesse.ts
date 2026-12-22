@@ -120,9 +120,10 @@ export function gemischt(ref: MitWetter, du: MitWetter): Gemischt | null {
   };
 }
 
-/** Bei verschiedener Nässe bleiben Zeiten und Kurven stehen, Ursachen und Ratschläge fallen weg – sie wären falsch */
-export function ohneRat(v: Vergleich, m: Gemischt): Vergleich {
-  const neutral = (b: Befund): Befund => ({ ...b, ursachen: [], tipp: "Andere Nässe: Der Unterschied hier sagt nichts über deine Fahrweise." });
+/** Bei verschiedener Nässe (oder verschiedenen Fahrzeugklassen) bleiben Zeiten und Kurven stehen, Ursachen und Ratschläge
+ *  fallen weg – sie wären falsch */
+export function ohneRat(v: Vergleich, m: { titel: string; text: string }, was = "Andere Nässe"): Vergleich {
+  const neutral = (b: Befund): Befund => ({ ...b, ursachen: [], tipp: `${was}: Der Unterschied hier sagt nichts über deine Fahrweise.` });
   return { ...v, befunde: v.befunde.map(neutral), staerken: v.staerken.map(neutral), alle: v.alle.map(neutral), zusammenfassung: `${m.titel}. ${m.text}` };
 }
 

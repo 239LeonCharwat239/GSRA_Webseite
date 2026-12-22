@@ -4243,3 +4243,44 @@ test("Alle Werte aus iRacing (22.12.): Stint-Planer-Link, Auto-Einstellungen, Ab
   assert.deepEqual(lage.reifen.vorne_links.temperatur_links_mitte_rechts, [78, 80, 85]);
   assert.deepEqual([lage.reifen.hinten_links.druck_kalt_kpa, lage.oeldruck_bar, lage.boxengasse_offen, "spannung_v" in lage], [170, 5.2, false, false]);
 });
+
+test("Klassen-Vergleich (22.12.): Klasse aus Auto oder Simulation, nie geraten", async () => {
+  const K = await import("../src/autoklasse.ts");
+  const erwartet: Record<string, string | null> = {
+    "Porsche 911 GT3 R (992)": "GT3", "Ferrari 296 GT3": "GT3", "Audi R8 LMS EVO II GT3": "GT3", "Porsche 911 GT3 Cup (992)": "Porsche Cup", "Corvette Z06 GT3.R": "GT3",
+    "BMW M4 GT4": "GT4", "Porsche 911 RSR": "GTE", "Ford GTE": "GTE", "BMW M Hybrid V8": "GTP", "Porsche 963 GTP": "GTP", "Ferrari 499P": "GTP", "Dallara P217": "LMP2", "Ligier JS P320": "LMP3",
+    "Hyundai Elantra N TC": "TCR", "NASCAR Cup Series Next Gen Ford Mustang": "NASCAR Cup", "FIA F4": "Formel 4", "Mazda MX-5 Cup": null, "Super Formula SF23": null, "<script>GT3</script>": "GT3", "": null,
+  };
+  for (const [auto, k] of Object.entries(erwartet)) assert.equal(K.klasseVon(auto), k, auto);
+  assert.equal(K.klasseVon("Unbekanntes Auto", "GT4 Class"), "GT4", "die Simulation gilt zuerst");
+  assert.equal(K.klasseVon("Unbekanntes Auto", "Hosted All Cars"), null);
+  assert.deepEqual(K.kurzNamen("Aston Martin Vantage GT3 EVO", "Mercedes-AMG GT3 2020"), ["Aston Martin", "Mercedes-AMG"]);
+  assert.deepEqual(K.kurzNamen("Ferrari 296 GT3", "Ferrari 488 GT3 Evo 2020"), ["Ferrari 296 GT3", "Ferrari 488 GT3 Evo 2020"]);
+  assert.equal(K.autoPaar("Ferrari 296 GT3", "Ferrari 296 GT3"), null);
+  assert.equal(K.autoPaar("Ferrari 296 GT3", null), null);
+  const gt3 = K.autoPaar("Ferrari 296 GT3", "Porsche 911 GT3 R (992)")!;
+  assert.deepEqual([gt3.gleich, gt3.klasse, gt3.titel], [true, "GT3", "Klassen-Vergleich GT3: Ferrari gegen Porsche"]);
+  assert.deepEqual([K.autoPaar("Ferrari 296 GT3", "BMW M4 GT4")!.gleich, K.autoPaar("Ferrari 296 GT3", "Mazda MX-5 Cup")!.gleich], [false, null]);
+});
+
+test("Klassen-Vergleich (22.12.): Bestzeit je Auto, Stärken nur bei klarer Mehrheit der Runden", async () => {
+  const K = await import("../src/autoklasse.ts");
+  const r = (auto: string | null, zeit: number, gueltig = true) => ({ auto, zeit, gueltig });
+  const l = K.autosHier([r("BMW M4 GT4", 118), r("Ferrari 296 GT3", 109.5), r("Ferrari 296 GT3", 108.6), r("Porsche 963 GTP", 97), r("Porsche 911 GT3 R", 108.9), r("Porsche 911 GT3 R", 100, false), r(null, 90)], (x) => x.auto, "Ferrari 296 GT3");
+  assert.deepEqual(l.map((z) => [z.auto, z.beste.zeit, z.runden]), [["Ferrari 296 GT3", 108.6, 2], ["Porsche 911 GT3 R", 108.9, 1], ["Porsche 963 GTP", 97, 1], ["BMW M4 GT4", 118, 1]]);
+  // dieselben Runden, das andere Auto auf der Geraden schneller
+  const { z } = fahren(new DemoFahrt(5), 7), g = z.runden.filter((x) => x.gueltig).slice(0, 5).map((x) => abtasten(x.punkte));
+  assert.ok(g.length >= 3);
+  const kurven = kurvenFinden(g[0], DEMO_LAENGE);
+  const flott = g.map((s) => { const m = Math.max(...s.v); return { ...s, v: s.v.map((v) => (v > m * 0.93 ? v * 1.05 : v)) as Float64Array }; });
+  const b = K.autoBild(g, flott, kurven, DEMO_LAENGE);
+  assert.equal(b.paare, g.length);
+  assert.ok(b.merkmale.find((m) => m.id === "endtempo")!.deutlich);
+  const s = K.autoSaetze(b, "Ferrari 296 GT3", "Porsche 911 GT3 R");
+  assert.ok(s.some((x) => /^Porsche: .*mehr auf der Geraden/.test(x)) && !s.some((x) => /^Ferrari: .*Geraden/.test(x)), s.join(" | "));
+  // ein einzelner Ausreißer ist keine Eigenschaft des Autos
+  const einer = K.autoBild(g, g.map((x, i) => (i === 0 ? flott[0] : x)), kurven, DEMO_LAENGE);
+  assert.equal(einer.merkmale.find((m) => m.id === "endtempo")!.deutlich, false);
+  assert.deepEqual(K.autoSaetze(K.autoBild(g, g, kurven, DEMO_LAENGE), "A", "B"), ["Beide Autos liegen bei dir überall fast gleichauf."]);
+  assert.deepEqual(K.autoBild([], g, kurven, DEMO_LAENGE), { merkmale: [], paare: 0 });
+});

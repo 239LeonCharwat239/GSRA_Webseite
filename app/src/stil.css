@@ -1091,6 +1091,24 @@ button.strecke-karte:hover { border-color: var(--gelb); box-shadow: 0 0 14px rgb
 .nass-hinweis.achtung { border-color: rgba(255, 204, 0, 0.55); background: rgba(255, 204, 0, 0.07); }
 .nass-hinweis p { margin: 0; font-size: 14px; line-height: 1.5; }
 .nass-hinweis .nass-wetter { color: var(--leise); font-size: 13px; }
+/* Klassen-Vergleich (22.12.) */
+.auto-staerken { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; }
+.auto-staerken li { padding-left: 16px; position: relative; }
+.auto-staerken li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 7px; height: 7px; border-radius: 2px; background: var(--gelb); transform: skewX(-12deg); }
+.auto-leiste { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.auto-leiste[hidden] { display: none; }
+.autos-titel { font-size: 11.5px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--leise); }
+.auto-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--rand-stark); background: rgba(255, 255, 255, 0.03); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.auto-chip strong { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auto-chip .auto-klasse { flex: none; padding: 1px 6px; border-radius: 5px; background: rgba(0, 85, 255, 0.25); color: #bcd3ff; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; }
+.auto-chip .auto-zeit, .auto-chip small { flex: none; font-variant-numeric: tabular-nums; }
+.auto-chip small { font-size: 12px; color: var(--leise); }
+.auto-chip small.schneller { color: var(--gruen); }
+.auto-chip small.langsamer { color: var(--rot); }
+.auto-chip:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.45); background: rgba(255, 255, 255, 0.07); }
+.auto-chip:focus-visible { outline: 2px solid var(--gelb); outline-offset: 2px; }
+.auto-chip[aria-pressed="true"] { border-color: var(--blau); box-shadow: inset 0 0 0 1px var(--blau); }
+.auto-chip:disabled { cursor: default; }
 .wahl-knopf { flex: none; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--rand-stark); background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .wahl-knopf:hover { border-color: var(--gelb); }
 .wahl-knopf:focus-visible { outline: 2px solid var(--gelb); outline-offset: 1px; }

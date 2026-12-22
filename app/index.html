@@ -487,6 +487,8 @@
           <button type="button" role="tab" data-ebene="setup" aria-selected="false" title="Fahrverhalten und Bedingungen im Vergleich">Setup</button>
         </div>
       </div>
+      <!-- Alle Autos dieser Strecke mit deiner Bestzeit (22.12.), die Klasse deines Autos zuerst -->
+      <div class="auto-leiste" id="vAutos" role="group" aria-label="Mit einem anderen Auto vergleichen" hidden></div>
       <!-- Geteilter Vergleich (SQL 069): Herkunft, gemeinsam ansehen, Notizen für den Coach -->
       <div class="geteilt-leiste" id="vGeteilt" hidden>
         <div class="geteilt-kopf">
@@ -516,6 +518,8 @@
         <div class="wert"><span class="titel">Deine Runde</span><strong id="vXZeit">–</strong><small id="vXInfo">&nbsp;</small></div>
         <div class="wert wert-gross"><span class="titel">Unterschied</span><strong id="vUnterschied">–</strong><small id="vUnterschiedInfo">&nbsp;</small></div>
       </div>
+      <!-- Klassen-Vergleich (22.12.): zwei Autos einordnen, ihre Stärken bei dir -->
+      <div class="nass-hinweis auto-hinweis" id="vAutoHinweis" role="note" hidden></div>
       <!-- Nässe (22.12.): trocken gegen nass deutlich sagen, sonst wann und wie stark es geregnet hat -->
       <div class="nass-hinweis" id="vNassHinweis" role="note" hidden></div>
       <div class="vergleich-raster" id="vRaster" hidden>
@@ -660,6 +664,10 @@
       <div class="zweispaltig gleich feld-referenz">
         <div class="karte">
           <h2>Gegen den Schnellsten im Feld <small>Referenz aus deiner Lobby – nur auf diesem PC</small></h2>
+          <div class="segment klein" role="group" aria-label="Mit wem vergleichen">
+            <button type="button" data-feld-umfang="auto" aria-pressed="true" title="Nur Fahrer mit demselben Auto wie du">Gleiches Auto</button>
+            <button type="button" data-feld-umfang="klasse" aria-pressed="false" title="Alle Autos deiner Klasse, zum Beispiel jeder GT3">Ganze Klasse</button>
+          </div>
           <p id="fRefText">Sobald ein anderes Auto in deiner Sitzung eine saubere Runde gefahren ist, vergleiche ich dich hier mit dem Schnellsten im Feld.</p>
           <ul class="bericht-saetze" id="fRefListe"></ul>
           <p class="hinweis">Die Simulation verrät bei fremden Autos keine Pedale – du siehst, WO du Zeit verlierst. Geprüft: nur vollständige Runden ohne Box, Lücken oder Sprünge, passend zur Rundenzeit der Simulation.</p>
