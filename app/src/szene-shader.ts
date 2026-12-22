@@ -507,14 +507,14 @@ void main() {
   } else if (m == 4) {
     // Scheiben: getönt, spiegeln Himmel und Wolken
     float F = (uEcht > 0.5 ? 0.11 : 0.05) + 0.88 * fres;
-    col = col * 0.5 + umgebung(r, 0.0) * F * (uEcht > 0.5 ? 1.25 * (0.3 + 0.7 * vAo) : 1.0) + sonneG * glanzGgx(nh, lh, 0.03) * F * 0.5;
+    col = col * 0.5 + min(umgebung(r, 0.0), vec3(3.0)) * F * (uEcht > 0.5 ? 1.25 * (0.3 + 0.7 * vAo) : 1.0) + sonneG * glanzGgx(nh, lh, 0.03) * F * 0.5;
   } else if (m == 9 || m == 10) {
     // Metall: die Spiegelung trägt die Farbe des Metalls
     float rau = m == 9 ? 0.28 : 0.45;
     col = c * (SONNE_LICHT * diff * 0.2 + himmelL * 0.18) * ao + c * umgebung(r, rau) * 1.1 * ao + c * sonneG * glanzGgx(nh, lh, rau * rau * 1.6);
   } else if (m == 11) {
     float F = 0.04 + 0.6 * fres;
-    col += umgebung(r, 0.12) * F * ao + sonneG * min(glanzGgx(nh, lh, 0.11), 2.2) * F * 0.5;
+    col += umgebung(r, uEcht > 0.5 ? 0.3 : 0.12) * F * ao + sonneG * min(glanzGgx(nh, lh, 0.11), 2.2) * F * 0.5;
   } else if (m == 12) {
     col += sonneG * glanzGgx(nh, lh, 0.42) * 0.028 + umgebung(r, 0.7) * (0.02 + fres * 0.12) * ao;
   }

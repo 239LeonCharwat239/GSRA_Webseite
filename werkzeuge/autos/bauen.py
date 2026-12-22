@@ -21,6 +21,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from formen import AUTOS  # noqa: E402
+from lenkraeder import LENKRAEDER  # noqa: E402
 
 # Werkstoffe: (Nummer in der App, Farbe) – die Nummern stehen in app/src/automodelle.ts
 STOFFE = {
@@ -28,6 +29,9 @@ STOFFE = {
     "karbon": (11, (0.13, 0.13, 0.15)), "metall": (9, (0.6, 0.62, 0.66)), "dunkelmetall": (9, (0.2, 0.2, 0.22)), "led": (5, (0.93, 0.96, 1.0)),
     "rot": (5, (0.95, 0.12, 0.1)), "rotglas": (4, (0.3, 0.018, 0.016)), "reflektor": (9, (0.45, 0.47, 0.5)), "haken": (0, (0.75, 0.1, 0.06)),
     "helm": (0, (0.86, 0.87, 0.9)), "spiegel": (9, (0.62, 0.66, 0.72)),
+    # Lenkräder: Bezug, Gummi, Naht, Kappen der Taster
+    "stoff": (0, (0.21, 0.21, 0.22)), "gummi": (0, (0.16, 0.16, 0.168)), "naht": (0, (0.8, 0.62, 0.05)), "weiss": (0, (0.82, 0.83, 0.85)), "schwarzglanz": (9, (0.09, 0.09, 0.1)), "ledaus": (4, (0.05, 0.06, 0.06)),
+    "k-rot": (0, (0.72, 0.07, 0.05)), "k-blau": (0, (0.05, 0.2, 0.72)), "k-gruen": (0, (0.06, 0.45, 0.17)), "k-gelb": (0, (0.92, 0.68, 0.03)), "k-orange": (0, (0.9, 0.34, 0.04)),
 }
 
 
@@ -173,6 +177,8 @@ def beidseits(umriss, sicht):
 
 # ---------------------------------------------------------------- Karosserie
 class Auto:
+    mass, reichweite, boden, abstand = 1, 0.9, True, 0.004  # Maßstab in der Datei; Himmelslicht: Strahlenlänge, Boden, Startabstand
+
     def __init__(self, name, form):
         self.name, self.f, self.teile = name, form, []
         L = form["linien"]
@@ -565,7 +571,7 @@ class Auto:
     def fertig(self, ziel):
         """alles zu Dreiecken: Lage, Normale, Werkstoff, Farbe und Himmelslicht je Ecke"""
         zeilen, sichtbar, duenn = [], [], []
-        for o, haut in [(self.haut, True)] + [(t, False) for t in self.teile]:
+        for o, haut in ([(self.haut, True)] if self.haut else []) + [(t, False) for t in self.teile]:
             m = o.data
             if not haut:
                 for p in m.polygons:
@@ -600,7 +606,7 @@ class Auto:
         lage, normale = np.array([z[1] for z in zeilen]), np.array([z[2] for z in zeilen])
         # gleiche Ecken zusammenfassen
         stoffe = np.array([list(STOFFE).index(n) for n in namen])
-        schluessel = np.concatenate([np.round(lage * 1e4), np.round(normale * 60), stoffe[:, None]], axis=1).astype(np.int64)
+        schluessel = np.concatenate([np.round(lage * 1e4 * self.mass), np.round(normale * 60), stoffe[:, None]], axis=1).astype(np.int64)
         _, erste, folge = np.unique(schluessel, axis=0, return_index=True, return_inverse=True)
         lage, normale, stoffe, folge = lage[erste], normale[erste], stoffe[erste], folge.reshape(-1)
         licht = self.himmelslicht(lage, normale, folge, np.array(duenn)[erste])
@@ -609,10 +615,10 @@ class Auto:
         vorn = np.array(sichtbar)
         dreiecke = np.concatenate([dreiecke[vorn], dreiecke[~vorn]])
         with open(ziel, "wb") as d:
-            d.write(struct.pack("<4sIIII", b"GSA2", len(lage), len(dreiecke), int(vorn.sum()), len(STOFFE)))
+            d.write(struct.pack("<4sIIII", b"GSA2" if self.mass == 1 else b"GSL2", len(lage), len(dreiecke), int(vorn.sum()), len(STOFFE)))
             for nr, farbe in STOFFE.values():
                 d.write(struct.pack("<4B", nr, *(round(f * 255) for f in farbe)))
-            d.write(np.round(lage * 1e4).astype("<i2").tobytes())
+            d.write(np.round(lage * 1e4 * self.mass).astype("<i2").tobytes())
             d.write(np.clip(np.round(normale * 127), -127, 127).astype("<i1").tobytes())
             d.write(stoffe.astype("<u1").tobytes())
             d.write(np.round(licht * 255).astype("<u1").tobytes())
@@ -635,7 +641,7 @@ class Auto:
         """Anteil des Himmels, den jede Ecke sieht (0…1): Strahlen gegen das ganze Auto und den Boden"""
         boden = [(-6, -6, 0), (6, -6, 0), (6, 6, 0), (-6, 6, 0)]
         k = len(lage)
-        baum = BVHTree.FromPolygons([tuple(p) for p in lage] + boden, [tuple(t) for t in folge.reshape(-1, 3).tolist()] + [(k, k + 1, k + 2), (k, k + 2, k + 3)], all_triangles=True)
+        baum = BVHTree.FromPolygons([tuple(p) for p in lage] + boden, [tuple(t) for t in folge.reshape(-1, 3).tolist()] + ([(k, k + 1, k + 2), (k, k + 2, k + 3)] if self.boden else []), all_triangles=True)
         N, gold = 40, math.pi * (3 - math.sqrt(5))
         kugel = [(math.sqrt((i + 0.5) / N), i * gold) for i in range(N)]
         strahl = [(r * math.cos(w), r * math.sin(w), math.sqrt(1 - r * r)) for r, w in kugel]
@@ -646,13 +652,54 @@ class Auto:
                 n = Vector(normale[i]) * seite
                 u = n.orthogonal().normalized()
                 v = n.cross(u)
-                p = Vector(lage[i]) + n * 0.004
+                p = Vector(lage[i]) + n * self.abstand
                 frei = 0.0
                 for a, b, c in strahl:
-                    t = baum.ray_cast(p, u * a + v * b + n * c, 0.9)
-                    frei += 1.0 if t[0] is None else min(1.0, t[3] / 0.9) ** 1.5 * 0.8
+                    t = baum.ray_cast(p, u * a + v * b + n * c, self.reichweite)
+                    frei += 1.0 if t[0] is None else min(1.0, t[3] / self.reichweite) ** 1.5 * 0.8
                 aus[i] = max(aus[i], frei / N)
         return np.clip(aus * 1.08, 0.06, 1)
+
+
+class Lenkrad(Auto):
+    """Lenkrad: dieselben Bausteine ohne Karosserie, fünfmal feinere Maße in der Datei"""
+    mass, reichweite, boden, abstand = 5, 0.05, False, 0.0004
+
+    def __init__(self, name, plan):
+        self.name, self.plan, self.f, self.teile, self.haut = name, plan, {"offen": True}, [], None
+
+    def bauen(self):
+        self.plan(self)
+
+    def rund(self, ecken, r):
+        return rund(ecken, r)
+
+    def flaeche(self, reihen, werkstoff, spiegeln=False):
+        """hier sind Flächen Hüllen fester Körper: nach außen drehen, nur von außen zu sehen"""
+        super().flaeche(reihen, werkstoff, spiegeln)
+        for o in self.teile[-2 if spiegeln else -1:]:
+            aussen(o)
+            o["duenn"] = False
+
+    def weich(self, punkte, k):
+        """weicher Zug durch die Punkte, k Zwischenschritte"""
+        P, z = [np.array(p, float) for p in punkte], []
+        for i in range(len(P) - 1):
+            a, b, c, d = P[max(0, i - 1)], P[i], P[i + 1], P[min(len(P) - 1, i + 2)]
+            for j in range(k):
+                u = j / k
+                z.append(tuple(0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u ** 3)))
+        return z + [tuple(P[-1])]
+
+    def text(self, wort, x, z, y, hoehe, werkstoff="weiss"):
+        """Beschriftung, mittig um (x, z), zum Fahrer gedreht"""
+        k = bpy.data.curves.new("text", "FONT")
+        k.body, k.size, k.resolution_u, k.align_x, k.align_y = wort, hoehe * 1.35, 1, "CENTER", "CENTER"
+        t = bpy.data.objects.new("text", k)
+        bpy.context.scene.collection.objects.link(t)
+        m = bpy.data.meshes.new_from_object(t.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        weg(t)
+        self.teile.append(objekt("text", [(x + v.co.x, y, z + v.co.y) for v in m.vertices], [tuple(p.vertices) for p in m.polygons], werkstoff))
 
 
 def los():
@@ -660,13 +707,13 @@ def los():
     welche, ziel = arg[0], arg[1]
     os.makedirs(ziel, exist_ok=True)
     bericht = []
-    for name, form in AUTOS.items():
+    for name, form in {**AUTOS, **LENKRAEDER}.items():
         if welche not in ("alle", name):
             continue
         for o in list(bpy.data.objects):
             weg(o)
         try:
-            a = Auto(name, form)
+            a = Lenkrad(name, form) if name in LENKRAEDER else Auto(name, form)
             a.bauen()
             bericht.append(a.fertig(os.path.join(ziel, f"{name}.auto")))
         except Exception as e:  # Bericht statt stillem Abbruch: Blender läuft ohne Fenster

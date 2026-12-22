@@ -107,6 +107,18 @@ export function lenkradBauen(b: Bauer, typ: AutoTyp, r: number) {
   }
 }
 
+/** Was auf dem Lenkrad aus Blender (werkzeuge/autos/lenkraeder.py) noch fehlt: Emblem, bei Formel und Prototyp der
+ *  Bildschirm. GT und Tourenwagen haben ihn hinter dem Lenkrad im Armaturenbrett. */
+export function lenkradZier(b: Bauer, typ: AutoTyp) {
+  if (typ === "gt") emblemBauen(b, 0, -0.0045, -0.0173, 0.056);
+  else if (typ === "cup") emblemBauen(b, 0, -0.002, -0.0163, 0.05);
+  else {
+    const f = typ === "formel";
+    bildschirm(b, 0, f ? 0.0225 : 0.0315, -0.0165, f ? 0.1 : 0.112);
+    emblemBauen(b, 0, f ? -0.0275 : -0.0265, -0.0163, f ? 0.044 : 0.046);
+  }
+}
+
 /** Rundes Lenkrad (Tourenwagen): Kranz mit gelber Marke oben, drei Speichen, Nabe – die Anzeige sitzt dahinter */
 function rund(b: Bauer, r: number) {
   const R = r - 0.017, n = 48, kreis = (von: number, bis: number, zahl: number) => Array.from({ length: zahl + 1 }, (_, i) => {
@@ -203,13 +215,13 @@ export function innenraumBauen(b: Bauer, p: InnenMasse) {
   });
 }
 
-/** Formelwagen: Cockpitöffnung mit umlaufendem Polster */
-export function formelCockpit(b: Bauer) {
+/** Formelwagen: Cockpitöffnung mit umlaufendem Polster; boden = Höhe der dunklen Fläche darin */
+export function formelCockpit(b: Bauer, boden = 0.668) {
   const n = 40, oval = (a: number, l: number, z: number) => Array.from({ length: n + 1 }, (_, i) => {
     const w = (i / n) * 2 * Math.PI, c = Math.cos(w), s = Math.sin(w);
     return [Math.sign(c) * Math.abs(c) ** 0.75 * a, 0.02 + Math.sign(s) * Math.abs(s) ** 0.75 * l, z];
   });
-  const rand = oval(0.255, 0.54, 0.662), tief = oval(0.24, 0.525, 0.668);
-  for (let i = 0; i < n; i++) b.dreieck([0, 0.02, 0.668], tief[i], tief[i + 1], [0.02, 0.02, 0.022], 0);
+  const rand = oval(0.255, 0.54, 0.662), tief = oval(0.24, 0.525, boden);
+  for (let i = 0; i < n; i++) b.dreieck([0, 0.02, boden], tief[i], tief[i + 1], [0.02, 0.02, 0.022], 0);
   b.schlauch(rand, 0.03, INNEN, 0, { unter: 1, zu: true, bezug: [0, 0, 1], flach: 0.85 });
 }

@@ -23,7 +23,7 @@ import { aufbau } from "./fahrzeug-bewegung.ts";
 import { tempoName, tempoWert } from "./einheiten.ts";
 import { eckenTeilen } from "./ecken-teilen.ts";
 import { gangText, LenkradAnzeige } from "./lenkrad-anzeige.ts";
-import { COCKPIT, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, VORDERRAD, innenraumFuer, koerperFuer, lenkradFuer, radFuer, type AutoTyp } from "./automodelle.ts";
+import { COCKPIT, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, VORDERRAD, innenraumFuer, koerperFuer, lenkradFuer, lenkradZierFuer, radFuer, type AutoTyp } from "./automodelle.ts";
 import { autoBereit, autoFuer, type AutoDatei, type Bauform } from "./auto-datei.ts";
 import { RADHAUS_LUFT } from "./karosserie.ts";
 import { Gitter, halmBueschel, hoeheQuer, M, streckenBauen, type Stueck } from "./strecken-bau.ts";
@@ -596,7 +596,7 @@ export class Szene3d {
   bereitFuer(typen: readonly AutoTyp[], bau: readonly (Bauform | undefined)[] = []): boolean {
     if (this.verloren) return true;
     for (const t of typen) this.fassungStarten(t);
-    if (bau.map((b) => !b || autoBereit(b)).includes(false)) return false;
+    if ([...bau, ...typen.map((t) => `lenkrad-${t}` as const)].map((b) => !b || autoBereit(b)).includes(false)) return false;
     if (!this.parallel) return true;
     const gl = this.gl, status = this.parallel.COMPLETION_STATUS_KHR;
     return (["boden", ...typen] as const).every((f) => this.fassungen[f]!.u || gl.getProgramParameter(this.fassungen[f]!.p, status) === true);
@@ -1170,7 +1170,8 @@ export class Szene3d {
     };
     autos.forEach((a, k2) => {
       if (imAuto && k2 === folgen) {
-        const lr = LENKRAD[a.typ], rad = this.modell(`lenkrad-${a.typ}`, () => lenkradFuer(a.typ).daten);
+        const lr = LENKRAD[a.typ], gebaut = autoFuer(`lenkrad-${a.typ}`);
+        const rad = gebaut ? this.modell(`lenkrad-neu-${a.typ}`, () => gebaut) : this.modell(`lenkrad-${a.typ}`, () => lenkradFuer(a.typ).daten), zier = gebaut && this.modell(`lenkrad-zier-${a.typ}`, () => lenkradZierFuer(a.typ).daten);
         const radLage = mal(mal(mal(matrizen[k2], verschieben(lr.x, lr.y, lr.z)), drehX(-lr.neigung)), drehY(-(a.lenkung ?? 0)));
         const innen = this.autoTeile(a, matrizen[k2], k2, true);
         nurTiefe(innen, a.typ, false, { p: rad, m: radLage });
@@ -1185,8 +1186,11 @@ export class Szene3d {
         for (const t of innen) teilMalen(t, farbe, 0, 1);
         this.lackSetzen(null);
         gl.uniform1f(this.u.uRadR, 0);
+        gl.uniform1f(this.u.uEcht, gebaut ? 1 : 0);
         flaeche(rad, radLage, farbe, 0);
+        gl.uniform1f(this.u.uEcht, 0);
         gl.depthFunc(gl.LESS);
+        if (zier) flaeche(zier, radLage, farbe, 0);
         return;
       }
       if (geist(k2)) return;

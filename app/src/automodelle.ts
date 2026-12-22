@@ -13,7 +13,7 @@
 // Reifenschultern und Speichenfelge, Rohre für Halo, Käfig und Griffe. Alles wird einmal je Art gebaut (wenige
 // Tausend Ecken) – Ladezeit und Bildrate bleiben auch auf schwachen Geräten gleich.
 
-import { abgerundet, formelCockpit, innenraumBauen, lenkradBauen } from "./cockpit.ts";
+import { abgerundet, formelCockpit, innenraumBauen, lenkradBauen, lenkradZier } from "./cockpit.ts";
 import { CUP, CUP_KANZEL, GT, GT_KANZEL, PROTO, PROTO_KANZEL, RADHAUS_LUFT, type Form } from "./karosserie.ts";
 
 /** cup = Tourenwagen und Markenpokale (kompaktes Coupé ohne großen Flügel, z. B. GR86 oder MX-5) */
@@ -527,7 +527,7 @@ export function innenraumFuer(typ: AutoTyp, haube = true): Modell {
     if (typ === "formel" && haube) return formel(true, false);
     const b = new Bauer();
     if (typ === "formel") {
-      formelCockpit(b);
+      formelCockpit(b, 0.57);
       return b.fertig();
     }
     if (typ === "prototyp") {
@@ -541,7 +541,7 @@ export function innenraumFuer(typ: AutoTyp, haube = true): Modell {
       if (haube) spiegel(b, 0.84, 0.56, 1.0);
       return b.fertig();
     }
-    innenraumBauen(b, { form: haube ? GT : null, hb: 0.86, armZ: 0.8, armY0: 0.36, armY1: 0.84, dachZ: 1.28, dachY: 0.1, saeuleX: 0.77, saeuleEin: 0.15, fahrerX: COCKPIT.gt.x });
+    innenraumBauen(b, { form: haube ? GT : null, hb: 0.86, armZ: 0.8, armY0: 0.36, armY1: 0.84, dachZ: 1.28, dachY: 0.1, saeuleX: 0.77, saeuleEin: 0.15, fahrerX: COCKPIT.gt.x, ...(haube ? {} : { tafel: { y: 0.4, z: 0.906, breite: 0.132 } }) });
     if (haube) spiegel(b, 0.94, 0.62, 0.98);
     return b.fertig();
   });
@@ -552,6 +552,14 @@ export function lenkradFuer(typ: AutoTyp): Modell {
   return gemerkt(`lenkrad-${typ}`, () => {
     const b = new Bauer();
     lenkradBauen(b, typ, LENKRAD[typ].r);
+    return b.fertig();
+  });
+}
+/** Emblem und Bildschirm für das Lenkrad aus Blender (autos/lenkrad-*.auto) */
+export function lenkradZierFuer(typ: AutoTyp): Modell {
+  return gemerkt(`lenkrad-zier-${typ}`, () => {
+    const b = new Bauer();
+    lenkradZier(b, typ);
     return b.fertig();
   });
 }
