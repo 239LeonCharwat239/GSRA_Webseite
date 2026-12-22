@@ -6,7 +6,7 @@
 // Gespeichert werden je Runde 201 Stützstellen (alle 0,5 % der Strecke). Prüfen und begrenzen tut die Datenbank.
 import { RASTER, type Spur } from "./analyse.ts";
 import type { FeldRunde } from "./feldreferenz.ts";
-import { sb } from "./konto.ts";
+import { sb, serverMeldung } from "./konto.ts";
 
 export const PUNKTE = 201;
 
@@ -86,7 +86,7 @@ export async function eigeneRundeTeilen(s: SitzungsInfo, zeit: number, spur: Spu
     _gas: begrenzt(verdichten(spur.g, 100), 100),
     _bremse: begrenzt(verdichten(spur.b, 100), 100),
   });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(await serverMeldung(error.message));
   return typeof data === "string" ? data : null;
 }
 
@@ -96,14 +96,14 @@ export async function feldRundeTeilen(s: SitzungsInfo, f: FeldRunde): Promise<st
     _strecke: s.strecke, _fahrzeug: s.fahrzeug, _laenge_m: s.laengeM, _zeit_s: f.zeit, _quelle: "feld",
     _zeitverlauf: zeitverlauf(f.t),
   });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(await serverMeldung(error.message));
   return typeof data === "string" ? data : null;
 }
 
 /** Eigene geteilte Referenzrunde wieder löschen (nur die eigenen; die Datenbank prüft das) */
 export async function referenzLoeschen(id: string): Promise<boolean> {
   const { data, error } = await sb().rpc("reference_lap_delete", { _id: id });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(await serverMeldung(error.message));
   return data === true;
 }
 
@@ -141,6 +141,6 @@ export async function referenzDarfLoeschen(): Promise<boolean> {
 /** Admin: Referenzrunde löschen (steht im Moderationsprotokoll) */
 export async function referenzAdminLoeschen(id: string): Promise<boolean> {
   const { data, error } = await sb().rpc("reference_lap_admin_delete", { _id: id });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(await serverMeldung(error.message));
   return data === true;
 }

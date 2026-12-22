@@ -4,7 +4,7 @@
 // Auf einem anderen Gerät holt die App die Runden in ihr Rundenarchiv – Vergleich, Diagramme und 3D laufen dann genau
 // wie mit Runden vom eigenen PC. Die Datenbank prüft Person, Zwei-Faktor, Grenzen und Dateinamen; hier wird zusätzlich
 // jede geholte Datei streng geprüft (Größe, Aufbau, nur endliche Zahlen), bevor sie ins Archiv kommt.
-import { sb } from "./konto.ts";
+import { sb, serverMeldung } from "./konto.ts";
 import { lackFelder, linieOk, type ArchivRunde } from "./rundenarchiv.ts";
 import { bewegungAlsText, bewegungAusText } from "./bewegung.ts";
 import { bedingungenPruefen, type Bedingungen, type Flaeche } from "./runden.ts";
@@ -180,7 +180,7 @@ export async function kontoRundeHochladen(a: ArchivRunde): Promise<"neu" | "scho
     _strecke: a.strecke.slice(0, 120), _fahrzeug: a.fahrzeug?.slice(0, 120) ?? null, _laenge_m: laenge, _datum: new Date(a.datum).toISOString(),
     _nr: Math.max(0, Math.min(100000, Math.round(a.nr) || 0)), _zeit: a.zeit, _gueltig: a.gueltig, _punkte: punkte,
   });
-  if (error) throw new Error(error.message.slice(0, 200));
+  if (error) throw new Error(await serverMeldung(error.message));
   const zeile = (Array.isArray(data) ? data[0] : data) as { runde_id?: unknown; neu?: unknown } | null;
   const id = Number(zeile?.runde_id);
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Die Runde ließ sich nicht anlegen.");
@@ -190,7 +190,7 @@ export async function kontoRundeHochladen(a: ArchivRunde): Promise<"neu" | "scho
     // lag schon im Konto (Datei vorhanden) – oder Fehler: neue Eckdaten ohne Datei wieder entfernen
     if (zeile?.neu !== true) return "schon-da";
     await sb().from("konto_runden").delete().eq("id", id);
-    throw new Error(/row-level|policy/i.test(fehler.message) ? "Hochladen nicht erlaubt – Zwei-Faktor bestätigen oder ältere Runden löschen." : fehler.message.slice(0, 200));
+    throw new Error(await serverMeldung(/row-level|policy/i.test(fehler.message) ? "Hochladen nicht erlaubt – bitte lösche ältere Runden." : fehler.message));
   }
   return zeile?.neu === true ? "neu" : "schon-da";
 }

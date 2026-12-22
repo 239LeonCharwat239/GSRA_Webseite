@@ -4,7 +4,7 @@
 // Rasterpunkt den Median aller Beiträge; alle Angemeldeten bekommen es für die 3D-Ansicht – auch ohne eigene Datei.
 // Alles, was vom Server kommt, wird hier noch einmal geprüft (Längen, endliche Zahlen, bekannte Randstein-Felder).
 import { RASTER } from "./analyse.ts";
-import { sb } from "./konto.ts";
+import { sb, serverMeldung } from "./konto.ts";
 import { zusammenfassen, type Randstein3d, type Streckenprofil, type Ursprung } from "./profil.ts";
 
 export type GemeinsamesProfil = Streckenprofil & { beitraege: number; eigenerBeitrag: boolean; variante: string };
@@ -82,7 +82,7 @@ export async function gemeinsamTeilen(p: Streckenprofil): Promise<number> {
     _x: Array.from(p.x), _y: Array.from(p.y), _z: Array.from(p.z),
     _flaechen: p.flaechen.slice(0, 400).map(({ art, von, bis, seite }) => ({ art, von, bis, seite })),
   });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(await serverMeldung(error.message));
   // Breite je Stelle gleich dazu (067); ohne 067 oder ohne Breiten bleibt es beim Profil – kein Fehler für die Person
   const halbe = p.halbe && breitenPruefen(Array.from(p.halbe));
   if (halbe) await sb().rpc("track_profile_breiten_setzen", { _strecke: p.strecke, _laenge_m: p.laengeM, _halbe: Array.from(halbe) });
@@ -92,7 +92,7 @@ export async function gemeinsamTeilen(p: Streckenprofil): Promise<number> {
 /** Eigene Beiträge einer Strecke zurückziehen */
 export async function gemeinsamZurueckziehen(strecke: string): Promise<boolean> {
   const { data, error } = await sb().rpc("track_profile_delete_mine", { _strecke: strecke });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(await serverMeldung(error.message));
   return data === true;
 }
 

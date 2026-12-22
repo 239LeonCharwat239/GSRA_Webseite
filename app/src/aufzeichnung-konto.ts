@@ -2,7 +2,7 @@
 // dem anderen – ohne gemeinsamen Ordner und ohne gemeinsames OneDrive. Die App lädt die Datei in einen privaten Speicher
 // (nur der eigene Ordner, höchstens 20 Dateien à 50 MB); auf dem anderen Rechner holt die App sie mit derselben
 // Anmeldung wieder ab. Die Datenbank prüft Ordner, Dateinamen, Anzahl und Zwei-Faktor.
-import { sb } from "./konto.ts";
+import { sb, serverMeldung } from "./konto.ts";
 
 const SPEICHER = "aufzeichnungen";
 export const MAX_BYTES = 50 * 1024 * 1024;
@@ -26,7 +26,7 @@ export async function hochladen(name: string, daten: Uint8Array): Promise<string
   if (daten.length > MAX_BYTES) throw new Error("Die Aufzeichnung ist größer als 50 MB.");
   const pfad = `${await ich()}/${kontoName(name)}`;
   const { error } = await sb().storage.from(SPEICHER).upload(pfad, new Blob([daten.slice()], { type: "application/octet-stream" }), { contentType: "application/octet-stream", upsert: false });
-  if (error) throw new Error(/row-level|policy/i.test(error.message) ? "Hochladen nicht erlaubt – höchstens 20 Aufzeichnungen im Konto (alte löschen) und Zwei-Faktor bestätigen." : error.message);
+  if (error) throw new Error(await serverMeldung(/row-level|policy/i.test(error.message) ? "Hochladen nicht erlaubt – höchstens 20 Aufzeichnungen im Konto, bitte lösche alte." : error.message));
   return pfad;
 }
 

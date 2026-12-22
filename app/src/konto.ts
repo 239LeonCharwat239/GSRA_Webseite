@@ -35,6 +35,26 @@ export async function pruefsumme(geheimnis: string): Promise<string> {
   return base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(geheimnis))));
 }
 
+const CODE_FEHLT = "Bitte bestätige zuerst deinen Zwei-Faktor-Code – oben rechts auf „Konto“.";
+type Anmeldung = Pick<ReturnType<typeof createClient>["auth"], "refreshSession"> & { mfa: Pick<ReturnType<typeof createClient>["auth"]["mfa"], "listFactors" | "getAuthenticatorAssuranceLevel"> };
+/** Fehlermeldung der Datenbank für Menschen. Fund (offen seit 11.12.): Wer Zwei-Faktor auf der Webseite einrichtet, während
+ *  die App noch angemeldet ist, bekam „Dein Konto ist gesperrt“ – die Datenbank lehnt ohne Code genauso ab wie bei einer
+ *  Sperre. Jetzt wird nachgesehen: Fehlt nur der Code, steht das da, und der Konto-Knopf fragt danach */
+export async function serverMeldung(text: string, auth: Anmeldung = sb().auth): Promise<string> {
+  const m = text.slice(0, 200);
+  if (!/konto ist gesperrt|row-level|policy|nicht erlaubt/i.test(m)) return m;
+  try {
+    const { data: f } = await auth.mfa.listFactors(); // fragt den Server, nicht die gespeicherte Sitzung
+    if (!f?.totp.some((x) => x.status === "verified")) return m;
+    const { data: s } = await auth.mfa.getAuthenticatorAssuranceLevel();
+    if (s?.currentLevel === "aal2") return m;
+    void Promise.resolve(auth.refreshSession()).catch(() => undefined); // danach weiß auch der Konto-Knopf Bescheid
+    return CODE_FEHLT;
+  } catch {
+    return m; // kein Netz: die Meldung der Datenbank bleibt
+  }
+}
+
 export type Konto = { id: string; name: string; braucheCode: boolean };
 
 /** Code + Geheimnis eintauschen und anmelden */
@@ -130,7 +150,7 @@ export async function reSpeichern(e: ReEinstellungen): Promise<void> {
   const { error } = await sb().rpc("race_engineer_save", {
     _name: e.name, _rufname: e.rufname, _art: e.art, _gespraechig: e.gespraechig, _stimme: e.stimme, _sprache: e.sprache, _themen: e.themen,
   });
-  if (error) throw new Error(error.message.slice(0, 200));
+  if (error) throw new Error(await serverMeldung(error.message));
 }
 
 export async function gedaechtnisLaden(): Promise<ReEintrag[]> {
@@ -141,7 +161,7 @@ export async function gedaechtnisLaden(): Promise<ReEintrag[]> {
 
 export async function gedaechtnisMerken(art: string, text: string): Promise<void> {
   const { error } = await sb().rpc("race_engineer_remember", { _art: art, _text: text });
-  if (error) throw new Error(error.message.slice(0, 200));
+  if (error) throw new Error(await serverMeldung(error.message));
 }
 
 export async function gedaechtnisLoeschen(id: string): Promise<void> {

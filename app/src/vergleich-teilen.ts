@@ -10,7 +10,7 @@
 // Abspielens ab (Zeit, läuft, Tempo) – über einen Kanal, dessen Name die Kennung enthält; keine Namen, nur die Anzahl.
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { sb, zufall } from "./konto.ts";
+import { sb, zufall, serverMeldung } from "./konto.ts";
 import { MAX_DATEI, rundeDekodieren, rundeKodieren } from "./konto-runden.ts";
 import { bewegungDazu, lackFelder, packen, type ArchivRunde } from "./rundenarchiv.ts";
 import type { Runde } from "./runden.ts";
@@ -96,7 +96,7 @@ export async function vergleichTeilen(a: TeilenAuftrag): Promise<string> {
     _du_info: sauber(a.du.info, 160) || "Deine Runde", _du_zeit: a.du.runde.zeit, _du_daten: du,
     _nur_mitglieder: a.nurMitglieder,
   });
-  if (error) throw new Error(meldung(error, "Der Vergleich ließ sich nicht teilen."));
+  if (error) throw new Error(await serverMeldung(meldung(error, "Der Vergleich ließ sich nicht teilen.")));
   const id = typeof data === "string" ? data : null;
   if (!id || !UUID.test(id)) throw new Error("Der Vergleich ließ sich nicht teilen.");
   return id.toLowerCase();
@@ -137,7 +137,7 @@ export async function vergleichHolen(kennung: string): Promise<GeteilterVergleic
   const id = kennungAus(kennung);
   if (!id) throw new Error("Das ist kein gültiger Link zu einem geteilten Vergleich.");
   const { data, error } = await sb().rpc("vergleich_holen", { _id: id });
-  if (error) throw new Error(meldung(error, "Der Vergleich ließ sich nicht laden."));
+  if (error) throw new Error(await serverMeldung(meldung(error, "Der Vergleich ließ sich nicht laden.")));
   const z = zeilePruefen(Array.isArray(data) ? data[0] : data);
   if (!z) throw new Error("Dieser Vergleich ist nicht (mehr) verfügbar.");
   // eigene, negative Kennungen: nie mit Runden aus dem Archiv verwechselbar (−1 = optimale Runde)
@@ -150,7 +150,7 @@ export type MeinVergleich = { id: string; strecke: string; fahrzeug: string | nu
 
 export async function meineVergleiche(): Promise<MeinVergleich[]> {
   const { data, error } = await sb().rpc("vergleich_meine");
-  if (error) throw new Error(meldung(error, "Die geteilten Vergleiche ließen sich nicht laden."));
+  if (error) throw new Error(await serverMeldung(meldung(error, "Die geteilten Vergleiche ließen sich nicht laden.")));
   return (Array.isArray(data) ? data : []).slice(0, 10).flatMap((x: Record<string, unknown>) => {
     const z = zeilePruefen(x);
     const id = typeof x.id === "string" && UUID.test(x.id) ? x.id.toLowerCase() : null;
@@ -183,7 +183,7 @@ export function notizenPruefen(daten: unknown): Notiz[] {
 
 export async function notizenHolen(id: string): Promise<Notiz[]> {
   const { data, error } = await sb().rpc("vergleich_notizen_holen", { _id: id });
-  if (error) throw new Error(meldung(error, "Die Notizen ließen sich nicht laden."));
+  if (error) throw new Error(await serverMeldung(meldung(error, "Die Notizen ließen sich nicht laden.")));
   return notizenPruefen(data);
 }
 
@@ -193,12 +193,12 @@ export async function notizSchreiben(id: string, stelle: number, text: string): 
   if ([...t].length > MAX_NOTIZ) throw new Error(`Eine Notiz hat höchstens ${MAX_NOTIZ} Zeichen.`);
   if (!Number.isFinite(stelle)) throw new Error("Ungültige Stelle.");
   const { error } = await sb().rpc("vergleich_notiz_schreiben", { _id: id, _stelle: Math.max(0, Math.min(1, stelle)), _text: t });
-  if (error) throw new Error(meldung(error, "Die Notiz ließ sich nicht speichern."));
+  if (error) throw new Error(await serverMeldung(meldung(error, "Die Notiz ließ sich nicht speichern.")));
 }
 
 export async function notizLoeschen(notiz: number): Promise<void> {
   const { error } = await sb().rpc("vergleich_notiz_loeschen", { _notiz: notiz });
-  if (error) throw new Error(meldung(error, "Die Notiz ließ sich nicht löschen."));
+  if (error) throw new Error(await serverMeldung(meldung(error, "Die Notiz ließ sich nicht löschen.")));
 }
 
 // ---------------------------------------------------------------- gemeinsam ansehen

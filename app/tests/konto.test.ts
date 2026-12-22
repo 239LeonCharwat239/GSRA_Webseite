@@ -3,7 +3,7 @@
 // Kein Netz, keine echten Schlüssel: die Sitzung ist erfunden, fetch antwortet nur aus diesem Test.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { KontoOffline, kontoLaden, sb } from "../src/konto.ts";
+import { KontoOffline, kontoLaden, sb, serverMeldung } from "../src/konto.ts";
 
 const SPEICHER = "gsra-app-auth";
 const echteUhr = Date.now;
@@ -64,4 +64,24 @@ test("Anmeldung: ohne Netz beim Start gilt die App nicht als abgemeldet (Fund 06
     { status: 400, headers: { "Content-Type": "application/json" } })) as typeof fetch;
   assert.equal(await kontoLaden(), null);
   assert.equal(await gespeichert(), null, "abgelehnte Anmeldung wird entfernt");
+});
+
+test("Fehlender Zwei-Faktor-Code wird nicht als Sperre gemeldet (Fund 11.12.)", async () => {
+  let aufgefrischt = 0;
+  const auth = (faktor: string | null, stufe: string, kaputt = false) => ({
+    refreshSession: async () => { aufgefrischt++; return { data: {}, error: null }; },
+    mfa: {
+      listFactors: async () => { if (kaputt) throw new TypeError("Failed to fetch"); return { data: { all: [], totp: faktor ? [{ id: "f", status: faktor }] : [] }, error: null }; },
+      getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: stufe, nextLevel: stufe, currentAuthenticationMethods: [] }, error: null }),
+    },
+  }) as unknown as Parameters<typeof serverMeldung>[1];
+  const sperre = "Dein Konto ist gesperrt.";
+  assert.match(await serverMeldung(sperre, auth("verified", "aal1")), /Zwei-Faktor-Code/);
+  assert.equal(aufgefrischt, 1, "Sitzung aufgefrischt, damit der Konto-Knopf nach dem Code fragt");
+  assert.match(await serverMeldung("Hochladen nicht erlaubt – bitte lösche ältere Runden.", auth("verified", "aal1")), /Zwei-Faktor-Code/);
+  // wirklich gesperrt: Code bestätigt, keiner oder nur angefangener Faktor – die Meldung bleibt
+  for (const a of [auth("verified", "aal2"), auth(null, "aal1"), auth("unverified", "aal1"), auth("verified", "aal1", true)]) assert.equal(await serverMeldung(sperre, a), sperre);
+  // andere Meldungen bleiben, ohne den Server zu fragen; Länge begrenzt
+  assert.equal(await serverMeldung("Ungültige Strecke.", auth("verified", "aal1")), "Ungültige Strecke.");
+  assert.equal((await serverMeldung("x".repeat(500), auth(null, "aal1"))).length, 200);
 });
