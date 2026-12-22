@@ -2,13 +2,15 @@
 #
 #   blender --background --factory-startup --python werkzeuge/autos/bauen.py -- <Name|alle> <Zielordner>
 #
-# Jedes Auto ist eine kurze Beschreibung in formen.py: ein paar Linien (Schweller, breiteste Stelle, Schulter, Gürtel,
+# formen.py: allgemeine Bauformen (Rückfall für Autos ohne eigenes Modell), originale.py: einzelne Autos nach ihrem Vorbild,
+# lenkraeder.py und felgen.py: Lenkräder und Räder. Jedes Auto ist eine kurze Beschreibung: ein paar Linien (Schweller, breiteste Stelle, Schulter, Gürtel,
 # Dachkante, Mitte) und Umrisse für Scheiben, Öffnungen, Leuchten und Fugen. Daraus entsteht hier
 #   1. ein Kontrollgitter, das Blender weich unterteilt (Catmull-Clark, Kanten nach Bedarf scharf),
 #   2. die Karosserie: Radhäuser, Einlässe, Scheiben, Leuchten und Fugen werden wirklich herausgeschnitten,
 #   3. Anbauteile (Splitter, Diffusor, Flügel, Spiegel …),
 #   4. eine Schattentiefe je Ecke (wie viel Himmel die Stelle sieht) und eine kleine Datei für die App (auto-datei.ts).
-# Eigene Formen, keine Nachbildung und keine Markenzeichen. Maße in Metern: x rechts, y vorn, z oben, Mitte Auto = 0.
+# Alles selbst gezeichnet, keine Markenzeichen und Schriftzüge. Maße in Metern: x rechts, y vorn, z oben, Mitte Auto = 0.
+import io
 import math
 import os
 import struct
@@ -20,15 +22,18 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from felgen import FELGEN  # noqa: E402
 from formen import AUTOS  # noqa: E402
 from lenkraeder import LENKRAEDER  # noqa: E402
+from originale import ORIGINALE  # noqa: E402
+from packen import packen  # noqa: E402
 
 # Werkstoffe: (Nummer in der App, Farbe) – die Nummern stehen in app/src/automodelle.ts
 STOFFE = {
     "lack": (1, (1.0, 1.0, 1.0)), "glas": (4, (0.03, 0.034, 0.042)), "schwarz": (0, (0.028, 0.028, 0.031)), "rahmen": (0, (0.05, 0.05, 0.054)),
     "karbon": (11, (0.13, 0.13, 0.15)), "metall": (9, (0.6, 0.62, 0.66)), "dunkelmetall": (9, (0.2, 0.2, 0.22)), "led": (5, (0.93, 0.96, 1.0)),
     "rot": (5, (0.95, 0.12, 0.1)), "rotglas": (4, (0.3, 0.018, 0.016)), "reflektor": (9, (0.45, 0.47, 0.5)), "haken": (0, (0.75, 0.1, 0.06)),
-    "helm": (0, (0.86, 0.87, 0.9)), "spiegel": (9, (0.62, 0.66, 0.72)),
+    "helm": (0, (0.86, 0.87, 0.9)), "spiegel": (9, (0.62, 0.66, 0.72)), "kaefig": (0, (0.5, 0.51, 0.53)), "mulde": (1, (1.0, 1.0, 1.0)), "reifen": (12, (0.07, 0.07, 0.075)), "bremse": (15, (0.4, 0.4, 0.42)), "felge": (9, (0.56, 0.57, 0.6)),
     # Lenkräder: Bezug, Gummi, Naht, Kappen der Taster
     "stoff": (0, (0.21, 0.21, 0.22)), "gummi": (0, (0.16, 0.16, 0.168)), "naht": (0, (0.8, 0.62, 0.05)), "weiss": (0, (0.82, 0.83, 0.85)), "schwarzglanz": (9, (0.09, 0.09, 0.1)), "ledaus": (4, (0.05, 0.06, 0.06)),
     "k-rot": (0, (0.72, 0.07, 0.05)), "k-blau": (0, (0.05, 0.2, 0.72)), "k-gruen": (0, (0.06, 0.45, 0.17)), "k-gelb": (0, (0.92, 0.68, 0.03)), "k-orange": (0, (0.9, 0.34, 0.04)),
@@ -257,8 +262,11 @@ class Auto:
         x, y, z = np.abs(p[:, 0]), p[:, 1].copy(), p[:, 2].copy()
         w = self.f["woelbung"]
         glatt = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
-        p[:, 1] -= w["bug"] * (x / 0.95) ** w.get("bug_hoch", 2.4) * glatt((y - w["bug_ab"]) / 0.55)
-        p[:, 1] += w["heck"] * (x / 0.95) ** 2.4 * glatt((w["heck_ab"] - y) / 0.5)
+        p[:, 1] -= w["bug"] * (x / 0.95) ** w.get("bug_hoch", 2.4) * glatt((y - w["bug_ab"]) / w.get("bug_weite", 0.55))
+        hinten = glatt((w["heck_ab"] - y) / w.get("heck_weite", 0.5))
+        p[:, 1] += w["heck"] * (x / 0.95) ** w.get("heck_hoch", 2.4) * hinten
+        # Heck oben weiter vorn als unten (und Nase unten weiter vorn als oben)
+        p[:, 1] += w.get("heck_neigung", 0.0) * np.clip(z - 0.6, 0, 1) * glatt((w["heck_ab"] - 0.3 - y) / 0.4)
         for (x0, breit, hoehe, y0, y1) in self.f.get("sicken", []):
             oben = glatt((z - 0.45) / 0.15)
             p[:, 2] += hoehe * np.exp(-((x - x0) / breit) ** 2) * glatt((y - y0) / 0.15) * glatt((y1 - y) / 0.25) * oben
@@ -293,6 +301,11 @@ class Auto:
             return
         s = verknuepfen(zusammen(koerper), self.innen(tiefe, boden), "DIFFERENCE")
         verknuepfen(self.haut, s, "DIFFERENCE")
+
+    def keil(self, oben, seite, r=0.05, werkstoff="mulde"):
+        """Mulde mit schrägem Boden (Haube): Umriss von oben und von der Seite, geschnitten wird, was in beiden liegt"""
+        k = verknuepfen(prisma(rund(oben, r), "oben", 0.2, 1.7, werkstoff), prisma(seite, "seite", -1.3, 1.3, werkstoff), "INTERSECT")
+        verknuepfen(self.haut, k, "DIFFERENCE")
 
     def auf(self, sicht, p, von=None):
         """Punkt der Karosserie, den man aus der Sicht an der Stelle p sieht; von = +1/−1 (rechts/links bzw. vorn/hinten)"""
@@ -455,8 +468,15 @@ class Auto:
         n = len(reihen[0])
         for s in ([1, -1] if spiegeln else [1]):
             e = [(s * p[0], p[1], p[2]) for r in reihen for p in r]
-            o = objekt("flaeche", e, [(k * n + i, k * n + i + 1, (k + 1) * n + i + 1, (k + 1) * n + i) for k in range(len(reihen) - 1) for i in range(n - 1)], werkstoff)
+            o = objekt("flaeche", e, [(k * n + i, k * n + i + 1, (k + 1) * n + i + 1, (k + 1) * n + i)[::s] for k in range(len(reihen) - 1) for i in range(n - 1)], werkstoff)
             o["duenn"] = True  # von beiden Seiten zu sehen
+            self.teile.append(o)
+
+    def netz(self, ecken, flaechen, werkstoff):
+        """viele kleine Flächen in einem Stück (Wabengitter)"""
+        if flaechen:
+            o = objekt("netz", ecken, flaechen, werkstoff)
+            o["duenn"] = True
             self.teile.append(o)
 
     def rohr(self, punkte, r, werkstoff, seiten=8, spiegeln=False, flach=1.0):
@@ -546,7 +566,7 @@ class Auto:
                     zeile = None if p is None or zeile is None or q[1] < self.l["schweller"][1](q[0]) + 0.004 else zeile + [(p[0] + s * h, q[0], q[1])]
                 if zeile:
                     reihen.append(zeile)
-            self.flaeche(reihen, "lack")
+            self.flaeche(reihen[::s], "lack")
 
     # ------------------------------------------------------------ Ablauf
     def bauen(self):
@@ -560,6 +580,9 @@ class Auto:
                 a, b = (f["radhaus_innen"], 1.4) if s == 1 else (-1.4, -f["radhaus_innen"])
                 verknuepfen(self.haut, prisma(kreis, "seite", a, b, "schwarz"), "DIFFERENCE")
         for eintrag in f["oeffnungen"]:
+            if "keil" in eintrag:
+                self.keil(*eintrag["keil"])
+                continue
             self.vertiefen([(rund(u, eintrag.get("r", 0.02)), s, a, b) for u, s, a, b in eintrag["umrisse"]], eintrag["tiefe"], eintrag.get("boden", "schwarz"), eintrag.get("wand", "rahmen"))
         fugen = [(q, s, a, b) for zug, s, a, b in f["fugen"] for q in strich(zug, f.get("fuge", 0.006))]
         for q in fugen:  # einzeln: die Stücke eines Zugs überlappen sich
@@ -614,8 +637,8 @@ class Auto:
         dreiecke = folge.reshape(-1, 3)
         vorn = np.array(sichtbar)
         dreiecke = np.concatenate([dreiecke[vorn], dreiecke[~vorn]])
-        with open(ziel, "wb") as d:
-            d.write(struct.pack("<4sIIII", b"GSA2" if self.mass == 1 else b"GSL2", len(lage), len(dreiecke), int(vorn.sum()), len(STOFFE)))
+        with io.BytesIO() as d:
+            d.write(struct.pack("<4sIIII", b"GSL2" if self.mass != 1 else b"GSA3" if "masse" in self.f else b"GSA2", len(lage), len(dreiecke), int(vorn.sum()), len(STOFFE)))
             for nr, farbe in STOFFE.values():
                 d.write(struct.pack("<4B", nr, *(round(f * 255) for f in farbe)))
             d.write(np.round(lage * 1e4 * self.mass).astype("<i2").tobytes())
@@ -624,6 +647,12 @@ class Auto:
             d.write(np.round(licht * 255).astype("<u1").tobytes())
             d.write(b"\0" * (-d.tell() % 4))
             d.write(dreiecke.astype("<u2" if len(lage) <= 65536 else "<u4").tobytes())
+            if "masse" in self.f:
+                d.write(b"\0" * (-d.tell() % 4))
+                d.write(np.array(masse_zahlen(self.f["masse"]), "<f4").tobytes())
+            roh = d.getvalue()
+        with open(ziel, "wb") as d:
+            d.write(packen(roh))
         return f"{self.name}: {len(lage)} Ecken, {len(dreiecke)} Dreiecke, {os.path.getsize(ziel) // 1024} KB, Maße {np.round(lage.min(axis=0), 2)} bis {np.round(lage.max(axis=0), 2)}"
 
     def weiche_normale(self, p):
@@ -642,7 +671,7 @@ class Auto:
         boden = [(-6, -6, 0), (6, -6, 0), (6, 6, 0), (-6, 6, 0)]
         k = len(lage)
         baum = BVHTree.FromPolygons([tuple(p) for p in lage] + boden, [tuple(t) for t in folge.reshape(-1, 3).tolist()] + ([(k, k + 1, k + 2), (k, k + 2, k + 3)] if self.boden else []), all_triangles=True)
-        N, gold = 40, math.pi * (3 - math.sqrt(5))
+        N, gold = 10 if os.environ.get("GSRA_ENTWURF") else 40, math.pi * (3 - math.sqrt(5))
         kugel = [(math.sqrt((i + 0.5) / N), i * gold) for i in range(N)]
         strahl = [(r * math.cos(w), r * math.sin(w), math.sqrt(1 - r * r)) for r, w in kugel]
         aus = np.ones(k)
@@ -659,6 +688,12 @@ class Auto:
                     frei += 1.0 if t[0] is None else min(1.0, t[3] / self.reichweite) ** 1.5 * 0.8
                 aus[i] = max(aus[i], frei / N)
         return np.clip(aus * 1.08, 0.06, 1)
+
+
+def masse_zahlen(m):
+    """echte Maße des Autos in fester Reihenfolge (gelesen in auto-datei.ts: masseLesen)"""
+    lichter = (m["lichter"] + [(0.0, 0.0, 0.0)] * 4)[:4]
+    return [*m["vorn"], *m["hinten"], m["halb"], *m["auge"], *m["lenkrad"], *m["innen"], *m["tafel"], *m["seite"], *m["seiteX"], *m["dach"], len(m["lichter"]), *[z for l in lichter for z in l], m["felge"]]
 
 
 class Lenkrad(Auto):
@@ -702,18 +737,26 @@ class Lenkrad(Auto):
         self.teile.append(objekt("text", [(x + v.co.x, y, z + v.co.y) for v in m.vertices], [tuple(p.vertices) for p in m.polygons], werkstoff))
 
 
+class Rad(Lenkrad):
+    """Rad: wie das Lenkrad, dünne Schalen sind von beiden Seiten zu sehen"""
+    reichweite = 0.12
+
+    def flaeche(self, reihen, werkstoff, spiegeln=False):
+        Auto.flaeche(self, reihen, werkstoff, spiegeln)
+
+
 def los():
     arg = sys.argv[sys.argv.index("--") + 1:]
     welche, ziel = arg[0], arg[1]
     os.makedirs(ziel, exist_ok=True)
     bericht = []
-    for name, form in {**AUTOS, **LENKRAEDER}.items():
+    for name, form in {**AUTOS, **ORIGINALE, **LENKRAEDER, **FELGEN}.items():
         if welche not in ("alle", name):
             continue
         for o in list(bpy.data.objects):
             weg(o)
         try:
-            a = Lenkrad(name, form) if name in LENKRAEDER else Auto(name, form)
+            a = Lenkrad(name, form) if name in LENKRAEDER else Rad(name, form) if name in FELGEN else Auto(name, form)
             a.bauen()
             bericht.append(a.fertig(os.path.join(ziel, f"{name}.auto")))
         except Exception as e:  # Bericht statt stillem Abbruch: Blender läuft ohne Fenster

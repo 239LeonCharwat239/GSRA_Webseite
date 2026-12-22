@@ -1063,8 +1063,9 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .zuletzt[hidden] { display: none; }
 .zuletzt h4 { margin: 0 0 6px; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--leise); }
 .zuletzt-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.zuletzt-runde { width: 100%; display: grid; grid-template-columns: 96px minmax(0, 1fr) auto minmax(0, 170px); gap: 12px; align-items: center; padding: 7px 12px;
+.zuletzt-runde { width: 100%; display: grid; grid-template-columns: 62px 96px minmax(0, 1fr) auto minmax(0, 170px); gap: 12px; align-items: center; padding: 5px 12px 5px 8px;
   border-radius: 9px; border: 1px solid var(--rand); background: var(--flaeche); color: inherit; text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
+.zuletzt-runde .auto-foto { display: block; width: 62px; height: auto; }
 .zuletzt-runde:focus-visible { outline: 2px solid var(--gelb); outline-offset: 1px; }
 .zuletzt-runde[aria-current="true"] { border-color: var(--gelb); box-shadow: inset 3px 0 0 var(--gelb); }
 .zuletzt-runde strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
@@ -1109,6 +1110,7 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .auto-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--rand-stark); background: rgba(255, 255, 255, 0.03); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .auto-chip strong { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .auto-chip .auto-klasse { flex: none; padding: 1px 6px; border-radius: 5px; background: rgba(0, 85, 255, 0.25); color: #bcd3ff; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; }
+.auto-chip .auto-foto { flex: none; width: 58px; height: auto; margin: -4px 0 -4px -4px; }
 .auto-chip .auto-zeit, .auto-chip small { flex: none; font-variant-numeric: tabular-nums; }
 .auto-chip small { font-size: 12px; color: var(--leise); }
 .auto-chip small.schneller { color: var(--gruen); }
@@ -1124,9 +1126,10 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
   .strecken-werkzeuge { width: 100%; }
   .strecken-suche { flex: 1 1 100%; width: auto; }
   /* Handy: Strecke und Zeit oben, Datum und Auto darunter */
-  .zuletzt-runde { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; column-gap: 10px; }
-  .zuletzt-runde .zuletzt-datum { grid-column: 1; grid-row: 2; }
-  .zuletzt-runde small { grid-column: 2; grid-row: 2; }
+  .zuletzt-runde { grid-template-columns: 52px minmax(0, 1fr) auto; row-gap: 2px; column-gap: 10px; }
+  .zuletzt-runde .auto-foto { grid-column: 1; grid-row: 1 / span 2; width: 52px; }
+  .zuletzt-runde .zuletzt-datum { grid-column: 2; grid-row: 2; }
+  .zuletzt-runde small { grid-column: 3; grid-row: 2; }
   .runden-dialog { padding: 16px; }
   .runden-zeilen li { flex-wrap: wrap; }
   .runden-info { flex-basis: 100%; }
@@ -1257,6 +1260,14 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .vergleich-werte .wert { padding: 10px 14px; }
 .vergleich-werte .wert strong { font-size: 24px; }
 .vergleich-werte .wert-gross strong { font-size: 28px; }
+/* welches Auto fuhr welche Runde (22.12.): Bild rechts neben der Zeit, Name darunter */
+.vergleich-werte .mit-auto { position: relative; container-type: inline-size; }
+.wert-auto { display: flex; flex-direction: column; align-items: flex-end; position: absolute; right: 12px; top: 8px; bottom: 8px; width: min(46%, 190px); justify-content: center; gap: 2px; pointer-events: none; }
+.wert-auto[hidden] { display: none; }
+.wert-auto img { display: block; width: 100%; max-width: 160px; height: auto; min-height: 0; object-fit: contain; }
+.wert-auto span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--leise); font-size: 11.5px; font-weight: 700; }
+.vergleich-werte .mit-auto:has(.wert-auto:not([hidden])) > :is(.titel, strong, small) { max-width: 52%; }
+@container (max-width: 250px) { .wert-auto span { display: none; } }
 .seite[data-seite="vergleich"] .zusammenfassung { font-size: 16px; margin: 0 0 12px; }
 .strecken-bereich.zu { margin-bottom: 10px; }
 .strecken-bereich.zu .zuletzt, .strecken-bereich.zu .strecken-karten { display: none; }
@@ -1278,6 +1289,11 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
   .vergleich-werte .wert strong, .vergleich-werte .wert-gross strong { font-size: 20px; }
   .vergleich-werte .wert small { flex-basis: 100%; font-size: 11.5px; }
   .vergleich-werte .wert:not(.wert-gross) small { display: none; }
+  .vergleich-werte .mit-auto { align-items: center; flex-wrap: nowrap; }
+  .vergleich-werte .mit-auto > .titel { flex: 1; }
+  .vergleich-werte .mit-auto > strong { order: 2; }
+  .wert-auto { position: static; flex: none; width: 74px; margin: -4px 0; }
+  .wert-auto span { display: none; }
 }
 /* Sprachtest */
 .sprachtest { margin: 14px 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--rand); background: rgba(255, 255, 255, 0.02); }

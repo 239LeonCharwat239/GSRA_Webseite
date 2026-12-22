@@ -13,7 +13,8 @@
 // Reifenschultern und Speichenfelge, Rohre für Halo, Käfig und Griffe. Alles wird einmal je Art gebaut (wenige
 // Tausend Ecken) – Ladezeit und Bildrate bleiben auch auf schwachen Geräten gleich.
 
-import { abgerundet, formelCockpit, innenraumBauen, lenkradBauen, lenkradZier } from "./cockpit.ts";
+import { abgerundet, fahrerBauen, formelCockpit, innenraumBauen, lenkradBauen, lenkradZier } from "./cockpit.ts";
+import type { AutoMasse } from "./auto-datei.ts";
 import { CUP, CUP_KANZEL, GT, GT_KANZEL, PROTO, PROTO_KANZEL, RADHAUS_LUFT, type Form } from "./karosserie.ts";
 
 /** cup = Tourenwagen und Markenpokale (kompaktes Coupé ohne großen Flügel, z. B. GR86 oder MX-5) */
@@ -488,7 +489,7 @@ export function modellFuer(typ: AutoTyp): Modell {
 export function koerperFuer(typ: AutoTyp): Modell {
   return gemerkt(`koerper-${typ}`, () => (typ === "formel" ? formel(false, false) : typ === "prototyp" ? prototyp(false) : typ === "cup" ? cup(false) : gt(false)));
 }
-type RadMass = { x: number; y: number; r: number; breite: number };
+export type RadMass = { x: number; y: number; r: number; breite: number };
 /** Vorderräder: Mitte quer (x) und längs (y), Halbmesser, Breite */
 export const VORDERRAD: Record<AutoTyp, RadMass> = {
   gt: { x: 0.845, y: 1.42, r: 0.345, breite: 0.3 }, cup: { x: 0.755, y: 1.26, r: 0.322, breite: 0.235 }, formel: { x: 0.8, y: 1.75, r: 0.34, breite: 0.36 }, prototyp: { x: 0.84, y: 1.55, r: 0.35, breite: 0.32 },
@@ -511,6 +512,17 @@ export function radFuer(typ: AutoTyp, achse: "vorn" | "hinten", seite: 1 | -1, u
   return gemerkt(`rad-${typ}-${achse}-${seite}-${unscharf ? "u" : "s"}`, () => {
     const b = new Bauer();
     b.rad(seite * m.x, 0, m.r, m.breite, unscharf);
+    return b.fertig();
+  });
+}
+/** Felgen aus Blender (autos/felge-*.auto): Halbmesser und Breite, für die sie gebaut sind */
+export const FELGE_MASS = { r: 0.35, breite: 0.3 };
+/** Schleier vor einer schnell drehenden Felge aus Blender: Scheibe bis zum Felgenhorn; hoch = Achshöhe der Scheibe (uRadR) */
+export const SCHLEIER_HOCH = 0.23 / 0.61;
+export function radSchleier(): Modell {
+  return gemerkt("schleier", () => {
+    const b = new Bauer(), n = 40, P = (k: number) => [0.1, Math.cos((k / n) * 2 * Math.PI) * 0.23, SCHLEIER_HOCH + Math.sin((k / n) * 2 * Math.PI) * 0.23];
+    for (let k = 0; k < n; k++) b.dreieck([0.104, 0, SCHLEIER_HOCH], P(k), P(k + 1), [0.36, 0.37, 0.4], 10);
     return b.fertig();
   });
 }
@@ -545,6 +557,19 @@ export function innenraumFuer(typ: AutoTyp, haube = true): Modell {
     if (haube) spiegel(b, 0.94, 0.62, 0.98);
     return b.fertig();
   });
+}
+
+/** Innenraum eines einzelnen Autos nach seinen Maßen (die Haube kommt aus seinem Modell) */
+export function innenraumNach(m: AutoMasse, aussen = false): Modell {
+  const b = new Bauer();
+  innenraumBauen(b, { form: null, ...m.innen, fahrerX: m.auge.x, aussen });
+  return b.fertig();
+}
+
+export function fahrerNach(m: AutoMasse): Modell {
+  const b = new Bauer();
+  fahrerBauen(b, m.auge, m.lenkrad);
+  return b.fertig();
 }
 
 /** Lenkrad je Art (gedreht wird es in der Szene um seine Achse) */

@@ -1,4 +1,4 @@
-# Beschreibungen der Autos für bauen.py. Eigene Formen, keine Nachbildung eines bestimmten Autos, keine Markenzeichen.
+# Allgemeine Bauformen für bauen.py: Rückfall für alle Autos, die noch kein eigenes Modell haben (siehe originale.py).
 #
 # Neues Auto anlegen: einen Eintrag in AUTOS kopieren, Linien und Umrisse ändern, bauen, in app/src/auto-datei.ts eintragen.
 #   linien      Stützpunkte (y, x, z) von vorn nach hinten; „mitte“ nur (y, z), „taille“ (y, Einzug der Flanke)

@@ -76,6 +76,7 @@ precision highp float;
 precision highp sampler2DShadow;
 in vec3 vNor; in vec3 vCol; in vec3 vWelt; in float vHoehe; flat in float vMat; in vec3 vObj; in vec3 vObjNor; in float vAo;
 uniform float uEcht; // 1 = Modell aus Blender: Einlässe, Scheiben und Leuchten sind Geometrie, Himmelslicht steht je Ecke
+uniform float uKlar; // 1 = Scheiben durchsichtig über dem schon gezeichneten Innenraum
 uniform vec3 uLicht; uniform vec3 uAuge; uniform float uDichte; uniform float uAlpha; uniform float uHell; uniform float uAo; uniform float uBremse;
 // Lackierung (Wunsch 07.12.): Stil −1 = einfarbig, sonst eigener Stil je iRacing-Muster in deren Farben; Startnummer als
 // Bild auf einer Seitenfläche (Türen bzw. Finne/Motorabdeckung: y0, y1, z0, z1 und |x| von–bis) und oben (halbe Breite, y0, y1, z ab)
@@ -450,8 +451,9 @@ void main() {
   } else if (m == 10) {
     // Felge in schneller Drehung: Speichen verwischt zu einem Schleier mit feinen Kreisspuren, Nabe und Horn hell
     float t = length(vObj.yz - vec2(0.0, uRadR)) / max(0.01, uRadR * 0.61);
-    c = mix(vec3(0.07, 0.07, 0.08), vec3(0.6, 0.62, 0.66), 0.42) * (0.82 + 0.36 * rauschen(vec2(t * 38.0, 0.5)));
-    c = mix(c, vec3(0.62, 0.64, 0.68), smoothstep(0.3, 0.22, t) + smoothstep(0.9, 0.98, t) * 0.6);
+    vec3 fe = c;
+    c = mix(vec3(0.07, 0.07, 0.08), fe, 0.42) * (0.82 + 0.36 * rauschen(vec2(t * 38.0, 0.5)));
+    c = mix(c, fe * 1.03, smoothstep(0.3, 0.22, t) + smoothstep(0.9, 0.98, t) * 0.6);
   } else if (m == 11 && uDetail > 0.5) {
     // Karbon: Köpergewebe aus feinen Feldern, nur nah sichtbar
     vec3 nn = abs(normalize(vObjNor));
@@ -479,6 +481,10 @@ void main() {
 #endif
   float nl = max(dot(n, uLicht), 0.0), diff = nl * sicht;
   vec3 himmelL = mix(vec3(0.085, 0.092, 0.065), vec3(0.36, 0.45, 0.64), smoothstep(-0.8, 0.7, n.z));
+#ifdef AUTO
+  // Innenseite der Karosserie, durch die Scheiben gesehen: roher, dunkler Karbon
+  if (uEcht > 0.5 && m == 1 && !gl_FrontFacing) { c = vec3(0.012); m = 0; }
+#endif
   float ao = uEcht > 0.5 ? vAo : mix(1.0, 0.4 + 0.6 * smoothstep(0.04, 0.55, vHoehe), uAo);
   vec3 col = c * (SONNE_LICHT * diff * mix(1.0, ao, 0.4) + himmelL * ao);
   vec3 h = normalize(uLicht + v);
@@ -541,6 +547,15 @@ void main() {
   // Fahrlinien: kräftig und gut lesbar, im Schatten etwas dunkler
   if (m == 8) col = c * (1.2 + 0.85 * diff);
   col *= uHell;
+#ifdef AUTO
+  if (uKlar > 0.5) {
+    // getönte Scheibe: dahinter bleibt gut die Hälfte des Lichts, davor spiegeln sich Himmel und Sonne
+    float F = 0.06 + 0.94 * fres, a = 1.0 - 0.6 * (1.0 - F);
+    vec3 s = min(umgebung(r, 0.0), vec3(3.0)) * F * (0.35 + 0.65 * vAo) + sonneG * glanzGgx(nh, lh, 0.03) * F * 0.5;
+    farbe = vec4(uHdr > 0.5 ? min(s / a, vec3(16.0)) : abbilden(s / a), a);
+    return;
+  }
+#endif
   float e = abstand * uDichte;
   col = mix(col, dunst(-v), 1.0 - exp(-e * e - e * 0.12));
   farbe = vec4(uHdr > 0.5 ? min(col, vec3(16.0)) : abbilden(col), uAlpha);

@@ -93,7 +93,7 @@ import { ibtDialogEinrichten, ergebnisText } from "./ibt-ansicht.ts";
 import { IbtAuto, type TelemetrieDatei } from "./ibt-auto.ts";
 import { ersatzlinie, pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, UEBER_FARBE, UNTER_FARBE, type Auto3d, type Kamera3d, type Pfad, type Strecke3d } from "./szene3d.ts";
 import { ausschnittFolgen, gangBei, GRUPPEN_NAME, SpurLeiste, wertBei, ZEILEN_VORLAGEN, ZEILEN_WAHL, zeilenErgaenzen, zeilenLesen, type ZeilenId } from "./spur-leiste.ts";
-import { bauformFuer, type Bauform } from "./auto-datei.ts";
+import { autoFoto, autoForm, type AutoForm } from "./auto-datei.ts";
 import { autoTyp, type AutoTyp } from "./automodelle.ts";
 import { kurveBei, TippSpalte } from "./tipps-spalte.ts";
 import { kontoRundenEinrichten } from "./konto-runden-ansicht.ts";
@@ -2972,9 +2972,9 @@ function zuletztZeigen() {
   for (const e of liste) {
     const b = neu("button", "zuletzt-runde");
     b.type = "button";
-    b.title = "Mit der Bestzeit vergleichen";
+    b.title = e.fahrzeug ? `${e.fahrzeug} – mit der Bestzeit vergleichen` : "Mit der Bestzeit vergleichen";
     b.setAttribute("aria-current", String(e.id === xId));
-    b.append(neu("span", "zuletzt-datum", datumKurz(e.datum)), neu("strong", "", e.strecke), neu("span", "zuletzt-zeit", zeitText(e.zeit)),
+    b.append(autoFotoBauen(e.fahrzeug) ?? neu("span", "auto-foto"), neu("span", "zuletzt-datum", datumKurz(e.datum)), neu("strong", "", e.strecke), neu("span", "zuletzt-zeit", zeitText(e.zeit)),
       neu("small", e.bestzeit ? "bestzeit" : e.gueltig ? "" : "ungueltig", [e.bestzeit ? "Bestzeit" : e.gueltig ? e.fahrzeug ?? "" : "ungültig", e.nass].filter(Boolean).join(" · ")));
     b.addEventListener("click", () => void rundeAusArchiv(e.strecke, e.id, "x"));
     const li = neu("li");
@@ -3595,6 +3595,35 @@ function autoDerRunde(r: Runde | null): string | null {
   if (r === optimal?.runde) return optimal.fahrzeug;
   return archiv.info.get(r)?.fahrzeug ?? (zaehler.runden.includes(r) ? sitzung?.fahrzeug ?? null : null);
 }
+/** kleines Bild des Autos – dasselbe Modell wie in der 3D-Ansicht; ohne bekanntes Auto null */
+function autoFotoBauen(auto: string | null, klasse = "auto-foto"): HTMLImageElement | null {
+  if (!auto) return null;
+  const bild = neu("img", klasse);
+  bild.src = autoFoto(autoForm(auto, autoTyp(auto)));
+  bild.alt = "";
+  bild.width = 360;
+  bild.height = 150;
+  bild.decoding = "async";
+  bild.loading = "lazy";
+  return bild;
+}
+/** „Referenz · Porsche“ und „Du · Ferrari“, wenn die Runden mit verschiedenen Autos gefahren wurden */
+function namenMitAuto(): [string, string] {
+  const a = autoDerRunde(auswahl.ref), b = autoDerRunde(auswahl.x);
+  if (!a || !b || a === b) return [refName(), "Du"];
+  const [p, q] = kurzNamen(a, b);
+  return [`${refName()} · ${p}`, `Du · ${q}`];
+}
+/** Kopf des Vergleichs: welches Auto fuhr die Referenz, welches du */
+function vergleichAutosZeigen(ref: Runde, x: Runde) {
+  for (const [platz, r] of [["vRefAuto", ref], ["vXAuto", x]] as const) {
+    const auto = autoDerRunde(r), bild = autoFotoBauen(auto), box = $(platz);
+    box.hidden = !auto;
+    if (box.dataset.auto === (auto ?? "")) continue;
+    box.dataset.auto = auto ?? "";
+    box.replaceChildren(...(bild && auto ? [bild, neu("span", "", auto)] : []));
+  }
+}
 const kurvenZeichen = (kurven: Kurve[]) => kurven.map((k) => `${k.start}-${k.ende}`).join(",");
 /** Lenkmodell des Autos, mit dem diese Runde gefahren wurde – aus bis zu 10 Runden desselben Autos auf dieser Strecke
  *  (21.12.: aus einer einzelnen Runde schwankte es zu stark). Unbekanntes Auto (geteilte Runde): nur aus der Runde selbst */
@@ -4029,7 +4058,7 @@ let vKarteDaten: {
   linien?: [ReturnType<typeof linieVonRunde>, ReturnType<typeof linieVonRunde>];
   /** Profil kommt (auch) aus den gemeinsamen Streckendaten aller Fahrer */
   gemeinsam?: { beitraege: number; runden: number; eigenesProfil: boolean } | null;
-  typen?: [AutoTyp, AutoTyp]; bau?: [Bauform, Bauform];
+  typen?: [AutoTyp, AutoTyp]; bau?: [AutoForm, AutoForm];
   /** für die Tipps-Spalte: alle Kurven mit Zeit, Ursachen, Tipp */
   alle?: Befund[]; zusammenfassung?: string; paar?: string;
   /** Unter-/Übersteuern deiner Runde je Kurve (für die Tipps-Spalte in der großen Ansicht) */
@@ -4401,8 +4430,8 @@ function vKarteZeichnen() {
       };
       const hinten = (i: number) => abstandBei(d.sr!, d.sx!, i); // + = du bist hinten
       const autos: Auto3d[] = [
-        { stelle: ir, farbe: "#4d8dff", name: refName(), typ: d.typen?.[0] ?? "gt", bau: d.bau?.[0], pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir), abstand: -hinten(ir), schwimm: schwimm(auswahl.ref, balR, lr, echtR, ir), balance: balR, lack: lackFuer3d("referenz", auswahl.ref) },
-        { stelle: ix, farbe: "#ffcc00", name: "Du", typ: d.typen?.[1] ?? "gt", bau: d.bau?.[1], pfad: px, pedale: d.sx, ...cockpit(d.sx, ix), abstand: hinten(ix), schwimm: schwimm(auswahl.x, balX, lx, echtX, ix), balance: balX, lack: lackFuer3d("du", auswahl.x) },
+        { stelle: ir, farbe: "#4d8dff", name: namenMitAuto()[0], typ: d.typen?.[0] ?? "gt", bau: d.bau?.[0], pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir), abstand: -hinten(ir), schwimm: schwimm(auswahl.ref, balR, lr, echtR, ir), balance: balR, lack: lackFuer3d("referenz", auswahl.ref) },
+        { stelle: ix, farbe: "#ffcc00", name: namenMitAuto()[1], typ: d.typen?.[1] ?? "gt", bau: d.bau?.[1], pfad: px, pedale: d.sx, ...cockpit(d.sx, ix), abstand: hinten(ix), schwimm: schwimm(auswahl.x, balX, lx, echtX, ix), balance: balX, lack: lackFuer3d("du", auswahl.x) },
       ];
       const zoom = v3d.kamera === "cockpit" ? 1 : zoom3d[v3d.kamera];
       const blick = v3d.kamera === "cockpit" ? undefined : blick3d[v3d.kamera];
@@ -4435,7 +4464,7 @@ function vKarteZeichnen() {
     buehneLaedt(null);
     zeichnen3d(c3, bandFuer(d.karte), {
       folgen: folgtStelle,
-      autos: [{ i: ir, farbe: "#4d8dff", name: refName() }, { i: ix, farbe: "#ffcc00", name: "Du" }],
+      autos: [{ i: ir, farbe: "#4d8dff", name: namenMitAuto()[0] }, { i: ix, farbe: "#ffcc00", name: namenMitAuto()[1] }],
       flaechen: d.profil?.flaechen ?? [], marken: d.marken, text,
     });
     if (kasten.classList.contains("mit-tipps") && d.alle) tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "", vKurveAktiv, tippZeiten(), d.verhalten ?? []);
@@ -5286,6 +5315,8 @@ function autosZeigen(x: Runde | null, ref: Runde | null) {
     const b = neu("button", "auto-chip");
     b.type = "button";
     const d = meine != null && z.auto !== mein ? z.beste.zeit - meine : null;
+    const foto = autoFotoBauen(z.auto);
+    if (foto) b.append(foto);
     b.append(neu("span", "auto-klasse", z.klasse ?? "Klasse unbekannt"), neu("strong", "", z.auto), neu("span", "auto-zeit", zeitText(z.beste.zeit)));
     if (d != null) b.append(neu("small", d < 0 ? "schneller" : "langsamer", `${d < 0 ? "−" : "+"}${zahl(Math.abs(d), 2)} s`));
     b.setAttribute("aria-pressed", String(z.auto === dabei));
@@ -5327,9 +5358,12 @@ function vergleichZeigen() {
   streckenBereichZeigen();
   if (bereit && ref && x) {
     $("vRefZeit").textContent = zeitText(ref.zeit);
-    $("vRefInfo").textContent = rundeBeschreiben(ref);
+    // das Auto steht schon mit Bild daneben
+    const ohneAuto = (r: Runde) => rundeBeschreiben(r).replace(` (${autoDerRunde(r)})`, "");
+    $("vRefInfo").textContent = ohneAuto(ref);
     $("vXZeit").textContent = zeitText(x.zeit);
-    $("vXInfo").textContent = rundeBeschreiben(x);
+    $("vXInfo").textContent = ohneAuto(x);
+    vergleichAutosZeigen(ref, x);
     const d = x.zeit - ref.zeit;
     const u = $("vUnterschied");
     u.textContent = `${d > 0 ? "+" : d < 0 ? "−" : "±"}${zahl(Math.abs(d), 3)} s`;
@@ -5370,7 +5404,7 @@ function vergleichZeigen() {
     karte: profil ? profilKarte(profil) : archiv.info.has(ref) ? archivKarte(ref) : karte ?? karteBauen(ref.punkte),
     sr, sx, kurven: v.kurven, flaechen: x.flaechen ?? [], laengeM: l,
     profil, linien: profil ? [linieVonRunde(ref, profil, lokal, basisProfil, spur), linieVonRunde(x, profil, lokal, basisProfil, spur)] : [null, null],
-    gemeinsam: gem ? { beitraege: gem.beitraege, runden: gem.runden, eigenesProfil: !!lokal } : null, typen: [autoTyp(fahrzeug(ref)), autoTyp(fahrzeug(x))], bau: [bauformFuer(fahrzeug(ref), autoTyp(fahrzeug(ref))), bauformFuer(fahrzeug(x), autoTyp(fahrzeug(x)))],
+    gemeinsam: gem ? { beitraege: gem.beitraege, runden: gem.runden, eigenesProfil: !!lokal } : null, typen: [autoTyp(fahrzeug(ref)), autoTyp(fahrzeug(x))], bau: [autoForm(fahrzeug(ref), autoTyp(fahrzeug(ref))), autoForm(fahrzeug(x), autoTyp(fahrzeug(x)))],
     alle: v.alle, zusammenfassung: v.zusammenfassung, paar: `${ref.zeit}|${x.zeit}|${archiv.info.get(ref)?.id ?? "s"}|${archiv.info.get(x)?.id ?? "s"}`,
     verhalten: verhaltenFuer(x, v.kurven, ref).kurven, ideal: ideallinie(profil),
   };

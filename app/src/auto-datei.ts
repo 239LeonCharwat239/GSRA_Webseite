@@ -1,23 +1,50 @@
-// Automodelle aus Blender (Wunsch 22.12.: „3D-Automodelle nochmal überarbeiten“). Gebaut werden sie mit werkzeuge/autos/ –
-// eigene Formen, keine Nachbildung eines bestimmten Autos. Hier werden die kleinen Dateien (autos/*.auto) geladen, geprüft und
-// in das Format der Szene gebracht. Fehlt eine Datei oder ist sie kaputt, zeichnet die Szene das einfachere Modell aus
-// automodelle.ts.
+// Automodelle aus Blender (Wünsche 22.12.: „3D-Automodelle nochmal überarbeiten“ und „zu jedem Auto aus iRacing … einen
+// Prototypen bauen“). Gebaut werden sie mit werkzeuge/autos/: einzelne Autos nach ihrem Vorbild (ohne Schriftzüge und
+// Markenzeichen) und allgemeine Bauformen für alle, die noch kein eigenes Modell haben. Hier werden die kleinen Dateien
+// (autos/*.auto) geladen, geprüft und in das Format der Szene gebracht. Fehlt eine Datei oder ist sie kaputt, zeichnet die
+// Szene das einfachere Modell aus automodelle.ts.
 //
-// Aufbau einer Datei (alles klein-endig): „GSA2“, Zahl der Ecken, der Dreiecke, der Dreiecke vor der Scheibe (Haube fürs
+// Aufbau einer Datei (alles klein-endig): Kennung, Zahl der Ecken, der Dreiecke, der Dreiecke vor der Scheibe (Haube fürs
 // Cockpit), der Werkstoffe; je Werkstoff Material-Nummer und Farbe; dann Ort (0,1 mm), Normale, Werkstoff und Himmelslicht je
-// Ecke und zuletzt drei Eckennummern je Dreieck.
-import type { AutoTyp } from "./automodelle.ts";
+// Ecke und drei Eckennummern je Dreieck. „GSA3“ (einzelne Autos) hängt die echten Maße an: masseLesen. Auf der Platte liegt
+// das umsortiert und gepackt („GSZ1“, siehe werkzeuge/autos/packen.py): auspacken stellt genau diese Datei wieder her.
+import type { AutoTyp, RadMass } from "./automodelle.ts";
+import type { InnenMasse } from "./cockpit.ts";
 
 /** Bauform: bei GT-Wagen nach der Lage des Motors – so unterscheiden sich die Autos auch innerhalb einer Klasse */
 export type Bauform = "gt-front" | "gt-mitte" | "gt-heck" | "cup" | "prototyp" | "formel";
-export type Lenkradform = "lenkrad-gt" | "lenkrad-formel" | "lenkrad-prototyp" | "lenkrad-cup";
+/** Autos mit eigenem Modell: Name der Datei und woran man das Auto erkennt (iRacing CarScreenName, klein geschrieben) */
+const EINZELN = {
+  "porsche-992-gt3r": /porsche.*gt3 r\b.*992/,
+  "ferrari-296-gt3": /ferrari 296 gt3/,
+} as const satisfies Record<string, RegExp>;
+export type Einzelauto = keyof typeof EINZELN;
+export const EINZELAUTOS = Object.keys(EINZELN) as Einzelauto[];
+export type AutoForm = Bauform | Einzelauto;
+export type Lenkradform = `lenkrad-${AutoTyp}`;
+export type Felge = `felge-${number}`;
+type Datei = AutoForm | Lenkradform | Felge;
+/** Maße eines einzelnen Autos in Metern (y nach vorn, z nach oben) – die Szene stellt Räder, Kamera und Lenkrad danach */
+export type AutoMasse = {
+  vorn: RadMass; hinten: RadMass; halb: number; auge: { x: number; y: number; z: number }; lenkrad: { x: number; y: number; z: number; neigung: number };
+  innen: Omit<InnenMasse, "form" | "fahrerX">;
+  /** Startnummer: Seite [y0, y1, z0, z1] bei |x| von–bis, oben [halbe Breite, y0, y1, z ab] */
+  seite: Vier; seiteX: [number, number]; dach: Vier;
+  lichter: Array<[number, number, number]>; felge: Felge;
+};
+type Vier = [number, number, number, number];
 /** ecken: zehn Werte wie in automodelle.ts; das Himmelslicht steckt im Nachkommateil der Material-Nummer (siehe LICHT_ANTEIL) */
-export type AutoDatei = { ecken: Float32Array; folge: Uint32Array; haube: number };
+export type AutoDatei = {
+  ecken: Float32Array; folge: Uint32Array;
+  /** nur die ersten haube Eckennummern: was man aus dem Cockpit sieht; ab glas: die Scheiben */
+  haube: number; glas: number; masse?: AutoMasse;
+};
 
 /** Material + (1 − Himmelslicht) · LICHT_ANTEIL: ganze Zahlen (alle anderen Modelle) heißen volles Licht */
 export const LICHT_ANTEIL = 0.9;
-const MATERIALIEN = [0, 1, 4, 5, 9, 11, 12];
-const KOPF = 20, JE_WERKSTOFF = 4, JE_ECKE = 11, HOECHSTENS = 200_000;
+const MATERIALIEN = [0, 1, 4, 5, 9, 11, 12, 15];
+const KOPF = 20, JE_WERKSTOFF = 4, JE_ECKE = 11, HOECHSTENS = 200_000, MASSE = 51, GROESSTE_DATEI = 6_000_000;
+const EINZELN_KENNUNG = 0x47534133, GEPACKT_KENNUNG = 0x47535a31;
 
 /** Bauform aus dem Namen des Autos (iRacing CarScreenName) und seiner Art */
 export function bauformFuer(name: string | null | undefined, typ: AutoTyp): Bauform {
@@ -29,17 +56,98 @@ export function bauformFuer(name: string | null | undefined, typ: AutoTyp): Bauf
   return "gt-front";
 }
 
-/** Datei prüfen und auspacken; null, wenn etwas nicht stimmt */
+/** Modell für ein Auto: sein eigenes, sonst die passende Bauform */
+export function autoForm(name: string | null | undefined, typ: AutoTyp): AutoForm {
+  const n = (name ?? "").toLowerCase();
+  for (const [form, muster] of Object.entries(EINZELN)) if (muster.test(n)) return form as Einzelauto;
+  return bauformFuer(name, typ);
+}
+
+/** kleines Bild des Autos (gerechnet aus demselben Modell: app/werkzeuge/autobilder.ts) */
+export const autoFoto = (form: AutoForm): string => new URL(`./autos/${form}.png`, import.meta.url).href;
+
+/** angehängte Maße (Reihenfolge: masse_zahlen in werkzeuge/autos/bauen.py); null = unbrauchbar */
+function masseLesen(z: Float32Array): AutoMasse | null {
+  if (!z.every((x) => Number.isFinite(x) && Math.abs(x) < 10)) return null;
+  const rad = (i: number): RadMass => ({ x: z[i], y: z[i + 1], r: z[i + 2], breite: z[i + 3] }), vier = (i: number): Vier => [z[i], z[i + 1], z[i + 2], z[i + 3]];
+  const m: AutoMasse = {
+    vorn: rad(0), hinten: rad(4), halb: z[8], auge: { x: z[9], y: z[10], z: z[11] }, lenkrad: { x: z[12], y: z[13], z: z[14], neigung: z[15] },
+    innen: { hb: z[16], armZ: z[17], armY0: z[18], armY1: z[19], dachZ: z[20], dachY: z[21], saeuleX: z[22], saeuleEin: z[23], ...(z[26] > 0 ? { tafel: { y: z[24], z: z[25], breite: z[26] } } : {}) },
+    seite: vier(27), seiteX: [z[31], z[32]], dach: vier(33), lichter: [0, 1, 2, 3].slice(0, z[37]).map((k) => [z[38 + k * 3], z[39 + k * 3], z[40 + k * 3]]), felge: `felge-${Math.round(z[50])}`,
+  };
+  return [m.vorn, m.hinten].every((r) => r.r > 0.15 && r.r < 0.8 && r.breite > 0.05) && m.halb > 0.8 ? m : null;
+}
+
+/** Scheiben (Werkstoff Glas, nicht das rote der Rückleuchten) ans Ende sortieren: durchsichtig gezeichnet werden sie zuletzt */
+function scheibenAnsEnde(folge: Uint32Array, ab: number, scheibe: (ecke: number) => boolean): number {
+  const fest: number[] = [], glas: number[] = [];
+  for (let i = ab; i < folge.length; i += 3) (scheibe(folge[i]) ? glas : fest).push(folge[i], folge[i + 1], folge[i + 2]);
+  folge.set(fest, ab);
+  folge.set(glas, ab + fest.length);
+  return ab + fest.length;
+}
+
+/** gepackte Datei wiederherstellen; ungepackte bleiben, wie sie sind. Nie mehr als GROESSTE_DATEI; null, wenn etwas nicht stimmt */
+export async function auspacken(b: ArrayBuffer): Promise<ArrayBuffer | null> {
+  if (b.byteLength < 8 || new DataView(b).getUint32(0, false) !== GEPACKT_KENNUNG) return b;
+  const laenge = new DataView(b).getUint32(4, true);
+  if (laenge < KOPF || laenge > GROESSTE_DATEI) return null;
+  // Eckennummern brauchen gepackt drei statt zwei oder vier Byte: höchstens anderthalbmal so lang
+  const grenze = laenge * 1.5 + 64, q = new Uint8Array(grenze);
+  let lang = 0;
+  const leser = new Blob([new Uint8Array(b, 8)]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+  for (;;) {
+    const { done, value } = await leser.read();
+    if (done) break;
+    if (lang + value.length > grenze) { void leser.cancel(); return null; }
+    q.set(value, lang);
+    lang += value.length;
+  }
+  const k = new DataView(q.buffer), n = k.getUint32(4, true), nummern = k.getUint32(8, true) * 3, stoffe = k.getUint32(16, true);
+  if (!n || n > HOECHSTENS || nummern > HOECHSTENS * 3 || stoffe > 64) return null;
+  const einzeln = k.getUint32(0, false) === EINZELN_KENNUNG, kurz = n <= 65_536, vor = KOPF + stoffe * JE_WERKSTOFF;
+  if (lang !== vor + n * JE_ECKE + nummern * 3 + (einzeln ? MASSE * 4 : 0)) return null;
+  const ende = vor + n * JE_ECKE, ab = ende + ((4 - (ende % 4)) % 4), folgeEnde = ab + nummern * (kurz ? 2 : 4);
+  if (laenge !== (einzeln ? folgeEnde + ((4 - (folgeEnde % 4)) % 4) + MASSE * 4 : folgeEnde)) return null;
+  const aus = new Uint8Array(laenge), z = new DataView(aus.buffer);
+  aus.set(q.subarray(0, vor));
+  let p = vor;
+  for (let a = 0; a < 3; a++, p += n * 2) {
+    for (let i = 0, w = 0; i < n; i++) {
+      const d = q[p + i] | (q[p + n + i] << 8);
+      w = (w + ((d >>> 1) ^ -(d & 1))) & 0xffff;
+      z.setUint16(vor + (i * 3 + a) * 2, w, true);
+    }
+  }
+  for (let a = 0; a < 3; a++, p += n) for (let i = 0, w = 0; i < n; i++) aus[vor + n * 6 + i * 3 + a] = w = (w + q[p + i]) & 255;
+  aus.set(q.subarray(p, p + n), vor + n * 9);
+  p += n;
+  for (let i = 0, w = 0; i < n; i++) aus[vor + n * 10 + i] = w = (w + q[p + i]) & 255;
+  p += n;
+  for (let i = 0, hoechste = 0; i < nummern; i++) {
+    const nr = hoechste - (q[p + i] | (q[p + nummern + i] << 8) | (q[p + nummern * 2 + i] << 16));
+    if (nr < 0 || nr >= n) return null;
+    if (nr === hoechste) hoechste++;
+    if (kurz) z.setUint16(ab + i * 2, nr, true); else z.setUint32(ab + i * 4, nr, true);
+  }
+  if (einzeln) aus.set(q.subarray(lang - MASSE * 4, lang), laenge - MASSE * 4);
+  return aus.buffer;
+}
+
+/** Datei prüfen und in das Format der Szene bringen; null, wenn etwas nicht stimmt */
 export function autoLesen(b: ArrayBuffer): AutoDatei | null {
   if (b.byteLength < KOPF) return null;
   const d = new DataView(b);
-  // „GSA2“: Autos in 0,1 mm; „GSL2“: Lenkräder in 0,02 mm
-  const kennung = d.getUint32(0, false), mass = kennung === 0x47534132 ? 10_000 : kennung === 0x47534c32 ? 50_000 : 0;
+  // „GSA2“: Bauformen und „GSA3“: einzelne Autos mit Maßen, beide in 0,1 mm; „GSL2“: Lenkräder und Räder in 0,02 mm
+  const kennung = d.getUint32(0, false), einzeln = kennung === EINZELN_KENNUNG, mass = kennung === 0x47534132 || einzeln ? 10_000 : kennung === 0x47534c32 ? 50_000 : 0;
   if (!mass) return null;
   const n = d.getUint32(4, true), dreiecke = d.getUint32(8, true), haube = d.getUint32(12, true), stoffe = d.getUint32(16, true);
   if (!n || !dreiecke || n > HOECHSTENS || dreiecke > HOECHSTENS || haube > dreiecke || !stoffe || stoffe > 64) return null;
   const kurz = n <= 65_536, vor = KOPF + stoffe * JE_WERKSTOFF, ende = vor + n * JE_ECKE, folgeAb = ende + ((4 - (ende % 4)) % 4);
-  if (b.byteLength !== folgeAb + dreiecke * 3 * (kurz ? 2 : 4)) return null;
+  const folgeEnde = folgeAb + dreiecke * 3 * (kurz ? 2 : 4), masseAb = folgeEnde + ((4 - (folgeEnde % 4)) % 4);
+  if (b.byteLength !== (einzeln ? masseAb + MASSE * 4 : folgeEnde)) return null;
+  const masse = einzeln ? masseLesen(new Float32Array(b, masseAb, MASSE)) : undefined;
+  if (masse === null) return null;
   const farben = new Uint8Array(b, KOPF, stoffe * JE_WERKSTOFF), norm = new Int8Array(b, vor + n * 6, n * 3), stoff = new Uint8Array(b, vor + n * 9, n), licht = new Uint8Array(b, vor + n * 10, n);
   for (let s = 0; s < stoffe; s++) if (!MATERIALIEN.includes(farben[s * 4])) return null;
   const ecken = new Float32Array(n * 10);
@@ -56,37 +164,28 @@ export function autoLesen(b: ArrayBuffer): AutoDatei | null {
   }
   const folge = Uint32Array.from(kurz ? new Uint16Array(b, folgeAb, dreiecke * 3) : new Uint32Array(b, folgeAb, dreiecke * 3));
   for (let i = 0; i < folge.length; i++) if (folge[i] >= n) return null;
-  return { ecken, folge, haube: haube * 3 };
+  const klar = scheibenAnsEnde(folge, haube * 3, (i) => { const s = stoff[i] * 4; return farben[s] === 4 && farben[s + 1] < 70; });
+  return { ecken, folge, haube: haube * 3, glas: klar, ...(masse ? { masse } : {}) };
 }
 
-/** gebaute Dateien; fehlt eine Bauform, zeigt die Szene das einfachere Modell */
-const DATEIEN: Partial<Record<Bauform | Lenkradform, string>> = {
-  "gt-front": new URL("./autos/gt-front.auto", import.meta.url).href,
-  "gt-mitte": new URL("./autos/gt-mitte.auto", import.meta.url).href,
-  "gt-heck": new URL("./autos/gt-heck.auto", import.meta.url).href,
-  cup: new URL("./autos/cup.auto", import.meta.url).href,
-  prototyp: new URL("./autos/prototyp.auto", import.meta.url).href,
-  formel: new URL("./autos/formel.auto", import.meta.url).href,
-  "lenkrad-gt": new URL("./autos/lenkrad-gt.auto", import.meta.url).href,
-  "lenkrad-formel": new URL("./autos/lenkrad-formel.auto", import.meta.url).href,
-  "lenkrad-prototyp": new URL("./autos/lenkrad-prototyp.auto", import.meta.url).href,
-  "lenkrad-cup": new URL("./autos/lenkrad-cup.auto", import.meta.url).href,
-};
-const geladen = new Map<Bauform | Lenkradform, AutoDatei | null | "laedt">();
-/** Laden anstoßen; true = fertig (oder es gibt nichts zu laden) */
-export function autoBereit(form: Bauform | Lenkradform): boolean {
-  const da = geladen.get(form), url = DATEIEN[form];
-  if (da !== undefined) return da !== "laedt";
-  if (!url || typeof fetch !== "function") { geladen.set(form, null); return true; }
+const geladen = new Map<Datei, AutoDatei | null | "laedt">();
+/** Laden anstoßen; true = fertig (oder es gibt nichts zu laden). Bei einzelnen Autos gehören ihre Felgen dazu. */
+export function autoBereit(form: Datei): boolean {
+  const da = geladen.get(form);
+  if (da !== undefined) return da !== "laedt" && (!da?.masse || autoBereit(da.masse.felge));
+  if (typeof fetch !== "function") { geladen.set(form, null); return true; }
   geladen.set(form, "laedt");
+  // (diese Schreibweise kennt Vite: beim Bauen nimmt es alle Dateien aus autos/ mit)
+  const url = new URL(`./autos/${form}.auto`, import.meta.url).href;
   // höchstens vier Sekunden warten – dann geht es mit dem einfacheren Modell los
   void fetch(url, { signal: AbortSignal.timeout(4000) }).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .then((b) => { geladen.set(form, autoLesen(b)); })
+    .then(auspacken)
+    .then((b) => { geladen.set(form, b && autoLesen(b)); })
     .catch(() => { geladen.set(form, null); });
   return false;
 }
 /** geladenes Modell oder null (noch nicht da, fehlt, kaputt) */
-export function autoFuer(form: Bauform | Lenkradform | undefined): AutoDatei | null {
+export function autoFuer(form: Datei | undefined): AutoDatei | null {
   if (!form) return null;
   if (!geladen.has(form)) autoBereit(form);
   const da = geladen.get(form);

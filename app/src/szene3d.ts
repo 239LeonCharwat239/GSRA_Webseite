@@ -23,8 +23,8 @@ import { aufbau } from "./fahrzeug-bewegung.ts";
 import { tempoName, tempoWert } from "./einheiten.ts";
 import { eckenTeilen } from "./ecken-teilen.ts";
 import { gangText, LenkradAnzeige } from "./lenkrad-anzeige.ts";
-import { COCKPIT, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, VORDERRAD, innenraumFuer, koerperFuer, lenkradFuer, lenkradZierFuer, radFuer, type AutoTyp } from "./automodelle.ts";
-import { autoBereit, autoFuer, type AutoDatei, type Bauform } from "./auto-datei.ts";
+import { COCKPIT, FELGE_MASS, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, SCHLEIER_HOCH, VORDERRAD, innenraumFuer, fahrerNach, innenraumNach, koerperFuer, lenkradFuer, lenkradZierFuer, radFuer, radSchleier, type AutoTyp } from "./automodelle.ts";
+import { autoBereit, autoFuer, type AutoDatei, type AutoForm } from "./auto-datei.ts";
 import { RADHAUS_LUFT } from "./karosserie.ts";
 import { Gitter, halmBueschel, hoeheQuer, M, streckenBauen, type Stueck } from "./strecken-bau.ts";
 import { bildmasse, Bildregler, geraetLesen, PROFILE, type GeraetInfo, type GrafikProfil } from "./grafik.ts";
@@ -287,11 +287,16 @@ const drehX = (t: number): M4 => new Float32Array([1, 0, 0, 0, 0, Math.cos(t), M
 const drehY = (t: number): M4 => new Float32Array([Math.cos(t), 0, -Math.sin(t), 0, 0, 1, 0, 0, Math.sin(t), 0, Math.cos(t), 0, 0, 0, 0, 1]);
 /** um die z-Achse (hoch): positiv = nach links (gegen den Uhrzeigersinn von oben) */
 const drehZ = (t: number): M4 => new Float32Array([Math.cos(t), Math.sin(t), 0, 0, -Math.sin(t), Math.cos(t), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+const strecken = (x: number, y: number, z: number): M4 => new Float32Array([x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1]);
 type Lage = { x: number; y: number; z: number; h: number; steigung: number; quer: number };
 /** Auto auf der Fahrbahn: Richtung, Steigung und Querneigung (rechte Seite höher = gegen den Uhrzeigersinn gekippt) */
 const aufStrasse = (l: Lage): M4 => { const m = autoMatrix(l.x, l.y, l.z, l.h, l.steigung); return l.quer ? mal(m, drehY(-Math.atan(l.quer))) : m; };
 /** Rad-Einschlag aus dem Lenkrad-Winkel (Bogenmaß, + = links) über die übliche Lenkübersetzung, höchstens ±0,55 */
 const radEinschlag = (a: Auto3d) => Math.max(-0.55, Math.min(0.55, (Number.isFinite(a.lenkung) ? a.lenkung! : 0) / LENK_UEBERSETZUNG[a.typ]));
+/** Maße des Autos: die eigenen (einzelne Autos bringen sie mit), sonst die der Fahrzeugart */
+const eigene = (a: Auto3d) => autoFuer(a.bau)?.masse;
+const radMass = (a: Auto3d, achse: "vorn" | "hinten") => eigene(a)?.[achse] ?? (achse === "vorn" ? VORDERRAD : HINTERRAD)[a.typ];
+const halbeLaenge = (a: Auto3d) => eigene(a)?.halb ?? HALBE_LAENGE[a.typ];
 /** Bremslicht 0…1 aus dem Bremspedal an der Stelle des Autos (an ab ~3 %, voll ab ~15 % – wie ein echtes Bremslicht) */
 function bremsLicht(a: Auto3d): number {
   const b = a.pedale?.b;
@@ -308,8 +313,8 @@ function bremsGlut(a: Auto3d, laenge: number): number {
   for (let k = 0; k < n; k++) w += (b[(((i0 - k) % b.length) + b.length) % b.length] || 0) * Math.exp((-k * ds) / 45) * (ds / 45);
   return Math.max(0, Math.min(1, (w - 0.35) / 0.5));
 }
-/** echt = Modell aus Blender (auto-datei.ts); bis = nur die ersten Ecken zeichnen (Haube im Cockpit) */
-type Teil = { p: Puffer; m: M4; rad: number; koerper?: boolean; echt?: boolean; bis?: number };
+/** echt = Modell aus Blender (auto-datei.ts); bis = nur die ersten Ecken zeichnen (Haube im Cockpit); hell = Licht darin */
+type Teil = { p: Puffer; m: M4; rad: number; koerper?: boolean; echt?: boolean; bis?: number; hell?: number };
 const KEIN_RADHAUS = [0, 0, 0, 0] as const;
 /** Öffnungen der Radhäuser: [y vorn, y hinten, Halbmesser vorn, hinten]; Formelwagen haben keine */
 const radhausMasse = (t: AutoTyp) => (t === "formel" ? KEIN_RADHAUS
@@ -347,8 +352,8 @@ export type Kamera3d = "verfolger" | "cockpit" | "oben";
 export type Auto3d = {
   /** Raster-Stelle mit Bruchteil */
   stelle: number; farbe: string; name: string; typ: AutoTyp;
-  /** Bauform (auto-datei.ts); fehlt = einfacheres Modell der Fahrzeugart */
-  bau?: Bauform;
+  /** eigenes Modell oder Bauform (auto-datei.ts); fehlt = einfacheres Modell der Fahrzeugart */
+  bau?: AutoForm;
   /** Fahrlinie (GPS aus der Telemetrie-Datei oder aus den Fahrdaten, siehe fahrspur.ts) */
   pfad: Pfad | null; pedale: Pedale | null;
   /** seitlich versetzen (nur ohne Pfad) */
@@ -587,13 +592,13 @@ export class Szene3d {
       e.u = {};
       for (const n of ["uVP", "uM", "uFarbe", "uLicht", "uAuge", "uDichte", "uAlpha", "uHell", "uAo", "uBremse", "uFarbe2", "uFarbe3", "uStil", "uNummer", "uMitNummer", "uSeite", "uSeiteX", "uDach",
         "uSonnenLicht", "uNass", "uSchattenKarte", "uLichtVP", "uSchattenZahl", "uSchattenTexel", "uSchattenVersatz", "uProben", "uDetail", "uRadR",
-        "uPano", "uMitPano", "uAsphalt", "uRasen", "uGummi", "uMitGummi", "uLaenge", "uAnzeige", "uRadhaus", "uGlut", "uHdr", "uHalmWeit", "uFlecken", "uEcht"]) e.u[n] = gl.getUniformLocation(e.p, n);
+        "uPano", "uMitPano", "uAsphalt", "uRasen", "uGummi", "uMitGummi", "uLaenge", "uAnzeige", "uRadhaus", "uGlut", "uHdr", "uHalmWeit", "uFlecken", "uEcht", "uKlar"]) e.u[n] = gl.getUniformLocation(e.p, n);
     }
     return e as { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
   }
   /** Kann mit diesen Fahrzeugarten sofort gezeichnet werden? Fehlende Programme werden im Hintergrund übersetzt (beim
    *  allerersten Öffnen einige Sekunden) – so bleibt die App dabei bedienbar statt zu stehen */
-  bereitFuer(typen: readonly AutoTyp[], bau: readonly (Bauform | undefined)[] = []): boolean {
+  bereitFuer(typen: readonly AutoTyp[], bau: readonly (AutoForm | undefined)[] = []): boolean {
     if (this.verloren) return true;
     for (const t of typen) this.fassungStarten(t);
     if ([...bau, ...typen.map((t) => `lenkrad-${t}` as const)].map((b) => !b || autoBereit(b)).includes(false)) return false;
@@ -738,7 +743,7 @@ export class Szene3d {
       if (k >= 4) return;
       const teile = werfer(i);
       if (!teile) return;
-      const l = lagen[i], halb = HALBE_LAENGE[a.typ] + 1.0;
+      const l = lagen[i], halb = halbeLaenge(a) + 1.0;
       halbMax = Math.max(halbMax, halb);
       const mitte: V3 = [l.x, l.y, l.z + 0.6];
       const S = this.wetter.sonne, auge: V3 = [mitte[0] + S[0] * 16, mitte[1] + S[1] * 16, mitte[2] + S[2] * 16];
@@ -773,7 +778,7 @@ export class Szene3d {
       const weg = (a.stelle / RASTER) * s.laenge;
       const z = this.dreh[k] ?? (this.dreh[k] = { weg, unscharf: false });
       // Drehung der Felge seit dem letzten Bild (Bogenmaß): ab ~0,3 sieht man im Video keine Speichen mehr
-      const schritt = Math.abs(weg - z.weg) / HINTERRAD[a.typ].r;
+      const schritt = Math.abs(weg - z.weg) / radMass(a, "hinten").r;
       z.unscharf = z.unscharf ? schritt > 0.2 : schritt > 0.3;
       z.weg = weg;
     });
@@ -782,32 +787,53 @@ export class Szene3d {
   /**
    * Teile eines Autos: Körper (bzw. im Cockpit der Innenraum) und vier Räder – vorn mit dem Lenkwinkel der Runde
    * eingeschlagen (Wunsch 06.12.), alle um ihre Achse gedreht nach dem gefahrenen Weg (Wunsch 07.12.).
-   * rad = Halbmesser (für die verwischte Felge), sonst 0.
+   * rad = Halbmesser (für die verwischte Felge), sonst 0. offen = ohne Scheiben, dafür mit Innenraum und Fahrer (die
+   * Scheiben kommen danach durchsichtig darüber: scheibenMalen).
    */
-  private autoTeile(a: Auto3d, m: M4, k: number, innen: boolean): Teil[] {
+  private autoTeile(a: Auto3d, m: M4, k: number, innen: boolean, offen = false): Teil[] {
     const neu = autoFuer(a.bau), echt = neu && { p: this.modell(`auto-${a.bau}`, () => neu), m, rad: 0, koerper: true, echt: true };
+    const masse = neu?.masse, felge = masse && autoFuer(masse.felge);
     const liste: Teil[] = innen && echt
-      ? [{ p: this.modell(`innen-${a.typ}-ohne-haube`, () => innenraumFuer(a.typ, false).daten), m, rad: 0 }, { ...echt, bis: neu.haube }]
+      ? [{ p: masse ? this.modell(`innen-${a.bau}`, () => innenraumNach(masse).daten) : this.modell(`innen-${a.typ}-ohne-haube`, () => innenraumFuer(a.typ, false).daten), m, rad: 0 }, { ...echt, bis: neu.haube }]
       : [innen
       ? { p: this.modell(`innen-${a.typ}`, () => innenraumFuer(a.typ).daten), m, rad: 0 }
       : echt ? echt
       : { p: this.modell(`koerper-${a.typ}`, () => koerperFuer(a.typ).daten), m, rad: 0, koerper: true }];
+    if (offen && masse && echt) {
+      liste[0] = { ...echt, bis: neu.glas };
+      liste.push({ p: this.modell(`innen-${a.bau}-aussen`, () => innenraumNach(masse, true).daten), m, rad: 0, hell: 0.5 }, { p: this.modell(`fahrer-${a.bau}`, () => fahrerNach(masse).daten), m, rad: 0, hell: 0.6 });
+      const rad = autoFuer(`lenkrad-${a.typ}`);
+      if (rad) liste.push({ p: this.modell(`lenkrad-neu-${a.typ}`, () => rad), m: this.lenkradLage(a, m), rad: 0, echt: true, hell: 0.6 });
+    }
     // im geschlossenen Cockpit sieht man die Räder nicht
     if (innen && a.typ !== "formel") return liste;
     const s = this.strecke!, w = radEinschlag(a), unscharf = this.dreh[k]?.unscharf ?? false;
     const weg = (a.stelle / RASTER) * s.laenge;
     for (const achse of ["vorn", "hinten"] as const) {
-      const r = (achse === "vorn" ? VORDERRAD : HINTERRAD)[a.typ];
+      const r = radMass(a, achse);
       // vorwärts rollen: oben nach vorn (+y) = negative Drehung um x
       const drehen = mal(verschieben(0, 0, r.r), mal(drehX(-(weg / r.r) % (2 * Math.PI)), verschieben(0, 0, -r.r)));
       for (const seite of [-1, 1] as const) {
         const lage = achse === "vorn"
           ? mal(verschieben(seite * r.x, r.y, 0), mal(drehZ(w), verschieben(-seite * r.x, 0, 0)))
           : verschieben(0, r.y, 0);
+        if (felge) {
+          // Rad aus Blender: auf die Maße des Autos gestreckt, Außenseite nach außen; schnell = ohne Speichen, davor der Schleier
+          const an = mal(mal(m, mal(lage, drehen)), mal(verschieben(seite * r.x, 0, r.r), mal(drehZ(seite > 0 ? 0 : Math.PI), strecken(r.breite / FELGE_MASS.breite, r.r / FELGE_MASS.r, r.r / FELGE_MASS.r))));
+          liste.push({ p: this.modell(masse!.felge, () => felge), m: an, rad: 0, echt: true, ...(unscharf ? { bis: felge.haube } : {}) });
+          if (unscharf) liste.push({ p: this.modell("schleier", () => radSchleier().daten), m: mal(an, verschieben(0, 0, -SCHLEIER_HOCH)), rad: SCHLEIER_HOCH });
+          continue;
+        }
         liste.push({ p: this.modell(`rad-${a.typ}-${achse}-${seite}-${unscharf ? "u" : "s"}`, () => radFuer(a.typ, achse, seite, unscharf).daten), m: mal(m, mal(lage, drehen)), rad: r.r });
       }
     }
     return liste;
+  }
+
+  /** Lenkrad im Auto: Mitte, Neigung, Drehung mit dem Lenkwinkel der Runde */
+  private lenkradLage(a: Auto3d, m: M4): M4 {
+    const l = eigene(a)?.lenkrad ?? LENKRAD[a.typ];
+    return mal(mal(mal(m, verschieben(l.x, l.y, l.z)), drehX(-l.neigung)), drehY(-(a.lenkung ?? 0)));
   }
 
   /** Startnummer als Textur (gemerkt); null ohne Leinwand */
@@ -844,7 +870,7 @@ export class Szene3d {
     const tex = a && l?.nummer ? this.nummerTextur(l.nummer) : null;
     gl.uniform1f(this.u.uMitNummer, tex ? 1 : 0);
     if (tex && a) {
-      const f = NUMMER_FELD[a.typ];
+      const f = eigene(a) ?? NUMMER_FELD[a.typ];
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.uniform1i(this.u.uNummer, 0);
@@ -1043,7 +1069,7 @@ export class Szene3d {
     const f = 1 / Math.max(0.2, Math.min(5, Number.isFinite(zoom) ? zoom : 1));
     if (art === "cockpit") {
       // fest im Auto (neigt sich mit), der Blick geht etwas in die Kurve hinein wie beim Fahrer
-      const m = aufStrasse(l), c = COCKPIT[a.typ];
+      const m = aufStrasse(l), c = eigene(a)?.auge ?? COCKPIT[a.typ];
       const auge = punktIn(m, [c.x, c.y, c.z]);
       const vorn = punktIn(m, [c.x, c.y + 10, c.z - 0.55]);
       const kurve = this.lage({ ...a, stelle: a.stelle + (22 / ds) / FEIN });
@@ -1061,7 +1087,7 @@ export class Szene3d {
       return { auge: [l.x - vx * 9 * f, l.y - vy * 9 * f, l.z + 46 * f], ziel: [l.x + vx * 12 * f, l.y + vy * 12 * f, l.z], oben: [vx, vy, 0], fov: (50 * Math.PI) / 180,
         dichte: 0.001 / Math.max(1, f) };
     }
-    const hinten = (6.2 + HALBE_LAENGE[a.typ] * 1.25) * f;
+    const hinten = (6.2 + halbeLaenge(a) * 1.25) * f;
     return { auge: [l.x - vx * hinten, l.y - vy * hinten, l.z + 1.2 + 1.4 * f], ziel: [l.x + vx * 9, l.y + vy * 9, l.z + 1.0], oben: [0, 0, 1],
       // schneller = etwas weiterer Blick (wie im Film): man spürt das Tempo
       fov: ((54 + 9 * Math.max(0, Math.min(1, ((Number.isFinite(a.tempo) ? a.tempo! : 0) - 80) / 200))) * Math.PI) / 180,
@@ -1123,14 +1149,14 @@ export class Szene3d {
     };
     const eins = autoMatrix(0, 0, 0, 0, 0);
     // ao: 1 = Auto (unten dunkler, Höhe aus den Modellmaßen), 0 = Strecke, Linien, Lenkrad
-    const flaeche = (p: Puffer, m: M4, farbe: number[] = [1, 1, 1], alpha = 1, hell = 1, ao = 0, bis?: number) => {
+    const flaeche = (p: Puffer, m: M4, farbe: number[] = [1, 1, 1], alpha = 1, hell = 1, ao = 0, bis?: number, von = 0) => {
       gl.uniformMatrix4fv(this.u.uM, false, m);
       gl.uniform3f(this.u.uFarbe, farbe[0], farbe[1], farbe[2]);
       gl.uniform1f(this.u.uAlpha, alpha);
       gl.uniform1f(this.u.uHell, hell);
       gl.uniform1f(this.u.uAo, ao);
       gl.bindVertexArray(p.vao);
-      this.dreiecke(p, 0, bis);
+      this.dreiecke(p, von, bis);
     };
     gl.disable(gl.BLEND);
     gl.depthFunc(gl.LESS);
@@ -1165,14 +1191,17 @@ export class Szene3d {
       gl.uniform4f(this.u.uRadhaus, o2[0], o2[1], o2[2], o2[3]);
       gl.uniform1f(this.u.uRadR, t.rad);
       gl.uniform1f(this.u.uEcht, t.echt ? 1 : 0);
-      flaeche(t.p, t.m, farbe, alpha, hell, 1, t.bis);
+      flaeche(t.p, t.m, farbe, alpha, hell * (t.hell ?? 1), 1, t.bis);
       gl.uniform1f(this.u.uEcht, 0);
     };
+    // nahe Autos mit eigenem Modell: durch die Scheiben sieht man Innenraum und Fahrer
+    const weit = (k2: number) => Math.hypot(lagen[k2].x - auge[0], lagen[k2].y - auge[1]);
+    const offen = (a: Auto3d, k2: number) => this.profil.details && a.typ !== "formel" && !!eigene(a) && !(imAuto && k2 === folgen) && !geist(k2) && weit(k2) < 32;
     autos.forEach((a, k2) => {
       if (imAuto && k2 === folgen) {
-        const lr = LENKRAD[a.typ], gebaut = autoFuer(`lenkrad-${a.typ}`);
+        const gebaut = autoFuer(`lenkrad-${a.typ}`);
         const rad = gebaut ? this.modell(`lenkrad-neu-${a.typ}`, () => gebaut) : this.modell(`lenkrad-${a.typ}`, () => lenkradFuer(a.typ).daten), zier = gebaut && this.modell(`lenkrad-zier-${a.typ}`, () => lenkradZierFuer(a.typ).daten);
-        const radLage = mal(mal(mal(matrizen[k2], verschieben(lr.x, lr.y, lr.z)), drehX(-lr.neigung)), drehY(-(a.lenkung ?? 0)));
+        const radLage = this.lenkradLage(a, matrizen[k2]);
         const innen = this.autoTeile(a, matrizen[k2], k2, true);
         nurTiefe(innen, a.typ, false, { p: rad, m: radLage });
         gl.depthFunc(gl.LEQUAL);
@@ -1198,7 +1227,7 @@ export class Szene3d {
       gl.uniform1f(this.u.uBremse, bremsLicht(a));
       gl.uniform1f(this.u.uGlut, bremsGlut(a, s.laenge));
       this.lackSetzen(a);
-      for (const t of this.autoTeile(a, matrizen[k2], k2, false)) teilMalen(t, lackFarbe(a), 0, 1, a.typ);
+      for (const t of this.autoTeile(a, matrizen[k2], k2, false, offen(a, k2))) teilMalen(t, lackFarbe(a), 0, 1, a.typ);
       this.lackSetzen(null);
       gl.uniform1f(this.u.uBremse, 0);
     });
@@ -1288,6 +1317,17 @@ export class Szene3d {
       if ((imAuto && k2 === folgen) || nah(k2) <= 0) return;
       flaeche(this.schatten, matrizen[k2], [1, 1, 1], (geist(k2) ? 0.25 : unter) * nah(k2));
     });
+    // Scheiben: durchsichtig, darum erst jetzt (hinter ihnen steht schon alles), die fernen zuerst
+    autos.map((a, k2) => ({ a, k2, w: weit(k2) })).filter((x) => offen(x.a, x.k2)).sort((x, y) => y.w - x.w).forEach(({ a, k2 }) => {
+      const neu = autoFuer(a.bau);
+      if (!neu) return;
+      autoArt(a.typ);
+      gl.uniform1f(this.u.uKlar, 1);
+      gl.uniform1f(this.u.uEcht, 1);
+      flaeche(this.modell(`auto-${a.bau}`, () => neu), matrizen[k2], [1, 1, 1], 1, 1, 1, neu.folge.length - neu.glas, neu.glas);
+      gl.uniform1f(this.u.uKlar, 0);
+      gl.uniform1f(this.u.uEcht, 0);
+    });
     autos.forEach((a, k2) => {
       if (!geist(k2) || (imAuto && k2 === folgen) || nah(k2) <= 0) return;
       const liste = this.autoTeile(a, matrizen[k2], k2, false);
@@ -1345,7 +1385,7 @@ export class Szene3d {
     autos.forEach((a, k2) => {
       const kraft = staerke(k2), v = (Number.isFinite(a.tempo) ? a.tempo! : 0) / 3.6;
       if (kraft <= 0 || v < 4 || !a.pfad) return;
-      const weg = (a.stelle / RASTER) * s.laenge, schritt = Math.max(1.1, (v * DAUER) / 36), halb = HALBE_LAENGE[a.typ];
+      const weg = (a.stelle / RASTER) * s.laenge, schritt = Math.max(1.1, (v * DAUER) / 36), halb = halbeLaenge(a);
       for (let j = Math.floor(weg / schritt); j * schritt > weg - v * DAUER; j--) {
         const alter = (weg - j * schritt) / v, st = ((((j * schritt) / s.laenge) * RASTER) % RASTER + RASTER) % RASTER, i = Math.round(st);
         const g = a.balance?.grad[i] ?? 0, rutsch = Math.max(0, (balanceStaerke(g) - 0.5) / 0.5);
@@ -1562,7 +1602,7 @@ export class Szene3d {
         const mitte = punktIn(m, [0, 0, 0.6]);
         const zumAuge = [pr.auge[0] - mitte[0], pr.auge[1] - mitte[1], pr.auge[2] - mitte[2]];
         if (m[4] * zumAuge[0] + m[5] * zumAuge[1] + m[6] * zumAuge[2] > 0) return;
-        for (const l of RUECKLICHTER[a.typ]) {
+        for (const l of eigene(a)?.lichter ?? RUECKLICHTER[a.typ]) {
           const w = punktIn(m, l);
           const cx = vp[0] * w[0] + vp[4] * w[1] + vp[8] * w[2] + vp[12], cy = vp[1] * w[0] + vp[5] * w[1] + vp[9] * w[2] + vp[13];
           const cw = vp[3] * w[0] + vp[7] * w[1] + vp[11] * w[2] + vp[15];
@@ -1806,7 +1846,7 @@ export class Szene3d {
     const ueber = grad > 0, nase = l.h + (Number.isFinite(a.schwimm) ? a.schwimm! : 0);
     // Übersteuern: ab der Fahrzeugmitte nach hinten (Fahrzeugachse gegen Fahrspur). Untersteuern: ab der Vorderachse nach
     // vorn – wohin die Räder zeigen gegen wohin es geht; Seite aus dem Radeinschlag
-    const halb = HALBE_LAENGE[a.typ], sx = ueber ? l.x : l.x + Math.sin(nase) * halb * 0.6, sy = ueber ? l.y : l.y + Math.cos(nase) * halb * 0.6;
+    const halb = halbeLaenge(a), sx = ueber ? l.x : l.x + Math.sin(nase) * halb * 0.6, sy = ueber ? l.y : l.y + Math.cos(nase) * halb * 0.6;
     const dreh = ueber ? Math.PI : 0, w0 = l.h + dreh;
     const w1 = ueber ? nase + Math.PI : l.h + (-Math.sign(a.lenkung ?? 0) || 1) * ((Math.abs(grad) * Math.PI) / 180);
     const von = ueber ? halb * 1.02 : halb * 0.6, bis = von + 7, z = l.z + 0.08;

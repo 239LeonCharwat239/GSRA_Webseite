@@ -4287,18 +4287,27 @@ test("Klassen-Vergleich (22.12.): Bestzeit je Auto, Stärken nur bei klarer Mehr
 
 // ---------------------------------------------------------------- Automodelle aus Blender (Wunsch 22.12.)
 
-test("Automodelle aus Blender: alle sechs Dateien sind heil, passen zu Rädern und Sitz und bleiben klein", async () => {
+/** Autodatei wie in der App: auspacken, dann prüfen und lesen */
+async function autoDateiLesen(name: string) {
   const { readFileSync } = await import("node:fs");
-  const { autoLesen, LICHT_ANTEIL } = await import("../src/auto-datei.ts");
+  const { auspacken, autoLesen } = await import("../src/auto-datei.ts");
+  const roh = readFileSync(new URL(`../src/autos/${name}.auto`, import.meta.url));
+  const voll = await auspacken(roh.buffer.slice(roh.byteOffset, roh.byteOffset + roh.byteLength) as ArrayBuffer);
+  return { roh, voll, m: voll && autoLesen(voll) };
+}
+
+test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sitz und bleiben klein", async () => {
+  const { EINZELAUTOS, LICHT_ANTEIL } = await import("../src/auto-datei.ts");
   const { COCKPIT, HALBE_LAENGE } = await import("../src/automodelle.ts");
-  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel"] as const) {
-    const roh = readFileSync(new URL(`../src/autos/${form}.auto`, import.meta.url)), typ = form.startsWith("gt") ? "gt" as const : form as "cup" | "prototyp" | "formel";
-    const m = autoLesen(roh.buffer.slice(roh.byteOffset, roh.byteOffset + roh.byteLength) as ArrayBuffer)!;
+  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS] as const) {
+    const typ = form === "cup" || form === "prototyp" || form === "formel" ? form : "gt" as const, { roh, m } = await autoDateiLesen(form);
     assert.ok(m, `${form}: lesbar`);
-    assert.ok(roh.length < 1_100_000, `${form}: ${roh.length} Bytes`);
-    assert.ok(m.folge.length / 3 < 70_000 && m.folge.length % 3 === 0, `${form}: ${m.folge.length / 3} Dreiecke`);
+    assert.equal(!!m.masse, (EINZELAUTOS as string[]).includes(form), `${form}: Maße`);
+    assert.ok(roh.length < 520_000, `${form}: ${roh.length} Bytes`);
+    assert.ok(m.glas >= m.haube && m.glas < m.folge.length && (m.folge.length - m.glas) % 3 === 0 || typ === "formel", `${form}: Scheiben am Ende`);
+    assert.ok(m.folge.length / 3 < 95_000 && m.folge.length % 3 === 0, `${form}: ${m.folge.length / 3} Dreiecke`);
     assert.ok(m.haube > 0 && m.haube <= m.folge.length && m.haube % 3 === 0, `${form}: Teil fürs Cockpit`);
-    const mats = new Set<number>(), max = [0, 0, 0, 0], v = VORDERRAD[typ], h = HINTERRAD[typ];
+    const mats = new Set<number>(), max = [0, 0, 0, 0], v = m.masse?.vorn ?? VORDERRAD[typ], h = m.masse?.hinten ?? HINTERRAD[typ], halb = m.masse?.halb ?? HALBE_LAENGE[typ];
     let hell = 0, unten = 9, imRad = 0, endlich = true, lichtOk = true;
     for (let i = 0; i < m.ecken.length; i += 10) {
       const x = m.ecken[i], y = m.ecken[i + 1], z = m.ecken[i + 2], stoff = m.ecken[i + 9], mat = Math.floor(stoff + 0.002), licht = 1 - (stoff - mat) / LICHT_ANTEIL;
@@ -4314,12 +4323,12 @@ test("Automodelle aus Blender: alle sechs Dateien sind heil, passen zu Rädern u
     assert.ok(endlich && lichtOk, `${form}: Orte, Normalen und Himmelslicht im Rahmen`);
     assert.equal(imRad, 0, `${form}: ${imRad} Ecken stecken im Rad`);
     assert.ok([1, 4, 5, 11].every((k) => mats.has(k)), `${form}: Lack, Glas, Leuchten, Karbon (${[...mats]})`);
-    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < 1.4 && unten > 0.02 && unten < 0.16, `${form}: Maße ${max} ${unten}`);
-    assert.ok(Math.abs(max[1] - HALBE_LAENGE[typ]) < 0.12 && Math.abs(max[2] - HALBE_LAENGE[typ]) < 0.25, `${form}: Länge ${max}`);
+    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < 1.45 && unten > 0.02 && unten < 0.16, `${form}: Maße ${max} ${unten}`);
+    assert.ok(Math.abs(max[1] - halb) < 0.12 && Math.abs(max[2] - halb) < 0.25, `${form}: Länge ${max}`);
     const mittel = hell / (m.ecken.length / 10);
     assert.ok(mittel > 0.3 && mittel < 0.95, `${form}: Himmelslicht im Mittel ${mittel}`);
     // aus dem Cockpit gesehen steht nichts vor den Augen (die Haube bleibt unter der Blickrichtung)
-    const auge = COCKPIT[typ];
+    const auge = m.masse?.auge ?? COCKPIT[typ];
     let imBlick = 0;
     for (let k = 0; k < m.haube; k++) {
       const o = m.folge[k] * 10, x = m.ecken[o], y = m.ecken[o + 1], z = m.ecken[o + 2];
@@ -4329,10 +4338,51 @@ test("Automodelle aus Blender: alle sechs Dateien sind heil, passen zu Rädern u
   }
 });
 
+test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat Bild und Felge", async () => {
+  const { existsSync } = await import("node:fs");
+  const { EINZELAUTOS, autoForm } = await import("../src/auto-datei.ts");
+  const namen: Record<string, string> = {
+    "Porsche 911 GT3 R (992)": "porsche-992-gt3r", "Ferrari 296 GT3": "ferrari-296-gt3",
+    // andere Fassungen desselben Namens bekommen kein falsches Modell, sondern die passende Bauform
+    "Porsche 911 GT3 R": "gt-heck", "Porsche 911 GT3 Cup (992)": "gt-heck", "Ferrari 488 GT3 Evo 2020": "gt-mitte", "Ferrari 296 Challenge": "gt-mitte",
+  };
+  for (const [name, form] of Object.entries(namen)) assert.equal(autoForm(name, "gt"), form, name);
+  assert.equal(autoForm(null, "formel"), "formel");
+  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS]) assert.ok(existsSync(new URL(`../src/autos/${form}.png`, import.meta.url)), `${form}: Bild fehlt (node werkzeuge/autobilder.ts)`);
+  for (const form of EINZELAUTOS) {
+    const m = (await autoDateiLesen(form)).m!, rad = (await autoDateiLesen(m.masse!.felge)).m;
+    assert.ok(rad && rad.haube < rad.folge.length, `${form}: Felge ${m.masse!.felge}`);
+    // Fahrer, Lenkrad und Startnummer liegen im Auto
+    const { auge, lenkrad, seite, dach, halb } = m.masse!;
+    assert.ok(auge.y < lenkrad.y && lenkrad.z < auge.z && Math.abs(auge.x) < 0.6 && auge.z > 0.6 && auge.z < 1.25, `${form}: Sitz`);
+    assert.ok(seite[0] < seite[1] && seite[2] < seite[3] && dach[1] < dach[2] && Math.max(...seite.map(Math.abs)) < halb, `${form}: Startnummer`);
+  }
+});
+
+test("Gepackte Autodateien: genau wiederhergestellt, beschädigte und aufgeblähte werden abgelehnt", async () => {
+  const { gzipSync } = await import("node:zlib");
+  const { auspacken } = await import("../src/auto-datei.ts");
+  const { roh, voll } = await autoDateiLesen("felge-1");
+  const versuch = async (b: Uint8Array) => { try { return await auspacken(b.slice().buffer as ArrayBuffer); } catch { return null; } };
+  assert.ok(voll && voll.byteLength > roh.length * 3, "deutlich kleiner als ausgepackt");
+  assert.equal(new DataView(roh.buffer, roh.byteOffset).getUint32(4, true), voll.byteLength);
+  // ungepackte Dateien gehen unverändert durch
+  assert.equal(await auspacken(voll), voll);
+  const mit = (aendern: (b: Uint8Array, d: DataView) => void) => { const b = new Uint8Array(roh); aendern(b, new DataView(b.buffer)); return versuch(b); };
+  assert.equal(await mit((_b, d) => d.setUint32(4, voll.byteLength + 4, true)), null, "falsche Länge");
+  assert.equal(await mit((_b, d) => d.setUint32(4, 0xfffffff0, true)), null, "zu groß");
+  assert.equal(await mit((b) => b.fill(0, 200, 400)), null, "beschädigt");
+  assert.equal(await versuch(new Uint8Array(roh).subarray(0, roh.length >> 1)), null, "abgeschnitten");
+  // kleine Datei, die ausgepackt riesig wird
+  const bombe = gzipSync(Buffer.alloc(30_000_000)), b = new Uint8Array(8 + bombe.length);
+  b.set(roh.subarray(0, 8));
+  b.set(bombe, 8);
+  assert.equal(await versuch(b), null, "aufgebläht");
+});
+
 test("Automodelle aus Blender: kaputte Dateien werden abgelehnt, Bauform folgt der Lage des Motors", async () => {
-  const { readFileSync } = await import("node:fs");
   const { autoLesen, bauformFuer } = await import("../src/auto-datei.ts");
-  const roh = readFileSync(new URL("../src/autos/formel.auto", import.meta.url));
+  const roh = new Uint8Array((await autoDateiLesen("formel")).voll!);
   const kopie = (aendern: (d: DataView) => void, laenge = roh.length) => {
     const b = new ArrayBuffer(laenge), u = new Uint8Array(b);
     u.set(roh.subarray(0, laenge));

@@ -147,6 +147,8 @@ export type InnenMasse = {
   saeuleX: number; saeuleEin: number; fahrerX: number;
   /** Anzeige hinter dem Lenkrad: Mitte Höhe und Breite; fehlt = im Lenkrad */
   tafel?: { y: number; z: number; breite: number };
+  /** von außen durch die Scheiben gesehen: Dach und Säulen gehören dann zur Karosserie, der Käfig zum Modell */
+  aussen?: boolean;
 };
 
 /** Geschlossenes Cockpit (GT, Tourenwagen, Prototyp): Armaturenbrett, Schalttafel, A-Säulen, Dach, Türen, Käfig; davor die
@@ -191,6 +193,12 @@ export function innenraumBauen(b: Bauer, p: InnenMasse) {
     b.knopf([m[0], m[1] + 0.004, m[2]], 0.031, 0.002, SCHWARZ, 0, 20);
     for (const dz of [-0.012, 0, 0.012]) b.quader(m[0] - 0.027, m[0] + 0.027, m[1] - 0.003, m[1] + 0.004, m[2] + dz - 0.0015, m[2] + dz + 0.0015, INNEN, 0);
   }
+  if (p.aussen) {
+    // Boden, Rückwand und Türen genügen: dunkel, damit man nicht durch das Auto sieht
+    b.viereck([-hb + 0.06, -1.35, 0.2], [hb - 0.06, -1.35, 0.2], [hb - 0.06, armY1, 0.2], [-hb + 0.06, armY1, 0.2], KARBON, 0);
+    for (const s of [-1, 1]) b.viereck([s * (hb - 0.07), -1.2, armZ - 0.03], [s * (hb - 0.07), armY1, armZ - 0.06], [s * (hb - 0.12), armY1, 0.2], [s * (hb - 0.12), -1.2, 0.2], KARBON, 0);
+    return;
+  }
   // Dach: Himmel, gerundete Kante über der Scheibe
   const oben = p.saeuleX - p.saeuleEin;
   b.leiste(-oben, oben, [[dachY + 0.075, dachZ + 0.02], [dachY + 0.07, dachZ - 0.012], [dachY + 0.04, dachZ - 0.03], [dachY - 0.02, dachZ - 0.032], [dachY - 0.12, dachZ - 0.012], [-1.3, dachZ - 0.01]], HIMMEL, 0);
@@ -213,6 +221,25 @@ export function innenraumBauen(b: Bauer, p: InnenMasse) {
     b.platte(rechteck(0, 0, 0.2, 0.052, 0.018), -0.004, 0.022, 0.004, KARBON, 0);
     b.platte(rechteck(0, 0, 0.186, 0.04, 0.014), -0.0055, -0.004, 0.0005, [0.42, 0.47, 0.55], 4);
   });
+}
+
+/** Fahrer im Schalensitz (durch die Scheiben zu sehen); a = Auge des Fahrers, l = Mitte des Lenkrads */
+export function fahrerBauen(b: Bauer, a: { x: number; y: number; z: number }, l: { x: number; y: number; z: number }) {
+  const { x, y, z } = a, ANZUG: Farbe = [0.075, 0.09, 0.14], HELM: Farbe = [0.88, 0.89, 0.92];
+  // Sitz: Rückenschale, Kopfstützen-Ohren, Sitzfläche
+  b.koerper([{ y: y - 0.46, w: 0.19, z0: 0.24, z1: z + 0.08, r: 0.35 }, { y: y - 0.4, w: 0.25, z0: 0.2, z1: z + 0.13, r: 0.3 }, { y: y - 0.3, w: 0.26, z0: 0.18, z1: z + 0.06, r: 0.3 }], INNEN, 0, x, 20, 2);
+  b.koerper([{ y: y - 0.36, w: 0.27, z0: 0.16, z1: 0.42, r: 0.35 }, { y: y + 0.18, w: 0.25, z0: 0.16, z1: 0.36, r: 0.35 }], INNEN, 0, x, 16, 2);
+  for (const s of [-1, 1]) {
+    b.koerper([{ y: y - 0.38, w: 0.022, z0: z - 0.13, z1: z + 0.12, r: 0.4 }, { y: y - 0.05, w: 0.02, z0: z - 0.11, z1: z + 0.07, r: 0.5 }], INNEN, 0, x + s * 0.215, 12, 2);
+    b.schlauch([[x + s * 0.17, y - 0.17, z - 0.25], [x + s * 0.27, y + 0.08, z - 0.42], [l.x + s * 0.17, l.y - 0.12, l.z - 0.07], [l.x + s * 0.135, l.y - 0.02, l.z + 0.01]], [0.062, 0.05, 0.04, 0.036], ANZUG, 0, { bezug: [0, 0, 1] });
+    b.koerper([{ y: l.y - 0.07, w: 0.03, z0: l.z - 0.035, z1: l.z + 0.045, r: 0.55 }, { y: l.y + 0.02, w: 0.034, z0: l.z - 0.045, z1: l.z + 0.05, r: 0.55 }], [0.06, 0.06, 0.065], 0, l.x + s * 0.14, 12, 2);
+    // Gurte
+    b.schlauch([[x + s * 0.1, y - 0.3, z - 0.13], [x + s * 0.085, y - 0.02, z - 0.27], [x + s * 0.04, y + 0.03, z - 0.52]], 0.022, [0.05, 0.13, 0.42], 0, { flach: 0.35, bezug: [0, 1, 0.5], unter: 3 });
+  }
+  b.koerper([{ y: y - 0.3, w: 0.2, z0: 0.34, z1: z - 0.17, r: 0.4 }, { y: y - 0.12, w: 0.215, z0: 0.32, z1: z - 0.18, r: 0.45 }, { y: y + 0.02, w: 0.17, z0: 0.32, z1: z - 0.3, r: 0.55 }], ANZUG, 0, x, 18, 3);
+  // Helm mit Visier
+  b.koerper([{ y: y - 0.2, w: 0.08, z0: z - 0.1, z1: z + 0.08, r: 0.6 }, { y: y - 0.12, w: 0.125, z0: z - 0.15, z1: z + 0.12, r: 0.6 }, { y: y - 0.03, w: 0.13, z0: z - 0.15, z1: z + 0.125, r: 0.6 }, { y: y + 0.05, w: 0.105, z0: z - 0.13, z1: z + 0.08, r: 0.6 }], HELM, 9, x, 24, 4);
+  b.koerper([{ y: y - 0.03, w: 0.133, z0: z - 0.045, z1: z + 0.055, r: 0.5 }, { y: y + 0.045, w: 0.115, z0: z - 0.045, z1: z + 0.05, r: 0.55 }, { y: y + 0.075, w: 0.085, z0: z - 0.035, z1: z + 0.035, r: 0.6 }], [0.04, 0.05, 0.07], 4, x, 24, 3);
 }
 
 /** Formelwagen: Cockpitöffnung mit umlaufendem Polster; boden = Höhe der dunklen Fläche darin */

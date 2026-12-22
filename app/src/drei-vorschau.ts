@@ -1,7 +1,7 @@
 // Werkstatt-Seite für die 3D-Ansicht (nur Entwicklung, gehört nicht zum fertigen Programm): Teststrecken und echte
 // Telemetrie-Dateien (../privat-testdaten, nur lokal) aus jeder Sicht. Aufruf siehe drei-vorschau.html.
 import { RASTER } from "./analyse.ts";
-import { bauformFuer, type Bauform } from "./auto-datei.ts";
+import { bauformFuer, type AutoForm } from "./auto-datei.ts";
 import type { AutoTyp } from "./automodelle.ts";
 import { PROFILE, type GrafikStufe } from "./grafik.ts";
 import { ibtLesen } from "./ibt.ts";
@@ -46,20 +46,22 @@ const TESTS: Record<string, () => Streckenprofil> = {
 };
 
 /** alle Bauformen nebeneinander (?blatt=alle&dreh=148) */
-const ALLE: Array<[AutoTyp, Bauform, string]> = [["gt", "gt-front", "#f4b400"], ["gt", "gt-mitte", "#c81e1e"], ["gt", "gt-heck", "#e9ebee"], ["cup", "cup", "#1f6fe0"], ["prototyp", "prototyp", "#1d2a44"], ["formel", "formel", "#ff6a13"]];
+const ALLE: Array<[AutoTyp, AutoForm, string]> = [["gt", "gt-front", "#f4b400"], ["gt", "gt-mitte", "#c81e1e"], ["gt", "gt-heck", "#e9ebee"], ["cup", "cup", "#1f6fe0"], ["prototyp", "prototyp", "#1d2a44"], ["formel", "formel", "#ff6a13"]];
 /** Modellblatt (?blatt=1): das Auto allein aus sechs Richtungen, Kamera kreist um die Wagenmitte. [Drehung, Höhe, Abstand] */
-function blatt(szene: Szene3d, a: Auto3d, typen: AutoTyp[], bau: Bauform[]) {
+function blatt(szene: Szene3d, a: Auto3d, typen: AutoTyp[], bau: AutoForm[]) {
   const alle = q.get("blatt") === "alle";
   if (alle) { typen = ALLE.map((x) => x[0]); bau = ALLE.map((x) => x[1]); }
-  const ansichten = alle ? ALLE.map(() => [zahl("dreh", 148), zahl("hoch", 11), zahl("weit", 7)]) : (q.get("blatt") === "2" ? [[180, 4, 7.5], [0, 6, 7.5], [90, 3, 8.5], [160, 62, 8.5], [130, 6, 4.2], [38, 10, 4.2]] : [[148, 11, 7.2], [32, 11, 7.2], [90, 3, 8.5], [215, 22, 7.2], [128, 5, 4.6], [-20, 24, 6]]);
+  const eins = q.get("blatt") === "eins";
+  const ansichten = eins ? [[zahl("dreh", 148), zahl("hoch", 9), zahl("weit", 5)]] : alle ? ALLE.map(() => [zahl("dreh", 148), zahl("hoch", 11), zahl("weit", 7)]) : (q.get("blatt") === "2" ? [[180, 4, 7.5], [0, 6, 7.5], [90, 3, 8.5], [160, 62, 8.5], [130, 6, 4.2], [38, 10, 4.2]] : [[148, 11, 7.2], [32, 11, 7.2], [90, 3, 8.5], [215, 22, 7.2], [128, 5, 4.6], [-20, 24, 6]]);
   const altes = document.getElementById("bild")!, feld = document.createElement("div");
-  feld.style.cssText = "display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;gap:2px;width:100vw;height:100vh";
+  feld.style.cssText = `display:grid;grid-template-columns:repeat(${eins ? 1 : 3},1fr);grid-template-rows:repeat(${eins ? 1 : 2},1fr);gap:2px;width:100vw;height:100vh`;
   altes.replaceWith(feld);
   const bilder = ansichten.map(() => { const c = document.createElement("canvas"); c.style.cssText = "display:block;width:100%;height:100%;min-width:0;min-height:0"; feld.append(c); return c; });
   const innen = szene as unknown as { kamera: (a: Auto3d) => unknown; lage: (a: Auto3d) => { x: number; y: number; z: number; h: number } };
   const malen = () => ansichten.forEach(([dreh, hoch, weit], i) => {
     innen.kamera = (x) => {
       const l = innen.lage(x), w = l.h + (dreh * Math.PI) / 180, n = (hoch * Math.PI) / 180, ziel = [l.x, l.y, l.z + 0.55];
+      if (eins) { ziel[0] += Math.sin(l.h) * zahl("vor", 0); ziel[1] += Math.cos(l.h) * zahl("vor", 0); ziel[2] += zahl("auf", 0); }
       if (i >= 4 && !alle) { const v = q.get("blatt") === "2" ? 0 : i === 4 ? 1.5 : 0.2; ziel[0] += Math.sin(l.h) * v; ziel[1] += Math.cos(l.h) * v; }
       return { auge: [ziel[0] - Math.sin(w) * Math.cos(n) * weit, ziel[1] - Math.cos(w) * Math.cos(n) * weit, ziel[2] + Math.sin(n) * weit], ziel, oben: [0, 0, 1], fov: 0.62, dichte: 0.0015 };
     };
@@ -86,7 +88,7 @@ async function los() {
   szene.streckeSetzen(s);
   const grad = (n: string) => (zahl(n, 0) * Math.PI) / 180;
   if (["sonne", "himmel", "nass", "regen"].some((k) => q.has(k))) szene.wetterSetzen({ ...(q.has("sonne") ? { sonne: [grad("sonne"), grad("richtung")] as [number, number] } : {}), himmel: zahl("himmel", 1), naesse: zahl("nass", 1), regen: zahl("regen", 0) });
-  const typ = (q.get("typ") ?? "gt") as AutoTyp, bau = (q.get("bau") ?? bauformFuer("", typ)) as Bauform, pfad: Pfad | null = linie ? pfadAusLinie(linie, s) : null;
+  const typ = (q.get("typ") ?? "gt") as AutoTyp, bau = (q.get("bau") ?? bauformFuer("", typ)) as AutoForm, pfad: Pfad | null = linie ? pfadAusLinie(linie, s) : null;
   const auto = (versatz: number, farbe: string, dName: string): Auto3d => ({ stelle: zahl("stelle", 100), farbe, name: dName, typ, bau: q.get("bau") === "alt" ? undefined : bau, pfad: versatz ? null : pfad, versatz, pedale: null,
     ...(q.has("muster") || q.has("nummer") ? { lack: { stil: zahl("muster", 0), farben: [farbe, "#" + (q.get("f2") ?? "0055ff"), "#" + (q.get("f3") ?? "ffffff")].map((x) => hexRgb(x)!) as AutoLack["farben"], nummer: nummerLesen(q.get("nummer")) } } : {}),
     lenkung: (zahl("lenkung", 0) * Math.PI) / 180, tempo: zahl("tempo", 120), gang: zahl("gang", 4), zeit: zahl("zeit", 42.1), abstand: 0.18 });
