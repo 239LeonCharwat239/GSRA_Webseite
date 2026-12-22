@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GSRA - Dashboard</title>
+    <title>Dashboard | GSRA</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="design.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     
     <!-- Supabase SDK & Auth -->
@@ -51,7 +52,7 @@
             <div class="grid-2">
                 <!-- Profil Übersicht -->
                 <div class="card">
-                    <h3><i class="fa-solid fa-user-gear text-blue"></i> Profil Informationen</h3>
+                    <h3><i class="fa-solid fa-user-gear text-blue"></i> Dein Profil</h3>
                     <div class="dash-profile-head">
                         <!-- Klick aufs Profilbild: hochladen, ändern, löschen, vergrößern – oder ein Bild darauf ziehen -->
                         <div class="dash-avatar-wrap">
@@ -60,7 +61,7 @@
                             <input type="file" id="editAvatarFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
                         </div>
                         <div class="dash-profile-name">
-                            <span id="dashUsername">Lade...</span>
+                            <span id="dashUsername">Lade …</span>
                             <button type="button" class="gsra-id-chip" id="dashGsraId" title="GSRA-ID kopieren" style="display: none;"></button>
                             <!-- Rolle (Moderator, Admin) und Coach-Abzeichen – so sehen dich andere im Profil -->
                             <div class="dash-profile-badges" id="dashBadges"></div>
@@ -68,10 +69,12 @@
                     </div>
                     <!-- Nation und Sprachen (so erscheint es in deinem Profil) -->
                     <div id="dashOrigin" class="dash-origin"></div>
-                    <div style="display: flex; flex-direction: column; gap: 10px; text-align: left;">
-                        <p><strong>E-Mail:</strong> <span id="dashEmail">Lade...</span></p>
-                        <p><strong>Mitglied seit:</strong> <span id="dashCreated">Lade...</span></p>
-                        <p class="dash-plan-row"><strong>Abo:</strong> <span id="dashPlan" class="plan-badge-slot inline"></span> <a href="abo.html" class="dash-own-link">Abos ansehen <i class="fa-solid fa-arrow-right"></i></a></p>
+                    <div class="dash-profil">
+                        <dl class="dash-daten">
+                            <div><dt>E-Mail</dt><dd id="dashEmail">Lade …</dd></div>
+                            <div><dt>Mitglied seit</dt><dd id="dashCreated">Lade …</dd></div>
+                            <div class="dash-plan-row"><dt>Abo</dt><dd><span id="dashPlan" class="plan-badge-slot inline"></span> <a href="abo.html" class="dash-own-link">Abos ansehen <i class="fa-solid fa-arrow-right"></i></a></dd></div>
+                        </dl>
                         <!-- Zufriedenheit aus Marktplatz- und Setup-Bewertungen (so sehen dich andere im Profil) -->
                         <div id="dashReputation" class="dash-reputation"></div>
                         <!-- Visibility-Header: Namen von Mitgliedern mit Pole oder Alliance schweben durch die Kopfzeile -->
@@ -111,7 +114,7 @@
             <div class="card career-card" id="careerCard" hidden>
                 <div class="dash-own-head">
                     <h3><i class="fa-solid fa-road text-yellow"></i> Meine Karriere</h3>
-                    <span class="dash-own-link">Im Profil für Mitglieder sichtbar</span>
+                    <span class="dash-own-note"><i class="fa-solid fa-eye"></i> Im Profil für Mitglieder sichtbar</span>
                 </div>
                 <div class="career-raster">
                     <div>
@@ -130,7 +133,7 @@
                             </div>
                             <div class="career-aktionen">
                                 <button type="submit" class="login-btn">Station hinzufügen</button>
-                                <button type="reset" class="dash-add-link">Abbrechen</button>
+                                <button type="reset" class="co-btn ghost">Abbrechen</button>
                             </div>
                         </form>
                         <ul id="careerListe" class="career-liste"></ul>

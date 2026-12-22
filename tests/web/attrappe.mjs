@@ -21,7 +21,7 @@ const server = http.createServer(async (anfrage, antwort) => {
     antwort.end(inhalt);
   };
   try {
-    if (pfad === "/attrappe-supabase.js") return senden(200, "text/javascript", await readFile(join(HIER, "attrappe-supabase.js")));
+    if (pfad === "/attrappe-supabase.js" || pfad === "/hover-pruefung.js") return senden(200, "text/javascript", await readFile(join(HIER, pfad.slice(1))));
     let name = normalize(pfad === "/" ? "index.html" : pfad.slice(1));
     if (!extname(name)) name += /^src[\\/]/.test(name) ? ".ts" : ".html"; // Module ohne Endung (macht sonst Vite)
     const datei = resolve(WURZEL, name);

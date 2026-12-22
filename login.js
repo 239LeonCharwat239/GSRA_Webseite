@@ -13,6 +13,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const usernameInput = document.getElementById('username');
     const submitBtn = document.getElementById('submitBtn');
     const toggleModeBtn = document.getElementById('toggleModeBtn');
+const loginTitel = document.getElementById('loginTitel');
+const loginText = document.getElementById('loginText');
     const forgotPasswordBtn = document.getElementById('forgotPasswordBtn');
     const passwordInput = document.getElementById('password');
     const passwordRepeatGroup = document.getElementById('passwordRepeatGroup');
@@ -104,12 +106,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             usernameGroup.style.display = 'block';
             usernameInput.setAttribute('required', 'true');
             submitBtn.textContent = 'Konto erstellen';
+            loginTitel.textContent = 'Konto erstellen';
+            loginText.textContent = 'Kostenlos dabei sein: Messenger, Setups, Marktplatz, Coaching und die GSRA-App mit einem Konto.';
             toggleModeBtn.textContent = 'Bereits registriert? Zum Login';
             forgotPasswordBtn.style.display = 'none';
         } else {
             usernameGroup.style.display = 'none';
             usernameInput.removeAttribute('required');
             submitBtn.textContent = 'Anmelden';
+            loginTitel.textContent = 'Anmelden';
+            loginText.textContent = 'Willkommen zurück. Melde dich mit deinem GSRA-Konto an.';
             toggleModeBtn.textContent = 'Kein Konto? Jetzt registrieren';
             forgotPasswordBtn.style.display = '';
         }

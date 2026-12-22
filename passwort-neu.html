@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Neues Passwort - GSRA</title>
+    <title>Neues Passwort | GSRA</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="design.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
 
     <!-- Supabase SDK & Client -->
@@ -40,30 +41,30 @@
 </header>
 
 <main class="container">
-    <section style="max-width: 450px; margin: 40px auto; background-color: var(--bg-card); padding: 30px; border-radius: 6px; border: 1.5px solid var(--border-subtle); text-align: left;">
-        <h2 style="margin-bottom: 15px; border-bottom: 2px solid var(--gsra-blue); padding-bottom: 5px;">Neues Passwort festlegen</h2>
+    <section class="konto-karte" aria-labelledby="resetTitel">
+        <h1 class="konto-titel" id="resetTitel">Neues Passwort</h1>
 
-        <p id="resetChecking" style="font-size: 14px; color: var(--text-muted);">Link wird geprüft …</p>
+        <p id="resetChecking" class="konto-text">Link wird geprüft …</p>
 
         <div id="resetInvalid" style="display: none;">
-            <p style="font-size: 14px; margin-bottom: 20px; color: var(--text-muted);">Dieser Link ist ungültig oder abgelaufen. Auf der Login-Seite kannst du über „Passwort vergessen?“ jederzeit einen neuen anfordern.</p>
-            <a href="login.html" class="login-btn" style="display: inline-block; text-decoration: none;">Zum Login</a>
+            <p class="konto-text">Dieser Link ist ungültig oder abgelaufen. Auf der Login-Seite kannst du über „Passwort vergessen?“ jederzeit einen neuen anfordern.</p>
+            <a href="login.html" class="co-btn primary konto-knopf">Zum Login</a>
         </div>
 
-        <form id="resetForm" style="display: none; flex-direction: column; gap: 15px;">
-            <p style="font-size: 14px; color: var(--text-muted);">Wähle ein neues Passwort für dein GSRA-Konto.</p>
+        <form id="resetForm" class="konto-form" style="display: none;">
+            <p class="konto-text">Wähle ein neues Passwort für dein GSRA-Konto.</p>
 
-            <div>
-                <label style="display: block; font-size: 14px; font-weight: bold; margin-bottom: 5px; color: var(--text-light);">Neues Passwort</label>
-                <input type="password" id="newPassword" placeholder="••••••••" required autocomplete="new-password" style="width: 100%; padding: 10px; background-color: var(--bg-main); border: 1px solid var(--border-subtle); border-radius: 4px; font-size: 14px; color: var(--text-light);">
+            <div class="konto-feld">
+                <label for="newPassword">Neues Passwort</label>
+                <input type="password" id="newPassword" placeholder="••••••••" required autocomplete="new-password">
             </div>
 
-            <div>
-                <label style="display: block; font-size: 14px; font-weight: bold; margin-bottom: 5px; color: var(--text-light);">Passwort wiederholen</label>
-                <input type="password" id="newPasswordRepeat" placeholder="••••••••" required autocomplete="new-password" style="width: 100%; padding: 10px; background-color: var(--bg-main); border: 1px solid var(--border-subtle); border-radius: 4px; font-size: 14px; color: var(--text-light);">
+            <div class="konto-feld">
+                <label for="newPasswordRepeat">Passwort wiederholen</label>
+                <input type="password" id="newPasswordRepeat" placeholder="••••••••" required autocomplete="new-password">
             </div>
 
-            <button type="submit" id="resetSubmitBtn" style="background-color: var(--gsra-blue); color: var(--text-light); border: none; padding: 12px; border-radius: 4px; font-weight: bold; font-size: 16px; cursor: pointer; margin-top: 10px;">Passwort speichern</button>
+            <button type="submit" id="resetSubmitBtn" class="co-btn primary konto-knopf">Passwort speichern</button>
         </form>
     </section>
 </main>

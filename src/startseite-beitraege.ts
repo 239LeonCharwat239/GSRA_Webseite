@@ -204,8 +204,8 @@ function editor(vorlage?: Beitrag) {
   const haken = (t: string, feld: HTMLInputElement) => { const l = el("label", "hn-haken"); l.append(feld, ` ${t}`); return l; };
   const fehler = el("p", "hn-fehler");
   fehler.setAttribute("aria-live", "polite");
-  const abbrechen = el("button", "hn-knopf", "Abbrechen"); abbrechen.type = "button";
-  const speichern = el("button", "hn-knopf primaer", vorlage ? "Speichern" : "Veröffentlichen"); speichern.type = "submit";
+  const abbrechen = el("button", "gsra-dialog-btn secondary", "Abbrechen"); abbrechen.type = "button";
+  const speichern = el("button", "gsra-dialog-btn primary", vorlage ? "Speichern" : "Veröffentlichen"); speichern.type = "submit";
   const aktionen = el("div", "hn-aktionen"); aktionen.append(abbrechen, speichern);
   form.append(kopf, label("Überschrift", titel), label("Text", text), zaehler,
     label(`Bilder (höchstens ${MAX_BILDER}, werden verkleinert)`, datei), bilderBox,

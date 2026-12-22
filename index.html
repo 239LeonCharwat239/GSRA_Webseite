@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Global Simracing Alliance (GSRA)</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="design.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
 </head>
 <body>
@@ -48,7 +49,7 @@
         <section class="home-news" id="homeNews" aria-labelledby="homeNewsTitle" hidden>
             <div class="home-news-head">
                 <h2 id="homeNewsTitle"><i class="fa-solid fa-newspaper"></i> Neuigkeiten aus der GSRA</h2>
-                <button type="button" class="hn-neu" id="hnNeu" hidden><i class="fa-solid fa-plus"></i> Neuer Beitrag</button>
+                <button type="button" class="co-btn primary" id="hnNeu" hidden><i class="fa-solid fa-plus"></i> Neuer Beitrag</button>
             </div>
             <div class="hn-zeitung" id="hnListe"></div>
         </section>
@@ -62,32 +63,31 @@
             <div class="home-events-list"><p class="home-events-note">Lade …</p></div>
         </section>
 
+        <!-- Alle Bereiche der GSRA auf einen Blick -->
+        <section class="home-bereiche" aria-labelledby="homeBereicheTitle">
+            <div class="home-events-head"><h2 id="homeBereicheTitle"><i class="fa-solid fa-layer-group"></i> Alles für dein Simracing</h2></div>
+            <div class="home-bereiche-raster">
+                <a href="app.html" class="home-bereich"><i class="fa-solid fa-headset"></i><strong>App &amp; Renningenieur</strong><span>Live-Telemetrie, Rundenvergleich auf der 3D-Strecke und dein Renningenieur am Funk.</span></a>
+                <a href="setups.html" class="home-bereich"><i class="fa-solid fa-sliders"></i><strong>Setups</strong><span>Setups aus der Community laden, bewerten und deine eigenen teilen.</span></a>
+                <a href="coaching.html" class="home-bereich"><i class="fa-solid fa-chalkboard-user"></i><strong>Coaching</strong><span>Termin bei erfahrenen Fahrern buchen – oder selbst Coach werden.</span></a>
+                <a href="stintplaner.html" class="home-bereich"><i class="fa-solid fa-stopwatch"></i><strong>Stint-Planer</strong><span>Langstrecke im Team planen: Stints, Sprit, Reifen und Fahrerwechsel.</span></a>
+                <a href="marktplatz.html" class="home-bereich"><i class="fa-solid fa-tags"></i><strong>Marktplatz</strong><span>Simracing-Hardware von Fahrer zu Fahrer kaufen und verkaufen.</span></a>
+                <a href="liveries.html" class="home-bereich"><i class="fa-solid fa-palette"></i><strong>Liveries</strong><span>Den passenden Painter für dein Auto finden oder Designs anbieten.</span></a>
+                <a href="messenger.html" class="home-bereich"><i class="fa-solid fa-comments"></i><strong>Messenger</strong><span>Chats, Gruppen und Foren – mit deinem Team und der Community.</span></a>
+                <a href="nachschlagewerk.html" class="home-bereich"><i class="fa-solid fa-book-open"></i><strong>Nachschlagewerk</strong><span>Fahrtechnik, Setup und Fahrphysik verständlich erklärt.</span></a>
+            </div>
+        </section>
+
         <!-- Community & Socials -->
         <section class="social-section">
-            <h2>Werde Teil der Community</h2>
-            <p class="social-subtext">Folge uns auf unseren offiziellen Kanälen und verpasse keine News, Events oder Updates.</p>
+            <h2>Folge der GSRA</h2>
+            <p class="social-subtext">News, Events und Updates auf unseren offiziellen Kanälen.</p>
             <div class="social-container">
                 <a href="https://www.instagram.com/official.gsra/" target="_blank" class="icon-instagram" aria-label="Instagram"><i class="fab fa-instagram"></i></a>
                 <a href="https://www.youtube.com/@GlobalSimracingAlliance" target="_blank" class="icon-youtube" aria-label="YouTube"><i class="fab fa-youtube"></i></a>
                 <a href="https://www.reddit.com/r/GSRA/" target="_blank" class="icon-reddit" aria-label="Reddit"><i class="fab fa-reddit"></i></a>
                 <a href="https://discord.gg/QDMa5qUCBX" target="_blank" class="icon-discord" aria-label="Discord"><i class="fab fa-discord"></i></a>
                 <a href="https://www.twitch.tv/global_simracing_alliance" target="_blank" class="icon-twitch" aria-label="Twitch"><i class="fab fa-twitch"></i></a>
-            </div>
-        </section>
-
-        <!-- Leistungs-Übersicht (Grid) -->
-        <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin-top: 40px;">
-            <div style="background-color: var(--bg-card); padding: 25px; border-radius: 6px; border: 1.5px solid var(--border-subtle);">
-                <h3 style="margin-bottom: 10px; color: var(--text-light);">Hardware-Marktplatz</h3>
-                <p>Spezialisierter Marktplatz für Simracing-Hardware und Zubehör mit sicherer Vermittlung.</p>
-            </div>
-            <div style="background-color: var(--bg-card); padding: 25px; border-radius: 6px; border: 1.5px solid var(--border-subtle);">
-                <h3 style="margin-bottom: 10px; color: var(--text-light);">Setups & Telemetrie</h3>
-                <p>Gefilterte Setup-Datenbank und automatisierte Auswertungen zur Optimierung von Fahrstil und Bremspunkten.</p>
-            </div>
-            <div style="background-color: var(--bg-card); padding: 25px; border-radius: 6px; border: 1.5px solid var(--border-subtle);">
-                <h3 style="margin-bottom: 10px; color: var(--text-light);">Physik-Nachschlagewerk</h3>
-                <p>Kostenlose digitale Fachbibliothek motorsportbezogener Begriffe und Fahrzeugkomponenten.</p>
             </div>
         </section>
     </main>

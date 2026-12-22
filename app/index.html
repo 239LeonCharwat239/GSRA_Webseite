@@ -348,9 +348,14 @@
           <div class="strecken-werkzeuge">
             <input type="search" id="vStreckeSuche" class="strecken-suche" placeholder="Strecke oder Auto suchen …" aria-label="Strecken und Runden durchsuchen" maxlength="60" autocomplete="off" spellcheck="false">
             <button type="button" class="knopf leise alle-runden" id="vAlleRunden" aria-haspopup="dialog" title="Runden selbst auswählen"><span aria-hidden="true">≡</span> Alle Runden</button>
-            <button type="button" class="knopf leise" id="vIbtKnopf" title="Telemetrie-Datei laden – echte Fahrlinie, Höhen, Randsteine">Telemetrie-Datei übernehmen …</button>
-            <button type="button" class="knopf leise" id="vKontoRunden" aria-haspopup="dialog" title="Deine Runden auf jedem Gerät">Runden im Konto …</button>
-            <button type="button" class="knopf leise" id="vGeteiltKnopf" aria-haspopup="dialog" title="Geteilte Vergleiche öffnen und verwalten">Geteilte Vergleiche …</button>
+            <details class="mehr" id="vMehr">
+              <summary class="knopf leise">Weitere <span class="auf-pfeil" aria-hidden="true">▾</span></summary>
+              <div class="mehr-liste">
+                <button type="button" id="vIbtKnopf" aria-haspopup="dialog"><strong>Telemetrie-Datei übernehmen</strong><small>echte Fahrlinie, Höhen und Randsteine</small></button>
+                <button type="button" id="vKontoRunden" aria-haspopup="dialog"><strong>Runden im Konto</strong><small>deine Runden auf jedem Gerät</small></button>
+                <button type="button" id="vGeteiltKnopf" aria-haspopup="dialog"><strong>Geteilte Vergleiche</strong><small>Link öffnen, eigene verwalten</small></button>
+              </div>
+            </details>
             <!-- Wunsch 05.12. („weniger scrollen“): läuft ein Vergleich, klappt die Streckenliste ein -->
             <button type="button" class="knopf leise" id="vStreckenAuf" aria-expanded="true" aria-controls="vZuletzt vStrecken"><span id="vStreckenAufText">Strecken ausblenden</span> <span class="auf-pfeil" aria-hidden="true">▾</span></button>
           </div>
@@ -476,16 +481,6 @@
         <label>Referenz <select id="vRef"></select></label>
         <button type="button" class="knopf leise geist-knopf" id="vGeist" aria-pressed="false" hidden title="Referenz wechseln – Geist oder echte Bestzeit">Geist</button>
         <label>Deine Runde <select id="vX"></select></label>
-        <button type="button" class="knopf" id="vKi" title="Vom Renningenieur erklären lassen">Renningenieur erklärt</button>
-        <button type="button" class="knopf leise" id="vTeilen" title="Als Bild oder Link teilen">Teilen</button>
-        <div class="umschalter" role="tablist" aria-label="Ansicht">
-          <button type="button" role="tab" data-ebene="kurz" aria-selected="true" title="Wo du Zeit verlierst und was hilft">Kurz gesagt</button>
-          <button type="button" role="tab" data-ebene="genau" aria-selected="false" title="Alle Messwerte und Diagramme je Kurve">Kurve für Kurve</button>
-          <!-- Wunsch 07.12. („Konstanz und Übungsplan habe ich noch nicht gesehen“): eigener Reiter statt ganz unten -->
-          <button type="button" role="tab" data-ebene="training" aria-selected="false" title="Konstanz, Übungsplan und optimale Runde">Training</button>
-          <!-- Wunsch 07.12.: Setup-Vergleich und faire Vergleiche (Sprit, Temperaturen, Reifenalter) -->
-          <button type="button" role="tab" data-ebene="setup" aria-selected="false" title="Fahrverhalten und Bedingungen im Vergleich">Setup</button>
-        </div>
       </div>
       <!-- Alle Autos dieser Strecke mit deiner Bestzeit (22.12.), die Klasse deines Autos zuerst -->
       <div class="auto-leiste" id="vAutos" role="group" aria-label="Mit einem anderen Auto vergleichen" hidden></div>
@@ -522,6 +517,21 @@
       <div class="nass-hinweis auto-hinweis" id="vAutoHinweis" role="note" hidden></div>
       <!-- Nässe (22.12.): trocken gegen nass deutlich sagen, sonst wann und wie stark es geregnet hat -->
       <div class="nass-hinweis" id="vNassHinweis" role="note" hidden></div>
+      <!-- Reiter und die zwei Aktionen zum Vergleich in einer Zeile, direkt über dem Inhalt (22.12.) -->
+      <div class="ebenen-zeile" id="vEbenen" hidden>
+        <div class="reiter-leiste" role="tablist" aria-label="Ansicht">
+          <button type="button" role="tab" data-ebene="kurz" aria-selected="true" title="Wo du Zeit verlierst und was hilft">Kurz gesagt</button>
+          <button type="button" role="tab" data-ebene="genau" aria-selected="false" title="Alle Messwerte und Diagramme je Kurve">Kurve für Kurve</button>
+          <!-- Wunsch 07.12. („Konstanz und Übungsplan habe ich noch nicht gesehen“): eigener Reiter statt ganz unten -->
+          <button type="button" role="tab" data-ebene="training" aria-selected="false" title="Konstanz, Übungsplan und optimale Runde">Training</button>
+          <!-- Wunsch 07.12.: Setup-Vergleich und faire Vergleiche (Sprit, Temperaturen, Reifenalter) -->
+          <button type="button" role="tab" data-ebene="setup" aria-selected="false" title="Fahrverhalten und Bedingungen im Vergleich">Setup</button>
+        </div>
+        <div class="ebenen-aktionen">
+          <button type="button" class="knopf" id="vKi" title="Vom Renningenieur erklären lassen">Renningenieur erklärt</button>
+          <button type="button" class="knopf leise" id="vTeilen" title="Als Bild oder Link teilen">Teilen</button>
+        </div>
+      </div>
       <div class="vergleich-raster" id="vRaster" hidden>
         <div class="vergleich-inhalt">
           <div id="vKurz" hidden>

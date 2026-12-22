@@ -7,6 +7,8 @@
 // Aufbau des Textes: „Cockpit – mit Lenkrad“ → erste Zeile kräftig, zweite Zeile ruhig; eine Taste in Klammern
 // („Suchen (Strg+K)“) wird als Taste gezeigt. Texte landen nur über textContent auf der Seite (nie als HTML).
 
+import { lichtpunktStarten } from "./lichtpunkt.ts";
+
 export interface HinweisTeile { kopf: string; mehr: string; taste: string }
 
 const TASTE = /\s*\((?:Taste\s+)?((?:Strg|Umschalt|Shift|Alt)\+[^()\s]{1,8}|F\d{1,2}|Esc|Enter|[A-Z]|[←→↑↓])\)\s*$/;
@@ -178,4 +180,4 @@ function starten() {
   document.addEventListener("focusout", () => { if (!maus) verlassen(); });
 }
 
-if (typeof document !== "undefined") starten();
+if (typeof document !== "undefined") { starten(); lichtpunktStarten(); }

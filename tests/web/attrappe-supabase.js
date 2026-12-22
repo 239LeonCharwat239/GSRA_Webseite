@@ -23,9 +23,50 @@
     ],
     friendships: [{ id: ID(301), user_id: ICH, friend_id: ID(2), status: "accepted", created_at: vor(4000) }],
   };
+
+  // Beispiel-Inhalte für alle Seiten (?leer=1 zeigt die Seiten ohne Inhalte)
+  if (new URLSearchParams(location.search).get("leer")) sessionStorage.setItem("attrappe-leer", "1");
+  if (new URLSearchParams(location.search).get("leer") === "0") sessionStorage.removeItem("attrappe-leer");
+  const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne Hintergrund.png", in_ = (min) => vor(-min);
+  const anzeige = (n, title, price, mehr = {}) => ({ id: ID(400 + n), seller_id: ID(3), seller_name: "Max Bremser", title, price, description: `${title} in gutem Zustand, Versand möglich.`, category: "wheelbases",
+    condition: "used", location: "Köln, Deutschland", manufacturer: "GSRA Testwerk", model: "TW-1", image_urls: [BILD], status: "active", highlighted: false, created_at: vor(n * 700), ...mehr });
+  const anzeigen = [
+    anzeige(1, "Direct-Drive-Lenkbasis 15 Nm mit Netzteil", 649, { torque_nm: 15, highlighted: true }), anzeige(2, "GT3-Lenkrad 300 mm, Carbon, sechs Drehregler", 329, { category: "steering_wheels", wheel_diameter_mm: 300 }),
+    anzeige(3, `Loadcell-Pedale ${BOESE}`, 279.5, { category: "pedals", condition: "new" }), anzeige(4, "Aluprofil-Rig mit Sitz und Monitorhalter", 480, { category: "rigs", status: "reserved" }),
+    anzeige(5, "Triple-Monitore 32 Zoll, 165 Hz", 720, { category: "monitors", screen_size_inch: 32, status: "sold" }), anzeige(6, "Sequentieller Schalthebel", 145, { category: "shifters", seller_id: ICH, seller_name: "TestFahrer" }),
+  ];
+  const setup = (n, car_model, track_name, mehr = {}) => ({ id: ID(500 + n), car_model, track_name, simulation: "iRacing", setup_type: "Rennen", description: "Stabil im Heck, schont die Hinterreifen im langen Stint.", likes: 12 - n, dislikes: n % 3,
+    download_count: 90 - n * 7, file_name: "setup.sto", file_url: BILD, is_pro: false, uploader_id: ID(3), created_at: vor(n * 900), ...mehr });
+  const angebot = (n, coach_id, title, category, duration_minutes, price_cents) => ({ id: ID(600 + n), coach_id, title, category, duration_minutes, price_cents, description: `${title}: Wir schauen deine Runden gemeinsam an.`, simulation: "iRacing", active: true, created_at: vor(n * 500), updated_at: vor(n * 500) });
+  const buchung = (n, status, mehr = {}) => ({ id: ID(650 + n), offer_id: ID(601), coach_id: ID(3), buyer_id: ICH, offer_title: "Bremspunkte und Trailbraking", duration_minutes: 60, price_cents: 3500, fee_cents: 350, total_cents: 3850,
+    preferred_time: null, message: "Ich verliere in schnellen Kurven Zeit.", status, scheduled_at: in_(2880), created_at: vor(n * 300), updated_at: vor(n * 300), ...mehr });
+  if (!leer) Object.assign(tabellen, {
+    marketplace: anzeigen,
+    setups: [setup(1, "Porsche 911 GT3 R", "Autodromo Nazionale Monza"), setup(2, "Ferrari 296 GT3", "Spa-Francorchamps", { is_pro: true }), setup(3, `BMW M4 ${BOESE}`, "Motorsport Arena Oschersleben", { simulation: "ACC" }), setup(4, "Dallara P217", "Road Atlanta", { setup_type: "Qualifying", uploader_id: ICH })],
+    coaching_offers: [angebot(1, ID(3), "Bremspunkte und Trailbraking", "Fahrtechnik", 60, 3500), angebot(2, ID(2), `Setup verstehen ${BOESE}`, "Setup", 45, 2500), angebot(3, ID(3), "Stint-Strategie für Langstrecke", "Rennstrategie", 90, 5900)],
+    coaching_offer_variants: [{ offer_id: ID(601), duration_minutes: 60, price_cents: 3500 }, { offer_id: ID(601), duration_minutes: 90, price_cents: 4900 }],
+    coaching_bookings: [buchung(1, "angefragt"), buchung(2, "bezahlt"), buchung(3, "erledigt"), buchung(4, "angenommen", { coach_id: ICH, buyer_id: ID(2) })],
+    coaching_reviews: [{ id: ID(680), booking_id: ID(653), coach_id: ID(3), buyer_id: ID(2), rating: 1, tags: ["kompetent", "erklaert_gut"], comment: "Hat mir drei Zehntel gebracht.", created_at: vor(400), updated_at: vor(400) }],
+    pro_creators: [{ user_id: ID(3) }], pro_painters: [{ user_id: ID(2) }],
+    livery_offers: [
+      { id: ID(701), painter_id: ID(2), title: "Teamdesign für GT3 mit Sponsoren", description: "Zwei Korrekturrunden inklusive.", classes: ["gt", "cup"], simulations: ["iRacing", "ACC"], price_from_cents: 4500, delivery_days: 7, images: ["a.jpg", "b.jpg"], active: true, created_at: vor(900), updated_at: vor(900) },
+      { id: ID(702), painter_id: ID(3), title: `Retro-Look ${BOESE}`, description: "", classes: ["formel"], simulations: ["iRacing"], price_from_cents: null, delivery_days: null, images: ["c.jpg"], active: true, created_at: vor(1900), updated_at: vor(1900) },
+    ],
+    pro_videos: [
+      { id: ID(751), uploader_id: ID(3), url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", title: "Hotlap Monza GT3 mit Erklärung", description: "Alle Bremspunkte.", tags: ["Hotlap", "Monza"], thumbnail: "v.jpg", created_at: vor(700), updated_at: vor(700) },
+      { id: ID(752), uploader_id: ID(3), url: "https://www.twitch.tv/videos/1", title: `Onboard ${BOESE}`, description: "", tags: ["Rennen"], thumbnail: null, created_at: vor(2700), updated_at: vor(2700) },
+    ],
+    events: [
+      { id: ID(801), title: "GSRA Endurance Cup – Lauf 3", simulation: "iRacing", track: "Spa-Francorchamps", event_date: in_(1500), description: "Vier Stunden, zwei Fahrer je Auto.", password: null, server_password: null, created_at: vor(3000) },
+      { id: ID(802), title: `Sprint ${BOESE}`, simulation: "ACC", track: "Monza", event_date: in_(9000), description: "Zwei Läufe zu 25 Minuten.", password: "gsra", server_password: "gsra", created_at: vor(3000) },
+    ],
+    home_posts: [{ id: ID(851), titel: "Die GSRA-App ist da", text: "Live-Telemetrie, Rundenvergleich und dein Renningenieur am Funk.", bilder: [], veroeffentlicht: true, angeheftet: true, created_at: vor(1200) }],
+  });
   const rpc = {
     is_site_admin: () => als === "admin", ensure_official_forum: () => ID(101), username_available: () => true, plan_of: () => "free", coaching_fee_percent: () => 10,
-    my_membership: () => ({ plan: "free" }), my_support: () => [], supporter_badges: () => [], coach_license_status: () => null,
+    my_membership: () => ({ plan: "paddock" }), coaching_calendar_coaches: () => (leer ? [] : [ID(3)]), coaching_away_coaches: () => [],
+    search_marketplace: (w) => (tabellen.marketplace ?? []).filter((a) => !w?._top_only || a.highlighted).map((item) => ({ item, distance_km: null, total: 6 })),
+    coaching_free_slots: () => [600, 660, 1500, 1560, 3000].map((m) => ({ slot: new Date(Math.ceil((Date.now() + 864e5) / 36e5) * 36e5 + m * 6e4).toISOString() })), my_support: () => [], supporter_badges: () => [], coach_license_status: () => null,
   };
   const aufrufe = [];
   const wert = (z, feld) => feld.split("->").reduce((o, f) => o?.[f.replace(/^>/, "")], z);

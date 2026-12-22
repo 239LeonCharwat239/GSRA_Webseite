@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Team-Login - GSRA</title>
+    <title>Anmelden | GSRA</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="design.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     
     <!-- Supabase SDK & Client -->
@@ -40,34 +41,34 @@
 </header>
 
 <main class="container">
-    <section style="max-width: 450px; margin: 40px auto; background-color: var(--bg-card); padding: 30px; border-radius: 6px; border: 1.5px solid var(--border-subtle); text-align: left;">
-        <h2 style="margin-bottom: 15px; border-bottom: 2px solid var(--gsra-blue); padding-bottom: 5px;">Member & Team Login</h2>
-        <p style="font-size: 14px; margin-bottom: 25px; color: var(--text-muted);">Exklusiver Zugang für das Team und Mitglieder zur Event-Planung und Aktivitätenverwaltung.</p>
-        
-        <form id="loginForm" style="display: flex; flex-direction: column; gap: 15px;">
-            <div id="usernameGroup" style="display: none;">
-                <label style="display: block; font-size: 14px; font-weight: bold; margin-bottom: 5px; color: var(--text-light);">Benutzername / Name</label>
-                <input type="text" id="username" placeholder="z. B. Max Mustermann" style="width: 100%; padding: 10px; background-color: var(--bg-main); border: 1px solid var(--border-subtle); border-radius: 4px; font-size: 14px; color: var(--text-light);">
+    <section class="konto-karte" aria-labelledby="loginTitel">
+        <h1 class="konto-titel" id="loginTitel">Anmelden</h1>
+        <p class="konto-text" id="loginText">Willkommen zurück. Melde dich mit deinem GSRA-Konto an.</p>
+
+        <form id="loginForm" class="konto-form">
+            <div id="usernameGroup" class="konto-feld" style="display: none;">
+                <label for="username">Benutzername</label>
+                <input type="text" id="username" placeholder="z. B. Max Mustermann" autocomplete="username">
             </div>
 
-            <div>
-                <label style="display: block; font-size: 14px; font-weight: bold; margin-bottom: 5px; color: var(--text-light);">E-Mail-Adresse</label>
-                <input type="email" id="email" placeholder="name@gsra.de" required style="width: 100%; padding: 10px; background-color: var(--bg-main); border: 1px solid var(--border-subtle); border-radius: 4px; font-size: 14px; color: var(--text-light);">
+            <div class="konto-feld">
+                <label for="email">E-Mail-Adresse</label>
+                <input type="email" id="email" placeholder="name@beispiel.de" autocomplete="email" required>
             </div>
-            
-            <div>
-                <label style="display: block; font-size: 14px; font-weight: bold; margin-bottom: 5px; color: var(--text-light);">Passwort</label>
-                <input type="password" id="password" placeholder="••••••••" required style="width: 100%; padding: 10px; background-color: var(--bg-main); border: 1px solid var(--border-subtle); border-radius: 4px; font-size: 14px; color: var(--text-light);">
-                <button type="button" id="forgotPasswordBtn" style="background: none; border: none; color: var(--gsra-yellow); font-size: 13px; cursor: pointer; padding: 6px 0 0; text-decoration: underline;">Passwort vergessen?</button>
+
+            <div class="konto-feld">
+                <label for="password">Passwort</label>
+                <input type="password" id="password" placeholder="••••••••" required>
+                <button type="button" id="forgotPasswordBtn" class="konto-link">Passwort vergessen?</button>
                 <div id="passwordStrength" class="pw-strength" style="display: none;">
                     <div class="pw-strength-bar"><span></span></div>
                     <small class="pw-strength-text"></small>
                 </div>
             </div>
 
-            <div id="passwordRepeatGroup" style="display: none;">
-                <label style="display: block; font-size: 14px; font-weight: bold; margin-bottom: 5px; color: var(--text-light);">Passwort wiederholen</label>
-                <input type="password" id="passwordRepeat" placeholder="••••••••" autocomplete="new-password" style="width: 100%; padding: 10px; background-color: var(--bg-main); border: 1px solid var(--border-subtle); border-radius: 4px; font-size: 14px; color: var(--text-light);">
+            <div id="passwordRepeatGroup" class="konto-feld" style="display: none;">
+                <label for="passwordRepeat">Passwort wiederholen</label>
+                <input type="password" id="passwordRepeat" placeholder="••••••••" autocomplete="new-password">
             </div>
 
             <label id="termsGroup" class="terms-check" style="display: none;">
@@ -78,8 +79,8 @@
             <!-- Bot-Schutz (captcha.js): erscheint nur, wenn Cloudflare nachfragen muss -->
             <div id="captchaBox"></div>
 
-            <button type="submit" id="submitBtn" style="background-color: var(--gsra-blue); color: var(--text-light); border: none; padding: 12px; border-radius: 4px; font-weight: bold; font-size: 16px; cursor: pointer; margin-top: 10px;">Anmelden</button>
-            <button type="button" id="toggleModeBtn" style="background-color: transparent; color: var(--gsra-yellow); border: 1px solid var(--gsra-yellow); padding: 10px; border-radius: 4px; font-weight: bold; font-size: 14px; cursor: pointer;">Kein Konto? Jetzt registrieren</button>
+            <button type="submit" id="submitBtn" class="co-btn primary konto-knopf">Anmelden</button>
+            <button type="button" id="toggleModeBtn" class="co-btn ghost konto-knopf">Kein Konto? Jetzt registrieren</button>
         </form>
     </section>
 </main>

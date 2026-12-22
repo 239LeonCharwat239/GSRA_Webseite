@@ -3083,6 +3083,16 @@ $("vStreckenAuf").addEventListener("click", () => {
 });
 streckeSuche.addEventListener("input", streckenBereichZeigen);
 
+// Aufklapp-Menüs („Weitere“): zu nach der Wahl, beim Klick daneben und mit Esc
+document.addEventListener("click", (e) => {
+  const ziel = e.target instanceof Element ? e.target : null;
+  for (const m of document.querySelectorAll<HTMLDetailsElement>("details.mehr[open]")) if (!ziel?.closest("summary") || !m.contains(ziel)) m.open = false;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  for (const m of document.querySelectorAll<HTMLDetailsElement>("details.mehr[open]")) { m.open = false; m.querySelector("summary")?.focus(); }
+});
+
 // „≡ Alle Runden“: jede gespeicherte Runde nach Strecke, je Runde „Referenz“ oder „Du“ – der Dialog bleibt offen, damit
 // man beide wählen kann; höchstens 400 Zeilen auf einmal (sonst die Suche eingrenzen)
 function rundenDialogFuellen() {
@@ -5308,6 +5318,7 @@ function vergleichZeigen() {
   const bereit = !!ref && !!x && ref !== x;
   $("vLeer").hidden = bereit;
   $("vRaster").hidden = !bereit;
+  $("vEbenen").hidden = !bereit;
   $("vWerte").hidden = !bereit;
   streckenBereichZeigen();
   if (bereit && ref && x) {

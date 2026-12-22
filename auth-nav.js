@@ -697,7 +697,7 @@ function addAppBanner() {
     banner.innerHTML = `
         <i class="fa-solid fa-desktop" aria-hidden="true"></i>
         <span><strong>Neu: die GSRA-App für Windows</strong> – Live-Telemetrie, Spotter und dein Renningenieur per Funk und Sprechtaste.</span>
-        <a href="app.html#installieren" class="gsra-dialog-btn primary">App installieren</a>
+        <a href="app.html#installieren" class="gsra-app-banner-knopf">App installieren</a>
         <button type="button" class="gsra-app-banner-zu" aria-label="Hinweis ausblenden">×</button>`;
     banner.querySelector("button").addEventListener("click", () => {
         try { localStorage.setItem("gsra_app_banner_zu", String(Date.now())); } catch { /* egal */ }
