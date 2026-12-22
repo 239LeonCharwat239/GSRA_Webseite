@@ -4284,3 +4284,80 @@ test("Klassen-Vergleich (22.12.): Bestzeit je Auto, Stärken nur bei klarer Mehr
   assert.deepEqual(K.autoSaetze(K.autoBild(g, g, kurven, DEMO_LAENGE), "A", "B"), ["Beide Autos liegen bei dir überall fast gleichauf."]);
   assert.deepEqual(K.autoBild([], g, kurven, DEMO_LAENGE), { merkmale: [], paare: 0 });
 });
+
+// ---------------------------------------------------------------- Automodelle aus Blender (Wunsch 22.12.)
+
+test("Automodelle aus Blender: alle sechs Dateien sind heil, passen zu Rädern und Sitz und bleiben klein", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { autoLesen, LICHT_ANTEIL } = await import("../src/auto-datei.ts");
+  const { COCKPIT, HALBE_LAENGE } = await import("../src/automodelle.ts");
+  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel"] as const) {
+    const roh = readFileSync(new URL(`../src/autos/${form}.auto`, import.meta.url)), typ = form.startsWith("gt") ? "gt" as const : form as "cup" | "prototyp" | "formel";
+    const m = autoLesen(roh.buffer.slice(roh.byteOffset, roh.byteOffset + roh.byteLength) as ArrayBuffer)!;
+    assert.ok(m, `${form}: lesbar`);
+    assert.ok(roh.length < 1_100_000, `${form}: ${roh.length} Bytes`);
+    assert.ok(m.folge.length / 3 < 70_000 && m.folge.length % 3 === 0, `${form}: ${m.folge.length / 3} Dreiecke`);
+    assert.ok(m.haube > 0 && m.haube <= m.folge.length && m.haube % 3 === 0, `${form}: Teil fürs Cockpit`);
+    const mats = new Set<number>(), max = [0, 0, 0, 0], v = VORDERRAD[typ], h = HINTERRAD[typ];
+    let hell = 0, unten = 9, imRad = 0, endlich = true, lichtOk = true;
+    for (let i = 0; i < m.ecken.length; i += 10) {
+      const x = m.ecken[i], y = m.ecken[i + 1], z = m.ecken[i + 2], stoff = m.ecken[i + 9], mat = Math.floor(stoff + 0.002), licht = 1 - (stoff - mat) / LICHT_ANTEIL;
+      if (!Number.isFinite(x + y + z) || Math.abs(Math.hypot(m.ecken[i + 3], m.ecken[i + 4], m.ecken[i + 5]) - 1) > 1e-3) endlich = false;
+      if (licht < -1e-3 || licht > 1.001) lichtOk = false;
+      mats.add(mat);
+      hell += licht;
+      max[0] = Math.max(max[0], Math.abs(x)); max[1] = Math.max(max[1], y); max[2] = Math.max(max[2], -y); max[3] = Math.max(max[3], z);
+      unten = Math.min(unten, z);
+      // die Räder stehen frei: nichts vom Aufbau steckt im Reifen (beim Formelwagen reichen die Radträger in die Felge)
+      for (const r of [v, h]) if (typ !== "formel" && Math.abs(x) > r.x - r.breite / 2 && Math.abs(x) < r.x + r.breite / 2 && Math.hypot(y - r.y, z - r.r) < r.r * 0.99) imRad++;
+    }
+    assert.ok(endlich && lichtOk, `${form}: Orte, Normalen und Himmelslicht im Rahmen`);
+    assert.equal(imRad, 0, `${form}: ${imRad} Ecken stecken im Rad`);
+    assert.ok([1, 4, 5, 11].every((k) => mats.has(k)), `${form}: Lack, Glas, Leuchten, Karbon (${[...mats]})`);
+    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < 1.4 && unten > 0.02 && unten < 0.16, `${form}: Maße ${max} ${unten}`);
+    assert.ok(Math.abs(max[1] - HALBE_LAENGE[typ]) < 0.12 && Math.abs(max[2] - HALBE_LAENGE[typ]) < 0.25, `${form}: Länge ${max}`);
+    const mittel = hell / (m.ecken.length / 10);
+    assert.ok(mittel > 0.3 && mittel < 0.95, `${form}: Himmelslicht im Mittel ${mittel}`);
+    // aus dem Cockpit gesehen steht nichts vor den Augen (die Haube bleibt unter der Blickrichtung)
+    const auge = COCKPIT[typ];
+    let imBlick = 0;
+    for (let k = 0; k < m.haube; k++) {
+      const o = m.folge[k] * 10, x = m.ecken[o], y = m.ecken[o + 1], z = m.ecken[o + 2];
+      if (typ !== "formel" && y > 0.5 && Math.abs(x - auge.x) < 0.25 && z > auge.z - (y - auge.y) * 0.04) imBlick++;
+    }
+    assert.equal(imBlick, 0, `${form}: Haube im Blick`);
+  }
+});
+
+test("Automodelle aus Blender: kaputte Dateien werden abgelehnt, Bauform folgt der Lage des Motors", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { autoLesen, bauformFuer } = await import("../src/auto-datei.ts");
+  const roh = readFileSync(new URL("../src/autos/formel.auto", import.meta.url));
+  const kopie = (aendern: (d: DataView) => void, laenge = roh.length) => {
+    const b = new ArrayBuffer(laenge), u = new Uint8Array(b);
+    u.set(roh.subarray(0, laenge));
+    aendern(new DataView(b));
+    return autoLesen(b);
+  };
+  assert.ok(kopie(() => {}), "unverändert lesbar");
+  assert.equal(autoLesen(new ArrayBuffer(3)), null);
+  assert.equal(kopie((d) => d.setUint8(0, 0)), null, "falsche Kennung");
+  assert.equal(kopie(() => {}, roh.length - 2), null, "abgeschnitten");
+  assert.equal(kopie((d) => d.setUint32(4, 0xffffffff, true)), null, "erfundene Eckenzahl");
+  assert.equal(kopie((d) => d.setUint32(8, 1, true)), null, "falsche Dreieckszahl");
+  assert.equal(kopie((d) => d.setUint32(12, 0xfffffff, true)), null, "Haube größer als das Auto");
+  assert.equal(kopie((d) => d.setUint8(20, 200)), null, "unbekanntes Material");
+  assert.equal(kopie((d) => d.setUint16(roh.length - 2, 0xffff, true)), null, "Dreieck zeigt ins Leere");
+  assert.equal(bauformFuer("BMW M4 GT3", "gt"), "gt-front");
+  assert.equal(bauformFuer("Ford Mustang GT3", "gt"), "gt-front");
+  assert.equal(bauformFuer("Mercedes-AMG GT3 2020", "gt"), "gt-front");
+  assert.equal(bauformFuer("Ferrari 296 GT3", "gt"), "gt-mitte");
+  assert.equal(bauformFuer("Lamborghini Huracán GT3 EVO", "gt"), "gt-mitte");
+  assert.equal(bauformFuer("Chevrolet Corvette Z06 GT3.R", "gt"), "gt-mitte");
+  assert.equal(bauformFuer("Porsche 718 Cayman GT4 Clubsport MR", "gt"), "gt-mitte");
+  assert.equal(bauformFuer("Porsche 911 GT3 R (992)", "gt"), "gt-heck");
+  assert.equal(bauformFuer("Porsche 911 GT3 Cup (992)", "gt"), "gt-heck");
+  assert.equal(bauformFuer(null, "gt"), "gt-front");
+  assert.equal(bauformFuer("Porsche 963 GTP", "prototyp"), "prototyp");
+  assert.equal(bauformFuer("Dallara F3", "formel"), "formel");
+});

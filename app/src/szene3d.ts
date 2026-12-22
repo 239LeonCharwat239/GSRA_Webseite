@@ -24,6 +24,7 @@ import { tempoName, tempoWert } from "./einheiten.ts";
 import { eckenTeilen } from "./ecken-teilen.ts";
 import { gangText, LenkradAnzeige } from "./lenkrad-anzeige.ts";
 import { COCKPIT, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, VORDERRAD, innenraumFuer, koerperFuer, lenkradFuer, radFuer, type AutoTyp } from "./automodelle.ts";
+import { autoBereit, autoFuer, type AutoDatei, type Bauform } from "./auto-datei.ts";
 import { RADHAUS_LUFT } from "./karosserie.ts";
 import { Gitter, halmBueschel, hoeheQuer, M, streckenBauen, type Stueck } from "./strecken-bau.ts";
 import { bildmasse, Bildregler, geraetLesen, PROFILE, type GeraetInfo, type GrafikProfil } from "./grafik.ts";
@@ -307,7 +308,8 @@ function bremsGlut(a: Auto3d, laenge: number): number {
   for (let k = 0; k < n; k++) w += (b[(((i0 - k) % b.length) + b.length) % b.length] || 0) * Math.exp((-k * ds) / 45) * (ds / 45);
   return Math.max(0, Math.min(1, (w - 0.35) / 0.5));
 }
-type Teil = { p: Puffer; m: M4; rad: number; koerper?: boolean };
+/** echt = Modell aus Blender (auto-datei.ts); bis = nur die ersten Ecken zeichnen (Haube im Cockpit) */
+type Teil = { p: Puffer; m: M4; rad: number; koerper?: boolean; echt?: boolean; bis?: number };
 const KEIN_RADHAUS = [0, 0, 0, 0] as const;
 /** Öffnungen der Radhäuser: [y vorn, y hinten, Halbmesser vorn, hinten]; Formelwagen haben keine */
 const radhausMasse = (t: AutoTyp) => (t === "formel" ? KEIN_RADHAUS
@@ -345,6 +347,8 @@ export type Kamera3d = "verfolger" | "cockpit" | "oben";
 export type Auto3d = {
   /** Raster-Stelle mit Bruchteil */
   stelle: number; farbe: string; name: string; typ: AutoTyp;
+  /** Bauform (auto-datei.ts); fehlt = einfacheres Modell der Fahrzeugart */
+  bau?: Bauform;
   /** Fahrlinie (GPS aus der Telemetrie-Datei oder aus den Fahrdaten, siehe fahrspur.ts) */
   pfad: Pfad | null; pedale: Pedale | null;
   /** seitlich versetzen (nur ohne Pfad) */
@@ -364,8 +368,8 @@ export type Auto3d = {
 const NUMMER_FELD: Record<AutoTyp, { seite: [number, number, number, number]; seiteX: [number, number]; dach: [number, number, number, number] }> = {
   gt: { seite: [-0.5, 0.42, 0.28, 0.76], seiteX: [0.7, 1.2], dach: [0.3, -0.62, -0.02, 1.1] },
   cup: { seite: [-0.42, 0.44, 0.34, 0.8], seiteX: [0.6, 1.1], dach: [0.3, -0.72, -0.1, 1.15] },
-  formel: { seite: [-1.15, -0.45, 0.62, 0.95], seiteX: [0.06, 0.2], dach: [0.13, 1.5, 2.25, 0.33] },
-  prototyp: { seite: [-2.4, -1.4, 0.72, 1.02], seiteX: [0.0, 0.1], dach: [0.32, 1.25, 1.95, 0.55] },
+  formel: { seite: [-1.15, -0.45, 0.62, 0.95], seiteX: [0.05, 0.3], dach: [0.13, 1.5, 2.25, 0.33] },
+  prototyp: { seite: [-2.45, -1.85, 0.77, 1.0], seiteX: [0.0, 0.1], dach: [0.3, 1.3, 1.95, 0.38] },
 };
 /** Bild der Startnummer (256×128): helles Feld mit dunkler Zahl – Schrift über die Leinwand, Text nie als HTML */
 function nummerBildMalen(nummer: string): HTMLCanvasElement | null {
@@ -583,15 +587,16 @@ export class Szene3d {
       e.u = {};
       for (const n of ["uVP", "uM", "uFarbe", "uLicht", "uAuge", "uDichte", "uAlpha", "uHell", "uAo", "uBremse", "uFarbe2", "uFarbe3", "uStil", "uNummer", "uMitNummer", "uSeite", "uSeiteX", "uDach",
         "uSonnenLicht", "uNass", "uSchattenKarte", "uLichtVP", "uSchattenZahl", "uSchattenTexel", "uSchattenVersatz", "uProben", "uDetail", "uRadR",
-        "uPano", "uMitPano", "uAsphalt", "uRasen", "uGummi", "uMitGummi", "uLaenge", "uAnzeige", "uRadhaus", "uGlut", "uHdr", "uHalmWeit", "uFlecken"]) e.u[n] = gl.getUniformLocation(e.p, n);
+        "uPano", "uMitPano", "uAsphalt", "uRasen", "uGummi", "uMitGummi", "uLaenge", "uAnzeige", "uRadhaus", "uGlut", "uHdr", "uHalmWeit", "uFlecken", "uEcht"]) e.u[n] = gl.getUniformLocation(e.p, n);
     }
     return e as { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
   }
   /** Kann mit diesen Fahrzeugarten sofort gezeichnet werden? Fehlende Programme werden im Hintergrund übersetzt (beim
    *  allerersten Öffnen einige Sekunden) – so bleibt die App dabei bedienbar statt zu stehen */
-  bereitFuer(typen: readonly AutoTyp[]): boolean {
+  bereitFuer(typen: readonly AutoTyp[], bau: readonly (Bauform | undefined)[] = []): boolean {
     if (this.verloren) return true;
     for (const t of typen) this.fassungStarten(t);
+    if (bau.map((b) => !b || autoBereit(b)).includes(false)) return false;
     if (!this.parallel) return true;
     const gl = this.gl, status = this.parallel.COMPLETION_STATUS_KHR;
     return (["boden", ...typen] as const).every((f) => this.fassungen[f]!.u || gl.getProgramParameter(this.fassungen[f]!.p, status) === true);
@@ -743,11 +748,11 @@ export class Szene3d {
       gl.uniformMatrix4fv(this.ut.uVP, false, vp);
       const rh = radhausMasse(a.typ);
       for (const t of teile) {
-        const o = t.koerper ? rh : KEIN_RADHAUS;
+        const o = t.koerper && !t.echt ? rh : KEIN_RADHAUS;
         gl.uniform4f(this.ut.uRadhaus, o[0], o[1], o[2], o[3]);
         gl.uniformMatrix4fv(this.ut.uM, false, t.m);
         gl.bindVertexArray(t.p.vao);
-        this.dreiecke(t.p);
+        this.dreiecke(t.p, 0, t.bis);
       }
       this.lichtVP.set(vp, k * 16);
       k++;
@@ -780,8 +785,12 @@ export class Szene3d {
    * rad = Halbmesser (für die verwischte Felge), sonst 0.
    */
   private autoTeile(a: Auto3d, m: M4, k: number, innen: boolean): Teil[] {
-    const liste: Teil[] = [innen
+    const neu = autoFuer(a.bau), echt = neu && { p: this.modell(`auto-${a.bau}`, () => neu), m, rad: 0, koerper: true, echt: true };
+    const liste: Teil[] = innen && echt
+      ? [{ p: this.modell(`innen-${a.typ}-ohne-haube`, () => innenraumFuer(a.typ, false).daten), m, rad: 0 }, { ...echt, bis: neu.haube }]
+      : [innen
       ? { p: this.modell(`innen-${a.typ}`, () => innenraumFuer(a.typ).daten), m, rad: 0 }
+      : echt ? echt
       : { p: this.modell(`koerper-${a.typ}`, () => koerperFuer(a.typ).daten), m, rad: 0, koerper: true }];
     // im geschlossenen Cockpit sieht man die Räder nicht
     if (innen && a.typ !== "formel") return liste;
@@ -858,10 +867,10 @@ export class Szene3d {
     else this.gl.drawArrays(this.gl.TRIANGLES, von, zahl);
   }
 
-  private hochladen(roh: Float32Array, alt?: Puffer | null, teilen = true): Puffer {
-    const gl = this.gl, zahl = roh.length / 10;
+  private hochladen(roh: Float32Array | AutoDatei, alt?: Puffer | null, teilen = true): Puffer {
+    const gl = this.gl, zahl = "folge" in roh ? roh.folge.length : roh.length / 10;
     this.freigeben(alt ?? null);
-    const geteilt = teilen ? eckenTeilen(roh) : null, daten = geteilt?.ecken ?? roh;
+    const geteilt = "folge" in roh ? roh : teilen ? eckenTeilen(roh) : null, daten = geteilt?.ecken ?? (roh as Float32Array);
     const vao = gl.createVertexArray()!, buf = gl.createBuffer()!;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -984,7 +993,7 @@ export class Szene3d {
     return p;
   }
 
-  private modell(schluessel: string, bauen: () => Float32Array): Puffer {
+  private modell(schluessel: string, bauen: () => Float32Array | AutoDatei): Puffer {
     let p = this.modelle.get(schluessel);
     if (!p) {
       p = this.hochladen(bauen());
@@ -1102,6 +1111,7 @@ export class Szene3d {
     binden(6, null, this.u.uAnzeige);
     gl.uniform4f(this.u.uRadhaus, 0, 0, 0, 0);
     gl.uniform1f(this.u.uGlut, 0);
+    gl.uniform1f(this.u.uEcht, 0);
     binden(0, null, this.u.uNummer);
     gl.uniform1i(this.u.uSchattenZahl, this.schattenZahl);
     if (this.schattenZahl) gl.uniformMatrix4fv(this.u.uLichtVP, false, this.lichtVP);
@@ -1113,14 +1123,14 @@ export class Szene3d {
     };
     const eins = autoMatrix(0, 0, 0, 0, 0);
     // ao: 1 = Auto (unten dunkler, Höhe aus den Modellmaßen), 0 = Strecke, Linien, Lenkrad
-    const flaeche = (p: Puffer, m: M4, farbe: number[] = [1, 1, 1], alpha = 1, hell = 1, ao = 0) => {
+    const flaeche = (p: Puffer, m: M4, farbe: number[] = [1, 1, 1], alpha = 1, hell = 1, ao = 0, bis?: number) => {
       gl.uniformMatrix4fv(this.u.uM, false, m);
       gl.uniform3f(this.u.uFarbe, farbe[0], farbe[1], farbe[2]);
       gl.uniform1f(this.u.uAlpha, alpha);
       gl.uniform1f(this.u.uHell, hell);
       gl.uniform1f(this.u.uAo, ao);
       gl.bindVertexArray(p.vao);
-      this.dreiecke(p);
+      this.dreiecke(p, 0, bis);
     };
     gl.disable(gl.BLEND);
     gl.depthFunc(gl.LESS);
@@ -1134,12 +1144,12 @@ export class Szene3d {
       gl.colorMask(false, false, false, false);
       gl.uniformMatrix4fv(this.ut.uVP, false, vp);
       gl.uniform1f(this.ut.uGlas, glas ? 1 : 0);
-      for (const t of dazu ? [...liste, { ...dazu, koerper: false }] : liste) {
-        const o2 = t.koerper ? radhausMasse(typ) : KEIN_RADHAUS;
+      for (const t of (dazu ? [...liste, { ...dazu, rad: 0 }] : liste) as Teil[]) {
+        const o2 = t.koerper && !t.echt ? radhausMasse(typ) : KEIN_RADHAUS;
         gl.uniform4f(this.ut.uRadhaus, o2[0], o2[1], o2[2], o2[3]);
         gl.uniformMatrix4fv(this.ut.uM, false, t.m);
         gl.bindVertexArray(t.p.vao);
-        this.dreiecke(t.p);
+        this.dreiecke(t.p, 0, t.bis);
       }
       gl.colorMask(true, true, true, true);
     };
@@ -1151,10 +1161,12 @@ export class Szene3d {
     // Räder: Halbmesser für die verwischte Felge
     // (Alpha 0 bei festen Autos: Maske für die Bewegungsunschärfe – ohne Mischen hat Alpha sonst keine Wirkung)
     const teilMalen = (t: Teil, farbe: number[], alpha: number, hell: number, typ?: AutoTyp) => {
-      const o2 = t.koerper && typ ? radhausMasse(typ) : KEIN_RADHAUS;
+      const o2 = t.koerper && !t.echt && typ ? radhausMasse(typ) : KEIN_RADHAUS;
       gl.uniform4f(this.u.uRadhaus, o2[0], o2[1], o2[2], o2[3]);
       gl.uniform1f(this.u.uRadR, t.rad);
-      flaeche(t.p, t.m, farbe, alpha, hell, 1);
+      gl.uniform1f(this.u.uEcht, t.echt ? 1 : 0);
+      flaeche(t.p, t.m, farbe, alpha, hell, 1, t.bis);
+      gl.uniform1f(this.u.uEcht, 0);
     };
     autos.forEach((a, k2) => {
       if (imAuto && k2 === folgen) {

@@ -129,7 +129,8 @@ function rund(b: Bauer, r: number) {
 }
 
 export type InnenMasse = {
-  form: Form; hb: number; armZ: number; armY0: number; armY1: number; dachZ: number; dachY: number;
+  /** Karosserie vor der Scheibe; null = die Szene zeichnet die Haube des Modells aus Blender */
+  form: Form | null; hb: number; armZ: number; armY0: number; armY1: number; dachZ: number; dachY: number;
   /** Fuß der A-Säule (halbe Breite) und wie weit sie oben nach innen kommt */
   saeuleX: number; saeuleEin: number; fahrerX: number;
   /** Anzeige hinter dem Lenkrad: Mitte Höhe und Breite; fehlt = im Lenkrad */
@@ -140,7 +141,7 @@ export type InnenMasse = {
  *  echte Karosserie (karosserie.ts) – durch die Scheibe sieht man dieselben Kotflügel wie von außen */
 export function innenraumBauen(b: Bauer, p: InnenMasse) {
   const { hb, armZ, armY0, armY1, dachZ, dachY, fahrerX } = p;
-  p.form.bauen(b, LACK, 1, 44, 4, armY1);
+  p.form?.bauen(b, LACK, 1, 44, 4, armY1);
   // Scheibenfuß: matt schwarzer Streifen zwischen Armaturenbrett und Haube
   b.leiste(-hb, hb, [[armY1 - 0.12, armZ - 0.02], [armY1 - 0.02, armZ - 0.012], [armY1 + 0.03, armZ - 0.04], [armY1 + 0.03, armZ - 0.4]], [0.05, 0.05, 0.055], 0);
   // Armaturenbrett: weich gerundet, vorn eine abgesetzte Blende

@@ -518,27 +518,31 @@ export function radFuer(typ: AutoTyp, achse: "vorn" | "hinten", seite: 1 | -1, u
 export const LENK_UEBERSETZUNG: Record<AutoTyp, number> = { gt: 13, formel: 11, prototyp: 12, cup: 13.5 };
 /** Mitte der Rücklichter (für den Lichtschein beim Bremsen) */
 export const RUECKLICHTER: Record<AutoTyp, Array<[number, number, number]>> = {
-  gt: [[-0.64, -2.34, 0.745], [0.64, -2.34, 0.745]], cup: [[-0.6, -2.14, 0.8], [0.6, -2.14, 0.8]], formel: [[0, -2.37, 0.28]], prototyp: [[-0.6, -2.53, 0.62], [0, -2.53, 0.62], [0.6, -2.53, 0.62]],
+  gt: [[-0.64, -2.34, 0.745], [0.64, -2.34, 0.745]], cup: [[-0.64, -2.15, 0.84], [0.64, -2.15, 0.84]], formel: [[0, -2.38, 0.28]], prototyp: [[-0.81, -2.56, 0.6], [0, -2.61, 0.355], [0.81, -2.56, 0.6]],
 };
 
 /** Innenraum für die Cockpit-Kamera (Formel: das offene Auto ohne Helm, sonst ein eigener Innenraum) */
-export function innenraumFuer(typ: AutoTyp): Modell {
-  return gemerkt(`innen-${typ}`, () => {
-    if (typ === "formel") return formel(true, false);
+export function innenraumFuer(typ: AutoTyp, haube = true): Modell {
+  return gemerkt(`innen-${typ}${haube ? "" : "-ohne-haube"}`, () => {
+    if (typ === "formel" && haube) return formel(true, false);
     const b = new Bauer();
+    if (typ === "formel") {
+      formelCockpit(b);
+      return b.fertig();
+    }
     if (typ === "prototyp") {
-      PROTO_KANZEL.bauen(b, LACK, 1, 16, 4, 0.82);
-      innenraumBauen(b, { form: PROTO, hb: 0.72, armZ: 0.7, armY0: 0.36, armY1: 0.82, dachZ: 1.12, dachY: 0.1, saeuleX: 0.56, saeuleEin: 0.13, fahrerX: COCKPIT.prototyp.x });
-      spiegel(b, 0.86, 1.0, 0.86);
+      if (haube) PROTO_KANZEL.bauen(b, LACK, 1, 16, 4, 0.82);
+      innenraumBauen(b, { form: haube ? PROTO : null, hb: 0.72, armZ: 0.7, armY0: 0.36, armY1: 0.82, dachZ: 1.12, dachY: 0.1, saeuleX: 0.56, saeuleEin: 0.13, fahrerX: COCKPIT.prototyp.x });
+      if (haube) spiegel(b, 0.86, 1.0, 0.86);
       return b.fertig();
     }
     if (typ === "cup") {
-      innenraumBauen(b, { form: CUP, hb: 0.79, armZ: 0.83, armY0: 0.36, armY1: 0.8, dachZ: 1.3, dachY: 0.08, saeuleX: 0.71, saeuleEin: 0.14, fahrerX: COCKPIT.cup.x, tafel: { y: 0.44, z: 0.838, breite: 0.155 } });
-      spiegel(b, 0.84, 0.56, 1.0);
+      innenraumBauen(b, { form: haube ? CUP : null, hb: 0.79, armZ: 0.83, armY0: 0.36, armY1: 0.8, dachZ: 1.3, dachY: 0.08, saeuleX: 0.71, saeuleEin: 0.14, fahrerX: COCKPIT.cup.x, tafel: { y: 0.44, z: 0.838, breite: 0.155 } });
+      if (haube) spiegel(b, 0.84, 0.56, 1.0);
       return b.fertig();
     }
-    innenraumBauen(b, { form: GT, hb: 0.86, armZ: 0.8, armY0: 0.36, armY1: 0.84, dachZ: 1.28, dachY: 0.1, saeuleX: 0.77, saeuleEin: 0.15, fahrerX: COCKPIT.gt.x });
-    spiegel(b, 0.94, 0.62, 0.98);
+    innenraumBauen(b, { form: haube ? GT : null, hb: 0.86, armZ: 0.8, armY0: 0.36, armY1: 0.84, dachZ: 1.28, dachY: 0.1, saeuleX: 0.77, saeuleEin: 0.15, fahrerX: COCKPIT.gt.x });
+    if (haube) spiegel(b, 0.94, 0.62, 0.98);
     return b.fertig();
   });
 }

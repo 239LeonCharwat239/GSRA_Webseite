@@ -4,7 +4,7 @@ import { PANO_GLSL } from "./himmel.ts";
 export const VS = `#version 300 es
 in vec3 aPos; in vec3 aNor; in vec4 aCol; in vec4 aInst;
 uniform mat4 uVP; uniform mat4 uM; uniform vec3 uFarbe; uniform highp vec3 uAuge; uniform float uHalmWeit;
-out vec3 vNor; out vec3 vCol; out vec3 vWelt; out float vHoehe; flat out float vMat; out vec3 vObj; out vec3 vObjNor;
+out vec3 vNor; out vec3 vCol; out vec3 vWelt; out float vHoehe; flat out float vMat; out vec3 vObj; out vec3 vObjNor; out float vAo;
 invariant gl_Position;
 void main() {
   if (aCol.a > 15.5 && aCol.a < 16.5) {
@@ -15,7 +15,7 @@ void main() {
     vec2 fuss = aInst.xy + vec2(cos(w1), sin(w1)) * 0.17 * sqrt(fract(a * 17.3)), neig = vec2(cos(w2), sin(w2));
     float breit = max(0.0035, d * 0.00075) * (1.0 - aPos.y);
     vec3 o = vec3(fuss + vec2(-neig.y, neig.x) * aPos.x * breit + neig * aPos.y * aPos.y * h * (0.35 + 0.8 * a), aInst.z - 0.008 + aPos.y * h);
-    vWelt = o; vObj = o; vObjNor = vec3(0.0, 0.0, 1.0); vHoehe = aPos.y;
+    vWelt = o; vObj = o; vObjNor = vec3(0.0, 0.0, 1.0); vHoehe = aPos.y; vAo = 1.0;
     vNor = normalize(vec3(neig * 0.45, 1.0));
     float trocken = step(0.9, fract(s * 37.0 + aPos.z * 5.0));
     vCol = mix(mix(vec3(0.225, 0.265, 0.14), vec3(0.385, 0.43, 0.22), aPos.y), vec3(0.55, 0.5, 0.31), trocken * 0.7) * (0.88 + 0.24 * a);
@@ -29,9 +29,12 @@ void main() {
   vObjNor = aNor;
   vHoehe = aPos.z;
   vNor = mat3(uM) * aNor;
-  float lack = (aCol.a > 0.5 && aCol.a < 1.5) || aCol.a > 17.5 ? 1.0 : 0.0;
+  // Nachkommateil des Materials: fehlendes Himmelslicht (auto-datei.ts, LICHT_ANTEIL)
+  float stoff = floor(aCol.a + 0.002);
+  vAo = clamp(1.0 - (aCol.a - stoff) / 0.9, 0.0, 1.0);
+  float lack = (stoff > 0.5 && stoff < 1.5) || stoff > 17.5 ? 1.0 : 0.0;
   vCol = mix(aCol.rgb, aCol.rgb * uFarbe, lack);
-  vMat = aCol.a;
+  vMat = stoff;
   gl_Position = uVP * w;
 }`;
 // Licht wie bei einer Kamera (Wunsch 07.12.: „viel realistischer“): gerechnet wird linear in physikalischen Helligkeiten
@@ -71,7 +74,8 @@ const FS_TEXT = (fassung: "BODEN" | "AUTO", typ = -1) => `#version 300 es
 #define ${fassung}
 precision highp float;
 precision highp sampler2DShadow;
-in vec3 vNor; in vec3 vCol; in vec3 vWelt; in float vHoehe; flat in float vMat; in vec3 vObj; in vec3 vObjNor;
+in vec3 vNor; in vec3 vCol; in vec3 vWelt; in float vHoehe; flat in float vMat; in vec3 vObj; in vec3 vObjNor; in float vAo;
+uniform float uEcht; // 1 = Modell aus Blender: Einlässe, Scheiben und Leuchten sind Geometrie, Himmelslicht steht je Ecke
 uniform vec3 uLicht; uniform vec3 uAuge; uniform float uDichte; uniform float uAlpha; uniform float uHell; uniform float uAo; uniform float uBremse;
 // Lackierung (Wunsch 07.12.): Stil −1 = einfarbig, sonst eigener Stil je iRacing-Muster in deren Farben; Startnummer als
 // Bild auf einer Seitenfläche (Türen bzw. Finne/Motorabdeckung: y0, y1, z0, z1 und |x| von–bis) und oben (halbe Breite, y0, y1, z ab)
@@ -357,7 +361,7 @@ void main() {
   } else if (m == 1) {
     if (uStil > -0.5) c = muster(vObj, vCol);
     if (uMitNummer > 0.5) c = nummerAuf(vObj, normalize(vObjNor), c);
-    if (uTyp >= 0) {
+    if (uTyp >= 0 && uEcht < 0.5) {
       vec2 e = einzelheiten(vObj, normalize(vObjNor));
       c = mix(c, vec3(0.03, 0.03, 0.035), e.x);
       c *= 1.0 - 0.6 * e.y;
@@ -475,7 +479,7 @@ void main() {
 #endif
   float nl = max(dot(n, uLicht), 0.0), diff = nl * sicht;
   vec3 himmelL = mix(vec3(0.085, 0.092, 0.065), vec3(0.36, 0.45, 0.64), smoothstep(-0.8, 0.7, n.z));
-  float ao = mix(1.0, 0.4 + 0.6 * smoothstep(0.04, 0.55, vHoehe), uAo);
+  float ao = uEcht > 0.5 ? vAo : mix(1.0, 0.4 + 0.6 * smoothstep(0.04, 0.55, vHoehe), uAo);
   vec3 col = c * (SONNE_LICHT * diff * mix(1.0, ao, 0.4) + himmelL * ao);
   vec3 h = normalize(uLicht + v);
   float nh = max(dot(n, h), 0.0), nv = max(dot(n, v), 0.0), lh = max(dot(uLicht, h), 0.0);
@@ -502,15 +506,15 @@ void main() {
     col += vec3(3.4, 3.7, 4.2) * leuchte.y + vec3(1.5, 0.05, 0.03) * leuchte.w + vec3(9.0, 0.42, 0.2) * leuchte.z * uBremse * (0.45 + 0.55 * leuchte.w);
   } else if (m == 4) {
     // Scheiben: getönt, spiegeln Himmel und Wolken
-    float F = 0.05 + 0.95 * fres;
-    col = col * 0.5 + umgebung(r, 0.0) * F + sonneG * glanzGgx(nh, lh, 0.03) * F * 0.5;
+    float F = (uEcht > 0.5 ? 0.11 : 0.05) + 0.88 * fres;
+    col = col * 0.5 + umgebung(r, 0.0) * F * (uEcht > 0.5 ? 1.25 * (0.3 + 0.7 * vAo) : 1.0) + sonneG * glanzGgx(nh, lh, 0.03) * F * 0.5;
   } else if (m == 9 || m == 10) {
     // Metall: die Spiegelung trägt die Farbe des Metalls
     float rau = m == 9 ? 0.28 : 0.45;
     col = c * (SONNE_LICHT * diff * 0.2 + himmelL * 0.18) * ao + c * umgebung(r, rau) * 1.1 * ao + c * sonneG * glanzGgx(nh, lh, rau * rau * 1.6);
   } else if (m == 11) {
     float F = 0.04 + 0.6 * fres;
-    col += umgebung(r, 0.12) * F * ao + sonneG * glanzGgx(nh, lh, 0.11) * F * 0.5;
+    col += umgebung(r, 0.12) * F * ao + sonneG * min(glanzGgx(nh, lh, 0.11), 2.2) * F * 0.5;
   } else if (m == 12) {
     col += sonneG * glanzGgx(nh, lh, 0.42) * 0.028 + umgebung(r, 0.7) * (0.02 + fres * 0.12) * ao;
   }
@@ -550,7 +554,7 @@ in vec3 aPos; in vec3 aNor; in vec4 aCol;
 uniform mat4 uVP; uniform mat4 uM;
 flat out float vMat; out vec3 vObj;
 invariant gl_Position;
-void main() { vMat = aCol.a; vObj = aPos; vec4 w = uM * vec4(aPos, 1.0); gl_Position = uVP * w; }`;
+void main() { vMat = floor(aCol.a + 0.002); vObj = aPos; vec4 w = uM * vec4(aPos, 1.0); gl_Position = uVP * w; }`;
 export const FS_TIEFE = `#version 300 es
 precision highp float;
 flat in float vMat; in vec3 vObj;

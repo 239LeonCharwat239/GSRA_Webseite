@@ -93,6 +93,7 @@ import { ibtDialogEinrichten, ergebnisText } from "./ibt-ansicht.ts";
 import { IbtAuto, type TelemetrieDatei } from "./ibt-auto.ts";
 import { ersatzlinie, pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, UEBER_FARBE, UNTER_FARBE, type Auto3d, type Kamera3d, type Pfad, type Strecke3d } from "./szene3d.ts";
 import { ausschnittFolgen, gangBei, GRUPPEN_NAME, SpurLeiste, wertBei, ZEILEN_VORLAGEN, ZEILEN_WAHL, zeilenErgaenzen, zeilenLesen, type ZeilenId } from "./spur-leiste.ts";
+import { bauformFuer, type Bauform } from "./auto-datei.ts";
 import { autoTyp, type AutoTyp } from "./automodelle.ts";
 import { kurveBei, TippSpalte } from "./tipps-spalte.ts";
 import { kontoRundenEinrichten } from "./konto-runden-ansicht.ts";
@@ -4028,7 +4029,7 @@ let vKarteDaten: {
   linien?: [ReturnType<typeof linieVonRunde>, ReturnType<typeof linieVonRunde>];
   /** Profil kommt (auch) aus den gemeinsamen Streckendaten aller Fahrer */
   gemeinsam?: { beitraege: number; runden: number; eigenesProfil: boolean } | null;
-  typen?: [AutoTyp, AutoTyp];
+  typen?: [AutoTyp, AutoTyp]; bau?: [Bauform, Bauform];
   /** für die Tipps-Spalte: alle Kurven mit Zeit, Ursachen, Tipp */
   alle?: Befund[]; zusammenfassung?: string; paar?: string;
   /** Unter-/Übersteuern deiner Runde je Kurve (für die Tipps-Spalte in der großen Ansicht) */
@@ -4370,7 +4371,7 @@ function vKarteZeichnen() {
     }
     const sz = szeneHolen();
     const s3 = sz ? strecke3dFuer(d) : null;
-    if (sz && s3 && !sz.bereitFuer(d.typen ?? ["gt"])) {
+    if (sz && s3 && !sz.bereitFuer(d.typen ?? ["gt"], d.bau)) {
       // nur beim allerersten Mal (oder nach einem Treiber-Update): Grafikprogramme werden im Hintergrund eingerichtet
       buehneLaedt("3D-Grafik wird einmalig für dein Gerät eingerichtet …");
       h.textContent = "";
@@ -4400,8 +4401,8 @@ function vKarteZeichnen() {
       };
       const hinten = (i: number) => abstandBei(d.sr!, d.sx!, i); // + = du bist hinten
       const autos: Auto3d[] = [
-        { stelle: ir, farbe: "#4d8dff", name: refName(), typ: d.typen?.[0] ?? "gt", pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir), abstand: -hinten(ir), schwimm: schwimm(auswahl.ref, balR, lr, echtR, ir), balance: balR, lack: lackFuer3d("referenz", auswahl.ref) },
-        { stelle: ix, farbe: "#ffcc00", name: "Du", typ: d.typen?.[1] ?? "gt", pfad: px, pedale: d.sx, ...cockpit(d.sx, ix), abstand: hinten(ix), schwimm: schwimm(auswahl.x, balX, lx, echtX, ix), balance: balX, lack: lackFuer3d("du", auswahl.x) },
+        { stelle: ir, farbe: "#4d8dff", name: refName(), typ: d.typen?.[0] ?? "gt", bau: d.bau?.[0], pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir), abstand: -hinten(ir), schwimm: schwimm(auswahl.ref, balR, lr, echtR, ir), balance: balR, lack: lackFuer3d("referenz", auswahl.ref) },
+        { stelle: ix, farbe: "#ffcc00", name: "Du", typ: d.typen?.[1] ?? "gt", bau: d.bau?.[1], pfad: px, pedale: d.sx, ...cockpit(d.sx, ix), abstand: hinten(ix), schwimm: schwimm(auswahl.x, balX, lx, echtX, ix), balance: balX, lack: lackFuer3d("du", auswahl.x) },
       ];
       const zoom = v3d.kamera === "cockpit" ? 1 : zoom3d[v3d.kamera];
       const blick = v3d.kamera === "cockpit" ? undefined : blick3d[v3d.kamera];
@@ -5369,7 +5370,7 @@ function vergleichZeigen() {
     karte: profil ? profilKarte(profil) : archiv.info.has(ref) ? archivKarte(ref) : karte ?? karteBauen(ref.punkte),
     sr, sx, kurven: v.kurven, flaechen: x.flaechen ?? [], laengeM: l,
     profil, linien: profil ? [linieVonRunde(ref, profil, lokal, basisProfil, spur), linieVonRunde(x, profil, lokal, basisProfil, spur)] : [null, null],
-    gemeinsam: gem ? { beitraege: gem.beitraege, runden: gem.runden, eigenesProfil: !!lokal } : null, typen: [autoTyp(fahrzeug(ref)), autoTyp(fahrzeug(x))],
+    gemeinsam: gem ? { beitraege: gem.beitraege, runden: gem.runden, eigenesProfil: !!lokal } : null, typen: [autoTyp(fahrzeug(ref)), autoTyp(fahrzeug(x))], bau: [bauformFuer(fahrzeug(ref), autoTyp(fahrzeug(ref))), bauformFuer(fahrzeug(x), autoTyp(fahrzeug(x)))],
     alle: v.alle, zusammenfassung: v.zusammenfassung, paar: `${ref.zeit}|${x.zeit}|${archiv.info.get(ref)?.id ?? "s"}|${archiv.info.get(x)?.id ?? "s"}`,
     verhalten: verhaltenFuer(x, v.kurven, ref).kurven, ideal: ideallinie(profil),
   };
