@@ -3,7 +3,7 @@
 -- =========================================================
 -- Fund bei der Durchsicht: Die Grenzen aus 052/062 zählen jede Anfrage gleich. Eine große Auswertung (Analyse,
 -- Nachbesprechung, Gedächtnis) kostet aber rund zwanzigmal so viel wie ein Funkspruch. Eine einzige Person hätte so bis zu
--- 135 große Auswertungen am Tag auslösen können (etwa 2 US-Dollar), alle zusammen bis zu 100.000.
+-- 135 große Auswertungen am Tag auslösen können (etwa 4 US-Dollar), alle zusammen bis zu 100.000.
 --
 -- Neu: race_engineer_turn sagt bei jeder Freigabe dazu, ob das große Modell benutzt werden darf („gross“):
 --  * je Person bis 150 große Auswertungen im Monat und 25 am Tag,
