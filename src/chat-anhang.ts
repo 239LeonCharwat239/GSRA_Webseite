@@ -226,8 +226,8 @@ async function setupSenden() {
     await sb.from("chats").update({ last_message: `[Setup] ${datei.name}` }).eq("id", k.chatId);
     w.gsraMessenger?.afterSend?.();
   } catch (e: any) {
-    const fallback = "Das Setup konnte nicht gesendet werden.";
-    toast(typeof w.gsraFriendlyError === "function" ? w.gsraFriendlyError(String(e?.message || ""), fallback) : fallback, "error");
+    const fallback = "Das Setup konnte nicht gesendet werden.", grund = await w.gsraSendeGrund?.(e);
+    toast(grund ? grund : typeof w.gsraFriendlyError === "function" ? w.gsraFriendlyError(String(e?.message || ""), fallback) : fallback, "error");
   }
 }
 

@@ -11,22 +11,26 @@
 
     const PLAN_NAMES = { paddock: "Paddock", pole: "Pole", alliance: "Alliance" };
     const ACTIVE_STATES = ["active", "trialing", "past_due"];
+    const TEAM_MAX = 7; // SQL 072; ältere, größere Teams behalten ihre Plätze
 
     // Die drei Stufen (Preise legt der Server fest – hier nur zur Anzeige)
     const PLAN_CARDS = [
         { plan: "paddock", icon: "fa-flag-checkered", for: "Für alle Fahrer der Community", price: "0 €", per: "kostenlos",
-          features: [["Messenger, Gruppen und Foren"], ["Marktplatz: kaufen und verkaufen"], ["Setups herunterladen und teilen"],
-                     ["Coachings buchen", "10 % Servicegebühr"], ["Liveries: Painter finden oder selbst anbieten"], ["Videos unserer Pro-Fahrer"],
-                     ["Karriere-Timeline im Profil"], ["Nachschlagewerk, Hilfe-Center und Rennkalender"],
-                     ["Pro Setups", "", true], ["Stint-Planer", "", true], ["Telemetry-Tool", "", true], ["Coachings ohne Servicegebühr", "", true],
-                     ["Dein Name im Visibility-Header", "", true], ["Weitere exklusive Features", "", true]] },
-        { plan: "pole", icon: "fa-stopwatch", ribbon: "Für Ehrgeizige", for: "Für ambitionierte Fahrer", price: "8,49 €", per: "pro Monat",
-          features: [["Alles aus Paddock"], ["Pro Setups"], ["Stint-Planer", "mit Team, Live-Stand und Empfehlungen"], ["Telemetry-Tool", "in Entwicklung"],
+          features: [["GSRA-App: Live-Telemetrie, Spotter und Ansagen"], ["Rundenvergleich auf der 3D-Strecke", "Runden aufzeichnen ohne Limit"],
+                     ["KI-Renningenieur", "zum Kennenlernen"], ["Messenger, Gruppen und Foren"], ["Marktplatz: kaufen und verkaufen"], ["Setups herunterladen und teilen"],
+                     ["Coachings buchen", "10 % Servicegebühr"], ["Liveries: Painter finden oder selbst anbieten"],
+                     ["Karriere-Timeline, Videos, Nachschlagewerk und Rennkalender"],
+                     ["Live-Coaching und Tipps je Kurve", "", true], ["Pro Setups", "", true], ["Stint-Planer", "", true],
+                     ["Coachings ohne Servicegebühr", "", true], ["Dein Name im Visibility-Header", "", true]] },
+        { plan: "pole", icon: "fa-stopwatch", ribbon: "Für Ehrgeizige", for: "Für ambitionierte Fahrer", price: "8,99 €", per: "pro Monat",
+          features: [["Alles aus Paddock"], ["Live-Coaching", "gesprochene Tipps, während du fährst"], ["Tipps je Kurve", "Bremspunkt, Tempo, Gas – und was du anders machst"],
+                     ["Unter- und Übersteuern erkennen", "mit den Schritten dagegen"], ["Übungsplan aus deinen eigenen Runden"],
+                     ["Pro Setups"], ["Stint-Planer", "mit Team, Live-Stand und Empfehlungen"],
                      ["Coachings ohne Servicegebühr"], ["Visibility-Header", "dein Name schwebt für alle sichtbar durch die Kopfzeile"],
-                     ["Pole-Abzeichen im Profil"], ["Alle weiteren exklusiven Features"]] },
-        { plan: "alliance", icon: "fa-people-group", for: "Für Teams mit bis zu 10 Personen", price: "39,99 €", per: "pro Monat · ca. 4 € pro Person",
-          save: "<strong>Über die Hälfte gespart:</strong> 10 × Pole kosten 84,90 € im Monat – mit Alliance spart ihr 44,91 €.",
-          features: [["Alle Pole-Vorteile für bis zu 10 Personen"], ["Jede Person nutzt ihr eigenes GSRA-Konto"],
+                     ["Pole-Abzeichen im Profil"]] },
+        { plan: "alliance", icon: "fa-people-group", for: "Für Teams mit bis zu 7 Personen", price: "39,99 €", per: "pro Monat · ca. 5,71 € pro Person",
+          save: "<strong>Über ein Drittel gespart:</strong> 7 × Pole kosten 62,93 € im Monat – mit Alliance spart ihr 22,94 €.",
+          features: [["Alle Pole-Vorteile für bis zu 7 Personen"], ["Jede Person nutzt ihr eigenes GSRA-Konto"],
                      ["Gemeinsame Stintpläne fürs ganze Team"], ["Visibility-Header für alle im Team"],
                      ["Mitglieder per Freundesliste, GSRA-ID oder Einladungslink"], ["Alliance-Abzeichen im Profil"]] }
     ];
@@ -222,10 +226,10 @@
         box.hidden = false;
         const members = team.members || [];
         const manage = team.is_owner && teamActive;
-        const full = members.length >= 10;
+        const full = members.length >= TEAM_MAX;
         box.innerHTML = `
             <div class="abo-team-head">
-                <h3><i class="fa-solid fa-people-group"></i> ${team.is_owner ? "Dein Team" : `Team von ${escapeText(team.owner_name || "deiner Teamleitung")}`} <span class="abo-team-count">${members.length} / 10</span></h3>
+                <h3><i class="fa-solid fa-people-group"></i> ${team.is_owner ? "Dein Team" : `Team von ${escapeText(team.owner_name || "deiner Teamleitung")}`} <span class="abo-team-count">${members.length} / ${Math.max(TEAM_MAX, members.length)}</span></h3>
             </div>
             <ul class="abo-team-list"></ul>
             ${manage ? `
@@ -376,7 +380,7 @@
         const show = (token, expires) => {
             box.replaceChildren();
             if (full) {
-                box.innerHTML = '<p class="abo-team-hint">Euer Team ist voll (10 von 10). Entferne ein Mitglied, um jemanden einzuladen.</p>';
+                box.innerHTML = '<p class="abo-team-hint">Euer Team ist voll. Entferne ein Mitglied, um jemanden einzuladen.</p>';
                 return;
             }
             if (!token) {
@@ -460,7 +464,7 @@
         if (!aboUser) {
             box.className = "abo-invite";
             setBox("fa-people-group", `Einladung ins Alliance-Team von ${owner}`,
-                `Melde dich an oder registriere dich kostenlos – danach bist du automatisch im Team und hast alle Pole-Vorteile. Belegt: ${info.members} von 10 Plätzen.`,
+                `Melde dich an oder registriere dich kostenlos – danach bist du automatisch im Team und hast alle Pole-Vorteile. Belegt: ${info.members} von ${Math.max(TEAM_MAX, info.members)} Plätzen.`,
                 `<div class="abo-invite-actions">
                     <a class="abo-plan-btn" href="${loginLinkHere()}"><i class="fa-solid fa-right-to-bracket"></i> Anmelden</a>
                     <a class="abo-plan-btn ghost" href="${loginLinkHere("registrieren=1&")}"><i class="fa-solid fa-user-plus"></i> Registrieren</a>

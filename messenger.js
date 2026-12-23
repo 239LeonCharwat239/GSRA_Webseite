@@ -1868,6 +1868,9 @@ function openForumChat(forumChat = null) {
     if (editChatTitleBtn) editChatTitleBtn.style.display = showAdminButtons ? "" : "none";
     if (deleteChatBtn) deleteChatBtn.style.display = showAdminButtons ? "" : "none";
     activeGroupMembers = [];
+    window.gsraGruppen?.leeren();
+    if (imageUploadInput) imageUploadInput.disabled = false;
+    if (emojiToggleBtn) emojiToggleBtn.disabled = false;
     activeGroupRole = isFounder ? "admin" : null;
     if (!isOfficialAnnouncement && chatObj) refreshGroupMembers(chatObj);
     if (isOfficialAnnouncement && !isAdminUser) {
@@ -1950,6 +1953,7 @@ async function openChat(chatId, recipientName, chatTitle = null) {
     closeChatInfo();
     setChatHeader("fa-user", displayName, "Klicke hier für die Kontaktinfo", otherUserId ? profileCache[otherUserId]?.avatar_url : null);
     activeGroupMembers = [];
+    window.gsraGruppen?.leeren();
     activeGroupRole = null;
     if (typeof updateChatHeaderPresence === "function") updateChatHeaderPresence();
 
@@ -1973,6 +1977,18 @@ function setChatHeader(iconClass, title, subtitle, avatarUrl = null) {
     if (chatTitleText) chatTitleText.innerText = title;
     if (chatSubtitleText) chatSubtitleText.innerText = subtitle;
 }
+
+// Warum wurde eine Nachricht oder Datei abgelehnt? Verständliche Meldungen der Datenbank (Spam-Schutz, Langsam-Modus,
+// Regeln, Rechte) direkt zeigen; bei Dateien nachfragen, ob die Tages- oder Monatsmenge erreicht ist (SQL 072).
+window.gsraSendeGrund = async (err) => {
+    const text = err?.message || "";
+    if (/^(Zu viele|Langsam-Modus|In dieser Gruppe|Du bist in dieser Gruppe)/.test(text)) return text;
+    if (!/row-level security|violates|unauthorized/i.test(text)) return "";
+    const { data } = await (window.supabaseClient || window.supabase).rpc("chat_upload_block").then(r => r, () => ({ data: null }));
+    if (data === "tag") return "Für heute hast du sehr viele Dateien gesendet. Morgen geht es weiter – Text kannst du weiterhin schreiben.";
+    if (data === "monat") return "Du hast in den letzten 30 Tagen sehr viele Dateien gesendet. In den nächsten Tagen wird wieder Platz frei – Text kannst du weiterhin schreiben.";
+    return "";
+};
 
 // Mitglieder einer Gruppe mit Rolle ("admin" = Gruppenadmin). Der Gründer ist immer Gruppenadmin – auch solange
 // die Mitgliederliste (Tabelle chat_members) in der Datenbank noch nicht eingerichtet ist.
@@ -2000,20 +2016,46 @@ async function loadGroupMembers(chat) {
     return members.sort((a, b) => rank(a) - rank(b) || a.username.localeCompare(b.username, "de"));
 }
 
+// Rechte in der geöffneten Gruppe (SQL 073, src/gruppen-rechte.ts). Ohne die neuen Rollen dürfen Gruppenadmins alles.
+function darfInGruppe(recht) {
+    const sonst = activeGroupRole === "admin" || recht === "schreiben" || recht === "dateien";
+    return window.gsraGruppen?.gueltig(activeChatId) ? window.gsraGruppen.darf(recht, sonst) : sonst;
+}
+
+// Eingabefeld in Gruppen: gesperrt mit Grund (stumm, nur bestimmte Rollen) oder frei; Regeln vor dem ersten Beitrag
+function gruppenEingabeZeigen(chat) {
+    if (!messageInput || activeChatId !== chat.id) return;
+    const sperre = window.gsraGruppen?.gueltig(chat.id) ? window.gsraGruppen.schreibSperre() : null;
+    messageInput.disabled = Boolean(sperre);
+    messageInput.placeholder = sperre || "Nachricht schreiben …";
+    if (imageUploadInput) imageUploadInput.disabled = Boolean(sperre) || !darfInGruppe("dateien");
+    if (emojiToggleBtn) emojiToggleBtn.disabled = Boolean(sperre);
+    sendeknopfZeigen();
+}
+
 // Lädt die Mitglieder der geöffneten Gruppe und zeigt die Knöpfe passend zur Rolle
 async function refreshGroupMembers(chat) {
-    const members = await loadGroupMembers(chat);
+    const [members] = await Promise.all([loadGroupMembers(chat), window.gsraGruppen?.laden(chat.id)]);
     if (activeChatId !== chat.id) return; // inzwischen wurde ein anderer Chat geöffnet
     activeGroupMembers = members;
     const me = members.find(m => m.user_id === currentUser.id);
     activeGroupRole = chat.user1_id === currentUser.id ? "admin" : (me ? me.role : null);
 
-    const isAdmin = activeGroupRole === "admin";
-    if (addMemberBtn) addMemberBtn.style.display = isAdmin ? "" : "none";
-    if (editChatTitleBtn) editChatTitleBtn.style.display = isAdmin ? "" : "none";
+    if (addMemberBtn) addMemberBtn.style.display = darfInGruppe("einladen") ? "" : "none";
+    if (editChatTitleBtn) editChatTitleBtn.style.display = darfInGruppe("gruppe") ? "" : "none";
+    gruppenEingabeZeigen(chat);
+    rollenFarbenZeigen();
     if (chatSubtitleText) chatSubtitleText.innerText = members.map(m => (m.user_id === currentUser.id ? "Du" : m.username)).join(", ");
     if (chatInfoPanel && chatInfoPanel.classList.contains("open")) renderChatInfo();
     if (typeof updateReadTicks === "function") updateReadTicks(); // Häkchen in Gruppen hängen von allen Mitgliedern ab
+}
+
+// Namen über den Nachrichten in der Farbe der höchsten Rolle
+function rollenFarbenZeigen() {
+    document.querySelectorAll(".msg-author[data-sender]").forEach(name => {
+        const farbe = window.gsraGruppen?.gueltig(activeChatId) ? window.gsraGruppen.farbeVon(name.dataset.sender) : "";
+        name.style.color = farbe;
+    });
 }
 
 // Gruppen- bzw. Kontaktinfo (WhatsApp-Stil): öffnet sich per Klick auf die Kopfzeile des Chats
@@ -2086,6 +2128,7 @@ function renderChatInfo() {
     const isDirect = chat.user1_id !== chat.user2_id;
     const isGroup = !isOfficial && !isDirect;
     const isAdmin = isGroup && activeGroupRole === "admin";
+    const darfVerwalten = isGroup && darfInGruppe("gruppe");
     const otherUserId = isDirect ? (chat.user1_id === currentUser.id ? chat.user2_id : chat.user1_id) : null;
     const otherName = otherUserId ? (userNamesCache[otherUserId] || "Fahrer") : "";
     const alias = isDirect ? getChatAlias(chat.id) : null;
@@ -2112,7 +2155,7 @@ function renderChatInfo() {
     chatInfoBody.appendChild(hero);
 
     // Beschreibung (Gruppen & offizielles Forum) – Gruppenadmins bzw. beim Forum die Website-Admins können sie bearbeiten
-    const canEditProfile = isAdmin || (isOfficial && isAdminUser);
+    const canEditProfile = darfVerwalten || (isOfficial && isAdminUser);
     // Klick aufs Bild bzw. Symbol: vergrößern – Admins können es auch auswählen, ändern oder löschen
     if (typeof setupInfoAvatar === "function") setupInfoAvatar(hero.querySelector(".wa-info-avatar"), chat, { avatarUrl, canEdit: canEditProfile && socialReady && !isDirect });
     if (!isDirect) {
@@ -2143,7 +2186,17 @@ function renderChatInfo() {
     }, isFav ? "favorited" : ""));
     if (isDirect) general.appendChild(createInfoRow("fa-solid fa-id-card", `Profil von ${otherName} ansehen`, () => openUserProfile(otherUserId, { chatId: chat.id })));
     if (isDirect) general.appendChild(createInfoRow("fa-solid fa-pen", "Chat umbenennen (nur für dich sichtbar)", () => editChatTitleBtn?.click()));
-    if (isAdmin) general.appendChild(createInfoRow("fa-solid fa-pen", "Gruppennamen ändern", () => editChatTitleBtn?.click()));
+    if (darfVerwalten) general.appendChild(createInfoRow("fa-solid fa-pen", "Gruppennamen ändern", () => editChatTitleBtn?.click()));
+    // Rollen, Rechte, Langsam-Modus, Regeln und Sperren (SQL 073)
+    if (isGroup && window.gsraGruppen?.gueltig(chat.id)) {
+        if (darfVerwalten || darfInGruppe("rollen") || darfInGruppe("entfernen")) {
+            general.appendChild(createInfoRow("fa-solid fa-user-shield", "Rollen und Einstellungen",
+                () => window.gsraGruppen.einstellungenOeffnen(chat, () => activeGroupMembers, () => refreshGroupMembers(chat))));
+        }
+        if (window.gsraGruppen.hatRegeln()) {
+            general.appendChild(createInfoRow("fa-solid fa-scroll", "Regeln ansehen", () => window.gsraGruppen.regelnZeigen(chat, () => gruppenEingabeZeigen(chat))));
+        }
+    }
     // Selbstlöschende Nachrichten (SQL 047): Einzelchat beide, Gruppe nur Gruppenadmins, offizielles Forum nie
     if (!isOfficial) {
         const timerText = `Selbstlöschende Nachrichten: ${AUTO_DELETE_LABELS[chat.auto_delete_seconds] || "Aus"}`;
@@ -2157,7 +2210,7 @@ function renderChatInfo() {
     if (isGroup) {
         const membersSection = createInfoSection();
         membersSection.appendChild(createSectionTitle(memberCount));
-        if (isAdmin) {
+        if (darfInGruppe("einladen")) {
             const addRow = createPersonRow("Mitglied hinzufügen", { icon: "fa-user-plus", accent: true });
             addRow.addEventListener("click", () => openMemberPicker(chat));
             membersSection.appendChild(addRow);
@@ -2185,6 +2238,11 @@ function createMemberRow(chat, member, iAmAdmin) {
     const isMe = member.user_id === currentUser.id;
     const row = createPersonRow(isMe ? "Du" : member.username, { note: member.role === "admin" ? "Gruppenadmin" : "", avatarUrl: profileCache[member.user_id]?.avatar_url });
     row.classList.add("wa-member-row");
+    if (window.gsraGruppen?.gueltig(chat.id)) {
+        const farbe = window.gsraGruppen.farbeVon(member.user_id), schilder = window.gsraGruppen.schilder(member.user_id);
+        if (farbe) row.querySelector(".wa-chat-name").style.color = farbe;
+        if (schilder) row.querySelector(".wa-chat-info").appendChild(schilder);
+    }
     if (isMe) {
         row.style.cursor = "default";
         return row;
@@ -2213,8 +2271,13 @@ function createMemberRow(chat, member, iAmAdmin) {
     if (iAmAdmin && member.user_id !== chat.user1_id) {
         if (member.role === "admin") addMenuItem("fa-user-shield", "Als Gruppenadmin entfernen", () => setGroupRole(chat, member, "member"));
         else addMenuItem("fa-user-shield", "Zum Gruppenadmin ernennen", () => setGroupRole(chat, member, "admin"));
+    }
+    const punkte = window.gsraGruppen?.gueltig(chat.id) ? window.gsraGruppen.menue(chat, member, () => refreshGroupMembers(chat)) : [];
+    punkte.filter(p => !p.danger).forEach(p => addMenuItem(p.icon, p.text, p.handler));
+    if (member.user_id !== chat.user1_id && darfInGruppe("entfernen") && (iAmAdmin || window.gsraGruppen?.ueber(member.user_id))) {
         addMenuItem("fa-user-minus", `${member.username} entfernen`, () => removeGroupMember(chat, member), true);
     }
+    punkte.filter(p => p.danger).forEach(p => addMenuItem(p.icon, p.text, p.handler, true));
     row.appendChild(menu);
 
     row.addEventListener("click", (e) => {
@@ -2984,7 +3047,7 @@ async function appendSingleMessage(msg, isSystem = false) {
             addOption('<i class="fa-solid fa-eye-slash"></i> Für mich löschen', () => confirmHideMessage(msg));
             const activeChat = allChatsCache.find(c => c.id === activeChatId);
             const inOwnGroup = activeChat && activeChat.user1_id === activeChat.user2_id && !isOfficialForum(activeChat.id);
-            if (inOwnGroup && activeGroupRole === "admin") {
+            if (inOwnGroup && darfInGruppe("loeschen")) {
                 addOption('<i class="fa-solid fa-trash"></i> Für alle löschen (Admin)', () => deleteMessageForAllAsAdmin(msg), true);
             }
             addOption('<i class="fa-solid fa-flag"></i> Melden', () => openReportDialog(msg.sender_id, { chatId: activeChatId, messageId: msg.id }), true);
@@ -3027,6 +3090,10 @@ async function appendSingleMessage(msg, isSystem = false) {
     const authorDiv = document.createElement("div");
     authorDiv.className = "msg-author";
     authorDiv.innerText = senderName;
+    if (msg.sender_id && window.gsraGruppen) {
+        authorDiv.dataset.sender = msg.sender_id;
+        if (window.gsraGruppen.gueltig(activeChatId)) authorDiv.style.color = window.gsraGruppen.farbeVon(msg.sender_id);
+    }
     // Klick auf den Namen öffnet das Profil (Freundschaftsanfrage, Melden, Blockieren …)
     if (!isOwn && !isSystem && msg.sender_id) {
         authorDiv.classList.add("clickable");
@@ -3441,6 +3508,12 @@ if (chatForm) {
             return;
         }
 
+        // Regeln der Gruppe (SQL 073) vor dem ersten Beitrag bestätigen; der Text bleibt im Eingabefeld stehen
+        if (!editingMessageId && window.gsraGruppen?.gueltig(zielChat) && window.gsraGruppen.regelnOffen()) {
+            const gruppe = allChatsCache.find(c => c.id === zielChat);
+            if (gruppe) return window.gsraGruppen.regelnZeigen(gruppe, () => sendBtn?.click());
+        }
+
         const sendeStand = (stand) => {
             if (stand === null) laufendeSendungen.delete(zielChat); else laufendeSendungen.set(zielChat, stand);
             sendeknopfZeigen();
@@ -3516,8 +3589,9 @@ if (chatForm) {
             loadUserChats();
         } catch (err) {
             console.error("Fehler beim Senden:", err);
-            const ownMessage = /^Zu viele/.test(err?.message || "") || (window.gsraMedienFehler && err instanceof window.gsraMedienFehler);
-            showToast(ownMessage ? err.message : editingMessageId ? "Die Änderung konnte nicht gespeichert werden. Bitte versuche es erneut." : "Die Nachricht konnte nicht gesendet werden. Bitte versuche es erneut.", "error");
+            const grund = await window.gsraSendeGrund?.(err);
+            const eigenerText = grund || (window.gsraMedienFehler && err instanceof window.gsraMedienFehler ? err.message : "");
+            showToast(eigenerText ? eigenerText : editingMessageId ? "Die Änderung konnte nicht gespeichert werden. Bitte versuche es erneut." : "Die Nachricht konnte nicht gesendet werden. Bitte versuche es erneut.", "error");
         } finally {
             sendeStand(null);
         }

@@ -180,7 +180,7 @@ export const HILFE: HilfeArtikel[] = [
 
   // ---------- Abos und Zahlungen ----------
   { id: "abos", thema: "abo", frage: "Welche Abos gibt es?",
-    antwort: ["Paddock ist kostenlos und umfasst Messenger, Marktplatz und den Setup Hub. Pole richtet sich an ambitionierte Fahrer und schaltet unter anderem Pro Setups und den Stint-Planer frei, künftig auch das Telemetrie-Tool; zudem entfällt die Servicegebühr beim Coaching. Alliance bietet alle Pole-Vorteile für Teams mit bis zu zehn Personen – jede Person nutzt dabei ihr eigenes Konto.",
+    antwort: ["Paddock ist kostenlos und umfasst die GSRA-App mit Live-Telemetrie, Spotter und Rundenvergleich, dazu Messenger, Marktplatz und den Setup Hub. Pole richtet sich an ambitionierte Fahrer: Es schaltet Live-Coaching, Tipps je Kurve, den Übungsplan, Pro Setups und den Stint-Planer frei; zudem entfällt die Servicegebühr beim Coaching. Alliance bietet alle Pole-Vorteile für Teams mit bis zu sieben Personen – jede Person nutzt dabei ihr eigenes Konto.",
       "Abos werden monatlich abgerechnet und lassen sich jederzeit zum Ende des laufenden Monats kündigen."],
     links: [{ label: "Zu den Abos", href: "abo.html" }] },
   { id: "alliance-team", thema: "abo", frage: "Wie verwalte ich ein Alliance-Team?",

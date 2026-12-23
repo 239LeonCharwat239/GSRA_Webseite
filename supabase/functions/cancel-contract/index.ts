@@ -16,8 +16,8 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
 const CONTRACTS: Record<string, string> = {
-  pole: "GSRA Pole (8,49 € pro Monat)",
-  alliance: "GSRA Alliance (39,99 € pro Monat)",
+  pole: "GSRA Pole (monatliches Abo)",
+  alliance: "GSRA Alliance (monatliches Team-Abo)",
   unterstuetzung: "Monatliche Unterstützung der GSRA (Betrag nach deiner Wahl)",
 };
 const KINDS: Record<string, string> = {

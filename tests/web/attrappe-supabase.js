@@ -16,10 +16,17 @@
     chats: [
       { id: ID(101), title: "GSRA Official / Community Forum", user1_id: ID(3), user2_id: ID(3), is_public: true, created_at: vor(70000) },
       { id: ID(102), title: null, user1_id: ICH, user2_id: ID(2), created_at: vor(5000) },
+      { id: ID(103), title: `Rennteam ${BOESE}`, user1_id: ID(3), user2_id: ID(3), created_at: vor(4000) },
+    ],
+    chat_members: [
+      { chat_id: ID(103), user_id: ID(3), role: "admin", joined_at: vor(4000) }, { chat_id: ID(103), user_id: ICH, role: "member", joined_at: vor(3000) },
+      { chat_id: ID(103), user_id: ID(2), role: "member", joined_at: vor(2000) },
     ],
     messages: [
       { id: ID(201), chat_id: ID(101), sender_id: ID(3), text: "Willkommen im Forum", created_at: vor(600) },
       { id: ID(202), chat_id: ID(102), sender_id: ID(2), text: `Hallo ${BOESE}`, created_at: vor(30) },
+      { id: ID(203), chat_id: ID(103), sender_id: ID(2), text: "Wer fährt den ersten Stint?", created_at: vor(20) },
+      { id: ID(204), chat_id: ID(103), sender_id: ID(3), text: "Ich – Start ist um 19 Uhr.", created_at: vor(10) },
     ],
     friendships: [{ id: ID(301), user_id: ICH, friend_id: ID(2), status: "accepted", created_at: vor(4000) }],
   };
@@ -75,6 +82,30 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     coaching_book_at: (w) => ({ id: ID(990), total_cents: (tabellen.coaching_offers ?? []).find((o) => o.id === w?._offer_id)?.price_cents ?? 0 }),
     coaching_book: (w) => ({ id: ID(991), total_cents: (tabellen.coaching_offers ?? []).find((o) => o.id === w?._offer_id)?.price_cents ?? 0 }), my_support: () => [], supporter_badges: () => [], coach_license_status: () => null,
   };
+  // Rollen und Rechte in Gruppen (SQL 073) – vereinfachter Nachbau. ?gruppe=mitglied|moderator|gruender|stumm|lesen: wer das Testkonto ist
+  if (new URLSearchParams(location.search).get("gruppe")) sessionStorage.setItem("attrappe-gruppe", new URLSearchParams(location.search).get("gruppe"));
+  const wer = sessionStorage.getItem("attrappe-gruppe") || "moderator", ALLE = ["schreiben", "dateien", "einladen", "loeschen", "stumm", "entfernen", "gruppe", "rollen"];
+  if (wer === "gruender") { Object.assign(tabellen.chats.find((c) => c.id === ID(103)), { user1_id: ICH, user2_id: ICH }); tabellen.chat_members[0].role = "member"; tabellen.chat_members[1].role = "admin"; }
+  const gruppe = { mitglied_rechte: wer === "lesen" ? [] : ["schreiben", "dateien"], langsam: 0, regeln: `Seid nett zueinander.\n${BOESE}`, regeln_offen: wer === "mitglied", gesperrt: [{ user_id: ID(9), username: `Rambo ${BOESE}`, seit: vor(900) }],
+    rollen: [{ id: ID(951), name: "Moderator", color: "#6ea8ff", rechte: ["loeschen", "stumm", "entfernen", "rollen", "einladen"] }, { id: ID(952), name: BOESE.slice(0, 24), color: "#5ddb8f", rechte: ["einladen"] }],
+    hat: { [ICH]: wer === "moderator" ? [ID(951)] : [], [ID(2)]: [ID(952)], [ID(3)]: [] }, stumm: { [ICH]: wer === "stumm" ? in_(90) : null } };
+  const gruppenStand = () => {
+    const rang = (r) => 1000 - gruppe.rollen.findIndex((x) => x.id === r), vonWem = (u) => (tabellen.chats.find((c) => c.id === ID(103)).user1_id === u ? 1e6 : Math.max(0, ...(gruppe.hat[u] ?? []).map(rang)));
+    const ich = vonWem(ICH), rechte = ich === 1e6 ? ALLE : ALLE.filter((r) => gruppe.mitglied_rechte.includes(r) || gruppe.hat[ICH].some((x) => gruppe.rollen.find((y) => y.id === x)?.rechte.includes(r)));
+    return structuredClone({ rang: ich, rechte, stumm_bis: gruppe.stumm[ICH] ?? null, mitglied_rechte: gruppe.mitglied_rechte, langsam: gruppe.langsam, regeln: gruppe.regeln, regeln_offen: gruppe.regeln_offen && ich < 1e5,
+      rollen: gruppe.rollen.map((r) => ({ ...r, rang: rang(r.id) })), gesperrt: rechte.includes("entfernen") ? gruppe.gesperrt : null,
+      mitglieder: Object.fromEntries(tabellen.chat_members.filter((m) => m.chat_id === ID(103)).map((m) => [m.user_id, { rang: vonWem(m.user_id), stumm_bis: gruppe.stumm[m.user_id] ?? null, rollen: gruppe.hat[m.user_id] ?? [] }])) });
+  };
+  Object.assign(rpc, {
+    group_state: (w) => (w?._chat === ID(103) ? gruppenStand() : { __fehler: "Du bist nicht in dieser Gruppe." }),
+    group_role_save: (w) => { const r = gruppe.rollen.find((x) => x.id === w._id), neu = { name: w._name.trim(), color: w._color, rechte: w._rechte }; if (r) Object.assign(r, neu); else gruppe.rollen.push({ id: crypto.randomUUID(), ...neu }); return w._id; },
+    group_role_move: (w) => { const i = gruppe.rollen.findIndex((x) => x.id === w._id), j = i + (w._hoch ? -1 : 1); [gruppe.rollen[i], gruppe.rollen[j]] = [gruppe.rollen[j], gruppe.rollen[i]]; },
+    group_role_delete: (w) => { gruppe.rollen = gruppe.rollen.filter((x) => x.id !== w._id); },
+    group_member_role_set: (w) => { const h = (gruppe.hat[w._user] ??= []); gruppe.hat[w._user] = w._an ? [...h, w._role] : h.filter((x) => x !== w._role); },
+    group_member_mute: (w) => { gruppe.stumm[w._user] = w._minuten ? in_(w._minuten) : null; },
+    group_member_ban: (w) => { if (w._an) { gruppe.gesperrt.push({ user_id: w._user, username: "Gesperrt", seit: vor(0) }); tabellen.chat_members = tabellen.chat_members.filter((m) => m.user_id !== w._user); } else gruppe.gesperrt = gruppe.gesperrt.filter((g) => g.user_id !== w._user); },
+    group_settings_save: (w) => { Object.assign(gruppe, { mitglied_rechte: w._mitglied_rechte, langsam: w._langsam, regeln: w._regeln.trim() || null }); }, group_rules_accept: () => { gruppe.regeln_offen = false; }, chat_upload_block: () => null,
+  });
   const aufrufe = [];
   const wert = (z, feld) => feld.split("->").reduce((o, f) => o?.[f.replace(/^>/, "")], z);
   const PRUEFEN = {

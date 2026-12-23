@@ -11,8 +11,8 @@ const PRODUCTS: Record<string, Product> = {
   highlight: { name: "Hervorheben", amount: 299, mode: "payment" },
   bump: { name: "Hochschieben (automatisch alle 7 Tage)", amount: 399, mode: "payment" },
   top: { name: "Top-Anzeige", amount: 599, mode: "payment" },
-  pole: { name: "GSRA Pole", amount: 849, mode: "subscription" },
-  alliance: { name: "GSRA Alliance (Team, bis zu 10 Personen)", amount: 3999, mode: "subscription" },
+  pole: { name: "GSRA Pole", amount: 899, mode: "subscription" },
+  alliance: { name: "GSRA Alliance (Team, bis zu 7 Personen)", amount: 3999, mode: "subscription" },
 };
 
 const BOOST_COLUMN: Record<string, string> = { highlight: "highlighted", top: "top_ad", bump: "bump_since" };

@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL] =
-    Array.from({ length: 71 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 70);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL] =
+    Array.from({ length: 73 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 73);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -39,7 +39,7 @@ grant usage on schema auth to anon, authenticated; grant execute on function aut
 
 create schema storage;
 create table storage.buckets (id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
-create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text, owner uuid default auth.uid());
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text, owner uuid default auth.uid(), metadata jsonb, created_at timestamptz default now());
 create function storage.foldername(name text) returns text[] language plpgsql immutable as $$
 declare _parts text[] := string_to_array(name, '/'); begin return _parts[1:array_length(_parts, 1) - 1]; end $$;
 alter table storage.objects enable row level security;
@@ -5267,6 +5267,208 @@ if (RE_MERKEN_SQL && RE_CHAT_SQL) {
     } else {
         check("071 fehlt im Ordner supabase/migrations", false);
     }
+}
+
+// --- 072 Abos und Dateigrenzen, 073 Rollen und Rechte in Gruppen (23.12.) ---
+if (ABO2_SQL && GRUPPEN_SQL) {
+    const id = (n) => `72000000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
+    const [CHEF, VIZE, MOD, HELFER, MIT, FREMD, POLE, ADMIN, GESPERRT] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
+    const TEAM = Array.from({ length: 8 }, (_, i) => id(20 + i)), alle = [CHEF, VIZE, MOD, HELFER, MIT, FREMD, POLE, ADMIN, GESPERRT, ...TEAM];
+    const GR = id(90), DIREKT = id(91), TEAMID = id(92);
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((x, i) => `('${x}', 'Rolle${i}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      update public.profiles set role = 'admin' where id = '${ADMIN}';
+      insert into public.user_plans (user_id, status) values ('${POLE}', 'active');
+      insert into public.chats (id, user1_id, user2_id, title) values ('${GR}', '${CHEF}', '${CHEF}', 'Rollen-Test'), ('${DIREKT}', '${MIT}', '${FREMD}', null);
+      insert into public.chat_members (chat_id, user_id, role) values ('${GR}', '${VIZE}', 'admin'), ('${GR}', '${MOD}', 'member'), ('${GR}', '${HELFER}', 'member'), ('${GR}', '${MIT}', 'member'), ('${GR}', '${GESPERRT}', 'member');
+      insert into public.friendships (user_id, friend_id, status) values ('${MOD}', '${FREMD}', 'accepted'), ('${MIT}', '${FREMD}', 'accepted');`);
+    const darf = async (label, uid, sql, ok = true) => { const r = await as(uid, () => q(sql)); check(`${ok ? "073 erlaubt" : "073 verboten"}: ${label}`, ok ? r.error === null : r.error !== null || r.rows.length === 0, r.error || (ok ? "" : "durchgelassen!")); return r; };
+
+    // Vorher: beide Lücken nachweisen
+    const datei = (mb, uid, tage = 0) => db.exec(`insert into storage.objects (bucket_id, name, owner, metadata, created_at) values ('chat_attachments', '${GR}/${uid}/v${Math.random().toString(36).slice(2)}.mp4', '${uid}', '{"size": ${Math.round(mb * 1048576)}}', now() - interval '${tage} days')`);
+    const hoch = (uid, chat = GR) => as(uid, () => q(`insert into storage.objects (bucket_id, name) values ('chat_attachments', '${chat}/${uid}/n${Math.random().toString(36).slice(2)}.jpg') returning name`));
+    await datei(5000, MIT);
+    check("Vor 072: nach 5.000 MB an einem Tag geht das Hochladen weiter (Lücke nachgewiesen)", (await hoch(MIT)).rows.length === 1);
+    await db.exec("begin");
+    const kaper = await as(VIZE, () => q(`update public.chats set user1_id = '${VIZE}', user2_id = '${VIZE}' where id = '${GR}' returning id`));
+    await db.exec("rollback");
+    check("Vor 073: ernannter Gruppenadmin macht sich zum Gründer (Lücke nachgewiesen)", kaper.rows.length === 1, kaper.error || "");
+    await db.exec("begin");
+    const name = await as(CHEF, () => q(`update public.chats set title = 'GSRA Official / Community Forum' where id = '${GR}' returning id`));
+    await db.exec("rollback");
+    check("Vor 073: Gruppe lässt sich wie das offizielle Forum nennen (Lücke nachgewiesen)", name.rows.length === 1, name.error || "");
+    // Die Altregeln aus 057 sind hier noch offen (schlimmster Fall): einfaches Mitglied ändert und löscht die Gruppe
+    for (const [t, sql] of [["benennt die Gruppe um", `update public.chats set title = 'x' where id = '${GR}' returning id`], ["löscht die Gruppe", `delete from public.chats where id = '${GR}' returning id`]]) {
+        await db.exec("begin");
+        const r = await as(MIT, () => q(sql));
+        await db.exec("rollback");
+        check(`Vor 073 (schlimmster Fall): Mitglied ${t} (Lücke nachgewiesen)`, r.rows.length === 1, r.error || "");
+    }
+
+    // 072
+    await db.exec(readFileSync(ABO2_SQL, "utf8"));
+    await db.exec("update public.chat_file_limits set monat_mb = 1001 where name = 'paddock'; update public.race_engineer_limits set usd = 1.11 where name = 'pole'");
+    const c72 = await db.exec(readFileSync(ABO2_SQL, "utf8")), r72 = c72[c72.length - 1].rows;
+    console.log("Kontrolle 072:\n  " + r72.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 072: bereit, nichts direkt lesbar", r72.map(r => r.ergebnis).join(",") === "bereit,ja,ja");
+    const geaendert = await one("select (select monat_mb from public.chat_file_limits where name = 'paddock') as a, (select usd from public.race_engineer_limits where name = 'pole') as b");
+    check("072: geänderte Beträge überstehen einen zweiten Lauf", geaendert.a === 1001 && Number(geaendert.b) === 1.11, JSON.stringify(geaendert));
+    await db.exec("update public.chat_file_limits set monat_mb = 1000 where name = 'paddock'; update public.race_engineer_limits set usd = 1.00 where name = 'pole'");
+    const rahmen = (await db.query("select name, usd from public.race_engineer_limits order by name")).rows.map((r) => `${r.name} ${Number(r.usd)}`).join(", ");
+    check("072: KI-Rahmen je Abo", rahmen === "alliance 1, alliance_team 4, paddock 0.5, paddock_tag 5, pole 1, pole_plus 6", rahmen);
+    const planVon = async (uid) => (await one(`select public.race_engineer_plan('${uid}') as p`)).p;
+    check("072: Admins testen mit dem vollen Rahmen, andere nach Abo", [await planVon(ADMIN), await planVon(POLE), await planVon(MIT)].join() === "pole_plus,pole,paddock");
+    const grund = async (uid) => (await as(uid, () => q("select public.chat_upload_block() as g"))).rows[0]?.g;
+    check("072: 5.000 MB heute → Hochladen gesperrt, Grund „tag“", (await hoch(MIT)).error !== null && await grund(MIT) === "tag", String(await grund(MIT)));
+    await db.exec(`delete from storage.objects where name like '${GR}/%'`);
+    await datei(199, MIT); check("072: Paddock unter 200 MB am Tag darf weiter", (await hoch(MIT)).rows.length === 1 && await grund(MIT) === null);
+    await db.exec(`update storage.objects set created_at = now() - interval '2 days' where name like '${GR}/%'`);
+    await datei(850, MIT, 3); check("072: Paddock über 1.000 MB in 30 Tagen → „monat“", await grund(MIT) === "monat" && (await hoch(MIT)).error !== null, String(await grund(MIT)));
+    await db.exec(`update storage.objects set created_at = now() - interval '31 days' where name like '${GR}/%'`);
+    check("072: nach 30 Tagen zählt es nicht mehr", await grund(MIT) === null && (await hoch(MIT)).rows.length === 1);
+    await db.exec(`insert into public.chat_members (chat_id, user_id) values ('${GR}', '${POLE}')`);
+    await datei(900, POLE); check("072: Pole darf am Tag mehr als Paddock", await grund(POLE) === null && (await hoch(POLE)).rows.length === 1);
+    await db.exec(`update storage.objects set metadata = '{"size": "kaputt"}' where name like '${GR}/${POLE}/%'`);
+    check("072: unlesbare Größenangabe bricht nichts ab", await grund(POLE) === null);
+    // Team: höchstens 7, gemeinsame Menge
+    await db.exec(`insert into public.teams (id, owner_id, status, invite_token, invite_created_at) values ('${TEAMID}', '${TEAM[0]}', 'active', repeat('a', 32), now()); insert into public.team_members (team_id, user_id) values ('${TEAMID}', '${TEAM[0]}');`);
+    const bei = []; for (const t of TEAM.slice(1)) bei.push((await as(t, () => q(`select public.team_join(repeat('a', 32))`))).error);
+    check("072: siebte Person kommt ins Team, die achte nicht", bei.slice(0, 6).every((e) => e === null) && /höchstens 7 Personen/.test(bei[6] || ""), JSON.stringify(bei));
+    await db.exec(`insert into public.chat_members (chat_id, user_id) values ${TEAM.slice(0, 4).map((t) => `('${GR}', '${t}')`).join(", ")}`);
+    for (const t of TEAM.slice(0, 4)) await datei(2600, t, 5);
+    check("072: Team zusammen über 10.000 MB → alle „monat“, obwohl jede Person unter 3.000 liegt", await grund(TEAM[1]) === "monat" && await grund(TEAM[6]) === "monat");
+    for (const [text, uid, sql] of [["Gast fragt nach Grenze", null, "select public.chat_upload_block()"], ["Grenzen lesen", MIT, "select * from public.chat_file_limits"], ["eigene Grenze erhöhen", MIT, "update public.chat_file_limits set tag_mb = 99999 returning tag_mb"], ["fremden Verbrauch lesen", MIT, `select public.chat_upload_bytes('${POLE}', now() - interval '1 day')`]]) {
+        const r = await as(uid, () => q(sql)); check(`072 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || "durchgelassen!");
+    }
+    await db.exec(`delete from storage.objects where name like '${GR}/%'; delete from public.chat_members where chat_id = '${GR}' and user_id in ('${POLE}', ${TEAM.map((t) => `'${t}'`).join(", ")})`);
+
+    // 073
+    await db.exec(readFileSync(GRUPPEN_SQL, "utf8"));
+    const c73 = await db.exec(readFileSync(GRUPPEN_SQL, "utf8")), r73 = c73[c73.length - 1].rows;
+    console.log("Kontrolle 073:\n  " + r73.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 073: bereit, nichts direkt erreichbar", r73.map(r => r.ergebnis).join(",") === "bereit,ja");
+    const stand = async (uid) => (await as(uid, () => q(`select public.group_state('${GR}') as s`))).rows[0]?.s;
+    const senden = (uid, extra = "", werte = "") => `insert into public.messages (chat_id, sender_id, text${extra}) values ('${GR}', '${uid}', 'Hallo'${werte}) returning id`;
+    await darf("Gründer kann nicht verdrängt werden", VIZE, `update public.chats set user1_id = '${VIZE}', user2_id = '${VIZE}' where id = '${GR}' returning id`, false);
+    for (const n of ["GSRA Official / Community Forum", "gsra  official/community forum"]) await darf(`Gruppe „${n}“ nennen`, CHEF, `update public.chats set title = '${n}' where id = '${GR}' returning id`, false);
+    await darf("Neue Gruppe mit dem Namen des offiziellen Forums", MIT, `insert into public.chats (user1_id, user2_id, title) values ('${MIT}', '${MIT}', 'GSRA Official / Community Forum') returning id`, false);
+    await darf("Mitglied benennt um (auch bei offenen Altregeln)", MIT, `update public.chats set title = 'x' where id = '${GR}' returning id`, false);
+    await darf("Mitglied schaltet Gruppe öffentlich", MIT, `update public.chats set is_public = true where id = '${GR}' returning id`, false);
+    await darf("Mitglied löscht die Gruppe", MIT, `delete from public.chats where id = '${GR}' returning id`, false);
+    await darf("Gruppenadmin löscht die Gruppe", VIZE, `delete from public.chats where id = '${GR}' returning id`, false);
+    await darf("Mitglied löscht das offizielle Forum", MIT, `delete from public.chats where id = '${FORUM}' returning id`, false);
+    await darf("Mitglied ändert das offizielle Forum", MIT, `update public.chats set description = 'x' where id = '${FORUM}' returning id`, false);
+    await darf("Gruppe im Namen anderer anlegen", MIT, `insert into public.chats (user1_id, user2_id, title) values ('${CHEF}', '${CHEF}', 'Fake') returning id`, false);
+    await darf("Mitglied schreibt die Vorschau beim Senden", MIT, `update public.chats set last_message = 'Hallo' where id = '${GR}' returning id`);
+    for (const [t, uid, sql] of [["Gründer löscht seine Gruppe", CHEF, `delete from public.chats where id = '${GR}' returning id`], ["Beteiligter löscht den Einzelchat", FREMD, `delete from public.chats where id = '${DIREKT}' returning id`]]) {
+        await db.exec("begin");
+        const r = await as(uid, () => q(sql));
+        await db.exec("rollback");
+        check(`073 erlaubt: ${t}`, r.rows.length === 1, r.error || "");
+    }
+    await darf("Gruppenadmin benennt um", VIZE, `update public.chats set title = 'Rollen-Test 2' where id = '${GR}' returning id`);
+    check("073: ohne Einstellungen bleibt alles wie bisher", (await stand(MIT))?.rechte.join() === "schreiben,dateien" && (await stand(VIZE))?.rechte.length === 8);
+    await darf("Mitglied schreibt wie bisher", MIT, senden(MIT));
+
+    // Rollen anlegen: Rang und eigene Rechte zählen
+    const rolle = async (uid, n, rechte, rid = null, farbe = "#ff8800") => as(uid, () => q(`select public.group_role_save('${GR}', ${rid ? `'${rid}'` : "null"}, '${n}', '${farbe}', array[${rechte.map((x) => `'${x}'`).join(",")}]::text[]) as id`));
+    const R_HELFER = (await rolle(CHEF, "Helfer", ["einladen"])).rows[0]?.id, r2 = await rolle(CHEF, "Moderator", ["loeschen", "stumm", "entfernen", "rollen", "einladen"]), R_MOD = r2.rows[0]?.id;
+    check("073: Gründer legt Rollen an, neue kommt nach unten", Boolean(R_HELFER && R_MOD) && (await stand(CHEF)).rollen.map((r) => r.name).join() === "Helfer,Moderator", r2.error || "");
+    await darf("Gründer schiebt Moderator nach oben", CHEF, `select public.group_role_move('${GR}', '${R_MOD}', true)`);
+    check("073: Reihenfolge getauscht", (await stand(CHEF)).rollen.map((r) => r.name).join() === "Moderator,Helfer");
+    await darf("Mitglied legt Rolle an", MIT, `select public.group_role_save('${GR}', null, 'Boss', '#ffffff', array['rollen'])`, false);
+    await darf("Mitglied gibt sich selbst eine Rolle", MIT, `select public.group_member_role_set('${GR}', '${MIT}', '${R_MOD}', true)`, false);
+    await darf("Außenstehender sieht die Gruppe", FREMD, `select public.group_state('${GR}')`, false);
+    await darf("Gast sieht die Gruppe", null, `select public.group_state('${GR}')`, false);
+    await darf("Gründer ernennt Moderator", CHEF, `select public.group_member_role_set('${GR}', '${MOD}', '${R_MOD}', true)`);
+    check("073: Moderator hat genau seine Rechte", (await stand(MOD)).rechte.join() === "schreiben,dateien,einladen,loeschen,stumm,entfernen,rollen", (await stand(MOD)).rechte.join());
+    await darf("Moderator vergibt die Rolle unter ihm", MOD, `select public.group_member_role_set('${GR}', '${HELFER}', '${R_HELFER}', true)`);
+    await darf("Moderator vergibt seine eigene Rolle", MOD, `select public.group_member_role_set('${GR}', '${MIT}', '${R_MOD}', true)`, false);
+    await darf("Moderator ändert seine eigene Rolle", MOD, `select public.group_role_save('${GR}', '${R_MOD}', 'Chef', '#ffffff', array['gruppe','rollen'])`, false);
+    await darf("Moderator legt Rolle mit einem Recht an, das er nicht hat", MOD, `select public.group_role_save('${GR}', null, 'Trick', '#ffffff', array['gruppe'])`, false);
+    await darf("Moderator gibt der unteren Rolle ein fremdes Recht", MOD, `select public.group_role_save('${GR}', '${R_HELFER}', 'Helfer', '#ff8800', array['einladen','gruppe'])`, false);
+    await darf("Moderator ändert die untere Rolle mit eigenen Rechten", MOD, `select public.group_role_save('${GR}', '${R_HELFER}', 'Helfer', '#00aaff', array['einladen','stumm'])`);
+    await darf("Moderator schiebt die untere Rolle über sich", MOD, `select public.group_role_move('${GR}', '${R_HELFER}', true)`, false);
+    await darf("Moderator ernennt Gruppenadmin (alter Weg)", MOD, `select public.set_group_member_role('${GR}', '${MIT}', 'admin')`, false);
+    await darf("Moderator ändert Einstellungen ohne Recht", MOD, `select public.group_settings_save('${GR}', array['schreiben'], 0, null)`, false);
+    await darf("Moderator benennt die Gruppe um", MOD, `update public.chats set title = 'Gekapert' where id = '${GR}' returning id`, false);
+    for (const [t, n, f] of [["Name zu lang", "x".repeat(25), "#ffffff"], ["leerer Name", "  ", "#ffffff"], ["Farbe mit Schadcode", "Ok", "red;background:url(x)"]]) await darf(`Rolle: ${t}`, CHEF, `select public.group_role_save('${GR}', null, '${n}', '${f}', '{}')`, false);
+    await darf("Rolle mit erfundenem Recht", CHEF, `select public.group_role_save('${GR}', null, 'Neu', '#ffffff', array['alles'])`, false);
+
+    // Einladen, löschen, stummschalten, entfernen, sperren
+    await darf("Mitglied ohne Recht lädt ein", MIT, `select public.add_group_member('${GR}', '${FREMD}')`, false);
+    await darf("Moderator lädt Freund ein", MOD, `select public.add_group_member('${GR}', '${FREMD}')`);
+    const mid = async (uid) => (await as(uid, () => q(senden(uid)))).rows[0]?.id;
+    const weg = (m) => `update public.messages set text = 'Diese Nachricht wurde von einem Gruppenadmin gelöscht', image_url = null where id = '${m}' returning id`;
+    const mFremd = await mid(FREMD), mChef = await mid(CHEF);
+    await darf("Mitglied löscht fremde Nachricht", MIT, weg(mFremd), false);
+    await darf("Moderator löscht fremde Nachricht", MOD, weg(mFremd));
+    await darf("Moderator löscht Nachricht des Gründers", MOD, weg(mChef), false);
+    await darf("Moderator schreibt fremde Nachricht um", MOD, `update public.messages set text = 'Ich bin doof' where id = '${mChef}' returning id`, false);
+    await darf("Helfer schaltet Moderator stumm", HELFER, `select public.group_member_mute('${GR}', '${MOD}', 60)`, false);
+    await darf("Moderator schaltet Gruppenadmin stumm", MOD, `select public.group_member_mute('${GR}', '${VIZE}', 60)`, false);
+    await darf("erfundene Dauer", MOD, `select public.group_member_mute('${GR}', '${MIT}', 999999)`, false);
+    const mAlt = await mid(MIT);
+    await darf("Helfer schaltet Mitglied stumm", HELFER, `select public.group_member_mute('${GR}', '${MIT}', 60)`);
+    await darf("Stummgeschalteter schreibt", MIT, senden(MIT), false);
+    await darf("Stummgeschalteter ändert alten Beitrag", MIT, `update public.messages set text = 'Beleidigung' where id = '${mAlt}' returning id`, false);
+    check("073 verboten: Stummgeschalteter lädt Datei hoch", (await hoch(MIT)).error !== null);
+    await darf("Stummgeschalteter hebt es selbst auf", MIT, `update public.chat_members set stumm_bis = null where user_id = '${MIT}' returning user_id`, false);
+    await darf("Stummgeschalteter löscht seinen eigenen Beitrag", MIT, `update public.messages set text = 'Du hast diese Nachricht gelöscht' where id = '${mAlt}' returning id`);
+    check("073: im Einzelchat gilt das nicht", (await as(MIT, () => q(`insert into public.messages (chat_id, sender_id, text) values ('${DIREKT}', '${MIT}', 'Hi') returning id`))).rows.length === 1);
+    await darf("Helfer hebt es auf", HELFER, `select public.group_member_mute('${GR}', '${MIT}', 0)`);
+    await darf("Mitglied schreibt wieder", MIT, senden(MIT));
+    await darf("Mitglied entfernt jemanden", MIT, `select public.remove_group_member('${GR}', '${FREMD}')`, false);
+    await darf("Moderator entfernt Gruppenadmin", MOD, `select public.remove_group_member('${GR}', '${VIZE}')`, false);
+    await darf("Moderator sperrt Gründer", MOD, `select public.group_member_ban('${GR}', '${CHEF}', true)`, false);
+    await darf("Moderator sperrt Mitglied", MOD, `select public.group_member_ban('${GR}', '${FREMD}', true)`);
+    await db.exec(`update public.chats set is_public = true where id = '${GR}'`);
+    await darf("Gesperrter tritt öffentlichem Forum wieder bei", FREMD, `select public.join_public_group('${GR}')`, false);
+    await darf("Gesperrter liest mit", FREMD, `select id from public.messages where chat_id = '${GR}'`, false);
+    await darf("Freund fügt Gesperrten hinzu", MOD, `select public.add_group_member('${GR}', '${FREMD}')`, false);
+    check("073: Sperrliste sieht nur, wer entfernen darf", (await stand(MOD)).gesperrt?.length === 1 && (await stand(MIT)).gesperrt === null);
+    await darf("Moderator hebt Sperre auf", MOD, `select public.group_member_ban('${GR}', '${FREMD}', false)`);
+    await darf("danach klappt der Beitritt", FREMD, `select public.join_public_group('${GR}')`);
+
+    // Einstellungen: nur lesen, Dateien, Langsam-Modus, Regeln
+    await darf("Gruppenadmin: nur Rollen dürfen schreiben", VIZE, `select public.group_settings_save('${GR}', '{}', 0, null)`);
+    await darf("Mitglied schreibt in „nur lesen“", MIT, senden(MIT), false);
+    await darf("Gruppenadmin schreibt trotzdem", VIZE, senden(VIZE));
+    await darf("Gruppenadmin erlaubt Schreiben ohne Dateien", VIZE, `select public.group_settings_save('${GR}', array['schreiben'], 0, null)`);
+    await darf("Text geht", MIT, senden(MIT));
+    await darf("Bild geht nicht", MIT, senden(MIT, ", image_url", ", 'https://x/y.jpg'"), false);
+    check("073 verboten: Datei-Upload ohne Recht", (await hoch(MIT)).error !== null);
+    await darf("Verwaltungsrecht für alle Mitglieder", VIZE, `select public.group_settings_save('${GR}', array['schreiben','rollen'], 0, null)`, false);
+    await darf("Langsam-Modus und Regeln", VIZE, `select public.group_settings_save('${GR}', array['schreiben','dateien'], 300, 'Sei nett.')`);
+    check("073: Regeln offen für Mitglieder, nicht für Gruppenadmins", (await stand(MIT)).regeln_offen === true && (await stand(VIZE)).regeln_offen === false);
+    await darf("ohne bestätigte Regeln schreiben", MIT, senden(MIT), false);
+    await darf("Regeln bestätigen", MIT, `select public.group_rules_accept('${GR}')`);
+    const lang = await darf("Langsam-Modus bremst", MIT, senden(MIT), false);
+    check("073: Meldung nennt die Wartezeit", /^Langsam-Modus: Du kannst in 5 Minuten/.test(lang.error || ""), lang.error || "");
+    await db.exec(`update public.messages set created_at = now() - interval '10 minutes' where sender_id = '${MIT}'`);
+    await darf("nach der Wartezeit geht es", MIT, senden(MIT));
+    await darf("Moderator ist vom Langsam-Modus ausgenommen", MOD, "select 1 as ok");
+    await as(MOD, () => q(`select public.group_rules_accept('${GR}')`)); await mid(MOD);
+    await darf("zweite Nachricht des Moderators", MOD, senden(MOD));
+    await darf("Verlassen geht trotz Langsam-Modus", HELFER, `select public.remove_group_member('${GR}', '${HELFER}')`);
+    check("073: mit dem Verlassen sind die Rollen weg", Number((await one(`select count(*) as n from public.group_member_roles where user_id = '${HELFER}'`)).n) === 0);
+    await darf("neue Regeln müssen neu bestätigt werden", VIZE, `select public.group_settings_save('${GR}', array['schreiben','dateien'], 0, 'Sei sehr nett.')`);
+    check("073: Bestätigung verfällt mit neuen Regeln", (await stand(MIT)).regeln_offen === true);
+    await db.exec(`insert into public.user_bans (user_id, reason) values ('${GESPERRT}', 'Test'); update public.chat_members set role = 'admin' where chat_id = '${GR}' and user_id = '${GESPERRT}'`);
+    await darf("bei GSRA gesperrter Gruppenadmin verwaltet", GESPERRT, `select public.group_settings_save('${GR}', '{}', 0, null)`, false);
+    for (const [t, s] of [["Rollen", "select * from public.group_roles"], ["Einstellungen", "select * from public.group_settings"], ["Sperrliste", "select * from public.group_bans"], ["Rolle direkt eintragen", `insert into public.group_member_roles values ('${GR}', '${MIT}', '${R_MOD}') returning role_id`], ["Rechte anderer abfragen", `select public.group_right_of('${GR}', '${CHEF}', 'rollen')`]]) await darf(`Tabelle direkt: ${t}`, MIT, s, false);
+    await darf("Gründer löscht Rolle", CHEF, `select public.group_role_delete('${GR}', '${R_MOD}')`);
+    check("073: ohne Rolle sind die Rechte weg", (await stand(MOD)).rechte.join() === "schreiben,dateien");
+    for (let i = 0; i < 19; i++) await rolle(CHEF, `R${i}`, []);
+    check("073: höchstens 20 Rollen", /höchstens 20/.test((await rolle(CHEF, "zu viel", [])).error || ""));
+    const news = (uid) => mitAnspruch(uid, { aal: "aal2" }, () => q(`insert into public.messages (chat_id, sender_id, text) values ('${FORUM}', '${uid}', 'News') returning id`));
+    const forumAdmin = await news(ADMIN), forumMit = await news(MIT);
+    check("073: offizielles Forum – Website-Admin schreibt weiter", forumAdmin.rows.length === 1, forumAdmin.error || "");
+    check("073: offizielles Forum – Mitglied schreibt weiter nicht", forumMit.rows.length === 0, forumMit.error || "durchgelassen!");
+    await db.exec(`delete from public.messages where chat_id in ('${GR}', '${DIREKT}') or sender_id in (${alle.map((x) => `'${x}'`).join(", ")}); delete from public.chats where id in ('${GR}', '${DIREKT}'); delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")})`);
+    check("073: mit der Gruppe verschwinden Rollen und Einstellungen", Number((await one("select (select count(*) from public.group_roles) + (select count(*) from public.group_settings) as n")).n) === 0);
+} else {
+    check("072/073 fehlen im Ordner supabase/migrations", false);
 }
 
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---

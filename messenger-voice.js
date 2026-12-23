@@ -296,8 +296,9 @@ async function sendVoiceRecording() {
         loadUserChats();
     } catch (err) {
         console.error("Sprachnachricht konnte nicht gesendet werden:", err);
+        const grund = await window.gsraSendeGrund?.(err);
         const notSetUp = /audio_url|voice_|transcript|schema cache/i.test(err?.message || "");
-        showToast(notSetUp
+        showToast(grund ? grund : notSetUp
             ? "Sprachnachrichten sind in der Datenbank noch nicht eingerichtet."
             : `Die Sprachnachricht konnte nicht gesendet werden: ${err?.message || "Unbekannter Fehler"}`, "error");
     } finally {
