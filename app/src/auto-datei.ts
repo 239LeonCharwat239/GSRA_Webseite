@@ -39,8 +39,27 @@ const EINZELN = {
   "porsche-992-2-cup": /porsche.*\bcup\b.*992[ .-]2|porsche.*992[ .-]2.*\bcup\b/,
   "porsche-992-cup": /porsche.*\bcup\b/,
   "ferrari-296-challenge": /ferrari 296 challenge/,
-  "mazda-mx5-cup-2010": /mx-?5.*2010/,
+  "mazda-mx5-cup-2010": /mx-?5.*(2010|roadster)/,
   "mazda-mx5-cup": /mx-?5/,
+  "toyota-gr86": /gr ?86/,
+  "bmw-m2-cs-racing": /bmw m2/,
+  "renault-clio-cup": /clio/,
+  // Tourenwagen (TCR)
+  "audi-rs3-lms-tcr": /rs ?3 lms/,
+  "honda-civic-tcr": /honda civic/,
+  "hyundai-elantra-n-tcr": /hyundai (elantra|i30)/,
+  // Prototypen: GTP/Hypercar, LMP2, LMP3
+  "porsche-963": /porsche 963/,
+  "bmw-m-hybrid-v8": /bmw m hybrid/,
+  "cadillac-v-series-r": /cadillac v-?series/,
+  "acura-arx-06": /acura arx-?06/,
+  "ferrari-499p": /ferrari 499p/,
+  "dallara-p217": /dallara p217/,
+  "ligier-js-p320": /ligier js ?p320/,
+  // NASCAR Cup-Serie, Next Gen
+  "nascar-camaro-zl1": /next ?gen.*camaro/,
+  "nascar-mustang-dark-horse": /next ?gen.*mustang/,
+  "nascar-camry-xse": /next ?gen.*camry/,
 } as const satisfies Record<string, RegExp>;
 export type Einzelauto = keyof typeof EINZELN;
 export const EINZELAUTOS = Object.keys(EINZELN) as Einzelauto[];

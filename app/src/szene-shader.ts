@@ -159,6 +159,11 @@ vec3 muster(vec3 p, vec3 c1) {
     float d = abs(p.y) - 1.55;
     c = mix(c, c2, kante(d));
     c = mix(c, c3, band(d, -0.06, 0.0));
+  } else if (s == 8) {
+    // Standard-Renndesign: dunkler Fuß, der zum Bug hin leicht ansteigt, darüber eine feine helle Linie
+    float d = p.z - 0.35 - 0.05 * p.y - 0.05 * sin(p.y * 1.3);
+    c = mix(c2, c1, kante(d));
+    c = mix(c, c3, band(d, 0.0, 0.022));
   } else {
     c = mix(c1, c2, smoothstep(-1.8, 1.2, -p.y));
     c = mix(c, c3, bandW(p.z, 0.66, 0.69, pw.z) * kanteW(ax - 0.4, pw.x));

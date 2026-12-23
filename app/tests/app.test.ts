@@ -1662,6 +1662,8 @@ test("3D mit WebGL: Strecke aus dem Profil, echte Fahrlinie, Pedal-Farben, Autom
   assert.equal(autoTyp("Porsche 963 GTP"), "prototyp");
   assert.equal(autoTyp("Dallara P217"), "prototyp");
   assert.equal(autoTyp("Ligier JS P320"), "prototyp");
+  for (const n of ["Ferrari 499P", "BMW M Hybrid V8", "Cadillac V-Series.R GTP", "Acura ARX-06 GTP"]) assert.equal(autoTyp(n), "prototyp", n);
+  for (const n of ["Toyota GR86", "BMW M2 CS Racing", "Renault Clio", "Audi RS 3 LMS TCR", "Honda Civic Type R TCR", "NASCAR Cup Series Next Gen Ford Mustang", "Global Mazda MX-5 Cup"]) assert.equal(autoTyp(n), "cup", n);
   assert.equal(autoTyp(null), "gt");
   for (const t of ["gt", "formel", "prototyp"] as const) {
     const m = modellFuer(t);
@@ -3024,7 +3026,7 @@ test("Einheiten (Wunsch 07.12.): km/h oder mph, °C oder °F, Liter oder Gallone
 });
 
 test("Lackierung (Wunsch 07.12.): Farben und Muster aus iRacing streng geprüft, eigene Farbe, Referenz blau, Nummer", async () => {
-  const { lackLesen, lackNormal, nummerLesen, lackWahlPruefen, autoLack, hexRgb, STILE } = await import("../src/lackierung.ts");
+  const { lackLesen, lackNormal, nummerLesen, lackWahlPruefen, autoLack, hexRgb, RENNDESIGN, STILE } = await import("../src/lackierung.ts");
   const { sitzungAusYaml } = await import("../src/ibt.ts");
   const { lackFelder } = await import("../src/rundenarchiv.ts");
   // Lesen: Musternummer und 1–4 Hex-Farben; alles andere fällt weg
@@ -3046,11 +3048,11 @@ test("Lackierung (Wunsch 07.12.): Farben und Muster aus iRacing streng geprüft,
   assert.equal(du.stil, 12 % STILE);
   assert.deepEqual(du.farben[0], [0x1e / 255, 0x90 / 255, 1]);
   assert.equal(du.nummer, "42");
-  assert.equal(autoLack("referenz", "12,1e90ff", "42", wahl).stil, -1, "Referenz standardmäßig blau (oft fährst du gegen dich selbst)");
+  assert.equal(autoLack("referenz", "12,1e90ff", "42", wahl).stil, RENNDESIGN, "Referenz standardmäßig blau (oft fährst du gegen dich selbst)");
   assert.equal(autoLack("referenz", "12,1e90ff", "42", { ...wahl, referenz: "lack" }).stil, 12 % STILE);
   const eigen = autoLack("du", "12,1e90ff", "42", { ...wahl, eigen: "farbe", farbe: "#ff0000" });
-  assert.deepEqual([eigen.stil, eigen.farben[0]], [-1, [1, 0, 0]]);
-  assert.equal(autoLack("du", "kaputt", null, wahl).stil, -1, "ohne Lackierung: einfarbig gelb");
+  assert.deepEqual([eigen.stil, eigen.farben[0]], [RENNDESIGN, [1, 0, 0]]);
+  assert.equal(autoLack("du", "kaputt", null, wahl).stil, RENNDESIGN, "ohne Lackierung: Renndesign in der Rundenfarbe Gelb");
   assert.equal(autoLack("du", "5,ffffff", "9", { ...wahl, nummer: false }).nummer, null);
   // eine Farbe: zweite und dritte als Kontrast
   const eine = autoLack("du", "5,ffffff", null, wahl);
@@ -4371,7 +4373,7 @@ test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sit
     assert.ok(endlich && lichtOk, `${form}: Orte, Normalen und Himmelslicht im Rahmen`);
     assert.equal(imRad, 0, `${form}: ${imRad} Ecken stecken im Rad`);
     assert.ok((typ === "formel" ? [1, 5, 11] : [1, 4, 5, 11]).every((k) => mats.has(k)), `${form}: Lack, Glas (nicht beim offenen Formelwagen), Leuchten, Karbon (${[...mats]})`);
-    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < 1.5 && unten > 0.02 && unten < 0.16, `${form}: Maße ${max} ${unten}`);
+    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < (/clio|civic/.test(form) ? 1.62 : 1.5) && unten > 0.02 && unten < 0.16, `${form}: Maße ${max} ${unten}`);
     // Nullpunkt = Mitte des Radstands: beim Formelwagen steht das Heck weiter über als die Nase, die ganze Länge stimmt
     assert.ok(Math.abs(max[1] - halb) < (typ === "formel" ? 0.2 : 0.12) && Math.abs(max[2] - halb) < 0.25 && Math.abs(max[1] + max[2] - 2 * halb) < 0.25, `${form}: Länge ${max}`);
     const mittel = hell / (m.ecken.length / 10);
@@ -4404,6 +4406,13 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
     "Ford Mustang GT4": "ford-mustang-gt4", "McLaren 570S GT4": "mclaren-570s-gt4", "Porsche 718 Cayman GT4 Clubsport MR": "porsche-718-cayman-gt4",
     "Porsche 911 GT3 Cup (992)": "porsche-992-cup", "Porsche 911 Cup (992.2)": "porsche-992-2-cup", "Porsche 911 GT3 Cup (992.2)": "porsche-992-2-cup", "[Legacy] Porsche 911 GT3 Cup": "porsche-992-cup",
     "Ferrari 296 Challenge": "ferrari-296-challenge", "Global Mazda MX-5 Cup": "mazda-mx5-cup", "[Legacy] Mazda MX-5 Cup - 2010": "mazda-mx5-cup-2010", "[Legacy] Mazda MX-5 Roadster - 2010": "mazda-mx5-cup-2010",
+    // Prototypen, Tourenwagen, weitere Markenpokale und NASCAR (23.12.)
+    "Porsche 963 GTP": "porsche-963", "BMW M Hybrid V8": "bmw-m-hybrid-v8", "Cadillac V-Series.R GTP": "cadillac-v-series-r", "Acura ARX-06 GTP": "acura-arx-06", "Ferrari 499P": "ferrari-499p",
+    "Dallara P217": "dallara-p217", "Ligier JS P320": "ligier-js-p320", "Audi RS 3 LMS TCR": "audi-rs3-lms-tcr", "Honda Civic Type R TCR": "honda-civic-tcr", "Hyundai Elantra N TCR": "hyundai-elantra-n-tcr",
+    "Toyota GR86": "toyota-gr86", "BMW M2 CS Racing": "bmw-m2-cs-racing", "Renault Clio": "renault-clio-cup",
+    "NASCAR Cup Series Next Gen Chevrolet Camaro ZL1": "nascar-camaro-zl1", "NASCAR Cup Series Next Gen Ford Mustang": "nascar-mustang-dark-horse", "NASCAR Cup Series Next Gen Toyota Camry": "nascar-camry-xse",
+    // andere NASCAR-Klassen haben noch kein eigenes Modell
+    "NASCAR XFINITY Chevrolet Camaro": "gt-front", "NASCAR Truck Ford F150": "gt-front", "Audi R18": "gt-front", "Cadillac CTS-V Racecar": "gt-front",
   };
   for (const [name, form] of Object.entries(namen)) assert.equal(autoForm(name, "gt"), form, name);
   assert.equal(autoForm(null, "formel"), "formel");

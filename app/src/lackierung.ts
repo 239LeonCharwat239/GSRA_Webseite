@@ -88,7 +88,10 @@ export function beiLack(f: () => void): () => void {
   return () => hoerer.delete(f);
 }
 
-/** Was die 3D-Ansicht zeichnet: Stil (−1 = einfarbig), drei Farben (0…1) und die Nummer (oder null) */
+/** Standard ohne eigene Lackierung: Rundenfarbe mit dunklem Fuß und feiner Trennlinie – wie ein Rennwagen, nicht wie ein
+ *  einfarbiges Modell (Wunsch 23.12.); die Farbe der Runde bleibt auf den ersten Blick erkennbar */
+export const RENNDESIGN = STILE;
+/** Was die 3D-Ansicht zeichnet: Stil (−1 = einfarbig, `RENNDESIGN` = Standard), drei Farben (0…1) und die Nummer (oder null) */
 export type AutoLack = { stil: number; farben: [[number, number, number], [number, number, number], [number, number, number]]; nummer: string | null };
 
 /** Kontrastfarbe zu einer Farbe (für Muster mit nur einer Farbe): sehr hell → fast schwarz, sonst weiß */
@@ -104,7 +107,7 @@ function kontrast(c: [number, number, number]): [number, number, number] {
 export function autoLack(rolle: "du" | "referenz", lack: unknown, nummer: unknown, wahl: LackWahl = lackWahl()): AutoLack {
   const einfach = (hex: string): AutoLack => {
     const c = hexRgb(hex) ?? [1, 0.8, 0];
-    return { stil: -1, farben: [c, c, kontrast(c)], nummer: wahl.nummer ? nummerLesen(nummer) : null };
+    return { stil: RENNDESIGN, farben: [c, [0.045, 0.047, 0.055], kontrast(c)], nummer: wahl.nummer ? nummerLesen(nummer) : null };
   };
   if (rolle === "referenz" && wahl.referenz === "blau") return einfach(REF_FARBE);
   if (rolle === "du" && wahl.eigen === "farbe") return einfach(wahl.farbe);

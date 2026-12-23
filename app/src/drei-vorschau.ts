@@ -93,7 +93,7 @@ async function los() {
   if (["sonne", "himmel", "nass", "regen"].some((k) => q.has(k))) szene.wetterSetzen({ ...(q.has("sonne") ? { sonne: [grad("sonne"), grad("richtung")] as [number, number] } : {}), himmel: zahl("himmel", 1), naesse: zahl("nass", 1), regen: zahl("regen", 0) });
   const typ = (q.get("typ") ?? "gt") as AutoTyp, bau = (q.get("bau") ?? bauformFuer("", typ)) as AutoForm, pfad: Pfad | null = linie ? pfadAusLinie(linie, s) : null;
   const auto = (versatz: number, farbe: string, dName: string): Auto3d => ({ stelle: zahl("stelle", 100), farbe, name: dName, typ, bau: q.get("bau") === "alt" ? undefined : bau, pfad: versatz ? null : pfad, versatz, pedale: null,
-    ...(q.has("muster") || q.has("nummer") ? { lack: { stil: zahl("muster", 0), farben: [farbe, "#" + (q.get("f2") ?? "0055ff"), "#" + (q.get("f3") ?? "ffffff")].map((x) => hexRgb(x)!) as AutoLack["farben"], nummer: nummerLesen(q.get("nummer")) } } : {}),
+    ...(q.has("muster") || q.has("nummer") ? { lack: { stil: zahl("muster", 0), farben: [farbe, "#" + (q.get("f2") ?? "0c0c0e"), "#" + (q.get("f3") ?? "f2f2f4")].map((x) => hexRgb(x)!) as AutoLack["farben"], nummer: nummerLesen(q.get("nummer")) } } : {}),
     lenkung: (zahl("lenkung", 0) * Math.PI) / 180, tempo: zahl("tempo", 120), gang: zahl("gang", 4), zeit: zahl("zeit", 42.1), abstand: 0.18 });
   const c = document.getElementById("bild") as HTMLCanvasElement;
   const malen = () => szene.zeichnen(c, [auto(-2, "#4d8dff", "Referenz"), auto(0, "#ffcc00", "Du")], { kamera: (q.get("kamera") ?? "verfolger") as Kamera3d, geteilt: false, folgen: 1, linie: "renn", karte: false, zoom: zahl("zoom", 1),

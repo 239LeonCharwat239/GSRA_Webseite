@@ -877,19 +877,27 @@ class Rad(Lenkrad):
 
 
 def modelle(welche):
-    """Autos aus modelle/ – nur das verlangte wird geladen"""
+    """Autos aus modelle/ – nur die verlangten werden geladen"""
     ordner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modelle")
     namen = [d[:-3] for d in sorted(os.listdir(ordner)) if d.endswith(".py")]
-    return {n.replace("_", "-"): importlib.import_module(f"modelle.{n}").AUTO for n in namen if welche in ("alle", n.replace("_", "-"))}
+    return {n.replace("_", "-"): importlib.import_module(f"modelle.{n}").AUTO for n in namen if "alle" in welche or n.replace("_", "-") in welche}
 
 
 def los():
+    """Aufruf: -- name1,name2 zielordner [bericht] – „alle“ baut jedes Modell"""
+    import traceback
     arg = sys.argv[sys.argv.index("--") + 1:]
-    welche, ziel = arg[0], arg[1]
+    welche, ziel = arg[0].split(","), arg[1]
     os.makedirs(ziel, exist_ok=True)
     bericht = []
-    for name, form in {**AUTOS, **FORMELN, **ORIGINALE, **modelle(welche), **LENKRAEDER, **FELGEN}.items():
-        if welche not in ("alle", name):
+    try:
+        alle = {**AUTOS, **FORMELN, **ORIGINALE, **modelle(welche), **LENKRAEDER, **FELGEN}
+    except Exception as e:
+        alle = {}
+        bericht.append(f"Laden: FEHLER {e}\n{traceback.format_exc()}")
+    bericht += [f"{n}: unbekannt" for n in welche if alle and n != "alle" and n not in alle]
+    for name, form in alle.items():
+        if "alle" not in welche and name not in welche:
             continue
         for o in list(bpy.data.objects):
             weg(o)
@@ -898,9 +906,8 @@ def los():
             a.bauen()
             bericht.append(a.fertig(os.path.join(ziel, f"{name}.auto")))
         except Exception as e:  # Bericht statt stillem Abbruch: Blender läuft ohne Fenster
-            import traceback
             bericht.append(f"{name}: FEHLER {e}\n{traceback.format_exc()}")
-    with open(os.path.join(ziel, f"bericht-{welche}.txt"), "w", encoding="utf8") as d:
+    with open(os.path.join(ziel, f"bericht-{arg[2] if len(arg) > 2 else arg[0]}.txt"), "w", encoding="utf8") as d:
         d.write("\n".join(bericht) + "\n")
 
 

@@ -244,7 +244,8 @@ def rennteile(a, t):
     spiegel(a, px, py, pz, t.get("spiegel_fuss", (0.84, py + 0.04, pz - 0.12)), t.get("spiegel_gross", (0.105, 0.064, 0.055)))
     wischer(a, t["wischer"])
     unterboden(a, *t["diffusor"], ueber=t.get("diffusor_ueber", 0.02))
-    (fluegel_unten if t.get("stuetzen") == "unten" else heckfluegel_gt)(a, *t["fluegel"])
+    if t.get("fluegel"):
+        (fluegel_unten if t.get("stuetzen") == "unten" else heckfluegel_gt)(a, *t["fluegel"])
 
 
 def beide(umriss):

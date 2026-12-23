@@ -70,7 +70,7 @@ def sieben_doppel(a, werkstoff="felge"):
         speiche(a, [(0.206, w - 0.1, 0.101, 0.006, 0.016), (0.209, w, 0.102, 0.006, 0.016), (0.206, w + 0.1, 0.101, 0.006, 0.016)], werkstoff)
 
 
-def gerade(a, n=10, breit=1.0, werkstoff="felgedunkel"):
+def gerade(a, n=10, breit=1.0, werkstoff="felgeschwarz"):
     """gerade Speichen, zum Rand breiter"""
     reifen(a, werkstoff)
     for k in range(n):
