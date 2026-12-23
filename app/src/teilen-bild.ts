@@ -6,6 +6,8 @@
 // die ganze Runde – direkt aus den Messwerten gezeichnet, egal welche Ansicht gerade offen ist. Keine Namen (auch nicht der eigene), keine Konto-Daten – nur, was der Vergleich zeigt.
 // Gezeichnet wird mit fillText (kein HTML aus Daten); alle Texte werden gekürzt.
 
+import { messfarben, mitDeckkraft } from "./farbsehen.ts";
+
 export const BILD_B = 1600;
 export const BILD_H = 1000;
 
@@ -30,7 +32,8 @@ export type TeilenBilder = {
   logo: HTMLImageElement | null;
 };
 
-const BLAU = "#4d8dff", GELB = "#ffcc00", ROT = "#ef4444", GRUEN = "#22c55e", LEISE = "#9aa1ad";
+const LEISE = "#9aa1ad";
+let BLAU = "#4d8dff", GELB = "#ffcc00", ROT = "#ef4444", GRUEN = "#22c55e"; // je Bild aus farbsehen.ts
 
 /** Rundenzeit 1:48,650 */
 export function zeitText(s: number): string {
@@ -112,6 +115,7 @@ function einpassen(c: CanvasRenderingContext2D, q: HTMLCanvasElement | HTMLImage
 /** Zeichnet das ganze Bild in c (Größe BILD_B × BILD_H) */
 export function teilenBildZeichnen(c: CanvasRenderingContext2D, d: TeilenDaten, bilder: TeilenBilder, schrift = "Segoe UI, system-ui, sans-serif") {
   const F = (gewicht: number, px: number) => `${gewicht} ${px}px ${schrift}`;
+  ({ ref: BLAU, du: GELB, verlust: ROT, gewinn: GRUEN } = messfarben());
   // Grund
   const g = c.createLinearGradient(0, 0, 0, BILD_H);
   g.addColorStop(0, "#0d0f14");
@@ -200,7 +204,7 @@ export function teilenBildZeichnen(c: CanvasRenderingContext2D, d: TeilenDaten, 
   y += 10;
   for (const v of verluste) {
     if (y > 600) break;
-    c.fillStyle = "rgba(239, 68, 68, 0.1)";
+    c.fillStyle = mitDeckkraft(ROT, 0.1);
     const tipp = v.tipp ? umbrechen(v.tipp, rb - 24, (s) => { c.font = F(400, 13); return c.measureText(s).width; }, 2) : [];
     const h = 30 + tipp.length * 16;
     rund(c, rx, y, rb, h, 8);
@@ -300,7 +304,7 @@ function verlaufZeichnen(c: CanvasRenderingContext2D, vl: NonNullable<TeilenDate
     c.lineTo(px(n - 1), dM);
     c.closePath();
   };
-  for (const [oben, farbe] of [[true, "rgba(239, 68, 68, 0.35)"], [false, "rgba(34, 197, 94, 0.35)"]] as const) {
+  for (const [oben, farbe] of [[true, mitDeckkraft(ROT, 0.35)], [false, mitDeckkraft(GRUEN, 0.35)]] as const) {
     c.save();
     c.beginPath();
     c.rect(lx, oben ? d0 - 2 : dM, lb, dH / 2 + 2);

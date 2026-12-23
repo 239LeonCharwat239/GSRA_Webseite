@@ -1,6 +1,8 @@
 {
   "w-klar-1": { "titel": "Klar 1 (Frau)", "text": "Also, die Runde war schon richtig gut. In der letzten Kurve warst du ein bisschen früh auf der Bremse, sonst passt alles. Mach einfach so weiter." },
   "w-klar-3": { "titel": "Klar 2 (Frau)", "text": "Also, die Runde war schon richtig gut. In der letzten Kurve warst du ein bisschen früh auf der Bremse, sonst passt alles. Mach einfach so weiter." },
+  "w-herzlich-1": { "titel": "Herzlich (Frau)", "text": "Hey, schön, dass du wieder da bist! Die Strecke ist trocken, das Auto passt, und du hast genug Sprit für die nächsten zehn Runden. Wollen wir?" },
+  "w-wach-8": { "titel": "Wach (Frau)", "text": "Pass auf, der vor dir wird langsamer! Seine Reifen sind am Ende, das sieht man richtig. Bleib noch zwei Kurven dahinter, und dann gehst du innen vorbei." },
   "m-klar-2": { "titel": "Klar (Mann)", "text": "Also, die Runde war schon richtig gut. In der letzten Kurve warst du ein bisschen früh auf der Bremse, sonst passt alles. Mach einfach so weiter." },
   "m-warm-2": { "titel": "Warm (Mann)", "text": "Okay, ich bin bei dir. Fahr ganz in Ruhe deine Runden, ich hab die Daten im Blick. Wenn sich etwas ändert, sag ich dir sofort Bescheid." },
   "m-trocken-1": { "titel": "Trocken (Mann)", "text": "So. Der Sprit reicht, die Reifen halten auch. Kein Grund zur Eile. Lass ihn kommen, der macht den Fehler schon von allein." }

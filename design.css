@@ -330,10 +330,10 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
     }
     .home-events-all:hover i { transform: translateX(4px); }
     .gsra-notify-action:hover, a.plan-badge:hover, .gsra-dispute-notice-btn:hover { filter: brightness(1.15); }
-    .icon-youtube:hover, .icon-instagram:hover, .icon-discord:hover, .icon-reddit:hover, .icon-twitch:hover { transform: translateY(-4px); }
+    .icon-youtube:hover, .icon-instagram:hover, .icon-discord:hover, .icon-reddit:hover, .icon-twitch:hover { transform: scale(1.2) translateY(-4px); text-decoration: none; }
     .icon-youtube:hover { color: #ff0000 !important; }
     .icon-instagram:hover { color: #e1306c !important; }
-    .icon-discord:hover { color: #7983f5 !important; }
+    .icon-discord:hover { color: #5865f2 !important; }
     .icon-reddit:hover { color: #ff4500 !important; }
     .icon-twitch:hover { color: #a970ff !important; }
 }
@@ -451,8 +451,10 @@ main a:not([class]) { color: var(--gsra-blue-light); }
 .social-section { margin-top: 0; padding: 30px 20px 10px; background: none; border-radius: 0; }
 .social-section h2 { font-size: 20px; }
 .social-section .social-subtext { margin-bottom: 18px; font-size: 14px; }
-.social-container { gap: 12px; margin-top: 0; }
-.social-container a { display: grid; place-items: center; width: 52px; height: 52px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-subtle); border-radius: 50%; font-size: 22px; }
+/* Frei stehende Icons, die beim Darüberfahren größer werden (Wunsch 23.12.: wie früher, ohne Kreis und Unterstrich) */
+.social-container { margin-top: 0; padding: 8px 0 12px; }
+.social-container a { display: inline-block; line-height: 1; text-decoration: none; }
+.social-container a::before, .social-container a::after { content: none; }
 /* Handy: Filter in zwei Spalten, Kategorien als wischbare Reihe */
 @media (max-width: 600px) {
     .mk-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

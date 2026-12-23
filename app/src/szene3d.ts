@@ -33,6 +33,7 @@ import type { Streckenprofil } from "./profil.ts";
 import type { Karte } from "./strecke.ts";
 import type { AutoLack } from "./lackierung.ts";
 import { FS_AUTO, FS_BODEN, FS_HIMMEL, FS_REGEN, FS_TIEFE, LICHT_GLSL, VS, VS_HIMMEL, VS_REGEN, VS_TIEFE } from "./szene-shader.ts";
+import { messfarben, sehen } from "./farbsehen.ts";
 import { Himmel } from "./himmel.ts";
 import { Nachbild, type NachBereich } from "./nachbild.ts";
 import { asphaltTextur, fleckenTextur, gummiBild, gummiHochladen, rasenTextur, type GummiSpur } from "./oberflaechen.ts";
@@ -149,15 +150,19 @@ const hoeheBei = (s: Strecke3d, i: number, x: number, y: number) =>
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
 
 export type Pedale = { g: ArrayLike<number>; b: ArrayLike<number> };
-/** Farbe für Gas & Bremse: rot = Bremse (je fester, desto kräftiger), grün = Gas, hellgrau = rollen */
+/** Farbe für Gas & Bremse: rot = Bremse (je fester, desto kräftiger), grün = Gas, hellgrau = rollen (andere Farben: farbsehen.ts) */
 export function pedalFarbe(g: number, b: number): number[] {
+  if (sehen() !== "normal") {
+    const f = messfarben(), grau = [0.45, 0.45, 0.48];
+    return b > 0.03 ? mix(grau, farbeRgb(f.bremse), Math.min(1, 0.4 + b)) : g > 0.05 ? mix(grau, farbeRgb(f.gas), Math.min(1, 0.25 + g)) : grau;
+  }
   if (b > 0.03) return mix([0.95, 0.75, 0.75], [0.95, 0.12, 0.1], Math.min(1, b * 1.4));
   if (g > 0.05) return mix([0.85, 0.85, 0.55], [0.15, 0.85, 0.3], Math.min(1, g));
   return [0.82, 0.82, 0.85];
 }
 
 /** Farben für Unter- und Übersteuern – anders als Gelb/Blau (Autos) und Grün/Rot (Pedale) */
-export const UEBER_FARBE = "#ff3da8", UNTER_FARBE = "#19e3d2";
+export const ueberFarbe = () => messfarben().ueber, unterFarbe = () => messfarben().unter;
 
 /** Linie eines Autos auf der Strecke: in seiner Farbe; bei „Gas & Bremse“ innen die Pedalfarben, außen ein Rand in der
  *  Farbe des Autos (Wunsch 04.12.: „jeder seine eigene Linie, blau und gelb“) */
@@ -175,7 +180,7 @@ function linienGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number
   const rutschen = (i: number) => {
     const r = i / FEIN, a = Math.min(RASTER, Math.floor(r)), g = balance![a] + ((balance![Math.min(RASTER, a + 1)] ?? 0) - balance![a]) * (r - a);
     const st = balanceStaerke(g);
-    return { b: (breite / 2) * (1 + 0.9 * Math.min(1, st * 3)), f: st > 0 ? mix(farbe, farbeRgb(g > 0 ? UEBER_FARBE : UNTER_FARBE), Math.min(1, 0.45 + st)) : farbe };
+    return { b: (breite / 2) * (1 + 0.9 * Math.min(1, st * 3)), f: st > 0 ? mix(farbe, farbeRgb(g > 0 ? ueberFarbe() : unterFarbe()), Math.min(1, 0.45 + st)) : farbe };
   };
   let h0 = richtung(0);
   for (let i = 0; i < s.n; i++) {
@@ -1288,7 +1293,7 @@ export class Szene3d {
         const eigen = k2 === folgen;
         const pedal = o.linie === "pedale" && !!a.pedale;
         const bal = o.linie === "balance" ? a.balance?.grad ?? null : null;
-        const schl = `${this.id(a.pfad)}|${this.id((bal as object) ?? (a.pedale?.b as object) ?? null)}|${a.farbe}|${bal ? "b" : pedal ? "p" : "r"}|${eigen ? 1 : 0}|${k2}`;
+        const schl = `${this.id(a.pfad)}|${this.id((bal as object) ?? (a.pedale?.b as object) ?? null)}|${a.farbe}|${bal ? "b" : pedal ? "p" : "r"}|${eigen ? 1 : 0}|${k2}|${sehen()}`;
         const p = this.linie(schl, () => linienGeometrie(s, a.pfad!, eigen ? 0.36 : 0.28, farbeRgb(a.farbe), pedal ? a.pedale : null, 0.03 + k2 * 0.006, bal));
         flaeche(p, eins);
       });
@@ -1859,7 +1864,7 @@ export class Szene3d {
     const pkt = (w: number, r: number) => bild(sx + Math.sin(w) * r, sy + Math.cos(w) * r, z);
     const ecken = [pkt(w0, von), pkt(w0, bis), pkt(w1, bis), pkt(w1, von)];
     if (ecken.some((p) => !p)) return;
-    const farbe = ueber ? UEBER_FARBE : UNTER_FARBE;
+    const farbe = ueber ? ueberFarbe() : unterFarbe();
     c.save();
     c.globalAlpha = kraft * (0.35 + 0.4 * staerke);
     c.fillStyle = farbe;
@@ -1926,10 +1931,10 @@ export class Szene3d {
     c.font = "600 10.5px system-ui, sans-serif";
     c.textBaseline = "middle";
     c.textAlign = "left";
-    c.fillStyle = e.grad < 0 && e.staerke > 0 ? UNTER_FARBE : "rgba(220,226,236,0.7)";
+    c.fillStyle = e.grad < 0 && e.staerke > 0 ? unterFarbe() : "rgba(220,226,236,0.7)";
     c.fillText(schmal ? "Unter" : "Untersteuern", r.x + 8, y + 0.5);
     c.textAlign = "right";
-    c.fillStyle = e.grad > 0 && e.staerke > 0 ? UEBER_FARBE : "rgba(220,226,236,0.7)";
+    c.fillStyle = e.grad > 0 && e.staerke > 0 ? ueberFarbe() : "rgba(220,226,236,0.7)";
     c.fillText(schmal ? "Über" : "Übersteuern", r.x + r.w - 8, y + 0.5);
     c.fillStyle = "rgba(255,255,255,0.14)";
     c.beginPath();
@@ -1937,7 +1942,7 @@ export class Szene3d {
     c.fill();
     if (e.staerke > 0) {
       const l = Math.max(4, halb * Math.min(1, 0.15 + e.staerke * 0.85));
-      c.fillStyle = e.grad > 0 ? UEBER_FARBE : UNTER_FARBE;
+      c.fillStyle = e.grad > 0 ? ueberFarbe() : unterFarbe();
       c.beginPath();
       c.roundRect(e.grad > 0 ? mitte : mitte - l, y - 4, l, 8, 4);
       c.fill();
@@ -1957,7 +1962,7 @@ export class Szene3d {
       c.font = "700 12px system-ui, sans-serif";
       c.textAlign = "center";
       const b = c.measureText(text).width + 16;
-      c.fillStyle = e.grad > 0 ? UEBER_FARBE : UNTER_FARBE;
+      c.fillStyle = e.grad > 0 ? ueberFarbe() : unterFarbe();
       c.beginPath();
       c.roundRect(mitte - b / 2, r.y - 22, b, 18, 9);
       c.fill();

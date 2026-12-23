@@ -9,6 +9,7 @@
 // Ehrlich: Im Live-Datenstrom gibt iRacing keine Höhenmeter (die Strecke ist hier flach) und nicht, auf welcher Seite
 // ein Randstein liegt – die Seite folgt der Kurve: vor und am Scheitel innen, danach außen.
 import type { Karte } from "./strecke.ts";
+import { messfarben, sehen } from "./farbsehen.ts";
 
 export const BREITE_M = 12; // angenommene Streckenbreite
 const UNTERTEILUNG = 3; // Zwischenpunkte je Kartenpunkt (glattere Kurven)
@@ -268,14 +269,14 @@ export function zeichnen3d(canvas: HTMLCanvasElement, b: Band, o: Optionen3d) {
     c.lineTo(kopf.sx, kopf.sy);
     c.stroke();
     const r = Math.max(7, Math.min(22, 300 / kopf.tiefe));
-    c.fillStyle = m.wichtig ? "#ef4444" : "rgba(13,20,36,0.92)";
+    c.fillStyle = m.wichtig ? messfarben().verlust : "rgba(13,20,36,0.92)";
     c.strokeStyle = "#ffffff";
     c.lineWidth = 1.5;
     c.beginPath();
     c.arc(kopf.sx, kopf.sy - r, r, 0, Math.PI * 2);
     c.fill();
     c.stroke();
-    c.fillStyle = "#ffffff";
+    c.fillStyle = m.wichtig && sehen() !== "normal" ? "#0a0e14" : "#ffffff";
     c.font = `bold ${Math.round(r * (m.text.length > 2 ? 0.7 : 0.95))}px 'Segoe UI', system-ui, sans-serif`;
     c.fillText(m.text, kopf.sx, kopf.sy - r + 0.5);
   }

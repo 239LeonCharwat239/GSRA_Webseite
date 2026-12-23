@@ -7,6 +7,7 @@
 
 import type { Punkt } from "./runden.ts";
 import { RASTER } from "./analyse.ts";
+import { messfarben, mitDeckkraft, sehen } from "./farbsehen.ts";
 
 export type Karte = { x: Float64Array; y: Float64Array; laenge: number };
 
@@ -195,12 +196,13 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
     let max = 0;
     for (const w of o.verlust) max = Math.max(max, Math.abs(w));
     if (max > 1e-6) {
-      c.lineWidth = 5;
       c.lineCap = "round";
+      const mf = messfarben(), dick = sehen() !== "normal"; // sonst zusätzlich: verloren = dicke Linie, gewonnen = schmale
       for (let i = 0; i < n; i++) {
         const w = o.verlust[i] / max;
         if (Math.abs(w) < 0.12) continue;
-        c.strokeStyle = w > 0 ? `rgba(239,68,68,${Math.min(1, 0.25 + w)})` : `rgba(34,197,94,${Math.min(1, 0.25 - w)})`;
+        c.lineWidth = dick ? (w > 0 ? 8 : 3.5) : 5;
+        c.strokeStyle = mitDeckkraft(w > 0 ? mf.verlust : mf.gewinn, Math.min(1, (dick ? 0.5 : 0.25) + Math.abs(w)));
         c.beginPath();
         c.moveTo(X(i), Y(i));
         c.lineTo(X(i + 1), Y(i + 1));
@@ -271,21 +273,21 @@ export function karteZeichnen(canvas: HTMLCanvasElement, k: Karte, o: KartenOpti
   for (const m of o.marken ?? []) {
     if (m.i < 0 || m.i > n) continue;
     const r = m.wichtig ? 10 : 8;
-    c.fillStyle = m.wichtig ? "#ef4444" : "rgba(13,20,36,0.92)";
+    c.fillStyle = m.wichtig ? messfarben().verlust : "rgba(13,20,36,0.92)";
     c.strokeStyle = m.wichtig ? "#ffffff" : "rgba(255,255,255,0.35)";
     c.lineWidth = 1.5;
     c.beginPath();
     c.arc(X(m.i), Y(m.i), r, 0, Math.PI * 2);
     c.fill();
     c.stroke();
-    c.fillStyle = "#ffffff";
+    c.fillStyle = m.wichtig && sehen() !== "normal" ? "#0a0e14" : "#ffffff";
     c.fillText(m.text, X(m.i), Y(m.i) + 0.5);
   }
 
   // Auto bzw. Stelle unter der Maus
   if (o.punkt != null && o.punkt >= 0 && o.punkt <= n) {
     const i = Math.round(o.punkt);
-    c.fillStyle = "#ffcc00";
+    c.fillStyle = messfarben().du;
     c.strokeStyle = "#000";
     c.lineWidth = 2;
     c.beginPath();

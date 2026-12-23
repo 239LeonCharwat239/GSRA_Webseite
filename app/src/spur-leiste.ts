@@ -19,6 +19,7 @@
 import { feinVon, kurveKurz, type Kurve, type Spur } from "./analyse.ts";
 import { stelleBeiZeit } from "./abspielen.ts";
 import { einheitenKennung, tempoFaktor, tempoName } from "./einheiten.ts";
+import { farbwort, messfarbe, messfarben, mitDeckkraft, sehen } from "./farbsehen.ts";
 import { balance, type LenkModell } from "./fahrverhalten.ts";
 import type { Punkt } from "./runden.ts";
 
@@ -43,15 +44,15 @@ type Zeile = { id: ZeilenId; titel: string; einheit: string; werte: (s: Spur) =>
 // Namen ausgeschrieben (Wunsch 07.12.), keine Abkürzungen wie „Längs“ oder „Quer“; „kurz“ = Name auf dem Handy (ganze Wörter)
 const ZEILEN: Zeile[] = [
   { id: "abstand", titel: "Abstand zur Referenz", kurz: "Abstand", einheit: "s", werte: (s) => s.t, faktor: 1, nulllinie: true, gewicht: 1.2, stellen: 2, vorzeichen: true, paar: true,
-    farbe: "#ffd84d", gruppe: "vergleich", hilfe: "Wie viele Sekunden du an jeder Stelle hinter (+, rot) oder vor (−, grün) der Referenz liegst",
-    kurzHilfe: "über der Linie rot = du liegst hinten, darunter grün = vorn" },
+    farbe: "#ffd84d", gruppe: "vergleich", get hilfe() { return `Wie viele Sekunden du an jeder Stelle hinter (+, ${farbwort("verlust")}) oder vor (−, ${farbwort("gewinn")}) der Referenz liegst`; },
+    get kurzHilfe() { return `über der Linie ${farbwort("verlust")} = du liegst hinten, darunter ${farbwort("gewinn")} = vorn`; } },
   // Einheit und Faktor nach Einstellung (km/h oder mph) – darum als Getter
   { id: "tempo", titel: "Tempo", get einheit() { return tempoName(); }, werte: (s) => s.v, get faktor() { return tempoFaktor(); }, gewicht: 1.4, farbe: "#e9eef6", gruppe: "tempo",
     hilfe: "Geschwindigkeit des Autos (km/h oder mph, wie unter „Anzeige“ eingestellt)",
     kurzHilfe: "Geschwindigkeit – Täler sind die Kurven" },
-  { id: "gas", titel: "Gaspedal", kurz: "Gas", einheit: "%", werte: (s) => s.g, faktor: 100, min: 0, max: 100, gewicht: 1, flaeche: true, farbe: "#38d27c", gruppe: "pedale",
+  { id: "gas", titel: "Gaspedal", kurz: "Gas", einheit: "%", werte: (s) => s.g, faktor: 100, min: 0, max: 100, gewicht: 1, flaeche: true, get farbe() { return messfarbe("gas", "#38d27c"); }, gruppe: "pedale",
     hilfe: "Wie weit das Gaspedal gedrückt ist, 0 bis 100 %", kurzHilfe: "wie weit du Gas gibst, 0 bis 100 %" },
-  { id: "bremse", titel: "Bremspedal", kurz: "Bremse", einheit: "%", werte: (s) => s.b, faktor: 100, min: 0, max: 100, gewicht: 1, flaeche: true, farbe: "#ff5c5c", gruppe: "pedale",
+  { id: "bremse", titel: "Bremspedal", kurz: "Bremse", einheit: "%", werte: (s) => s.b, faktor: 100, min: 0, max: 100, gewicht: 1, flaeche: true, get farbe() { return messfarbe("bremse", "#ff5c5c"); }, gruppe: "pedale",
     hilfe: "Wie fest das Bremspedal gedrückt ist, 0 bis 100 %", kurzHilfe: "wie fest du bremst, 0 bis 100 %" },
   { id: "gang", titel: "Gang", einheit: "", werte: (s) => s.gang, faktor: 1, gewicht: 0.8, stufen: true, farbe: "#b9a3ff", gruppe: "auto",
     hilfe: "Eingelegter Gang – wo du früher oder später schaltest", kurzHilfe: "eingelegter Gang – jede Stufe ist ein Schaltvorgang" },
@@ -59,7 +60,7 @@ const ZEILEN: Zeile[] = [
     hilfe: "Wie weit das Lenkrad eingeschlagen ist, in Grad – über der Mittellinie nach links, darunter nach rechts",
     kurzHilfe: "Lenkeinschlag – über der Linie links, darunter rechts" },
   { id: "balance", titel: "Unter- und Übersteuern", kurz: "Balance", einheit: "°", werte: (s) => s.v, faktor: 1, nulllinie: true, gewicht: 1.1, vorzeichen: true, abgeleitet: "balance",
-    farbe: "#ff3da8", gruppe: "auto",
+    get farbe() { return messfarbe("ueber", "#ff3da8"); }, gruppe: "auto",
     hilfe: "So viel Grad rutscht eine Achse mehr, als es dieses Auto am Limit sonst tut: über der Linie das Heck (Übersteuern), darunter die Vorderräder (Untersteuern). Auf der Linie = ausgewogen",
     kurzHilfe: "oben: Heck rutscht (Über-), unten: Front schiebt (Untersteuern)" },
   { id: "laengs", titel: "Bremsen & Beschleunigen", kurz: "Längskraft", einheit: "g", werte: (s) => s.v, faktor: 1, nulllinie: true, gewicht: 1, stellen: 1, vorzeichen: true, abgeleitet: "laengs",
@@ -73,8 +74,7 @@ const ZEILEN: Zeile[] = [
 ];
 export const GRUPPEN_NAME: Record<ZeilenGruppe, string> = { vergleich: "Vergleich", tempo: "Tempo", pedale: "Pedale", auto: "Auto" };
 /** Für die Auswahl „Werte“: Kennung, Name, Gruppe, Farbe und Erklärung (Reihenfolge = Reihenfolge im Diagramm) */
-export const ZEILEN_WAHL: readonly { id: ZeilenId; titel: string; hilfe: string; gruppe: ZeilenGruppe; farbe: string }[] =
-  ZEILEN.map(({ id, titel, hilfe, gruppe, farbe }) => ({ id, titel, hilfe, gruppe, farbe }));
+export const ZEILEN_WAHL: readonly { readonly id: ZeilenId; readonly titel: string; readonly hilfe: string; readonly gruppe: ZeilenGruppe; readonly farbe: string }[] = ZEILEN; // nicht kopieren: Farben und Texte folgen „Farben sehen“
 export const ZEILEN_STANDARD: readonly ZeilenId[] = ["tempo", "gas", "bremse", "gang", "lenkung", "balance"];
 /** Schnellwahl im Menü „Werte“ (Wunsch 07.12.: weniger auf einmal, wenn man nur das Wichtigste sehen will) */
 export const ZEILEN_VORLAGEN: readonly { name: string; hilfe: string; ids: readonly ZeilenId[] }[] = [
@@ -621,10 +621,16 @@ export class SpurLeiste {
     this.nullen = new Float64Array(fr.t.length);
     this.ausschnitt = null;
     this.vorlageFuer = "";
+    if (this.sehenBei !== sehen()) { // andere Farben gewählt: Namen links neu bauen
+      this.sehenBei = sehen();
+      for (const f of this.namenEl.values()) f.el.remove();
+      this.namenEl.clear();
+    }
     this.namen?.style.setProperty("--ref", farben[0]);
     this.namen?.style.setProperty("--du", farben[1]);
   }
   private nullen = new Float64Array(0);
+  private sehenBei = sehen();
 
   /** alle gewählten Zeilen („Werte“, bei „Größer“ mit Abstand) – ohne Großansicht */
   private alleZeilen(): Zeile[] {
@@ -937,7 +943,7 @@ export class SpurLeiste {
       if (z.paar || z.id === "balance") {
         // Abstand: Fläche zur Nulllinie – rot, wo du hinten liegst, grün, wo du vorn bist; Balance: oben Übersteuern
         // (pink), unten Untersteuern (türkis), wie in der 3D-Ansicht
-        const y0 = Y(0), [obenF, untenF] = z.paar ? ["rgba(255,92,92,0.26)", "rgba(56,210,124,0.26)"] : ["rgba(255,61,168,0.5)", "rgba(25,227,210,0.45)"];
+        const y0 = Y(0), [obenF, untenF] = z.paar ? [mitDeckkraft(messfarbe("verlust", "#ff5c5c"), 0.26), mitDeckkraft(messfarbe("gewinn", "#38d27c"), 0.26)] : [mitDeckkraft(messfarben().ueber, 0.5), mitDeckkraft(messfarben().unter, 0.45)];
         const { p, fl, erstes } = pfad(b, y0);
         if (fl && Number.isFinite(erstes)) {
           c.save();

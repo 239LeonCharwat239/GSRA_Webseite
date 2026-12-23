@@ -24,11 +24,17 @@ import { fairness, inAnzeige, setupVergleich, type Merkmal } from "./setup-vergl
 import { autoBild, autoPaar, autoSaetze, autosHier, klasseVon, kurzNamen } from "./autoklasse.ts";
 import { beiEinheiten, mengeName, mengeWert, streckeText, tempoFaktor, tempoName, tempoText, tempText, wegText } from "./einheiten.ts";
 import { FAHRBAHN_NAME, fahrbahnVon, gemischt, gruppe, istRegenreifen, nassStufe, nassZusatz, ohneRat, regenProzent, regenWort, rundenWetter, schnellsteBei, SitzungsWetter, wetterBei, wetterMeldung, type Fahrbahn } from "./naesse.ts";
+import "./farbwelt.ts"; // Hell/Dunkel und Farbwelt sofort anwenden
 import { anzeigeEinrichten } from "./anzeige-einstellungen.ts";
+import { fortschrittEinrichten } from "./fortschritt-ansicht.ts";
+import { leisteEinrichten } from "./leiste.ts";
+import { beiFarbsehen, messfarben } from "./farbsehen.ts";
+import { farbsehenEinrichten } from "./farbsehen-dialog.ts";
+import { extras, extrasEinrichten } from "./extras.ts";
 import { BLICK_NULL, blickVeraendert, gestenEinrichten, type Blick } from "./blick-steuerung.ts";
 import { checkZeilen, kurveImBereich, kurvenWerte } from "./kurven-check.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
-import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
+import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
 import { spracheName, spracheVonText } from "./sprachen.ts";
 import { gedaechtnisVerdichten, kiFragen, kiVerfuegbar, merkenSpeichern, persoenlichkeitLaden, type Persoenlichkeit } from "./ki.ts";
@@ -80,7 +86,7 @@ import { sprechtasteEinrichten } from "./sprechtaste.ts";
 import { angemeldeteId, messengerHinweis, webseitenSchluessel } from "./konto.ts";
 import { Praesenz } from "./praesenz.ts";
 import { reEinstellungenEinrichten } from "./re-einstellungen.ts";
-import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten } from "./kopf.ts";
+import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten, sichtbarkeitStoppen } from "./kopf.ts";
 import { aktualisierungEinrichten } from "./aktualisierung.ts";
 import { eigeneStimmeEinrichten } from "./eigene-stimme.ts";
 import { kiStimmenEinrichten } from "./ki-stimmen.ts";
@@ -92,7 +98,7 @@ import { eintraege, letzteFahrt, nachStrecke, passt, type Eintrag, type Fahrt } 
 import { gemeinsamLaden, gemeinsamTeilen, gemeinsamZurueckziehen, linieUmrechnen, teilenAn, teilenSetzen, zusammenfuehren, type GemeinsamesProfil } from "./strecken-gemeinsam.ts";
 import { ibtDialogEinrichten, ergebnisText } from "./ibt-ansicht.ts";
 import { IbtAuto, type TelemetrieDatei } from "./ibt-auto.ts";
-import { ersatzlinie, pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, UEBER_FARBE, UNTER_FARBE, type Auto3d, type Kamera3d, type Pfad, type Strecke3d } from "./szene3d.ts";
+import { ersatzlinie, pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, ueberFarbe, unterFarbe, type Auto3d, type Kamera3d, type Pfad, type Strecke3d } from "./szene3d.ts";
 import { ausschnittFolgen, gangBei, GRUPPEN_NAME, SpurLeiste, wertBei, ZEILEN_VORLAGEN, ZEILEN_WAHL, zeilenErgaenzen, zeilenLesen, type ZeilenId } from "./spur-leiste.ts";
 import { autoFoto, autoForm, type AutoForm } from "./auto-datei.ts";
 import { autoTyp, type AutoTyp } from "./automodelle.ts";
@@ -938,6 +944,10 @@ function reiterZeigen(name: string) {
   if (name === "sprit") spritZeigen();
   if (name === "runden") rundenZeigen();
   if (name === "bericht") berichtZeigen();
+  if (name === "fortschritt") {
+    fortschritt.zeigen();
+    void streckenZeigen(); // neue Runden aus Dateien oder dem Konto nachtragen
+  }
   if (name === "live") live();
   // Spracherkennung schon laden, wenn der Renningenieur geöffnet wird – dann geht die erste Frage ohne Ladezeit
   if (name === "chat") void sprechtaste.then((s) => s?.vorbereiten());
@@ -1183,6 +1193,7 @@ function neueSitzung(autoOderStrecke: boolean) {
   schnellsteWaechter.zuruecksetzen();
   zielGesagt = false;
   zielFlaggeGesehen = false;
+  window.setTimeout(() => fortschritt.frei(), 3000); // Erfolge aus der alten Sitzung, falls noch welche warten
   startGesagt = false;
   briefingGesagt = false;
   vorDemStart = false;
@@ -1294,6 +1305,7 @@ function statusSetzen(s: Status) {
     if (demo.laeuft) demo.stop();
     neueSitzung(true);
   } else if (vorher && !s.verbunden && !demo.laeuft) {
+    window.setTimeout(() => fortschritt.frei(), 1500);
     // Simulation beendet (Sitzung verlassen) → Aufzeichnung sichern, Nachbesprechung kommt von selbst
     void aufzeichnungSichern();
     void nachbesprechung(true);
@@ -1545,6 +1557,7 @@ function rundeFertig(r: Runde) {
       laengeM: laenge(), sitzung: demo.laeuft ? "Demo" : sitzung?.sitzungsart ?? null, // Demo erkennbar (nie ins Konto)
       lack: sitzung?.lack ?? null, nummer: sitzung?.nummer ?? null,
     }).then((a) => {
+      if (a && echt) fortschritt.runde(a);
       if (a && aktiverReiter === "vergleich") void streckenZeigen();
       // Runden im Konto (SQL 068, Wunsch 05.12.): echte Runden von selbst hochladen (Schalter im Dialog „Runden im Konto“)
       if (a && echt) kontoRundenSteuerung.nachAblegen(a);
@@ -1831,6 +1844,11 @@ function zielflagge() {
   zielGesagt = true;
   const satz = zielSatz(ansageSprache() !== "de");
   if (satz) chat?.melden(satz, "nachbesprechung", true);
+  const platz = platzJetzt();
+  if (!demo.laeuft && !ausWiedergabe && platz && sitzung?.strecke && sitzung.fahrzeug) {
+    fortschritt.rennen({ d: Date.now(), strecke: sitzung.strecke, auto: sitzung.fahrzeug, platz, start: beobachter.startPlatz ?? null,
+      feld: iratingLage(sitzung.fahrer ?? [], letztesFeld?.ich ?? null).klasse.length || null });
+  }
   // Nachbesprechung nach der Auslaufrunde (oder spätestens, wenn du die Sitzung verlässt)
   window.setTimeout(() => void nachbesprechung(true), 25_000);
 }
@@ -2690,7 +2708,11 @@ beiEinheiten(() => {
 // Lackierung geändert (Menü „Anzeige“): 3D neu zeichnen
 beiLack(() => { if (aktiverReiter === "vergleich") vKarteZeichnen(); });
 beiGrafik(() => { if (aktiverReiter === "vergleich") vKarteZeichnen(); });
-anzeigeEinrichten();
+const extrasWahl = extrasEinrichten({ angemeldet, hinweis });
+anzeigeEinrichten({ fuellen: extrasWahl.zeigen });
+leisteEinrichten();
+farbsehenEinrichten({ hinweis });
+beiFarbsehen(() => { if (aktiverReiter === "vergleich") vergleichZeigen(); });
 beiKontoWechsel(() => {
   gemeinsam.schluessel = null;
   gemeinsam.laenge = 0;
@@ -2933,10 +2955,19 @@ if (!webAnsicht) {
   if (angemeldet()) kontoRundenSteuerung.abgleichBald();
 }
 
+// Fortschritt von Woche zu Woche und Erfolge (Wunsch 23.12.) – nur echte Runden, im Rennen warten die Meldungen
+const fortschritt = fortschrittEinrichten({
+  zeitText, hinweis, istDemo: istDemoRunde, oeffnen: () => reiterZeigen("fortschritt"),
+  imRennen: () => Boolean(status?.verbunden) && !demo.laeuft && imRennen() && !zielFlaggeGesehen,
+  ton: () => { if (extras().erfolgston && funkE.lautstaerke > 0) erfolgston(funkE); },
+  melden: () => extras().erfolge,
+});
+
 /** Kärtchen je gespeicherter Strecke; Klick lädt ihre Runden in die Auswahl */
 async function streckenZeigen() {
   try {
     const liste = await alleRundenLeicht();
+    fortschritt.abgleich(liste); // Telemetrie-Dateien und Runden aus dem Konto zählen mit
     streckenListe = streckenKarten(liste);
     rundenEintraege = eintraege(liste);
   } catch { /* ohne IndexedDB: nur diese Sitzung */ }
@@ -3115,7 +3146,7 @@ function streckenRendern() {
         return;
       }
       const s = archiv.strecke;
-      if (s) void streckeLoeschen(s).then(() => streckeWaehlen(null)).then(() => hinweis(`Gespeicherte Runden von „${s}“ gelöscht.`, "ok"));
+      if (s) void streckeLoeschen(s).then(() => { fortschritt.streckeWeg(s); return streckeWaehlen(null); }).then(() => hinweis(`Gespeicherte Runden von „${s}“ gelöscht.`, "ok"));
     });
     elemente.push(weg);
     // eigenen Beitrag zum gemeinsamen Streckenprofil zurückziehen (der Server rechnet das gemeinsame Profil neu)
@@ -4250,7 +4281,7 @@ function balanceFuer(r: Runde | null): Balance | null {
   return e.b;
 }
 /** Farbe einer Stelle auf der Karte: pink = Übersteuern, türkis = Untersteuern, null = unauffällig */
-const balanceFarbe = (b: Balance | null) => (b ? (i: number) => { const g = b.grad[i] ?? 0; return balanceStaerke(g) > 0.08 ? (g > 0 ? UEBER_FARBE : UNTER_FARBE) : null; } : undefined);
+const balanceFarbe = (b: Balance | null) => (b ? (i: number) => { const g = b.grad[i] ?? 0; return balanceStaerke(g) > 0.08 ? (g > 0 ? ueberFarbe() : unterFarbe()) : null; } : undefined);
 const tipps = new TippSpalte($("vTipps"), (k) => kurveAbspielen(k));
 tipps.onZoom = () => vKarteZeichnen();
 tipps.onBegriff = (id) => begriffZeigen(id);
@@ -4512,8 +4543,8 @@ function vKarteZeichnen() {
       };
       const hinten = (i: number) => abstandBei(d.sr!, d.sx!, i); // + = du bist hinten
       const autos: Auto3d[] = [
-        { stelle: ir, farbe: "#4d8dff", name: namenMitAuto()[0], typ: d.typen?.[0] ?? "gt", bau: d.bau?.[0], pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir), abstand: -hinten(ir), schwimm: schwimm(auswahl.ref, balR, lr, echtR, ir), balance: balR, lack: lackFuer3d("referenz", auswahl.ref) },
-        { stelle: ix, farbe: "#ffcc00", name: namenMitAuto()[1], typ: d.typen?.[1] ?? "gt", bau: d.bau?.[1], pfad: px, pedale: d.sx, ...cockpit(d.sx, ix), abstand: hinten(ix), schwimm: schwimm(auswahl.x, balX, lx, echtX, ix), balance: balX, lack: lackFuer3d("du", auswahl.x) },
+        { stelle: ir, farbe: messfarben().ref, name: namenMitAuto()[0], typ: d.typen?.[0] ?? "gt", bau: d.bau?.[0], pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir), abstand: -hinten(ir), schwimm: schwimm(auswahl.ref, balR, lr, echtR, ir), balance: balR, lack: lackFuer3d("referenz", auswahl.ref) },
+        { stelle: ix, farbe: messfarben().du, name: namenMitAuto()[1], typ: d.typen?.[1] ?? "gt", bau: d.bau?.[1], pfad: px, pedale: d.sx, ...cockpit(d.sx, ix), abstand: hinten(ix), schwimm: schwimm(auswahl.x, balX, lx, echtX, ix), balance: balX, lack: lackFuer3d("du", auswahl.x) },
       ];
       const zoom = v3d.kamera === "cockpit" ? 1 : zoom3d[v3d.kamera];
       const blick = v3d.kamera === "cockpit" ? undefined : blick3d[v3d.kamera];
@@ -4546,7 +4577,7 @@ function vKarteZeichnen() {
     buehneLaedt(null);
     zeichnen3d(c3, bandFuer(d.karte), {
       folgen: folgtStelle,
-      autos: [{ i: ir, farbe: "#4d8dff", name: namenMitAuto()[0] }, { i: ix, farbe: "#ffcc00", name: namenMitAuto()[1] }],
+      autos: [{ i: ir, farbe: messfarben().ref, name: namenMitAuto()[0] }, { i: ix, farbe: messfarben().du, name: namenMitAuto()[1] }],
       flaechen: d.profil?.flaechen ?? [], marken: d.marken, text,
     });
     if (kasten.classList.contains("mit-tipps") && d.alle) tipps.zeigen(d.paar ?? "", d.alle, folgtStelle, d.zusammenfassung ?? "", vKurveAktiv, tippZeiten(), d.verhalten ?? []);
@@ -4556,7 +4587,7 @@ function vKarteZeichnen() {
   h.textContent = ebene === "genau" ? "Gelber Punkt = Stelle unter der Maus im Diagramm." : "Rote Kreise = Kurven mit dem größten Zeitverlust.";
   const spielt = vAbspieler.laeuft || vAbspieler.zeit > 0;
   const autos = spielt && d.sr && d.sx
-    ? [{ i: stelleBeiZeit(d.sr, vAbspieler.zeit), farbe: "#4d8dff", name: namenMitAuto()[0] }, { i: stelleBeiZeit(d.sx, vAbspieler.zeit), farbe: "#ffcc00", name: namenMitAuto()[1] }]
+    ? [{ i: stelleBeiZeit(d.sr, vAbspieler.zeit), farbe: messfarben().ref, name: namenMitAuto()[0] }, { i: stelleBeiZeit(d.sx, vAbspieler.zeit), farbe: messfarben().du, name: namenMitAuto()[1] }]
     : [];
   vProjektion = karteZeichnen(c, d.karte, {
     verlust: d.verlust, marken: d.marken, punkt: ebene === "genau" && !spielt ? vCursor : null,
@@ -4565,7 +4596,7 @@ function vKarteZeichnen() {
     rand: d.profil?.seiten ?? (d.profil?.halbe ? { r: d.profil.halbe, l: d.profil.halbe } : null),
     linien: [
       ...(d.ideal && v3d.ideal === "an" ? [{ l: d.ideal, farbe: "#ffffff", gestrichelt: true }] : []),
-      ...[{ l: d.linien?.[0], farbe: "#4d8dff", b: auswahl.ref }, { l: d.linien?.[1], farbe: "#ffcc00", b: auswahl.x }].flatMap((z) => (z.l ? [{ l: z.l.l, farbe: z.farbe, farbeBei: balanceFarbe(balanceFuer(z.b)) }] : [])),
+      ...[{ l: d.linien?.[0], farbe: messfarben().ref, b: auswahl.ref }, { l: d.linien?.[1], farbe: messfarben().du, b: auswahl.x }].flatMap((z) => (z.l ? [{ l: z.l.l, farbe: z.farbe, farbeBei: balanceFarbe(balanceFuer(z.b)) }] : [])),
     ],
   });
 }
@@ -5215,7 +5246,7 @@ function feldRefZeigen() {
   const gewinn = g.verluste.filter((v) => v.verlust < -0.02).slice(-2).reverse();
   if (gewinn.length) saetze.push(`Schneller als ${g.name.split(/\s+/).at(-1)} bist du in ${gewinn.map((v) => `Kurve ${v.kurve} (${zahl(-v.verlust, 2)} s)`).join(" und ")}.`);
   if (g.auto) saetze.push(`Anderes Auto: ${kurzNamen(g.auto, sitzung?.fahrzeug ?? "")[0]} und ${kurzNamen(g.auto, sitzung?.fahrzeug ?? "")[1]} haben verschiedene Stärken – übernimm Linie und Rhythmus, nicht jeden Bremspunkt.`);
-  saetze.push("Tipp: Schau dir die rote Stelle im Reiter „Vergleich“ mit deinen eigenen Runden genauer an – Bremspunkt und Gas zeigen dir, WIE du die Zeit holst.");
+  saetze.push("Tipp: Schau dir die markierte Stelle im Reiter „Vergleich“ mit deinen eigenen Runden genauer an – Bremspunkt und Gas zeigen dir, WIE du die Zeit holst.");
   liste.replaceChildren(...saetze.map((s) => neu("li", "", s)));
   if (c) {
     c.hidden = !karte;
@@ -5502,7 +5533,7 @@ function vergleichZeigen() {
     vAbspieler.neu(Math.max(ref.zeit, x.zeit));
     vAusschnitt = null;
     vKurveAktiv = null;
-    spurLeiste.setzen(sr, sx, v.kurven, ["#4d8dff", "#ffcc00"], [ref.punkte, x.punkte], [lenkModellFuer(ref), lenkModellFuer(x)]);
+    spurLeiste.setzen(sr, sx, v.kurven, [messfarben().ref, messfarben().du], [ref.punkte, x.punkte], [lenkModellFuer(ref), lenkModellFuer(x)]);
   }
   kurvenMarkenBauen();
   abspielenZeigen();
@@ -5578,8 +5609,8 @@ function vergleichZeigen() {
       vKarteZeichnen();
     };
   }
-  const BLAU = "#4d8dff";
-  const GELB = "#ffcc00";
+  const BLAU = messfarben().ref;
+  const GELB = messfarben().du;
   const plots: Plot[] = [
     { titel: "Zeitunterschied (Delta)", hoehe: 120, nulllinie: true, deltaFlaeche: true, reihen: [{ name: "Delta", werte: ff > 1 ? delta(dr, dx) : v.delta, farbe: "#ffffff", einheit: "s", stellen: 3 }] },
     { titel: "Tempo", hoehe: 190, reihen: [{ name: "Referenz", werte: dr.v, farbe: BLAU, einheit: tempoName(), stellen: 0, faktor: tempoFaktor() }, { name: "Du", werte: dx.v, farbe: GELB, einheit: tempoName(), stellen: 0, faktor: tempoFaktor() }] },
@@ -5887,7 +5918,7 @@ window.addEventListener("keydown", (e) => {
   }
 });
 // Namen nur für angemeldete Mitglieder (Datenbank-Regel wie auf der Webseite) – also auch nach der Anmeldung starten
-beiKontoWechsel(() => { if (angemeldet()) void sichtbarkeitStarten().catch(() => { /* ohne Namen weiter */ }); });
+beiKontoWechsel(() => { if (angemeldet()) void sichtbarkeitStarten().catch(() => { /* ohne Namen weiter */ }); else sichtbarkeitStoppen(); });
 berichtKiEinrichten();
 chatEinrichten();
 // Roter Punkt am Messenger (wie auf der Webseite): alle 45 s und beim Zurückkehren in die App nachsehen

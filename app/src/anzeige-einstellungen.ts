@@ -1,7 +1,8 @@
-// Dialog „Anzeige“ (Wunsch 07.12.): Einheiten nach Land oder einzeln, Lackierung und Grafik-Qualität in 3D. Alles bleibt im Gerätespeicher
+// Dialog „Anzeige“ (Wunsch 07.12.): Farben (farbwelt.ts), Einheiten nach Land oder einzeln, Lackierung und Grafik-Qualität in 3D. Alles bleibt im Gerätespeicher
 // dieser App, nichts wird gesendet. Änderungen gelten sofort; „Fertig“ schließt nur.
 import { einheiten, einheitenSetzen, einheitenWahl, WAHL_NAME, type Einheiten, type EinheitenWahl } from "./einheiten.ts";
 import { lackWahl, lackWahlSetzen } from "./lackierung.ts";
+import { farbwahlEinrichten } from "./farbwelt.ts";
 import { aktuelleStufe, beiGrafik, erkannteStufe, grafikWahl, grafikWahlPruefen, grafikWahlSetzen } from "./grafik.ts";
 
 const STUFE_NAME = { ultra: "Ultra", hoch: "Hoch", mittel: "Mittel", niedrig: "Niedrig" } as const;
@@ -23,6 +24,7 @@ export function anzeigeEinrichten(weitere?: { fuellen?: () => void }): void {
     o.textContent = name;
     land.append(o);
   }
+  const farbenZeigen = farbwahlEinrichten(el("anzModus"), el("anzWelt"), { feld: el("anzEigeneFarben"), beruehrt: el("anzFarbeBeruehrt"), aktion: el("anzFarbeAktion") });
   // Lackierung
   const lEigen = el<HTMLSelectElement>("anzLackEigen"), lFarbe = el<HTMLInputElement>("anzLackFarbe"), lFarbeFeld = el<HTMLElement>("anzLackFarbeFeld");
   const lRef = el<HTMLSelectElement>("anzLackRef"), lNummer = el<HTMLInputElement>("anzLackNummer");
@@ -39,6 +41,7 @@ export function anzeigeEinrichten(weitere?: { fuellen?: () => void }): void {
   grafik?.addEventListener("change", () => grafikWahlSetzen(grafikWahlPruefen(grafik.value)));
   beiGrafik(grafikZeigen);
   const fuellen = () => {
+    farbenZeigen();
     land.value = einheitenWahl();
     const e = einheiten();
     for (const [k, s] of einzeln) if (s) s.value = e[k];

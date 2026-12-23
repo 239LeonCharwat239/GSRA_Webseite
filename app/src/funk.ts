@@ -512,6 +512,24 @@ export function signalton(art: "an" | "aus", e: FunkEinstellungen): void {
     ton.stop(t + 0.14);
   }
 }
+/** Neuer Erfolg (Wunsch 23.12.: „kleiner Dopaminschub“): drei helle, weiche Töne nach oben, der letzte klingt aus */
+export function erfolgston(e: FunkEinstellungen): void {
+  const c = audio();
+  const laut = 0.13 * Math.max(0.2, Math.min(1, e.lautstaerke));
+  for (const [i, frequenz] of [784, 988, 1319].entries()) {
+    const t = c.currentTime + 0.01 + i * 0.09, ende = t + (i === 2 ? 0.7 : 0.22);
+    for (const [vielfach, anteil] of [[1, 1], [2, 0.22]] as const) {
+      const ton = new OscillatorNode(c, { type: "sine", frequency: frequenz * vielfach });
+      const g = new GainNode(c, { gain: 0 });
+      ton.connect(g).connect(c.destination);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(laut * anteil, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0006, ende);
+      ton.start(t);
+      ton.stop(ende + 0.02);
+    }
+  }
+}
 /** Kurzer Piepton (Bremspunkt, „Fahr eine Runde mit mir“): direkt, ohne Funk-Filter, auch während jemand spricht */
 export function piepen(e: FunkEinstellungen): void {
   const c = audio();

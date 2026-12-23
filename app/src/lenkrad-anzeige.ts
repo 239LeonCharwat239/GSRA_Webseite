@@ -4,6 +4,7 @@
 // ins 3D-Bild geht (Material 14 in szene-shader.ts); neu gemalt nur, wenn sich etwas sichtbar geändert hat.
 // Das GSRA-Emblem darunter ist kein Bild mehr, sondern ein eigener Körper (emblem.ts).
 import { tempoName, tempoWert } from "./einheiten.ts";
+import { messfarbe } from "./farbsehen.ts";
 
 /** Maße der Bildtafel */
 const B = 512, H = 320;
@@ -64,7 +65,7 @@ function malen(g: CanvasRenderingContext2D, i: ReturnType<typeof anzeigeInhalt>)
   kasten(16, 14, 480, 16, 8, "#1a2436");
   if (i.balken) {
     const l = Math.max(10, Math.abs(i.balken) * 240);
-    kasten(i.balken > 0 ? 256 - l : 256, 14, l, 16, 8, i.balken > 0 ? "#ff3b30" : "#22d36b");
+    kasten(i.balken > 0 ? 256 - l : 256, 14, l, 16, 8, i.balken > 0 ? messfarbe("verlust", "#ff3b30") : messfarbe("gewinn", "#22d36b"));
   }
   g.fillStyle = "#fff";
   g.fillRect(253, 8, 6, 28);
@@ -75,13 +76,13 @@ function malen(g: CanvasRenderingContext2D, i: ReturnType<typeof anzeigeInhalt>)
   // Tempo links, Zeit und Abstand rechts
   text(i.tempo, 87, 128, 92, "#ffffff", 156, "center", 800);
   text(i.einheit, 87, 196, 38, "#93a5c4", 150);
-  text(i.abstand, 426, 128, 66, i.lage > 0 ? "#ff6a5e" : i.lage < 0 ? "#38e07f" : "#ffffff", 160, "center", 800);
+  text(i.abstand, 426, 128, 66, i.lage > 0 ? messfarbe("verlust", "#ff6a5e") : i.lage < 0 ? messfarbe("gewinn", "#38e07f") : "#ffffff", 160, "center", 800);
   text(i.zeit, 426, 196, 46, "#ffcc00", 158);
   // unten: Bremse nach links, Gas nach rechts
   kasten(16, 268, 234, 34, 8, "#1a2436");
   kasten(262, 268, 234, 34, 8, "#1a2436");
-  if (i.bremse) kasten(250 - Math.max(12, 234 * i.bremse), 268, Math.max(12, 234 * i.bremse), 34, 8, "#ff3b30");
-  if (i.gas) kasten(262, 268, Math.max(12, 234 * i.gas), 34, 8, "#22d36b");
+  if (i.bremse) kasten(250 - Math.max(12, 234 * i.bremse), 268, Math.max(12, 234 * i.bremse), 34, 8, messfarbe("bremse", "#ff3b30"));
+  if (i.gas) kasten(262, 268, Math.max(12, 234 * i.gas), 34, 8, messfarbe("gas", "#22d36b"));
 }
 
 /** Bildschirm eines Autos als Textur */

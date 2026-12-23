@@ -1,3 +1,7 @@
+import { ausArchiv, buchLesen, buchPacken, leeresBuch, MAX_RUNDEN, paare, rennenEintragen, rundenEintragen, streckeAusBuch, wochenFortschritt, wochenSerie, wochenStart, type BuchRunde } from "../src/fahrtenbuch.ts";
+import { erfolge, geschafft, naechste, neueErfolge, type ErfolgId } from "../src/erfolge.ts";
+import { verlaufSatz } from "../src/fortschritt-ansicht.ts";
+import { farbenPruefen, hexPruefen, kontrast, lesbar, modusAufloesen, schriftAuf, WELTEN, weltFarben, weltVariablen } from "../src/farbwelt.ts";
 import { istRennen, liveNachbarn, livePlatz, liveReihenfolge } from "../src/feld-live.ts";
 import { fehlendeWoerter, TESTSAETZE, trefferquote, woerter } from "../src/sprachtest.ts";
 // Prüfungen der App-Logik (ohne Fenster): Runden, Sprit, Vergleich, Demo
@@ -4516,4 +4520,181 @@ test("Passende Setups: Link aus der App, Autos und Strecken trotz anderer Schrei
     ["Autodromo Nazionale Monza", "Autodromo Internazionale Enzo e Dino Ferrari (Imola)", false], ["Nürburgring Combined", "Red Bull Ring", false], ["Suzuka International Racing Course", "Okayama International Circuit", false],
   ] as const) assert.equal(gleicheStrecke(a, b), gleich, `${a} / ${b}`);
   assert.deepEqual([passung(w, "Lamborghini Huracán GT3 EVO", "Autodromo Nazionale di Monza"), passung(w, "Lamborghini Huracán GT3 EVO", "Red Bull Ring"), passung(w, "Audi R8 LMS EVO II GT3", "Autodromo Nazionale di Monza")], [2, 1, 0]);
+});
+
+test("Farbsehen: Farben mit Bedeutung bleiben bei jeder Farbschwäche klar verschieden", async () => {
+  const { FARBEN, SEHEN, simuliere, farbAbstand } = await import("../src/farbsehen.ts");
+  const paare = [["verlust", "gewinn"], ["du", "ref"], ["bremse", "gas"], ["ueber", "unter"]] as const;
+  for (const art of SEHEN) for (const [a, b] of paare) {
+    const f = FARBEN[art], d = farbAbstand(simuliere(f[a], art), simuliere(f[b], art));
+    assert.ok(d >= 40, `${art}: ${a}/${b} nur ${d.toFixed(0)}`);
+    for (const w of [f[a], f[b]]) assert.ok(kontrast(simuliere(w, art), "#0e1016") >= 4.5, `${art}: ${w} auf dunklem Grund lesbar`);
+  }
+  // Vorher-Nachweis: mit den gewohnten Farben sähen Gewinn und Verlust bei Grünschwäche fast gleich aus
+  assert.ok(farbAbstand(simuliere("#ef4444", "deutan"), simuliere("#22c55e", "deutan")) < 20);
+  // Verlust und Gewinn auch nicht mit den Linien der beiden Autos verwechselbar (bei „kaum Farben“ gibt es nur hell und dunkel)
+  for (const art of ["protan", "deutan", "tritan"] as const) for (const a of ["verlust", "gewinn"] as const) for (const b of ["du", "ref"] as const)
+    assert.ok(farbAbstand(simuliere(FARBEN[art][a], art), simuliere(FARBEN[art][b], art)) >= 30, `${art}: ${a}/${b}`);
+});
+
+test("Farbsehen: Stilvorlage nutzt dieselben Farben, im hellen Modus lesbar", async () => {
+  const { FARBEN } = await import("../src/farbsehen.ts");
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../src/stil.css", import.meta.url), "utf8");
+  for (const art of ["protan", "deutan", "tritan", "mono"] as const) {
+    const block = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1]!.includes(`:root[data-sehen="${art}"]`) && !m[1]!.includes("data-modus"))?.[2] ?? "";
+    for (const [name, wert] of [["rot", FARBEN[art].verlust], ["gruen", FARBEN[art].gewinn], ["ueber", FARBEN[art].ueber], ["unter", FARBEN[art].unter]] as const) assert.match(block, new RegExp(`--${name}: ${wert};`), `${art} --${name}`);
+    const hell = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1]!.includes(`[data-modus="hell"][data-sehen="${art}"]`))?.[2] ?? "";
+    for (const name of ["rot-schrift", "gruen-schrift"]) {
+      const wert = hell.match(new RegExp(`--${name}: (#[0-9a-f]{6})`))?.[1];
+      assert.ok(wert && kontrast(wert, "#ffffff") >= 4.5, `${art} hell --${name}`);
+    }
+  }
+});
+
+test("Farbsehen: Testbilder trennen die Farbschwächen, Auswertung führt zur richtigen Wahl", async () => {
+  const { auswerten, farbAbstand, sehenPruefen, simuliere, TAFELN } = await import("../src/farbsehen.ts");
+  const spanne = (t: (typeof TAFELN)[number], art: "normal" | "protan" | "deutan" | "tritan" | "mono") => t.figur.flatMap((a) => t.grund.map((b) => farbAbstand(simuliere(a, art), simuliere(b, art))));
+  for (const t of TAFELN) {
+    assert.ok(Math.min(...spanne(t, "normal")) >= 35, `${t.id}: mit allen Farben klar zu sehen`);
+    const blind = t.art === "rotgruen" ? (["protan", "deutan", "mono"] as const) : t.art === "blaugelb" ? (["tritan", "mono"] as const) : ([] as const);
+    const sehend = t.art === "rotgruen" ? (["tritan"] as const) : t.art === "blaugelb" ? (["protan", "deutan"] as const) : (["protan", "deutan", "tritan", "mono"] as const);
+    // „verschwindet“: im Mittel nicht viel weiter auseinander als die Farbtöne innerhalb einer Fläche
+    for (const art of blind) { const d = spanne(t, art); assert.ok(d.reduce((s, x) => s + x, 0) / d.length < 12, `${t.id}: verschwindet bei ${art}`); }
+    for (const art of sehend) assert.ok(Math.min(...spanne(t, art)) >= 35, `${t.id}: sichtbar bei ${art}`);
+  }
+  const alle = Object.fromEntries(TAFELN.map((t) => [t.id, t.zahl])) as Record<string, number | null>;
+  assert.equal(auswerten(alle).sehen, "normal");
+  assert.equal(auswerten({ ...alle, rg1: null, rg2: null }).sehen, "deutan");
+  assert.equal(auswerten({ ...alle, bg: null }).sehen, "tritan");
+  assert.equal(auswerten({ ...alle, rg1: null, rg2: 5, bg: null }).sehen, "mono");
+  assert.equal(auswerten({ ...alle, probe: null }).sehen, null, "Probebild nicht erkannt: keine Aussage");
+  assert.equal(sehenPruefen("tritan"), "tritan");
+  for (const roh of [null, "", "<b>", "__proto__", 3]) assert.equal(sehenPruefen(roh), "normal");
+});
+
+test("Extras: Namen, Slogan, Erfolgsmeldung und ruhige Anzeige sind einzeln abschaltbar", async () => {
+  const { extrasPruefen } = await import("../src/extras.ts");
+  const an = { namen: true, slogan: "web", erfolge: true, erfolgston: true, ruhig: false };
+  assert.deepEqual(extrasPruefen(null), an);
+  assert.deepEqual(extrasPruefen({ namen: "nein", slogan: "<img>", erfolge: 0, ruhig: "ja" }), an, "Unbekanntes fällt auf den Standard zurück");
+  assert.deepEqual(extrasPruefen({ namen: false, slogan: "aus", erfolge: false, erfolgston: false, ruhig: true, x: 1 }), { namen: false, slogan: "aus", erfolge: false, erfolgston: false, ruhig: true });
+});
+
+test("Farbwelt: gespeicherte Wahl wird streng geprüft", () => {
+  const standard = { modus: "dunkel", welt: "gsra", beruehrt: "#0055ff", aktion: "#ffcc00" };
+  for (const kaputt of [null, 5, "x", [], { modus: "<img>", welt: "constructor", beruehrt: "red", aktion: "url(https://x)" }, { welt: "__proto__" }, { beruehrt: "#fff" }]) {
+    assert.deepEqual(farbenPruefen(kaputt), standard);
+  }
+  assert.deepEqual(farbenPruefen({ modus: "hell", welt: "eigen", beruehrt: "#AA00BB", aktion: "#00ff00" }), { modus: "hell", welt: "eigen", beruehrt: "#aa00bb", aktion: "#00ff00" });
+  assert.equal(hexPruefen("#12345g", "#000000"), "#000000");
+  assert.equal(modusAufloesen("windows", true), "hell");
+  assert.equal(modusAufloesen("windows", false), "dunkel");
+  assert.equal(modusAufloesen("schwarz", true), "schwarz");
+});
+
+test("Farbwelt: Schrift ist in jeder Welt lesbar, auch mit eigenen Farben", () => {
+  assert.equal(Math.round(kontrast("#ffffff", "#000000")), 21);
+  assert.equal(weltVariablen("#0055ff", "#ffcc00")["--blau-hell"], "#4d8dff"); // GSRA bleibt genau wie bisher
+  const paare: Array<[string, string]> = [...Object.values(WELTEN).map((w): [string, string] => [w.beruehrt, w.aktion]),
+    ["#000000", "#000000"], ["#ffffff", "#ffffff"], ["#ffff00", "#101010"], ["#808080", "#7f7f7f"]];
+  for (const [b, a] of paare) {
+    const v = weltVariablen(b, a);
+    for (const f of [v["--blau-hell"]!, v["--gelb-d"]!]) assert.ok(kontrast(f, "#1b1d23") >= 4.5, `dunkel ${b} ${a}: ${f}`);
+    for (const f of [v["--blau-h"]!, v["--gelb-h"]!]) for (const g of ["#ffffff", "#eef1f6"]) assert.ok(kontrast(f, g) >= 4.5, `hell ${b} ${a}: ${f}`);
+    assert.ok(kontrast(v["--auf-blau"]!, b) >= 4.4, `Schrift auf ${b}`);
+    assert.ok(kontrast(v["--auf-gelb"]!, a) >= 4.4, `Schrift auf ${a}`);
+  }
+  assert.equal(schriftAuf("#ffcc00"), "#111111");
+  assert.equal(schriftAuf("#0055ff"), "#ffffff");
+  assert.ok(kontrast(lesbar("#ffffff", "#ffffff"), "#ffffff") >= 4.5);
+  assert.equal(weltFarben(farbenPruefen({ welt: "papaya", beruehrt: "#123456" })).beruehrt, WELTEN.papaya.beruehrt);
+});
+
+// ---------------------------------------------------------------- Fahrtenbuch und Erfolge (23.12.)
+const MONTAG = new Date(2026, 10, 2, 18, 0).getTime(); // Montag, 2.11.2026
+const buchRunde = (d: number, nr: number, zeit: number, mehr: Partial<BuchRunde> = {}): BuchRunde =>
+  ({ d, nr, strecke: "Spa", auto: "Porsche", zeit, gueltig: true, naesse: "trocken", km: 7, box: false, ...mehr });
+const TAG = 86_400_000;
+const stufe = (b: ReturnType<typeof leeresBuch>, id: ErfolgId) => erfolge(b).find((e) => e.id === id)!;
+
+test("Fahrtenbuch: packen, lesen, doppelte und kaputte Einträge", () => {
+  const b = leeresBuch();
+  assert.equal(rundenEintragen(b, [buchRunde(MONTAG, 1, 140.1234), buchRunde(MONTAG + 140_000, 2, 139, { naesse: "nass", gueltig: false, box: true }), buchRunde(MONTAG, 1, 140.1234)]), 2);
+  rennenEintragen(b, { d: MONTAG + 9e6, strecke: "Spa", auto: "Porsche", platz: 2, start: 7, feld: 20 });
+  const zurueck = buchLesen(JSON.parse(JSON.stringify(buchPacken(b))));
+  assert.deepEqual(zurueck.runden, [buchRunde(MONTAG, 1, 140.123), buchRunde(MONTAG + 140_000, 2, 139, { naesse: "nass", gueltig: false, box: true })]);
+  assert.deepEqual(zurueck.rennen, b.rennen);
+  // Kaputtes und Fremdes fällt einfach weg
+  for (const roh of [null, 1, "x", [], { r: "x" }, { s: ["Spa"], a: ["P"], r: [[1, 2, 0, 0, 100, 1, 5], ["<img>", 1, 0, 0, 100, 1, 5], [MONTAG, 1, 9, 0, 100, 1, 5], [MONTAG, 1, 0, 0, -5, 1, 5], [MONTAG, 1, 0, 0, 100, 99, 5]], e: [[MONTAG, 0, 0, -1, null, null]], alt: ["x", 5] }]) {
+    assert.deepEqual(buchLesen(roh), leeresBuch());
+  }
+});
+
+test("Fahrtenbuch: zu viele Runden und gelöschte Strecken behalten nur die Summe", () => {
+  const b = leeresBuch();
+  rundenEintragen(b, Array.from({ length: MAX_RUNDEN + 10 }, (_, i) => buchRunde(MONTAG + i * 1000, i, 100)));
+  assert.equal(b.runden.length, MAX_RUNDEN);
+  assert.deepEqual(b.alt, { runden: 10, km: 70 });
+  streckeAusBuch(b, "Spa");
+  assert.deepEqual([b.runden.length, b.alt.runden, b.alt.km], [0, MAX_RUNDEN + 10, (MAX_RUNDEN + 10) * 7]);
+  assert.equal(stufe(b, "runden").wert, MAX_RUNDEN + 10);
+});
+
+test("Fahrtenbuch: Demo-Runden zählen nie, Boxenrunden sind kein Fehler", () => {
+  const r = (mehr: object) => ({ strecke: "Spa", fahrzeug: "Porsche", laengeM: 7004, sitzung: "Practice", datum: new Date(MONTAG).toISOString(), nr: 1, zeit: 140, gueltig: true, grund: null, daten: new Float32Array(0), ...mehr });
+  const liste = ausArchiv([r({}), r({ sitzung: "Demo" }), r({ strecke: "GSRA-Testring (Demo)" }), r({ gueltig: false, grund: "Boxengasse" }), r({ fahrzeug: null })], (x) => /\(Demo\)$/.test(x.strecke));
+  assert.deepEqual(liste.map((x) => [x.gueltig, x.box, x.km]), [[true, false, 7.004], [false, true, 7.004]]);
+});
+
+test("Fortschritt über Wochen: Montag, Serie, Bestzeit und normale Runde", () => {
+  assert.equal(new Date(wochenStart(MONTAG + 6 * TAG)).getDate(), 2); // Sonntag gehört noch zur Woche
+  assert.equal(new Date(wochenStart(MONTAG + 7 * TAG)).getDate(), 9);
+  const b = leeresBuch();
+  const woche = (n: number, zeiten: number[]) => rundenEintragen(b, zeiten.map((z, i) => buchRunde(MONTAG + n * 7 * TAG + i * 150_000, i + 1, z)));
+  woche(0, [142, 141, 143, 144]);
+  woche(1, [141, 140.5, 141.5]);
+  woche(3, [140, 139.8, 140.2, 140.1, 170]); // 170 s = Ausreißer
+  rundenEintragen(b, [buchRunde(MONTAG + 21 * TAG + 9e6, 50, 120, { naesse: "nass" }), buchRunde(MONTAG + 21 * TAG + 9.2e6, 51, 100, { gueltig: false })]);
+  assert.deepEqual(wochenSerie(b, MONTAG + 22 * TAG), { jetzt: 1, laengste: 2 });
+  assert.deepEqual(wochenSerie(b, MONTAG + 60 * TAG), { jetzt: 0, laengste: 2 });
+  const w = wochenFortschritt(b, "Spa", "Porsche");
+  assert.deepEqual(w.map((x) => [x.runden, x.beste, x.typisch]), [[4, 141, 142.5], [3, 140.5, 141], [4, 139.8, 140.05]]);
+  assert.equal(w[1]!.schwankung, null);
+  assert.ok(w[2]!.schwankung! < w[0]!.schwankung!);
+  assert.deepEqual(paare(b).map((p) => [p.strecke, p.auto, p.wochen]), [["Spa", "Porsche", 3]]);
+  assert.match(verlaufSatz(w), /Bestzeit 1,20 s schneller geworden\. Eine normale Runde ist 2,45 s schneller\. Du fährst gleichmäßiger/);
+  assert.match(verlaufSatz(w.slice(0, 1)), /^Bisher eine Woche mit 4 Runden/);
+  assert.match(verlaufSatz([]), /^Sobald du/);
+  assert.match(verlaufSatz([w[2]!, w[0]!]), /steht deine Bestzeit\. Eine normale Runde war zuletzt 2,45 s langsamer/);
+});
+
+test("Erfolge: nur echte Leistungen, Stufen und Daten stimmen", () => {
+  const b = leeresBuch();
+  assert.ok(erfolge(b).every((e) => e.stufe === 0 && e.wert == null && e.anteil === 0));
+  // fünf saubere Runden am Stück innerhalb von 0,4 s, dazwischen keine Lücke
+  rundenEintragen(b, [140.3, 140.1, 140, 140.2, 140.4].map((z, i) => buchRunde(MONTAG + i * 141_000, i + 1, z)));
+  assert.deepEqual([stufe(b, "runden").stufe, stufe(b, "sauber").stufe, stufe(b, "uhrwerk").stufe, stufe(b, "bestzeit").wert], [1, 1, 2, 2]);
+  assert.equal(stufe(b, "sauber").datum, MONTAG + 4 * 141_000);
+  assert.equal(stufe(b, "uhrwerk").zielText, "5 Runden am Stück innerhalb von 0,3 s");
+  const vorher = erfolge(b);
+  // Boxenrunde unterbricht die Serie nicht, eine ungültige schon
+  rundenEintragen(b, [buchRunde(MONTAG + 5 * 141_000, 6, 160, { gueltig: false, box: true }), ...[7, 8, 9, 10].map((nr) => buchRunde(MONTAG + nr * 141_000, nr, 141))]);
+  assert.equal(stufe(b, "sauber").wert, 9);
+  rundenEintragen(b, [buchRunde(MONTAG + 11 * 141_000, 11, 141, { gueltig: false }), buchRunde(MONTAG + 12 * 141_000, 12, 141)]);
+  assert.equal(stufe(b, "sauber").wert, 9);
+  // andere Fahrt am nächsten Tag: Serie fängt neu an, auch wenn die Rundennummer passt
+  rundenEintragen(b, [buchRunde(MONTAG + TAG, 13, 141)]);
+  assert.equal(stufe(b, "sauber").wert, 9);
+  assert.deepEqual(neueErfolge(vorher, erfolge(b)).map((e) => e.id), ["kilometer"]);
+  assert.equal(geschafft({ id: "kilometer", stufe: 1 }), "50 km in gültigen Runden");
+  // Nässe hat eigene Bestzeiten: die erste nasse Runde ist keine verbesserte Bestzeit
+  rundenEintragen(b, [buchRunde(MONTAG + 2 * TAG, 1, 155, { naesse: "nass" })]);
+  assert.deepEqual([stufe(b, "bestzeit").wert, stufe(b, "regen").stufe], [2, 1]);
+  // Rennen: Podium und Sieg erst ab fünf Autos im Feld
+  for (const [platz, start, feld] of [[1, 1, 3], [1, null, null], [3, 9, 24], [1, 4, 5]] as const) rennenEintragen(b, { d: MONTAG + 3 * TAG, strecke: "Spa", auto: "Porsche", platz, start, feld });
+  assert.deepEqual([stufe(b, "rennen").wert, stufe(b, "podium").wert, stufe(b, "sieg").wert, stufe(b, "aufholer").stufe], [4, 2, 1, 2]);
+  const bald = naechste(erfolge(b));
+  assert.equal(bald.length, 3);
+  assert.ok(bald[0]!.anteil >= bald[1]!.anteil && bald[1]!.anteil >= bald[2]!.anteil && bald.every((e) => e.ziel != null));
 });

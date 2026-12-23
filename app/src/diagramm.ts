@@ -1,6 +1,8 @@
 // Diagramme für „Genau hinsehen“: mehrere Kurven übereinander mit gemeinsamem Fadenkreuz und Zoom.
 // Gezeichnet wird auf <canvas>; Werte unter der Maus stehen als Text (textContent) über jedem Diagramm.
 
+import { messfarben, mitDeckkraft } from "./farbsehen.ts";
+
 export type Reihe = { name: string; werte: ArrayLike<number>; farbe: string; einheit: string; stellen: number; faktor?: number };
 export type Plot = { titel: string; reihen: Reihe[]; hoehe: number; min?: number; max?: number; nulllinie?: boolean; deltaFlaeche?: boolean; stufen?: boolean };
 export type Marke = { i: number; text: string };
@@ -192,7 +194,7 @@ export class Diagramme {
     // Delta-Fläche: rot = Zeit verloren, grün = gewonnen
     if (plot.deltaFlaeche && ersteReihe) {
       const w = ersteReihe.werte;
-      for (const [farbe, zeichen] of [["rgba(239,68,68,0.22)", 1], ["rgba(34,197,94,0.22)", -1]] as const) {
+      for (const [farbe, zeichen] of [[mitDeckkraft(messfarben().verlust, 0.22), 1], [mitDeckkraft(messfarben().gewinn, 0.22), -1]] as const) {
         c.fillStyle = farbe;
         c.beginPath();
         c.moveTo(x(von), y(0));
@@ -286,7 +288,7 @@ export function verlaufZeichnen(canvas: HTMLCanvasElement, tempo: number[], gas:
     c.lineTo(breite, Math.round(hoehe * f) + 0.5);
     c.stroke();
   }
-  linie(gas, "rgba(34,197,94,0.9)", 1, 1.4);
-  linie(bremse, "rgba(239,68,68,0.95)", 1, 1.4);
+  linie(gas, mitDeckkraft(messfarben().gas, 0.9), 1, 1.4);
+  linie(bremse, mitDeckkraft(messfarben().bremse, 0.95), 1, 1.4);
   linie(tempo, "#ffffff", vMax, 2);
 }

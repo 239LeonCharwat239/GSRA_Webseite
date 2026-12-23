@@ -4,6 +4,7 @@
 // reduzieren“ aus). Dazu die eigene Fensterleiste: minimieren, maximieren, Vollbild (F11), schließen.
 
 import { sb } from "./konto.ts";
+import { beiExtras, extras } from "./extras.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
   const e = document.getElementById(id);
@@ -13,16 +14,34 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
 
 type Name = { username?: unknown; plan?: unknown };
 
-/** Namen fahren lassen – fair gemischt, jeder kommt gleich oft dran, nie zwei Namen in einer Spur */
+let takt = 0, wieder = 0, laedt = false;
+/** Namen anhalten und wegräumen (abgemeldet oder unter „Anzeige“ ausgeschaltet) */
+export function sichtbarkeitStoppen(): void {
+  window.clearInterval(takt);
+  window.clearTimeout(wieder);
+  takt = wieder = 0;
+  $("sichtbarkeit").replaceChildren();
+}
+beiExtras(() => { if (extras().namen && !extras().ruhig) void sichtbarkeitStarten(); else sichtbarkeitStoppen(); });
+
+/** Namen fahren lassen – fair gemischt, jeder kommt gleich oft dran, nie zwei Namen in einer Spur. Fund 23.12.: Gab es beim
+ *  Start einmal kein Netz, blieben die Namen bis zum Neustart aus – jetzt versucht es die App jede Minute wieder */
 export async function sichtbarkeitStarten(): Promise<void> {
   const ebene = $("sichtbarkeit");
-  if (ebene.dataset.laeuft || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const { data, error } = await sb().rpc("visibility_names");
+  if (takt || laedt || !extras().namen || extras().ruhig || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  laedt = true;
+  window.clearTimeout(wieder);
+  const { data: s } = await sb().auth.getSession().catch(() => ({ data: { session: null } }));
+  const { data, error } = s.session ? await sb().rpc("visibility_names").then((r) => r, () => ({ data: null, error: true })) : { data: null, error: null };
+  laedt = false;
+  if (!s.session || takt || !extras().namen || extras().ruhig) return; // Namen sehen nur angemeldete Mitglieder
   const namen = (Array.isArray(data) ? (data as Name[]) : [])
     .filter((n) => typeof n.username === "string" && n.username.trim())
     .map((n) => ({ name: String(n.username).trim().slice(0, 30), alliance: n.plan === "alliance" }));
-  if (error || !namen.length) return;
-  ebene.dataset.laeuft = "1";
+  if (error || !namen.length) {
+    wieder = window.setTimeout(() => void sichtbarkeitStarten(), error ? 60_000 : 15 * 60_000);
+    return;
+  }
   let reihe: typeof namen = [];
   const naechster = () => {
     if (!reihe.length) {
@@ -61,7 +80,7 @@ export async function sichtbarkeitStarten(): Promise<void> {
     ebene.append(el);
   };
   starten();
-  window.setInterval(starten, 3800);
+  takt = window.setInterval(starten, 3800);
 }
 
 /** Eigene Fensterleiste (das Fenster hat keinen Windows-Rahmen) */

@@ -42,7 +42,7 @@
   <div class="rahmen">
   <!-- Seitenleiste: die ganze GSRA – Community, Rennen (Telemetrie), Garage … (Wunsch 26.11.) -->
   <aside class="leiste-seite" aria-label="GSRA">
-    <nav class="navi" aria-label="Bereiche">
+    <nav class="navi" id="navi" aria-label="Bereiche">
       <p class="navi-gruppe">GSRA</p>
       <button type="button" data-web="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13v14H6a2 2 0 0 1-2-2V5zm13 4h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5M8 17h3"/></svg><span>Neuigkeiten</span></button>
       <button type="button" data-web="messenger.html" id="navMessenger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5z"/></svg><span>Messenger</span><i class="neu-punkt" id="messengerPunkt" hidden></i><span class="sr-only" id="messengerPunktText" hidden> – neue Nachrichten</span></button>
@@ -55,6 +55,7 @@
       <button type="button" data-reiter="vergleich"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 6-8 3 3M3 21h18"/></svg><span>Vergleich</span></button>
       <button type="button" data-reiter="sprit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M14 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3M7 7h4"/></svg><span>Sprit &amp; Stint</span></button>
       <button type="button" data-reiter="bericht"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9zM7 4.5H5V21h14V4.5h-2M8 11h8M8 15h8M8 19h5"/></svg><span>Bericht</span></button>
+      <button type="button" data-reiter="fortschritt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 14v4M8.5 20h7"/></svg><span>Fortschritt</span></button>
       <button type="button" data-reiter="chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v5H4zM17 14h3v5h-3z"/></svg><span>Renningenieur</span></button>
 
       <p class="navi-gruppe">Garage</p>
@@ -101,6 +102,7 @@
 
   <div class="inhalt">
     <header class="kopfzeile">
+      <button type="button" class="symbol-knopf leiste-knopf" id="leisteKnopf" aria-controls="navi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM9.5 5v14"/><path class="lk-pfeil" d="M16 9.500l-2.500 2.500 2.500 2.500"/></svg></button>
       <div class="kopfzeile-titel">
         <h1 id="seitenTitel">Live</h1>
         <p class="sitzung" id="sitzungText"></p>
@@ -112,8 +114,10 @@
         <button type="button" class="symbol-knopf" id="webNeu" title="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
         <span class="web-ort" id="webOrt" title="Angezeigte Seite"></span>
       </div>
+      <!-- Farben sehen (Wunsch 23.12.): Hilfe bei Farbschwäche, ein Klick entfernt -->
+      <button type="button" class="symbol-knopf" id="sehenKnopf" title="Farben sehen – passt die App an Farbschwächen an" aria-label="Farben sehen: App an Farbschwächen anpassen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
       <!-- Anzeige (Wunsch 07.12.): Einheiten, Lackierung, Grafik – nur in dieser App gespeichert -->
-      <button type="button" class="symbol-knopf anzeige-knopf" id="anzeigeKnopf" title="Anzeige – Einheiten, Lackierung, Grafik" aria-label="Anzeige einstellen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+      <button type="button" class="symbol-knopf anzeige-knopf" id="anzeigeKnopf" title="Anzeige – Farben, Einheiten, Lackierung, Grafik" aria-label="Anzeige einstellen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
     </header>
 
   <!-- Zwei-Faktor-Code (nur für Konten, die ihn eingerichtet haben) -->
@@ -138,7 +142,8 @@
       <li>Ohne Anmeldung: alle Messwerte aus der Simulation – Runden, Tempo, Pedale, Sprit, Streckenkarte, Vergleiche, Rennbericht. Angemeldet geht nur das an die GSRA, was weiter unten steht.</li>
       <li>Der Stand der anderen Autos (Plätze, Abstände, Zweikämpfe, Referenz aus der Lobby) – nur während der Sitzung. Ausnahme: die Referenzrunde (siehe unten).</li>
       <li>Spotter, Ansagen ohne KI, Sprachausgabe und deine eigene Testaufnahme durch den Funk-Filter.</li>
-      <li>Deine Einstellungen für Funk und Karte (nur in dieser App).</li>
+      <li>Deine Einstellungen für Funk, Karte und Farben (nur in dieser App).</li>
+          <li>Fortschritt und Erfolge: je Runde ein kleiner Eintrag (Datum, Strecke, Auto, Zeit) und deine Platzierungen in Rennen.</li>
       <li>Sprechtaste: Beim Halten und Antippen läuft das Mikrofon nur während deiner Frage (höchstens 30 Sekunden). Bei „Signalwort“ hört es dauerhaft mit, solange du diese Art gewählt hast – links unten steht dann „Mikro an“; Sätze ohne Signalwort werden sofort verworfen. Die Spracherkennung läuft auf deinem PC; dein Ton wird nie gespeichert und nie gesendet. Weiter geht – wie bei einer getippten Frage – nur der erkannte Text. Modelle: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0) und Silero VAD (MIT), ausgeführt mit sherpa-onnx.</li>
       <li>Knopf am Lenkrad: Die App liest nur, welcher Knopf gedrückt wird (keine Achsen, keine Tastatur) und nur, um deine Sprechtaste zu erkennen.</li>
       <li>Welche Simulation läuft, erkennt die App am Namen des laufenden Programms. Die Liste deiner Programme verlässt den PC nie.</li>
@@ -173,9 +178,37 @@
     <div class="dialog-knoepfe"><button type="button" class="knopf" id="dsZu">Verstanden</button></div>
   </dialog>
   <!-- Anzeige: Einheiten, Lackierung, Grafik (Wunsch 07.12.) – nur in dieser App gespeichert, nichts wird gesendet -->
+  <!-- Farben sehen (src/farbsehen-dialog.ts) -->
+  <dialog id="sehenDialog" class="dialog sehen-dialog" aria-labelledby="sehenTitel">
+    <form method="dialog">
+      <h2 id="sehenTitel">Farben sehen</h2>
+      <div id="sehenInhalt"></div>
+      <div class="dialog-knoepfe"><button type="submit" class="knopf" id="sehenFertig">Fertig</button></div>
+    </form>
+  </dialog>
   <dialog id="anzeigeDialog" class="dialog anzeige-dialog" aria-labelledby="anzeigeTitel">
     <form method="dialog" id="anzeigeForm">
       <h2 id="anzeigeTitel">Anzeige</h2>
+      <fieldset class="anz-gruppe">
+        <legend>Farben</legend>
+        <div class="fw-wahl" id="anzModus" role="group" aria-label="Hell oder dunkel"></div>
+        <div class="fw-wahl" id="anzWelt" role="group" aria-label="Farbwelt"></div>
+        <div class="anz-raster" id="anzEigeneFarben" hidden>
+          <label class="anz-feld"><span>Gewählt und berührt</span><input type="color" id="anzFarbeBeruehrt" value="#0055ff"></label>
+          <label class="anz-feld"><span>Knöpfe und Hervorhebungen</span><input type="color" id="anzFarbeAktion" value="#ffcc00"></label>
+        </div>
+        <p class="hinweis">3D, Karten und Diagramme bleiben dunkel, damit man alles gut sieht. Die Community-Seiten (Messenger, Setups …) sind noch immer dunkel.</p>
+        <button type="button" class="knopf leise anz-sehen" id="anzSehen">Du siehst Farben anders? Hier anpassen</button>
+      </fieldset>
+      <fieldset class="anz-gruppe">
+        <legend>Kopfzeile und Extras</legend>
+        <label class="anz-haken"><input type="checkbox" id="anzNamen"> Namen in der Kopfzeile vorbeifahren lassen</label>
+        <label class="anz-haken" id="anzMeinNameFeld" hidden><input type="checkbox" id="anzMeinName"> Meinen Namen bei anderen mitfahren lassen (Pole und Alliance)</label>
+        <label class="anz-haken"><input type="checkbox" id="anzErfolge"> Neue Erfolge einblenden</label>
+        <label class="anz-haken"><input type="checkbox" id="anzErfolgston"> Klang bei neuen Erfolgen</label>
+        <label class="anz-haken"><input type="checkbox" id="anzRuhig"> Ruhige Anzeige: keine Bewegungen und Übergänge</label>
+        <label class="anz-feld"><span>Slogan „United by speed. Driven globally.“</span><select id="anzSlogan"><option value="web">Wie auf der Webseite</option><option value="gross">Groß</option><option value="aus">Ausblenden</option></select></label>
+      </fieldset>
       <fieldset class="anz-gruppe">
         <legend>Einheiten</legend>
         <label class="anz-feld"><span>Land</span><select id="anzEinheiten"></select></label>
@@ -195,7 +228,7 @@
           <label class="anz-feld"><span>Referenz</span><select id="anzLackRef"><option value="blau">Blau – zum Unterscheiden</option><option value="lack">Lackierung ihrer Runde</option></select></label>
           <label class="anz-haken"><input type="checkbox" id="anzLackNummer" checked> Startnummer zeigen</label>
         </div>
-        <p class="hinweis">Farben, Muster-Nummer und Startnummer kommen aus iRacing – live und aus Telemetrie-Dateien. Die Muster selbst sind eigene, vereinfachte Stile in deinen Farben. Ältere Runden ohne Lackierung fahren gelb (du) und blau (Referenz).</p>
+        <p class="hinweis">Farben, Muster-Nummer und Startnummer kommen aus iRacing – live und aus Telemetrie-Dateien. Die Muster selbst sind eigene, vereinfachte Stile in deinen Farben. Ältere Runden ohne Lackierung fahren <span data-farbwort="du">gelb</span> (du) und <span data-farbwort="ref">blau</span> (Referenz).</p>
       </fieldset>
       <fieldset class="anz-gruppe">
         <legend>Grafik in 3D</legend>
@@ -233,6 +266,13 @@
           <label class="knopf leise datei" title="Aufzeichnung abspielen – wie ein echtes Rennen, ohne Uploads">Aufzeichnung abspielen
             <input type="file" id="wDatei" accept=".gsra"></label>
         </div>
+      </div>
+
+      <!-- Farben sehen: einmal beim ersten Start, danach nur noch über das Auge oben rechts -->
+      <div class="karte sehen-karte" id="sehenKarte" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        <div><strong>Siehst du manche Farben anders?</strong><p>Die App zeigt vieles in Rot und Grün. Bei einer Farbschwäche stellt sie sich mit einem Klick um.</p></div>
+        <div class="sehen-karte-knoepfe"><button type="button" class="knopf" id="sehenKarteAuswahl">Farben anpassen</button><button type="button" class="knopf leise" id="sehenKarteNein">Ich sehe alle Farben</button></div>
       </div>
 
       <!-- Ohne Simulation: deine letzte Fahrt und deine Strecken statt leerer Anzeigen (23.12.) -->
@@ -348,6 +388,30 @@
         </table>
       </div>
       <div class="karte zuletzt" id="rLetzte" hidden></div>
+    </section>
+
+    <!-- FORTSCHRITT (Wunsch 23.12.): Wochenverlauf und Erfolge – src/fortschritt-ansicht.ts -->
+    <section class="seite" data-seite="fortschritt" aria-label="Fortschritt">
+      <div class="werte-reihe">
+        <div class="wert wert-gelb"><span class="titel">Gefahren</span><strong id="fsKm">–</strong><small>in gültigen Runden</small></div>
+        <div class="wert"><span class="titel">Gültige Runden</span><strong id="fsRunden">–</strong><small>ohne Demo</small></div>
+        <div class="wert"><span class="titel">Strecken</span><strong id="fsStrecken">–</strong><small id="fsStreckenInfo">&nbsp;</small></div>
+        <div class="wert"><span class="titel">Wochen am Stück</span><strong id="fsWochen">–</strong><small id="fsWochenInfo">&nbsp;</small></div>
+      </div>
+      <div class="karte">
+        <div class="fs-kopf">
+          <h2>Von Woche zu Woche <small>gültige Runden auf trockener Strecke</small></h2>
+          <select id="fsPaar" aria-label="Strecke und Auto" hidden></select>
+        </div>
+        <p class="fs-satz" id="fsSatz"></p>
+        <p class="fs-legende" id="fsLegende" hidden><i class="fs-beste"></i>Bestzeit der Woche <i class="fs-typisch"></i>Normale Runde (Mittelwert) <span>oben = schneller</span></p>
+        <div id="fsVerlauf"></div>
+      </div>
+      <div class="karte">
+        <h2>Erfolge <small id="fsZahl"></small></h2>
+        <p class="fs-naechste" id="fsNaechste" hidden></p>
+        <ul class="erfolge" id="fsErfolge"></ul>
+      </div>
     </section>
 
     <!-- VERGLEICH -->
