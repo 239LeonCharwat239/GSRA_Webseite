@@ -163,6 +163,7 @@ function eventCard(ev) {
             <div class="kal-meta">
                 <span class="kal-sim">${escapeHtml(ev.simulation || 'Simulation')}</span>
                 <span class="kal-time"><i class="fa-regular fa-clock"></i> ${escapeHtml(date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))} Uhr</span>
+                ${dauerText(ev) ? `<span class="kal-time"><i class="fa-solid fa-hourglass-half"></i> ${escapeHtml(dauerText(ev))}</span>` : ''}
                 <span class="kal-countdown${cd.live ? ' live' : ''}">${cd.live ? '<span class="kal-live-dot"></span>' : ''}${escapeHtml(cd.text)}</span>
             </div>
             <h3 class="kal-title">${escapeHtml(ev.title || 'Event')}</h3>
@@ -196,6 +197,7 @@ function eventCard(ev) {
     } else {
         side.innerHTML = '<span class="kal-open"><i class="fa-solid fa-lock-open"></i> Ohne Passwort</span>';
     }
+    if (ev.id && !cd.live) side.appendChild(stintLink(ev));
     if (isAdmin) {
         const tools = document.createElement('div');
         tools.className = 'kal-admin-tools';
@@ -215,6 +217,24 @@ function eventCard(ev) {
         side.appendChild(tools);
     }
     return card;
+}
+
+// „2:24 Std.“, „6 Std.“, „45 Min.“ – leer, wenn keine Renndauer eingetragen ist (SQL 074)
+function dauerText(ev) {
+    const min = Number(ev.dauer_min);
+    if (!Number.isInteger(min) || min < 5 || min > 2000) return '';
+    if (min < 60) return `${min} Min.`;
+    return `${Math.floor(min / 60)}${min % 60 ? `:${String(min % 60).padStart(2, '0')}` : ''} Std.`;
+}
+
+// Ein Klick: fertiger Stint-Plan mit Name, Start, Dauer, Simulation und Strecke (src/stintplaner.ts)
+function stintLink(ev) {
+    const a = document.createElement('a');
+    a.className = 'kal-stint';
+    a.href = `stintplaner.html#rennen=${encodeURIComponent(ev.id)}`;
+    a.title = 'Legt einen Stint-Plan an – Start, Strecke und Dauer sind schon eingetragen';
+    a.innerHTML = '<i class="fa-solid fa-stopwatch"></i> Stint-Plan';
+    return a;
 }
 
 // Hervorgehobene Karte für das nächste Rennen
@@ -239,7 +259,9 @@ function renderNext(ev) {
             <span><i class="fa-regular fa-calendar"></i> ${escapeHtml(date.toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long' }))}, ${escapeHtml(date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))} Uhr</span>
             <span><i class="fa-solid fa-gamepad"></i> ${escapeHtml(ev.simulation || '')}</span>
             <span><i class="fa-solid fa-road"></i> ${escapeHtml(ev.track || '')}</span>
+            ${dauerText(ev) ? `<span><i class="fa-solid fa-hourglass-half"></i> ${escapeHtml(dauerText(ev))}</span>` : ''}
         </div>`;
+    if (ev.id && !cd.live) box.querySelector('.kal-next-info').appendChild(stintLink(ev));
 }
 
 // Ortszeit für ein datetime-local-Feld („2026-11-22T20:00“)
@@ -269,6 +291,7 @@ function openCreateModal(ev = null) {
         field('ev-date').value = editingEvent.event_date ? toLocalInput(new Date(editingEvent.event_date)) : '';
         field('ev-password').value = editingEvent.server_password || editingEvent.password || '';
         field('ev-description').value = editingEvent.description || '';
+        field('ev-dauer').value = editingEvent.dauer_min || '';
     } else if (!field('ev-date').value) {
         // Vorschlag: morgen 20:00 Uhr
         const d = new Date(Date.now() + 86400000);
@@ -312,14 +335,23 @@ async function handleCreateEvent(e) {
             return;
         }
 
-        const values = { title, simulation, track, event_date, server_password, description };
-        let error = null;
-        if (editingEvent) {
+        const dauer = Number(document.getElementById('ev-dauer').value);
+        if (dauer && (!Number.isInteger(dauer) || dauer < 5 || dauer > 2000)) {
+            showToast('Die Renndauer liegt zwischen 5 und 2000 Minuten.', 'error');
+            return;
+        }
+        const values = { title, simulation, track, event_date, server_password, description, dauer_min: dauer || null };
+        const speichern = async () => {
+            if (!editingEvent) return (await supabaseClient.from('events').insert([values])).error;
             // Ändern: Die Datenbank lässt nur Admins/Moderatoren durch – sonst kommt keine Zeile zurück
             const res = await supabaseClient.from('events').update(values).eq('id', editingEvent.id).select('id');
-            error = res.error || (res.data?.length ? null : { message: 'permission denied' });
-        } else {
-            error = (await supabaseClient.from('events').insert([values])).error;
+            return res.error || (res.data?.length ? null : { message: 'permission denied' });
+        };
+        let error = await speichern();
+        // SQL 074 noch nicht ausgeführt: Event trotzdem speichern, nur ohne Renndauer
+        if (error && /dauer_min/.test(error.message || '')) {
+            delete values.dauer_min;
+            error = await speichern();
         }
 
         if (error) {

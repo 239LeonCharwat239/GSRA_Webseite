@@ -9705,6 +9705,22 @@ select option {
     font-weight: 700;
     cursor: pointer;
 }
+/* Ein Klick zum fertigen Stint-Plan (23.12.) */
+.kal-stint {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border: 1px solid rgba(255, 204, 0, 0.55);
+    border-radius: 6px;
+    color: var(--gsra-yellow);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.kal-stint:is(:hover, :focus-visible) { background: var(--gsra-yellow); border-color: var(--gsra-yellow); color: #0b0c10; }
+.kal-next-info .kal-stint i, .kal-stint:is(:hover, :focus-visible) i { margin: 0; color: inherit; }
 .kal-admin-tools { display: flex; gap: 6px; }
 .kal-edit {
     padding: 6px 10px;
@@ -11204,6 +11220,23 @@ select option {
 }
 .co-check { display: flex; align-items: center; gap: 8px; color: #cfd3dc; font-size: 14px; cursor: pointer; }
 .co-check input { width: auto; margin: 0; }
+/* Angehängter Rundenvergleich auf der Buchungskarte (23.12.) */
+.co-vergleich {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    background: rgba(0, 85, 255, 0.1);
+    border: 1px solid rgba(0, 85, 255, 0.45);
+    border-radius: 8px;
+    color: #fff;
+    text-decoration: none;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.co-vergleich:is(:hover, :focus-visible) { background: rgba(0, 85, 255, 0.24); border-color: var(--gsra-blue-light); }
+.co-vergleich > span { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.co-vergleich small { color: #b9c0cd; overflow-wrap: anywhere; }
+.co-vergleich i { color: var(--gsra-yellow); }
 .co-form-note { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.45; }
 .co-form-note i { color: var(--gsra-blue-light); margin-right: 4px; }
 .co-form .gsra-dialog-actions { margin-top: 4px; }

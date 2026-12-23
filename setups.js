@@ -37,6 +37,11 @@ function safeDownloadUrl(url) {
 }
 
 // Dateinamen im Speicher nur aus einfachen Zeichen (Umlaute und Sonderzeichen werden ersetzt)
+// In der GSRA-App: Setups für iRacing legt die App mit einem Klick direkt in den Ordner des Autos (23.12.)
+const direktInIracing = (item) => item.simulation === "iRacing" && Array.isArray(/** @type {any} */ (window).gsraAppKann) && /** @type {any} */ (window).gsraAppKann.includes("setups");
+const ladenText = (item) => direktInIracing(item) ? "In iRacing laden" : "Download";
+const ladenIcon = (item) => direktInIracing(item) ? "fa-bolt" : "fa-download";
+
 function storageName(text) {
     return String(text || "")
         .normalize("NFKD").replace(/\p{M}/gu, "")
@@ -48,35 +53,36 @@ function storageName(text) {
 // VOLLSTÄNDIGE IRACING FAHRZEUGLISTE (ALPHABETISCH)
 const IRACING_CARS = [
     "1987 NASCAR Buick LeSabre", "1987 NASCAR Chevrolet Monte Carlo", "1987 NASCAR Ford Thunderbird", 
-    "Acura ARX-06 GTP", "Acura NSX GT3 EVO 22", "Aston Martin DBR9 GT1", "Aston Martin Vantage GT3 / GT3 EVO", 
+    "Acura ARX-06 GTP", "Acura NSX GT3 EVO 22", "Aston Martin DBR9 GT1", "Aston Martin Valkyrie GTP", "Aston Martin Vantage GT3 / GT3 EVO", 
     "Aston Martin Vantage GT4", "Audi 90 GTO", "Audi R8 LMS EVO II GT3", "Audi R18 e-tron quattro", 
     "Audi RS 3 LMS TCR / Gen2 TCR", "BMW M Hybrid V8", "BMW M2 CS Racing / M2 Racing (G87)", 
-    "BMW M4 GT3 / GT3 EVO", "BMW M4 GT4", "BMW M8 GTE", "BMW Z4 GT3", "Cadillac CTS-V Racecar", 
-    "Cadillac V-Series.R GTP", "Chevrolet Corvette C6.R GT1", "Chevrolet Corvette C7 Daytona Prototype", 
-    "Chevrolet Corvette C8.R GTE", "Chevrolet Corvette Z06 GT3.R", "Dallara F3", "Dallara iR-01", 
+    "BMW M4 GT3 / GT3 EVO", "BMW M4 GT4", "BMW M4 GT4 EVO", "BMW M8 GTE", "BMW Z4 GT3", "Cadillac CTS-V Racecar", 
+    "Cadillac V-Series.R GTP", "Caterham 420R / Academy", "Chevrolet Corvette C6.R GT1", "Chevrolet Corvette C7 Daytona Prototype", 
+    "Chevrolet Corvette C8.R GTE", "Chevrolet Corvette Z06 GT3.R", "Dallara DW12 (IndyCar)", "Dallara F3", "Dallara IL-15 (Indy NXT)", "Dallara iR-01", 
     "Dallara iR-02 / Formula iR", "Dallara IR18 (IndyCar)", "Dallara P217 LMP2", "Dirt 358 Small Block Modified", 
     "Dirt Big Block Modified", "Dirt Late Model (Pro / Super)", "Dirt Midget", 
     "Dirt Outlaw Micro Sprint (Winged / Non-Winged)", "Dirt Sprint Car (410 / 360 / 305)", "Dirt Street Stock", 
-    "Dirt UMP Modified", "Ferrari 296 GT3", "Ferrari 488 GT3 Evo 2020", "Ferrari 488 GTE", "FIA Cross Car", 
-    "Ford Fiesta RS WRC", "Ford GT GT2 / GT3", "Ford GT GTE", "Ford Mustang FR500S", "Ford Mustang GT3", 
-    "Ford Mustang Supercar", "Formula Vee", "Global Mazda MX-5 Cup", "Honda Civic Type R TCR", 
+    "Dirt UMP Modified", "Euro NASCAR V8GP", "Ferrari 296 Challenge", "Ferrari 296 GT3", "Ferrari 488 GT3 Evo 2020", "Ferrari 488 GTE", "Ferrari 499P", "FIA Cross Car", 
+    "Ford Fiesta RS WRC", "Ford GT GT2 / GT3", "Ford GT GTE", "Ford Mustang FR500S", "Ford Mustang GT3", "Ford Mustang GT4", 
+    "Ford Mustang Supercar", "Formula iR-04", "Formula Renault 2.0", "Formula Renault 3.5", "Formula Vee", "Global Mazda MX-5 Cup", "Honda Civic Type R TCR", 
     "Honda Performance Development ARX-01c", "Hyundai Elantra N TCR", "Hyundai Veloster N TCR", 
-    "Indigo / Super Late Model", "HPD ARX-01c", "Kia Optima", "Lamborghini Huracán GT3 EVO", 
+    "Indigo / Super Late Model", "HPD ARX-01c", "Kia Optima", "Lamborghini Huracán GT3 EVO", "Lamborghini Temerario GT3", 
     "Legends Ford '34 Coupe", "Ligier JS P320", "Lotus 49", "Lotus 79", 
     "Lucas Oil Off Road Pro 2 / Pro 2 Lite / Pro 4", "Mazda MX-5 Roadster / Cup", "McLaren 570S GT4", 
     "McLaren 720S GT3 EVO", "McLaren MP4-12C GT3", "McLaren MP4-30", "Mercedes-AMG GT3 / GT3 EVO", 
     "Mercedes-AMG GT4", "Mercedes-AMG W12 E Performance", "Mercedes-AMG W13 E Performance", 
     "Mini Stock / Mini Stock Dirt", "NASCAR ARCA Menards Series Car", "NASCAR Cup Series Chevrolet Camaro ZL1", 
     "NASCAR Cup Series Ford Mustang Dark Horse", "NASCAR Cup Series Toyota Camry XSE", 
-    "NASCAR Late Model Stock Car", "NASCAR Modified / Whelen Tour Modified", 
+    "NASCAR Gen 4 Chevrolet Monte Carlo / Ford Taurus (2003)", "NASCAR Late Model Stock Car", "NASCAR Modified / Whelen Tour Modified", 
     "NASCAR Truck Series Chevrolet Silverado / Ford F-150 / Toyota Tundra", 
     "NASCAR Xfinity Series Chevrolet Camaro / Ford Mustang / Toyota Supra", "Nissan GTP ZX-T", "Nissan R92CP", 
-    "Pontiac Solstice Club Sport", "Porsche 718 Cayman GT4 Clubsport", "Porsche 911 GT3 Cup (991.2 & 992)", 
+    "Pontiac Solstice Club Sport", "Porsche 718 Cayman GT4 Clubsport", "Porsche 911 Cup (992.2)", "Porsche 911 GT3 Cup (991.2 & 992)", 
     "Porsche 911 GT3 R (992)", "Porsche 911 RSR", "Porsche 919 Hybrid", "Porsche 963 GTP", "Porsche Mission R", 
     "Radical SR8 V8 / SR10", "Ray FF1600 (Formula Ford)", "Renault Clio Cup", 
     "SRX (Superstar Racing Experience)", "SCCA Spec Racer Ford", "Skip Barber Formula 2000", 
     "Stock Car Pro Series Chevrolet Cruze / Toyota Corolla", "Subaru WRX STI Rallycross", 
-    "Supercars Holden ZB Commodore / Ford Mustang", "Toyota GR86", "Ultra / Street Stock", 
+    "Super Formula Lights", "Super Formula SF23 (Honda / Toyota)", "Supercars Gen3 Chevrolet Camaro / Ford Mustang",
+    "Supercars Holden ZB Commodore / Ford Mustang", "Toyota GR86", "Ultra / Street Stock", "USF2000", 
     "Volkswagen Beetle / Beetle Lite", "Volkswagen Jetta TDI", "Williams FW31"
 ];
 
@@ -654,8 +660,8 @@ function renderSetupCard(item) {
     let action;
     if (locked) action = `<a href="abo.html" class="sh-btn locked"><i class="fa-solid fa-lock"></i> Mit Pole freischalten</a>`;
     else if (manual) action = `<button type="button" class="sh-btn" data-action="details" data-id="${id}"><i class="fa-solid fa-list-check"></i> Werte ansehen</button>`;
-    else if (item.is_pro) action = `<button type="button" class="sh-btn" data-action="pro-download" data-id="${id}"><i class="fa-solid fa-download"></i> Download</button>`;
-    else if (downloadUrl) action = `<a href="${escapeHtml(downloadUrl)}" download class="sh-btn" data-action="download" data-id="${id}"><i class="fa-solid fa-download"></i> Download</a>`;
+    else if (item.is_pro) action = `<button type="button" class="sh-btn" data-action="pro-download" data-id="${id}"><i class="fa-solid ${ladenIcon(item)}"></i> ${ladenText(item)}</button>`;
+    else if (downloadUrl) action = `<a href="${escapeHtml(downloadUrl)}" download class="sh-btn" data-action="download" data-id="${id}"><i class="fa-solid ${ladenIcon(item)}"></i> ${ladenText(item)}</a>`;
     else action = `<span class="sh-btn disabled" title="Kein sicherer Download-Link">Download</span>`;
     // Download-Zähler (SQL 039): erst sichtbar, wenn die Datenbank ihn kennt; Setups mit Werten statt Datei haben keinen
     const downloads = !manual && item.download_count !== undefined && item.download_count !== null

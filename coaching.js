@@ -65,6 +65,8 @@
     let selectedSlot = null;
     let reviewsByBooking = new Map(); // Coach-Bewertungen zu den eigenen Anfragen
     let disputesByBooking = new Map(); // Reklamationen („Problem melden“, SQL 035)
+    const vergleichByBooking = new Map(); // angehängte Rundenvergleiche (SQL 074)
+    let vergleichMoeglich = false; // SQL 074 vorhanden
     let awayCoaches = new Map();  // Coaches gerade im Urlaub: coach_id → bis (SQL 037)
     let myAway = null;            // eigener Urlaub: { urlaub, geplant, von, bis }
     let editingOffer = null;
@@ -1306,6 +1308,71 @@
         box.appendChild(list);
     }
 
+    /* ---------- Rundenvergleich an der Buchung (SQL 069/074, Wunsch 23.12.) ---------- */
+    const KENNUNG = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+    const rundenzeit = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(3).padStart(6, "0")}`.replace(".", ",");
+    const vergleichText = (v) => `${v.strecke}${v.fahrzeug ? ` · ${v.fahrzeug}` : ""} · ${rundenzeit(Number(v.du_zeit) || 0)} gegen ${rundenzeit(Number(v.ref_zeit) || 0)}`;
+
+    async function eigeneVergleiche() {
+        const { data, error } = await client.rpc("vergleich_meine");
+        return error ? [] : (data || []).filter(v => KENNUNG.test(v.id));
+    }
+
+    // Auswahl im Buchungsfenster – nur, wenn es etwas auszuwählen gibt
+    async function vergleichAuswahlFuellen(offer) {
+        const feld = $("coBookVergleichFeld"), wahl = /** @type {HTMLSelectElement} */ ($("coBookVergleich"));
+        feld.hidden = true;
+        wahl.replaceChildren(new Option("Keinen mitgeben", ""));
+        const [{ error }, liste] = await Promise.all([client.rpc("coaching_vergleich_ziele"), eigeneVergleiche()]);
+        if (error || !liste.length || bookingOffer !== offer) return;
+        liste.forEach(v => wahl.add(new Option(vergleichText(v), v.id)));
+        feld.hidden = false;
+    }
+
+    async function vergleichSetzen(bookingId, vergleichId) {
+        const { data, error } = await client.rpc("coaching_vergleich_setzen", { _booking: bookingId, _vergleich: vergleichId });
+        return { bis: data, fehler: error ? errorText(error, "Der Rundenvergleich ließ sich nicht anhängen.") : null };
+    }
+
+    async function vergleichWaehlen(b, btn) {
+        btn.disabled = true;
+        const liste = await eigeneVergleiche();
+        btn.disabled = false;
+        const da = vergleichByBooking.get(b.id);
+        if (!liste.length && !da) {
+            showDialog({
+                icon: "fa-code-compare", title: "Noch kein Rundenvergleich geteilt",
+                message: "Öffne in der GSRA-App deinen Rundenvergleich und klicke auf „Teilen“. Unter „Für deinen Coach“ hängst du ihn mit einem Klick an diese Buchung.",
+                confirmText: "Verstanden", cancelText: null
+            });
+            return;
+        }
+        const setzen = async (id) => {
+            const { bis, fehler } = await vergleichSetzen(b.id, id);
+            if (fehler) return showToast(fehler, "error");
+            showToast(id ? `Angehängt. Dein Coach sieht den Vergleich jetzt bei eurer Buchung – bis ${dateText(bis)}.` : "Der Vergleich ist nicht mehr an der Buchung.", "success");
+            loadBuyerBookings();
+        };
+        showActionMenu(btn, [
+            ...liste.filter(v => v.id !== da?.vergleich_id).map(v => ({ icon: "fa-code-compare", text: vergleichText(v), onClick: () => setzen(v.id) })),
+            ...(da ? [{ icon: "fa-link-slash", text: "Nicht mehr mitgeben", danger: true, onClick: () => setzen(null) }] : [])
+        ]);
+    }
+
+    // Zeile auf der Buchungskarte: öffnet den Vergleich (in der GSRA-App direkt im Vergleich, sonst in der Web-Ansicht)
+    function vergleichZeile(v) {
+        const a = el("a", "co-vergleich");
+        a.href = `telemetrie/?vergleich=${encodeURIComponent(v.vergleich_id)}`;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.appendChild(el("i", "fa-solid fa-code-compare"));
+        const text = el("span");
+        text.appendChild(el("strong", "", "Rundenvergleich ansehen"));
+        text.appendChild(el("small", "", `${vergleichText(v)}${v.notizen ? ` · ${v.notizen} ${v.notizen === 1 ? "Notiz" : "Notizen"}` : ""}`));
+        a.append(text, el("i", "fa-solid fa-chevron-right"));
+        return a;
+    }
+
     function openBooking(offer) {
         bookingOffer = offer;
         bookingDuration = offer.duration_minutes;
@@ -1322,6 +1389,7 @@
         picker.replaceChildren(iconText("p", "co-slots-loading", "fa-spinner fa-spin", "Lade freie Termine …"));
         $("coBookTimeField").hidden = withCalendar;
         setBookNote(withCalendar);
+        void vergleichAuswahlFuellen(offer);
         openModal("coBookModal");
         if (withCalendar) loadSlots(offer);
     }
@@ -1484,6 +1552,12 @@
                 loadSlots(bookingOffer);
             }
             return;
+        }
+        // Der Rundenvergleich kommt nach der Buchung dazu – klappt das nicht, bleibt die Anfrage trotzdem gültig
+        const vergleich = $("coBookVergleichFeld").hidden ? "" : $("coBookVergleich").value;
+        if (vergleich && data?.id) {
+            const { fehler } = await vergleichSetzen(data.id, vergleich);
+            if (fehler) showToast(`${fehler} Deine Anfrage ist trotzdem gesendet.`, "error");
         }
         closeModal("coBookModal");
         showToast(slotState
@@ -1861,6 +1935,8 @@
             card.appendChild(calendarLinks(b, role));
         }
         if (b.message) card.appendChild(el("p", "co-desc co-quote", b.message));
+        const angehaengt = vergleichByBooking.get(b.id);
+        if (angehaengt) card.appendChild(vergleichZeile(angehaengt));
 
         const money = el("div", "co-money");
         const paid = ["bezahlt", "erledigt"].includes(b.status);
@@ -1888,6 +1964,9 @@
             const msg = iconText("a", "co-btn", "fa-comment", role === "buyer" ? "Coach schreiben" : "Nachricht");
             msg.href = chatLink(other, b.offer_title);
             add(msg);
+        }
+        if (role === "buyer" && vergleichMoeglich && ["angefragt", "angenommen", "bezahlt"].includes(b.status)) {
+            add(button("", "fa-code-compare", angehaengt ? "Vergleich ändern" : "Rundenvergleich mitgeben", (btn) => vergleichWaehlen(b, btn)));
         }
         if (role === "coach" && b.status === "angefragt") {
             if (b.scheduled_at && hoursUntil(b.scheduled_at) > 1) {
@@ -2446,12 +2525,16 @@
     }
 
     async function fetchBookings(column) {
-        const [{ data, error }, reviews, disputes] = await Promise.all([
+        const [{ data, error }, reviews, disputes, vergleiche] = await Promise.all([
             client.from("coaching_bookings").select("*").eq(column, me).order("created_at", { ascending: false }).limit(100),
             client.from("coaching_reviews").select("*").eq(column, me).limit(200),
-            client.from("coaching_disputes").select("*").eq(column, me).limit(200) // ohne SQL 035: Fehler, einfach keine
+            client.from("coaching_disputes").select("*").eq(column, me).limit(200), // ohne SQL 035: Fehler, einfach keine
+            client.rpc("coaching_vergleiche_meine") // ohne SQL 074: Fehler, einfach keine
         ]);
         if (error) return null;
+        vergleichMoeglich = !vergleiche.error;
+        data.forEach(b => vergleichByBooking.delete(b.id));
+        (vergleiche.data || []).filter(v => KENNUNG.test(v.vergleich_id)).forEach(v => vergleichByBooking.set(v.booking_id, v));
         (reviews.data || []).forEach(r => reviewsByBooking.set(r.booking_id, r));
         (disputes.data || []).forEach(d => disputesByBooking.set(d.booking_id, d));
         await loadProfiles(data.map(b => (column === "buyer_id" ? b.coach_id : b.buyer_id)));

@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL] =
-    Array.from({ length: 73 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 73);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL] =
+    Array.from({ length: 74 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 74);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -5469,6 +5469,106 @@ if (ABO2_SQL && GRUPPEN_SQL) {
     check("073: mit der Gruppe verschwinden Rollen und Einstellungen", Number((await one("select (select count(*) from public.group_roles) + (select count(*) from public.group_settings) as n")).n) === 0);
 } else {
     check("072/073 fehlen im Ordner supabase/migrations", false);
+}
+
+// --- 074: Renndauer im Rennkalender, Rundenvergleich an der Coaching-Buchung (Wunsch 23.12.) ---
+{
+    const K = "70000000-0000-0000-0000-000000000741", C = "70000000-0000-0000-0000-000000000742", F = "70000000-0000-0000-0000-000000000743";
+    const Z = "70000000-0000-0000-0000-000000000744", MOD = "70000000-0000-0000-0000-000000000745";
+    await db.exec(`insert into auth.users (id) values ('${K}'), ('${C}'), ('${F}'), ('${Z}'), ('${MOD}') on conflict do nothing;
+      insert into public.profiles (id, username) values ('${K}', 'V74 Fahrer'), ('${C}', 'V74 Coach'), ('${F}', 'V74 Fremd'),
+        ('${Z}', 'V74 Zweifaktor'), ('${MOD}', 'V74 Moderator') on conflict do nothing;
+      update public.profiles set role = 'moderator' where id = '${MOD}';
+      insert into auth.mfa_factors (user_id, status) values ('${Z}', 'verified'), ('${MOD}', 'verified');`);
+    const B = (n) => `74000000-0000-0000-0000-00000000000${n}`;
+    const buchung = (n, wer, status, termin) => `('${B(n)}', '${C}', '${wer}', 'Linien V74', 60, 2000, 0, 2000, '${status}', ${termin})`;
+    await db.exec(`insert into public.coaching_bookings (id, coach_id, buyer_id, offer_title, duration_minutes, price_cents, fee_cents, total_cents, status, scheduled_at) values
+      ${buchung(1, K, "bezahlt", "now() + interval '50 days'")}, ${buchung(2, K, "angefragt", "null")}, ${buchung(3, K, "storniert", "null")},
+      ${buchung(4, F, "bezahlt", "now() + interval '3 days'")}, ${buchung(5, Z, "angenommen", "now() + interval '3 days'")}, ${buchung(6, K, "bezahlt", "now() - interval '20 days'")}`);
+    const gz = Buffer.concat([Buffer.from([0x1f, 0x8b]), Buffer.alloc(40, 3)]).toString("base64");
+    const teilen = async (wer) => (await as(wer, () => q(`select public.vergleich_teilen('Autodromo di Monza', 'Ferrari 296 GT3', 5793::real, 'Referenz', 107.2::double precision, '${gz}',
+      'Runde 4', 108.1::double precision, '${gz}', true) as id`))).rows[0]?.id;
+    const vK = await teilen(K), vK2 = await teilen(K), vF = await teilen(F);
+    const setzen = (wer, b, v) => as(wer, () => q(`select public.coaching_vergleich_setzen('${b}', ${v ? `'${v}'` : "null"}) as bis`));
+    const meine = (wer) => as(wer, () => q("select * from public.coaching_vergleiche_meine()"));
+
+    const vorher74 = await setzen(K, B(1), vK);
+    check("074 Vorher: Vergleich an Buchung hängen gibt es noch nicht", vorher74.error !== null, vorher74.error || "durchgelassen");
+    if (RENNKALENDER_SQL) {
+        await db.exec(readFileSync(RENNKALENDER_SQL, "utf8"));
+        const ctl = await db.exec(readFileSync(RENNKALENDER_SQL, "utf8")); // zweiter Lauf
+        const rows = ctl[ctl.length - 1].rows;
+        console.log("Kontrolle 074:\n  " + rows.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 074: bereit, Tabelle nur über Funktionen", rows.map(r => r.ergebnis).join(",") === "bereit,ja", rows.map(r => r.ergebnis).join(", "));
+
+        // Renndauer: nur Admin/Moderation, nur sinnvolle Werte
+        await mitAnspruch(MOD, { aal: "aal2" }, async () => {
+            const e = await q(`insert into public.events (title, simulation, track, event_date, dauer_min) values ('6 Stunden V74', 'iRacing', 'Spa', now() + interval '9 days', 360) returning id, dauer_min`);
+            check("074: Moderation trägt ein Rennen mit Dauer ein", e.error === null && e.rows[0]?.dauer_min === 360, e.error || JSON.stringify(e.rows));
+            for (const d of [0, -5, 2001]) {
+                const x = await q(`insert into public.events (title, dauer_min) values ('Unsinn', ${d}) returning id`);
+                check(`074 verboten: Renndauer ${d} Minuten`, x.error !== null, x.error || "durchgelassen!");
+            }
+        });
+        const liest = await as(K, () => q("select dauer_min from public.events where title = '6 Stunden V74'"));
+        check("074: Mitglied sieht die Renndauer", liest.rows[0]?.dauer_min === 360, liest.error || JSON.stringify(liest.rows));
+        const aendert = await as(K, () => q("update public.events set dauer_min = 60 where title = '6 Stunden V74' returning id"));
+        check("074 verboten: Mitglied ändert die Renndauer", aendert.error !== null || aendert.rows.length === 0, aendert.error || "durchgelassen!");
+
+        // Anhängen: eigener Vergleich an eigene Buchung, bleibt bis 30 Tage nach dem Termin
+        const s1 = await setzen(K, B(1), vK);
+        const tage = (Date.parse(s1.rows[0]?.bis) - Date.now()) / 86400000;
+        check("074: Käufer hängt seinen Vergleich an, sichtbar bis 30 Tage nach dem Termin", s1.error === null && tage > 79 && tage < 81, s1.error || String(tage));
+        const s2 = await setzen(K, B(2), vK2);
+        check("074: auch an eine offene Anfrage ohne Termin", s2.error === null && Date.parse(s2.rows[0]?.bis) > Date.now() + 29 * 86400000, s2.error || JSON.stringify(s2.rows));
+        const mK = await meine(K), mC = await meine(C), mF = await meine(F);
+        check("074: Käufer und Coach sehen beide Vergleiche", mK.rows.length === 2 && mC.rows.length === 2 && mC.rows.every(r => r.strecke === "Autodromo di Monza"), mK.error || mC.error || JSON.stringify([mK.rows, mC.rows]));
+        check("074: ohne Rundendaten in der Liste", !("ref_daten" in (mC.rows[0] ?? {})));
+        check("074 verboten: Fremder sieht nichts", mF.error === null && mF.rows.length === 0, mF.error || JSON.stringify(mF.rows));
+        for (const [text, wer] of [["Moderator", MOD], ["Admin", U.admin]]) {
+            const r = await mitAnspruch(wer, { aal: "aal2" }, () => q("select * from public.coaching_vergleiche_meine()"));
+            const d = await mitAnspruch(wer, { aal: "aal2" }, () => q("select * from public.coaching_vergleiche"));
+            check(`074 verboten: ${text} sieht angehängte Vergleiche`, r.rows.length === 0 && d.error !== null, d.error || JSON.stringify(r.rows));
+        }
+        const zugeh = mC.rows.find(r => r.booking_id === B(1));
+        const oeffnet = await as(C, () => q(`select strecke from public.vergleich_holen('${zugeh?.vergleich_id}')`));
+        check("074: Coach öffnet den angehängten Vergleich", oeffnet.rows[0]?.strecke === "Autodromo di Monza", oeffnet.error || "");
+        const notiz = await as(C, () => q(`select public.vergleich_notiz_schreiben('${zugeh?.vergleich_id}', 0.2::real, 'Früher einlenken')`));
+        check("074: Notizen des Coaches zählen mit", notiz.error === null && (await meine(K)).rows.find(r => r.booking_id === B(1))?.notizen === 1, notiz.error || "");
+        const ziele = await as(K, () => q("select * from public.coaching_vergleich_ziele()"));
+        check("074: App listet nur eigene, offene Buchungen (Termin zuerst, mit Coach)", ziele.rows.map(r => r.booking_id).join() === [B(1), B(2)].join()
+            && ziele.rows[0].coach === "V74 Coach" && ziele.rows[0].vergleich_id === vK, ziele.error || JSON.stringify(ziele.rows));
+
+        // verboten
+        for (const [text, wer, b, v] of [
+            ["Gast hängt an", null, B(1), vK], ["Fremder an fremde Buchung", F, B(1), vF], ["Coach hängt selbst an", C, B(1), vK],
+            ["fremder Vergleich an eigene Buchung", K, B(1), vF], ["erfundener Vergleich", K, B(1), "8f0e8c1e-1111-4a4a-9b9b-123456789abc"],
+            ["erfundene Buchung", K, "8f0e8c1e-1111-4a4a-9b9b-123456789abc", vK], ["stornierte Buchung", K, B(3), vK], ["Gesperrter", U.seller, B(1), vK],
+        ]) {
+            const r = await setzen(wer, b, v);
+            check(`074 verboten: ${text}`, r.error !== null, r.error || "durchgelassen!");
+        }
+        const zOhne = await mitAnspruch(Z, { aal: "aal1" }, () => q(`select public.coaching_vergleich_setzen('${B(5)}', null)`));
+        check("074 verboten: Zwei-Faktor-Code nicht bestätigt", /Zwei-Faktor/.test(zOhne.error ?? ""), zOhne.error || "durchgelassen!");
+        for (const sql of ["select * from public.coaching_vergleiche", `insert into public.coaching_vergleiche (booking_id, vergleich_id) values ('${B(4)}', '${vF}')`, "delete from public.coaching_vergleiche"]) {
+            const r = await as(K, () => q(sql));
+            check(`074 verboten: direkt „${sql.split(" ")[0]}“ auf der Tabelle`, r.error !== null, r.error || "durchgelassen!");
+        }
+        // austauschen, abnehmen, mit dem Vergleich verschwinden
+        await setzen(K, B(1), vK2);
+        check("074: austauschen – es bleibt ein Vergleich je Buchung", (await meine(C)).rows.filter(r => r.booking_id === B(1)).map(r => r.vergleich_id).join() === vK2);
+        const ab = await setzen(K, B(1), null);
+        check("074: wieder abnehmen", ab.error === null && !(await meine(C)).rows.some(r => r.booking_id === B(1)), ab.error || "");
+        await as(K, () => q(`delete from public.vergleich_freigaben where id = '${vK2}'`));
+        check("074: gelöschter Vergleich verschwindet von der Buchung", (await meine(C)).rows.length === 0);
+        await setzen(K, B(1), vK);
+        await db.exec(readFileSync(VERGLEICH_TEILEN_SQL, "utf8"));
+        check("074: 069 erneut ausgeführt – Verlängerung bleibt", (await meine(C)).rows.length === 1);
+    } else {
+        check("074 fehlt im Ordner supabase/migrations", false);
+    }
+    await db.exec(`delete from public.events where title = '6 Stunden V74'; delete from auth.mfa_factors where user_id in ('${Z}', '${MOD}');
+      delete from auth.users where id in ('${K}', '${C}', '${F}', '${Z}', '${MOD}')`);
 }
 
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---

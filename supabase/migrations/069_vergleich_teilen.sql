@@ -52,7 +52,7 @@ alter table public.vergleich_freigaben add constraint vergleich_freigaben_daten 
   octet_length(ref_daten) between 18 and 1572864 and substring(ref_daten from 1 for 2) = '\x1f8b'::bytea
   and octet_length(du_daten) between 18 and 1572864 and substring(du_daten from 1 for 2) = '\x1f8b'::bytea);
 alter table public.vergleich_freigaben drop constraint if exists vergleich_freigaben_frist;
-alter table public.vergleich_freigaben add constraint vergleich_freigaben_frist check (gueltig_bis <= created_at + interval '31 days');
+alter table public.vergleich_freigaben add constraint vergleich_freigaben_frist check (gueltig_bis <= created_at + interval '121 days'); -- 074: angehängt an eine Coaching-Buchung länger als 30 Tage
 
 create index if not exists vergleich_freigaben_person on public.vergleich_freigaben (user_id, created_at desc);
 create index if not exists vergleich_freigaben_ablauf on public.vergleich_freigaben (gueltig_bis);

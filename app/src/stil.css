@@ -1096,7 +1096,7 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .dialog.sehen-dialog { width: min(600px, calc(100vw - 32px)); max-width: 600px; max-height: calc(100vh - 48px); overflow-y: auto; }
 .se-liste { display: grid; gap: 7px; }
 .se-wahl { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 10px 14px; text-align: left; border: 1px solid var(--rand-stark); border-radius: 12px; background: rgb(var(--hell) / 0.03); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
-.se-wahl:hover { border-color: var(--an-kante); background: var(--an-flaeche); }
+.se-wahl:not([aria-checked="true"]):hover { border-color: var(--an-kante); background: var(--an-flaeche); }
 .se-wahl[aria-checked="true"] { border-color: var(--blau-hell); background: var(--gewaehlt); box-shadow: inset 0 0 0 1px var(--blau-hell); }
 .se-wahl > span { display: grid; gap: 1px; }
 .se-wahl strong { font-size: 14.5px; }
@@ -1691,7 +1691,7 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 @media (max-width: 520px) { .fw-wahl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .fw-knopf { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 7px; font-size: 13px; white-space: nowrap; border-radius: 10px; border: 1px solid var(--rand-stark); background: rgb(var(--hell) / 0.03);
   color: var(--text); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; transition: background-color 0.18s ease, border-color 0.18s ease; }
-.fw-knopf:hover { background: var(--an-flaeche); border-color: var(--an-kante); }
+.fw-knopf:not([aria-pressed="true"]):hover { background: var(--an-flaeche); border-color: var(--an-kante); }
 .fw-knopf[aria-pressed="true"] { background: var(--gewaehlt); border-color: var(--blau-hell); box-shadow: inset 0 0 0 1px var(--blau-hell); color: var(--text-stark); }
 .fw-punkte { display: inline-flex; flex: none; }
 .fw-punkte i { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(var(--hell) / 0.3); }
@@ -1923,8 +1923,10 @@ button.strecke-karte, .zuletzt-runde {
 @property --licht { syntax: "<color>"; inherits: false; initial-value: rgba(0, 0, 0, 0); }
 .link-knopf { text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
 
-.symbol-knopf:hover, .tempo-knopf:hover, .mini-knopf:not([aria-pressed="true"]):hover, .text-knopf:hover, .werte-vorlagen button:not([aria-pressed="true"]):hover,
-.check-chip:not([aria-pressed="true"]):hover, .check-pfeil:hover:not(:disabled), .auto-chip:hover:not(:disabled), .wahl-knopf:not([aria-pressed="true"]):hover,
+/* Ausgewähltes behält seine Farbe auch unter der Maus (Wunsch 23.12.: „klicke an, kurz gelb, dann wieder blau“) –
+   Hover für Auswählbares immer mit :not(<Zustand>) schreiben; tests/web/hover-pruefung.js meldet Verstöße („verdeckt“) */
+.symbol-knopf:not([aria-pressed="true"], [aria-expanded="true"]):hover, .tempo-knopf:hover, .mini-knopf:not([aria-pressed="true"]):hover, .text-knopf:not([aria-pressed="true"]):hover, .werte-vorlagen button:not([aria-pressed="true"]):hover,
+.check-chip:not([aria-pressed="true"]):hover, .check-pfeil:hover:not(:disabled), .auto-chip:not([aria-pressed="true"], :disabled):hover, .wahl-knopf:not([aria-pressed="true"]):hover,
 .kopf-knopf:is(:hover, :focus-visible), .sprech-art label:hover input:not(:checked, :disabled) + span, .re-chips label:hover input:not(:checked) + span,
 .spur-einzeln-wahl .gross-alle:is(:hover, :focus-visible) { background-color: var(--an-flaeche); border-color: var(--an-kante); color: var(--text-stark); }
 .segment button:not([aria-pressed="true"], :disabled):hover, .reiter-leiste button:not([aria-selected="true"]):hover { background: var(--an-flaeche); color: var(--text-stark); }
@@ -1933,7 +1935,10 @@ button.strecke-karte, .zuletzt-runde {
 .navi button:not([aria-current="page"]):hover, .werte-wahl:hover, .tipp-kurven button:not([aria-current="true"]):hover, .t-zeile:is(:hover, :focus-visible), .notiz-sprung:hover, .mehr-liste button:is(:hover, :focus-visible) {
   background: linear-gradient(90deg, rgb(from var(--blau) r g b / 0.24), rgb(from var(--blau) r g b / 0.06)); color: var(--text-stark); outline: none;
 }
-button.strecke-karte:hover, .zuletzt-runde:hover { --licht: rgb(from var(--blau) r g b / 0.24); border-color: var(--an-kante); box-shadow: 0 14px 30px rgb(0 0 0 / calc(0.45 * var(--schatten))), 0 0 0 1px rgb(from var(--blau-hell) r g b / 0.25); }
+button.strecke-karte:not(.aktiv):hover, .zuletzt-runde:not([aria-current="true"]):hover { --licht: rgb(from var(--blau) r g b / 0.24); border-color: var(--an-kante); box-shadow: 0 14px 30px rgb(0 0 0 / calc(0.45 * var(--schatten))), 0 0 0 1px rgb(from var(--blau-hell) r g b / 0.25); }
+button.strecke-karte.aktiv:hover, .zuletzt-runde[aria-current="true"]:hover { --licht: rgb(from var(--gelb) r g b / 0.12); }
+.symbol-knopf:is([aria-pressed="true"], [aria-expanded="true"]):hover, .text-knopf[aria-pressed="true"]:hover, .auto-chip[aria-pressed="true"]:hover, .fw-knopf[aria-pressed="true"]:hover,
+.se-wahl[aria-checked="true"]:hover { background-color: color-mix(in srgb, var(--gewaehlt) 88%, var(--text-stark)); }
 button.strecke-karte:hover { transform: translateY(-3px); }
 .kurven-marken button:not([aria-current="true"]):hover { color: var(--text-stark); }
 summary:not(.knopf):hover { color: var(--text-stark); text-decoration: underline; text-underline-offset: 4px; }

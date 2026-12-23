@@ -10,6 +10,19 @@ if (window.chrome && window.chrome.webview && window.top === window.self) {
     document.documentElement.classList.add("gsra-app");
 }
 
+// Die App legt Downloads selbst ab (setupablage.rs) und meldet hier, wo die Datei liegt – Setups für iRacing direkt in der Garage
+window.gsraAppDownload = (d) => {
+    const melden = /** @type {any} */ (window).showToast; // ui-dialogs.js, nicht auf jeder Seite geladen
+    if (typeof melden !== "function" || !d || typeof d !== "object") return;
+    const datei = String(d.datei || "Datei").slice(0, 120);
+    if (d.art === "iracing") return melden(`Fertig! Das Setup liegt in iRacing: Garage, Ordner „GSRA“, „${datei.replace(/\.sto$/i, "")}“.`, "success", 10000);
+    if (d.art === "fehler") return melden("Der Download hat nicht geklappt. Bitte versuche es noch einmal.", "error");
+    const warum = d.grund === "kein-iracing" ? "Auf diesem PC gibt es keinen iRacing-Ordner. "
+        : d.grund === "auto-unbekannt" ? "Für dieses Auto kennt die App den iRacing-Ordner noch nicht. "
+        : d.grund ? "Der iRacing-Ordner ließ sich nicht beschreiben. " : "";
+    melden(`${warum}Gespeichert unter „Downloads“: ${datei}`, warum ? "info" : "success", 8000);
+};
+
 const initAuthNav = async () => {
     const client = window.supabaseClient || window.supabase;
 

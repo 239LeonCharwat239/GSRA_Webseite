@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–073)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–074)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 259 Funktionen, 79 Tabellen, 0 Spalten-Rechte, 260 Zugriffsregeln,
---          334 Prüfregeln, 50 Trigger, 10 Speicher, 5 Zeitpläne.
+-- Erfasst: 262 Funktionen, 80 Tabellen, 0 Spalten-Rechte, 262 Zugriffsregeln,
+--          338 Prüfregeln, 50 Trigger, 10 Speicher, 5 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -91,6 +91,9 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.coaching_set_discount(_offer_id uuid, _percent integer, _until date)', 'coaching_set_discount', '652ff27d52a75cb3bfe3c74d9732624a', true, 'search_path=public', false, true, true),
     ('public.coaching_set_time(_booking_id uuid, _scheduled_at timestamp with time zone)', 'coaching_set_time', '1d7db62a07566a1249bfb258d1ffd175', true, 'search_path=public', false, true, true),
     ('public.coaching_user_banned(_user uuid)', 'coaching_user_banned', '2c28c8ce29b405865f9244a0cc648259', true, 'search_path=public', false, false, true),
+    ('public.coaching_vergleich_setzen(_booking uuid, _vergleich uuid)', 'coaching_vergleich_setzen', 'e146734c9693c30ac59a12a1c17de4ae', true, 'search_path=public', false, true, true),
+    ('public.coaching_vergleich_ziele()', 'coaching_vergleich_ziele', '641c7e9a02c227893328bbbad219f295', true, 'search_path=public', false, true, true),
+    ('public.coaching_vergleiche_meine()', 'coaching_vergleiche_meine', 'ce0481f6d37f069030bd79718d83f61d', true, 'search_path=public', false, true, true),
     ('public.delete_own_account()', 'delete_own_account', 'e649f07e03304865c51f5466d845f889', true, 'search_path=public', false, true, true),
     ('public.device_alert_run()', 'device_alert_run', '21c5c813fecf25b6d376c2e68bb9e432', true, 'search_path=public', false, false, true),
     ('public.device_label(_ua text)', 'device_label', '7b1ed7062e5579c1d3dc7f5eff2fcf6c', false, 'search_path=public', false, false, true),
@@ -288,6 +291,7 @@ et(name, rls, a_s, a_i, a_u, a_d, m_s, m_i, m_u, m_d, mig) as (values
     ('coaching_offers', true, false, false, false, false, true, false, false, true, true),
     ('coaching_reminder_runs', true, false, false, false, false, false, false, false, false, true),
     ('coaching_reviews', true, false, false, false, false, true, false, false, true, true),
+    ('coaching_vergleiche', true, false, false, false, false, false, false, false, false, true),
     ('device_alerts', true, false, false, false, false, false, false, false, false, true),
     ('device_scan', true, false, false, false, false, false, false, false, false, true),
     ('device_seen_sessions', true, false, false, false, false, false, false, false, false, true),
@@ -416,6 +420,8 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('public', 'coaching_reviews', 'GSRA Coach-Bewertungen lesen', 'r', true, 'authenticated', 'b326b5062b2f0e69046810717534cb09', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('public', 'coaching_reviews', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
     ('public', 'coaching_reviews', 'Gesperrte Konten haben keinen Zugriff', '*', false, 'authenticated', 'a182b7011f8b647b01c71a23986850b2', 'a182b7011f8b647b01c71a23986850b2', true, false),
+    ('public', 'coaching_vergleiche', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
+    ('public', 'coaching_vergleiche', 'Gesperrte Konten haben keinen Zugriff', '*', false, 'authenticated', 'a182b7011f8b647b01c71a23986850b2', 'a182b7011f8b647b01c71a23986850b2', true, false),
     ('public', 'events', 'Events offen', '*', true, 'public', 'b326b5062b2f0e69046810717534cb09', 'b326b5062b2f0e69046810717534cb09', false, true),
     ('public', 'events', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
     ('public', 'events', 'GSRA: Events anlegen (Admins)', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', '19a9481e5307ccb75a2db40dc292a15e', true, false),
@@ -722,11 +728,15 @@ ec(tab, name, typ, h, gueltig) as (values
     ('coaching_reviews', 'coaching_reviews_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('coaching_reviews', 'coaching_reviews_rating_check', 'c', '467323b81696df45a0533628d221be8c', true),
     ('coaching_reviews', 'coaching_reviews_tags_check', 'c', 'a179cf2b27230365f4fcb81262b46df0', true),
+    ('coaching_vergleiche', 'coaching_vergleiche_booking_id_fkey', 'f', '08b8349732f87732528ea841702b1532', true),
+    ('coaching_vergleiche', 'coaching_vergleiche_pkey', 'p', 'a7c7f54069b84b3f78acc14b7a3c8096', true),
+    ('coaching_vergleiche', 'coaching_vergleiche_vergleich_id_fkey', 'f', 'ecf3c27bde35458437e8330c8a2a1795', true),
     ('device_alerts', 'device_alerts_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('device_alerts', 'device_alerts_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
     ('device_scan', 'device_scan_id_check', 'c', 'd1e072e924883ecb3b6d452869a3d76a', true),
     ('device_scan', 'device_scan_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('device_seen_sessions', 'device_seen_sessions_pkey', 'p', '11548a038bec24612dac663cd1deeebd', true),
+    ('events', 'events_dauer_min', 'c', 'ffc9ad26e3d8e59ec7e4cb37450d8334', true),
     ('group_bans', 'group_bans_chat_id_fkey', 'f', '6fb2aec84a2350566e95fb6efa37b6e0', true),
     ('group_bans', 'group_bans_created_by_fkey', 'f', '1ceab562a11c774dbbb18205981be824', true),
     ('group_bans', 'group_bans_pkey', 'p', 'f8852e5567991725e12c4bae5d6e6849', true),
@@ -930,7 +940,7 @@ ec(tab, name, typ, h, gueltig) as (values
     ('user_warnings', 'user_warnings_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
     ('vergleich_freigaben', 'vergleich_freigaben_daten', 'c', '3accbfa8e0321d6154a4dcda9f383009', true),
     ('vergleich_freigaben', 'vergleich_freigaben_fahrzeug', 'c', 'acaf6467d5a46a47cb1359ce883bad3e', true),
-    ('vergleich_freigaben', 'vergleich_freigaben_frist', 'c', '86ecf2291ea8f88fc6fdd0eaa7d916b3', true),
+    ('vergleich_freigaben', 'vergleich_freigaben_frist', 'c', 'fdc6703bdffb42f6e12a9bd109505831', true),
     ('vergleich_freigaben', 'vergleich_freigaben_info', 'c', 'eb6ef789f5f17dc443a0c79e94306feb', true),
     ('vergleich_freigaben', 'vergleich_freigaben_laenge', 'c', '071cbe556ede5066136dfa31d02dbd78', true),
     ('vergleich_freigaben', 'vergleich_freigaben_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
@@ -1194,7 +1204,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 073' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 074' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

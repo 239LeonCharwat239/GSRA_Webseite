@@ -160,6 +160,28 @@ export async function meineVergleiche(): Promise<MeinVergleich[]> {
   });
 }
 
+/** Eigene offene Coaching-Buchungen, an die der Vergleich kann (SQL 074). Fehlt die Funktion noch oder geht etwas schief: keine */
+export type CoachZiel = { id: string; titel: string; coach: string; termin: string | null; vergleich: string | null };
+export function coachZielePruefen(data: unknown): CoachZiel[] {
+  return (Array.isArray(data) ? data : []).slice(0, 20).flatMap((x: Record<string, unknown>) => {
+    if (typeof x?.booking_id !== "string" || !UUID.test(x.booking_id)) return [];
+    const termin = typeof x.termin === "string" && !Number.isNaN(Date.parse(x.termin)) ? new Date(x.termin).toISOString() : null;
+    return [{ id: x.booking_id, titel: sauber(x.titel, 80) || "Coaching", coach: sauber(x.coach, 40) || "Coach", termin,
+      vergleich: typeof x.vergleich_id === "string" && UUID.test(x.vergleich_id) ? x.vergleich_id.toLowerCase() : null }];
+  });
+}
+export async function coachZiele(): Promise<CoachZiel[]> {
+  const { data, error } = await sb().rpc("coaching_vergleich_ziele");
+  return error ? [] : coachZielePruefen(data);
+}
+
+/** Geteilten Vergleich an die Buchung hängen – liefert, bis wann er dort sichtbar bleibt */
+export async function anBuchungHaengen(buchung: string, vergleich: string): Promise<string | null> {
+  const { data, error } = await sb().rpc("coaching_vergleich_setzen", { _booking: buchung, _vergleich: vergleich });
+  if (error) throw new Error(await serverMeldung(meldung(error, "Der Vergleich ließ sich nicht an die Buchung hängen.")));
+  return typeof data === "string" && !Number.isNaN(Date.parse(data)) ? data : null;
+}
+
 export async function vergleichLoeschen(id: string): Promise<void> {
   if (!UUID.test(id)) throw new Error("Ungültige Kennung.");
   const { error } = await sb().from("vergleich_freigaben").delete().eq("id", id);

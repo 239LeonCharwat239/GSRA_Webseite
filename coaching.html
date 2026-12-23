@@ -248,6 +248,9 @@
                     <input type="text" id="coBookTime" maxlength="200" placeholder="z. B. Samstag ab 18 Uhr oder nächste Woche abends"></label>
                 <label class="co-field co-wide"><span>Nachricht an den Coach <small>(optional)</small></span>
                     <textarea id="coBookMessage" rows="3" maxlength="1000" placeholder="Was möchtest du verbessern? Welches Auto, welche Strecke?"></textarea></label>
+                <!-- Eigene geteilte Rundenvergleiche (SQL 069/074, füllt coaching.js) -->
+                <label class="co-field co-wide" id="coBookVergleichFeld" hidden><span>Rundenvergleich mitgeben <small>(optional – dein Coach sieht genau, wo du Zeit verlierst)</small></span>
+                    <select id="coBookVergleich"></select></label>
                 <p class="co-form-note co-wide" id="coBookNote"><i class="fa-solid fa-circle-info"></i> Der Coach bestätigt deine Anfrage mit einem festen Termin. Danach bezahlst du sicher über Stripe. Kostenlos stornieren kannst du bis 24 Stunden vor dem Termin.</p>
                 <div class="gsra-dialog-actions co-wide">
                     <button type="button" class="gsra-dialog-btn secondary" data-close="coBookModal">Abbrechen</button>

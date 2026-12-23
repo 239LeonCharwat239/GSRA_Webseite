@@ -493,7 +493,14 @@
           <button type="button" class="knopf leise" id="teilenSystem" hidden>Teilen …</button>
         </div>
         <!-- Als Link (SQL 069): Coach öffnet genau diesen Vergleich – 3D, Diagramme, Kurven – und hinterlässt Notizen -->
-        <section class="teilen-link" aria-labelledby="teilenLinkTitel">
+        <!-- Direkt an die Coaching-Buchung (SQL 074, Wunsch 23.12.) – nur sichtbar mit offener Buchung -->
+      <section class="teilen-link" id="teilenCoach" aria-labelledby="teilenCoachTitel" hidden>
+        <h3 id="teilenCoachTitel">Für deinen Coach</h3>
+        <p class="ibt-stand">Ein Klick – dein Coach sieht den Vergleich bei eurer Buchung und kann Notizen dazuschreiben.</p>
+        <div class="teilen-knoepfe" id="teilenCoachListe"></div>
+        <p class="ibt-stand" id="teilenCoachStand" aria-live="polite"></p>
+      </section>
+      <section class="teilen-link" aria-labelledby="teilenLinkTitel">
           <h3 id="teilenLinkTitel">Als Link – zum gemeinsamen Ansehen mit deinem Coach</h3>
           <p>Der Link öffnet genau diesen Vergleich mit 3D-Strecke, Diagrammen und Kurven – auf dem Handy, Laptop oder in der App. Dein Coach kann an jeder Stelle Notizen hinterlassen, und ihr könnt ihn gemeinsam abspielen. 30 Tage gültig, jederzeit löschbar.</p>
           <fieldset class="teilen-wer" id="teilenWer">

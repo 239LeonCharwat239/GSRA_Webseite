@@ -15,8 +15,9 @@
 //! * Seiten nur aus einer festen Liste; der Stint-Planer bekommt Messwerte nur als geprüften Anker (base64url).
 
 use crate::anmeldung::{setup_anker, stint_anker, WEBSEITE};
+use crate::setupablage;
 use std::sync::Mutex;
-use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, State, Url, WebviewUrl};
 use tauri_plugin_opener::OpenerExt;
 
@@ -103,6 +104,30 @@ fn begriff_anker(a: &str) -> bool {
     !a.is_empty() && a.len() <= 40 && a.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// Geteilter Vergleich (…/telemetrie/?vergleich=<Kennung>): den zeigt die App selbst statt der Web-Ansicht (23.12.)
+fn vergleich_kennung(url: &Url) -> Option<String> {
+    if url.scheme() != "https" || url.host_str() != Some(gsra_host()) || url.port().is_some() || !matches!(url.path(), "/telemetrie" | "/telemetrie/" | "/telemetrie/index.html") {
+        return None;
+    }
+    let k = url.query_pairs().find(|(n, _)| n == "vergleich")?.1.to_ascii_lowercase();
+    let form = k.len() == 36 && k.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() });
+    form.then_some(k)
+}
+
+/// Ordner für die Ablage der Setups (setupablage.rs) und Meldung an die Seite, wo die Datei liegt
+fn download_fertig(app: &AppHandle, w: &tauri::Webview, url: &Url, pfad: Option<&std::path::Path>, erfolg: bool) {
+    let setup = setupablage::erkennen(url).filter(|_| erfolg && pfad.is_some_and(|p| p.parent().is_some_and(|o| o.ends_with("gsra-setups"))));
+    let meldung = match (setup, pfad) {
+        (Some(s), Some(p)) => setupablage::ablegen(app.path().document_dir().ok().as_deref(), app.path().download_dir().ok().as_deref(), p, &s),
+        _ => setupablage::anderer(pfad, erfolg),
+    };
+    if zeigt_gsra(w) {
+        if let Ok(json) = serde_json::to_string(&meldung) {
+            let _ = w.eval(format!("window.gsraAppDownload && window.gsraAppDownload({json})"));
+        }
+    }
+}
+
 fn kennung(seite: &str) -> String {
     format!("web-{}", seite.trim_end_matches(".html"))
 }
@@ -184,11 +209,20 @@ pub async fn bereich_zeigen(
         let a_nav = app.clone();
         let a_neu = app.clone();
         let a_laden = app.clone();
+        let a_down = app.clone();
         let l_neu = label.clone();
         let s_laden = seite.clone();
         let bauplan = WebviewBuilder::new(&label, WebviewUrl::External(url))
+            // sagt den GSRA-Seiten, was diese App-Fassung kann (Beschriftung „In iRacing laden“); keine Rechte, keine Daten
+            .initialization_script("window.gsraAppKann = Object.freeze(['setups']);")
             .on_navigation(move |ziel_url| match ziel(ziel_url) {
-                Ziel::Innen => true,
+                Ziel::Innen => match vergleich_kennung(ziel_url) {
+                    Some(k) => {
+                        let _ = a_nav.emit_to("main", "gsra://vergleich", k);
+                        false
+                    }
+                    None => true,
+                },
                 Ziel::Extern => {
                     let _ = a_nav.opener().open_url(ziel_url.as_str(), None::<&str>);
                     false
@@ -198,7 +232,9 @@ pub async fn bereich_zeigen(
             .on_new_window(move |ziel_url, _merkmale| {
                 match ziel(&ziel_url) {
                     Ziel::Innen => {
-                        if let Some(w) = a_neu.get_webview(&l_neu) {
+                        if let Some(k) = vergleich_kennung(&ziel_url) {
+                            let _ = a_neu.emit_to("main", "gsra://vergleich", k);
+                        } else if let Some(w) = a_neu.get_webview(&l_neu) {
                             let _ = w.navigate(ziel_url);
                         }
                     }
@@ -208,6 +244,19 @@ pub async fn bereich_zeigen(
                     Ziel::Gesperrt => {}
                 }
                 NewWindowResponse::Deny
+            })
+            .on_download(move |w, ereignis| {
+                match ereignis {
+                    // iRacing-Setup: erst an einen Zwischenplatz, danach geprüft in den Ordner des Autos
+                    DownloadEvent::Requested { url, destination } if setupablage::erkennen(&url).is_some() => {
+                        if let Ok(p) = a_down.path().temp_dir().map_err(|_| ()).and_then(|t| setupablage::zwischenplatz(&t).map_err(|_| ())) {
+                            *destination = p;
+                        }
+                    }
+                    DownloadEvent::Finished { url, path, success } => download_fertig(&a_down, &w, &url, path.as_deref(), success),
+                    _ => {}
+                }
+                true
             })
             .on_page_load(move |w, daten| {
                 let u = daten.url();
@@ -507,6 +556,21 @@ mod tests {
         assert_eq!(ziel(&u("https://billing.stripe.com/p/session/x")), Ziel::Innen);
         assert_eq!(ziel(&u("https://mqqyvpmddaastacldbyy.supabase.co/storage/v1/object/public/setups/a.sto")), Ziel::Innen);
         assert_eq!(ziel(&u("blob:https://gsra-webseite.vercel.app/1234-5678")), Ziel::Innen);
+    }
+
+    #[test]
+    fn geteilter_vergleich_oeffnet_in_der_app() {
+        let k = "0b9c7a52-1111-4222-8333-944445555666";
+        assert_eq!(vergleich_kennung(&u(&format!("https://gsra-webseite.vercel.app/telemetrie/?vergleich={}", k.to_uppercase()))).as_deref(), Some(k));
+        for a in [
+            "https://gsra-webseite.vercel.app/telemetrie/".to_string(),
+            "https://gsra-webseite.vercel.app/telemetrie/?vergleich=<script>".to_string(),
+            format!("https://gsra-webseite.vercel.app/messenger.html?vergleich={k}"),
+            format!("https://boese.example/telemetrie/?vergleich={k}"),
+            format!("https://gsra-webseite.vercel.app/telemetrie/?vergleich={k}0"),
+        ] {
+            assert_eq!(vergleich_kennung(&u(&a)), None, "{a}");
+        }
     }
 
     #[test]

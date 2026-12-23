@@ -4,7 +4,7 @@
 
 import { ladeAnzeige } from "../../src/ladeanimation.ts";
 import {
-  Gleichlauf, gemeinsamVerbinden, kennungAus, linkFuer, meineVergleiche, MAX_NOTIZ, notizenHolen, notizLoeschen, notizSchreiben,
+  anBuchungHaengen, coachZiele, Gleichlauf, gemeinsamVerbinden, kennungAus, linkFuer, meineVergleiche, MAX_NOTIZ, notizenHolen, notizLoeschen, notizSchreiben,
   vergleichHolen, vergleichLoeschen, vergleichTeilen,
   type AbspielStand, type GeteilterVergleich, type Notiz, type TeilenAuftrag, type Verbindung,
 } from "./vergleich-teilen.ts";
@@ -86,7 +86,44 @@ export function geteiltEinrichten(w: GeteiltWirt) {
     $("teilenWer").hidden = !an;
     linkStand.textContent = an ? "" : "Zum Erstellen eines Links bitte in der GSRA anmelden – das Bild oben geht auch ohne.";
   }
-  $("vTeilen").addEventListener("click", linkBereichZeigen);
+  // Ein Klick für den Coach: teilen (nur Mitglieder) und an die Buchung hängen
+  const coachStand = $("teilenCoachStand");
+  let oeffnung = 0;
+  async function coachBereichZeigen() {
+    const bereich = $("teilenCoach"), liste = $("teilenCoachListe"), nr = ++oeffnung;
+    bereich.hidden = true;
+    coachStand.textContent = "";
+    if (!w.angemeldet()) return;
+    const ziele = await coachZiele().catch(() => []);
+    if (nr !== oeffnung || !ziele.length) return;
+    let geteilt: string | null = null;
+    const knoepfe = ziele.map((z) => {
+      const b = knopf(`${z.titel} bei ${z.coach}${z.termin ? ` · ${datumText(z.termin)}` : ""}`, "knopf");
+      b.addEventListener("click", async () => {
+        const auftrag = w.auftrag();
+        if (!auftrag) return void (coachStand.textContent = "Wähl zuerst zwei Runden für den Vergleich.");
+        for (const k of knoepfe) k.disabled = true;
+        coachStand.textContent = "Runden werden gepackt und hochgeladen …";
+        try {
+          geteilt ??= await vergleichTeilen({ ...auftrag, nurMitglieder: true });
+          const bis = await anBuchungHaengen(z.id, geteilt);
+          coachStand.textContent = `Fertig – ${z.coach} sieht den Vergleich jetzt bei eurer Buchung${bis ? ` (bis ${tagText(bis)})` : ""}.${z.vergleich ? " Der bisherige Vergleich dort wurde ersetzt." : ""}`;
+          z.vergleich = geteilt;
+        } catch (e) {
+          coachStand.textContent = fehlerText(e);
+        } finally {
+          for (const k of knoepfe) k.disabled = false;
+        }
+      });
+      return b;
+    });
+    liste.replaceChildren(...knoepfe);
+    bereich.hidden = false;
+  }
+  $("vTeilen").addEventListener("click", () => {
+    linkBereichZeigen();
+    void coachBereichZeigen();
+  });
   erstellen.addEventListener("click", async () => {
     const auftrag = w.auftrag();
     if (!auftrag) return void (linkStand.textContent = "Wähl zuerst zwei Runden für den Vergleich.");

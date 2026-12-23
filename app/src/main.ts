@@ -28,7 +28,7 @@ import "./farbwelt.ts"; // Hell/Dunkel und Farbwelt sofort anwenden
 import { anzeigeEinrichten } from "./anzeige-einstellungen.ts";
 import { fortschrittEinrichten } from "./fortschritt-ansicht.ts";
 import { leisteEinrichten } from "./leiste.ts";
-import { beiFarbsehen, messfarben } from "./farbsehen.ts";
+import { beiFarbsehen, messfarben, sehen } from "./farbsehen.ts";
 import { farbsehenEinrichten } from "./farbsehen-dialog.ts";
 import { extras, extrasEinrichten } from "./extras.ts";
 import { BLICK_NULL, blickVeraendert, gestenEinrichten, type Blick } from "./blick-steuerung.ts";
@@ -153,6 +153,8 @@ let status: Status | null = null;
 /** meldet der Sprechtaste, ob iRacing läuft (Signalwort hört nur dann mit – Fund 05.12., Musik am Laptop) */
 let sprachSim: ((an: boolean) => void) | null = null;
 const istApp = "__TAURI_INTERNALS__" in window;
+/** Farbsehen, mit dem die mitlaufenden Diagramme zuletzt gezeichnet wurden (Wechsel → neu färben, ohne das Abspielen zurückzusetzen) */
+let spurSehen: string | null = null;
 const verlauf = { tempo: [] as number[], gas: [] as number[], bremse: [] as number[] };
 let groessterMeter = 0;
 // Streckenkarte (entsteht aus der ersten gültigen Runde) und Farben der letzten Runde gegen die Bestzeit
@@ -5382,6 +5384,11 @@ geteiltAnsicht = geteiltEinrichten({
   },
   melden: hinweis,
 });
+// In einer eingebetteten Seite angeklickt (z. B. Coaching-Buchung): webbereich.rs prüft die Kennung, die App zeigt ihn selbst
+if (istApp) void import("@tauri-apps/api/event").then(({ listen }) => listen<string>("gsra://vergleich", (e) => {
+  reiterZeigen("vergleich");
+  void geteiltAnsicht.oeffnen(String(e.payload));
+}));
 // Link geöffnet (Webseite: …/telemetrie/?vergleich=<Kennung>)
 {
   const start = new URLSearchParams(location.search).get("vergleich");
@@ -5533,6 +5540,9 @@ function vergleichZeigen() {
     vAbspieler.neu(Math.max(ref.zeit, x.zeit));
     vAusschnitt = null;
     vKurveAktiv = null;
+  }
+  if (neuesPaar || spurSehen !== sehen()) {
+    spurSehen = sehen();
     spurLeiste.setzen(sr, sx, v.kurven, [messfarben().ref, messfarben().du], [ref.punkte, x.punkte], [lenkModellFuer(ref), lenkModellFuer(x)]);
   }
   kurvenMarkenBauen();

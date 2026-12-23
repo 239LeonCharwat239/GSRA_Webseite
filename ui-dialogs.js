@@ -186,7 +186,7 @@ function gsraFriendlyError(message, fallback = "Das hat leider nicht geklappt. B
 window.gsraFriendlyError = gsraFriendlyError;
 
 // Kurze Hinweise unten rechts (Fehlermeldungen verständlich und etwas länger sichtbar)
-function showToast(message, type = "info") {
+function showToast(message, type = "info", dauerMs = 0) {
     if (type === "error") message = gsraFriendlyError(message);
     let container = document.getElementById("toastContainer");
     if (!container) {
@@ -211,7 +211,7 @@ function showToast(message, type = "info") {
         toast.style.transform = "translateX(110%)";
         toast.style.transition = "all 0.35s ease";
         setTimeout(() => toast.remove(), 350);
-    }, type === "error" ? 6000 : 3500);
+    }, dauerMs || (type === "error" ? 6000 : 3500));
 }
 
 // Kleines Auswahlmenü an einem Element (z. B. Profil- oder Forenbild): items = [{ icon, text, danger, onClick }]

@@ -4698,3 +4698,55 @@ test("Erfolge: nur echte Leistungen, Stufen und Daten stimmen", () => {
   assert.equal(bald.length, 3);
   assert.ok(bald[0]!.anteil >= bald[1]!.anteil && bald[1]!.anteil >= bald[2]!.anteil && bald.every((e) => e.ziel != null));
 });
+
+// ---------------------------------------------------------------- 23.12.: Setup-Klick, Stint-Plan aus dem Rennkalender, Vergleich an der Coaching-Buchung
+test("Setup-Klick: jedes iRacing-Auto des Setup Hubs hat einen Ordner oder ist ausdrücklich ohne", async () => {
+  const { readFileSync } = await import("node:fs");
+  const hub = readFileSync(new URL("../../setups.js", import.meta.url), "utf8");
+  const ordner = JSON.parse(readFileSync(new URL("../src-tauri/src/iracing-ordner.json", import.meta.url), "utf8")) as Record<string, string[]>;
+  const liste = /const IRACING_CARS = \[([\s\S]*?)\];/.exec(hub)?.[1] ?? "";
+  const autos = [...liste.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  // so baut die Webseite den Dateinamen (setups.js, storageName)
+  const datei = (n: string) => n.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+  assert.ok(/replace\(\/\[\^A-Za-z0-9\.-\]\+\/g, "_"\)/.test(hub), "storageName ist noch dieselbe Regel");
+  // Für diese Autos ist kein Ordnername belegt – die App legt das Setup dann ehrlich unter „Downloads“ ab
+  const ohne = new Set(["1987 NASCAR Buick LeSabre", "1987 NASCAR Chevrolet Monte Carlo", "1987 NASCAR Ford Thunderbird", "Audi 90 GTO", "BMW Z4 GT3", "Chevrolet Corvette C7 Daytona Prototype",
+    "Dallara iR-02 / Formula iR", "Dirt 358 Small Block Modified", "Dirt Big Block Modified", "Dirt Late Model (Pro / Super)", "Dirt Midget", "Dirt Outlaw Micro Sprint (Winged / Non-Winged)",
+    "Dirt Sprint Car (410 / 360 / 305)", "Dirt Street Stock", "Dirt UMP Modified", "Ferrari 488 GT3 Evo 2020", "FIA Cross Car", "Ford Fiesta RS WRC", "Ford GT GT2 / GT3", "Ford Mustang FR500S",
+    "Ford Mustang Supercar", "Indigo / Super Late Model", "Kia Optima", "Legends Ford '34 Coupe", "Lotus 49", "Lotus 79", "Lucas Oil Off Road Pro 2 / Pro 2 Lite / Pro 4", "Mazda MX-5 Roadster / Cup",
+    "McLaren MP4-30", "Mini Stock / Mini Stock Dirt", "NASCAR ARCA Menards Series Car", "NASCAR Late Model Stock Car", "NASCAR Modified / Whelen Tour Modified",
+    "NASCAR Truck Series Chevrolet Silverado / Ford F-150 / Toyota Tundra", "Nissan GTP ZX-T", "Nissan R92CP", "Pontiac Solstice Club Sport", "Porsche Mission R", "SRX (Superstar Racing Experience)",
+    "Skip Barber Formula 2000", "Stock Car Pro Series Chevrolet Cruze / Toyota Corolla", "Subaru WRX STI Rallycross", "Supercars Holden ZB Commodore / Ford Mustang", "Ultra / Street Stock",
+    "Volkswagen Beetle / Beetle Lite", "Volkswagen Jetta TDI", "Williams FW31"]);
+  assert.ok(autos.length > 100, String(autos.length));
+  assert.equal(new Set(autos).size, autos.length, "kein Auto doppelt");
+  const fehlt = autos.filter((a) => !ordner[datei(a)] && !ohne.has(a));
+  assert.deepEqual(fehlt, [], "Auto ohne Ordner und nicht als unbekannt vermerkt");
+  const schluessel = new Set(autos.map(datei));
+  assert.deepEqual(Object.keys(ordner).filter((k) => !schluessel.has(k)), [], "Ordner ohne passendes Auto im Setup Hub");
+  assert.deepEqual([...ohne].filter((a) => ordner[datei(a)] || !autos.includes(a)), [], "Ausnahme ist überholt");
+});
+
+test("Rennkalender: Renndauer nur, wenn sie eindeutig dasteht", async () => {
+  const { dauerAusText, rennenAusZeile, rennenKennung } = await import("../../src/renn-dauer.ts");
+  for (const [text, min] of [["6 Stunden von Spa", 360], ["24h Nürburgring", 1440], ["GT3 Sprint – 45 Min.", 45], ["2,4 Stunden Daytona", 144], ["Rennen: 1:30 h, Quali vorher", 90], ["2 Std. 30 Min. Langstrecke", 150],
+    ["6h-Rennen in Le Mans", 360], ["Renndauer 90 Minuten", 90]] as [string, number][]) assert.equal(dauerAusText(text), min, text);
+  for (const text of ["GT3 Sprint Cup – Lauf 3", "Start um 20:00 Uhr", "Quali 15 Minuten, Rennen 60 Minuten", "2024 Hawk Cup", "3 Hersteller", "99 Stunden", "2 Min.", ""]) assert.equal(dauerAusText(text), null, text);
+  const id = "0b9c7a52-1111-4222-8333-944445555666";
+  assert.equal(rennenKennung(`#rennen=${id.toUpperCase()}`), id);
+  for (const a of ["#rennen=", `#rennen=${id}x`, `#plan=${id}`, "#rennen=<script>", ""]) assert.equal(rennenKennung(a), null, a);
+  const r = rennenAusZeile({ id, title: "6h <b>Spa</b>", simulation: "iRacing", track: "Spa", event_date: "2026-12-27T19:00:00Z", dauer_min: 144, description: "90 Minuten" });
+  assert.equal(r?.dauerMin, 144, "eingetragene Dauer geht vor");
+  assert.ok(r && !/[<>]/.test(r.titel) && /^2026-12-2[78]T\d\d:00$/.test(r.start), JSON.stringify(r));
+  assert.equal(rennenAusZeile({ id, title: "Lauf 3", description: "Renndauer 90 Minuten" })?.dauerMin, 90);
+  assert.equal(rennenAusZeile({ id, title: "Lauf 3", dauer_min: -5 })?.dauerMin, null);
+  assert.equal(rennenAusZeile(null), null);
+});
+
+test("Coaching: Buchungen für „Für deinen Coach“ werden geprüft", async () => {
+  const { coachZielePruefen } = await import("../src/vergleich-teilen.ts");
+  const id = "0b9c7a52-1111-4222-8333-944445555666";
+  assert.deepEqual(coachZielePruefen([{ booking_id: id, titel: "Linien\u0007", coach: null, termin: "Unsinn", vergleich_id: "x" }, { booking_id: "kaputt" }, null]),
+    [{ id, titel: "Linien", coach: "Coach", termin: null, vergleich: null }]);
+  assert.deepEqual(coachZielePruefen("nichts"), []);
+});

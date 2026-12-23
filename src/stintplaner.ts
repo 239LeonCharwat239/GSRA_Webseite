@@ -3,7 +3,9 @@
 // textContent ausgegeben. Teilen per Link (#plan=…) funktioniert weiterhin.
 // Aus der GSRA-App (Reiter „Sprit & Stint“): gemessene Rundenzeit und Verbrauch kommen per Link (#messwerte=…)
 // und werden erst nach Bestätigung übernommen (stint-messwerte.ts). Später auch der Live-Stand im Rennen.
+// Aus dem Rennkalender (#rennen=<Event>): legt einen fertigen Plan mit Name, Start, Dauer, Simulation und Strecke an.
 import { messwerteLesen } from "./stint-messwerte";
+import { rennenAusZeile, rennenKennung } from "./renn-dauer";
 
 type Fahrer = { name: string; rundenzeit: number | null };
 type Rennen = { simulation: string; fahrzeug: string; strecke: string; notizen: string };
@@ -657,20 +659,44 @@ async function teamNamenLaden(id: string) {
   (data || []).forEach((m: any) => namen.set(m.user_id, m.username));
 }
 
-async function neuerPlan() {
+async function neuerPlan(vorlage: Plan = { ...STANDARD }, name = "Neuer Stintplan") {
   window.clearTimeout(konto.speichernTimer);
   if (konto.kanal) { sb().removeChannel?.(konto.kanal); konto.kanal = null; }
   konto.planId = null;
   konto.version = null;
   konto.rolle = "eigentuemer";
-  konto.name = "Neuer Stintplan";
+  konto.name = name;
   konto.gespeichert = "";
   nurAnsehen(false);
-  formularFuellen({ ...STANDARD });
-  zeigen({ ...STANDARD });
+  formularFuellen(vorlage);
+  zeigen(vorlage);
   leisteAktualisieren();
   history.replaceState(null, "", location.pathname);
   await speichern();
+}
+
+/** Vom Knopf „Stint-Plan“ im Rennkalender: Plan zu diesem Rennen öffnen oder neu anlegen. false = kein Rennen gewünscht/gefunden */
+async function planZumRennen(): Promise<boolean> {
+  const id = rennenKennung(ankerBeimStart);
+  if (!id) return false;
+  if (rennenKennung(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  const { data, error } = await sb().from("events").select("*").eq("id", id).maybeSingle();
+  const r = error ? null : rennenAusZeile(data);
+  if (!r) {
+    toast("Dieses Rennen steht nicht mehr im Kalender.", "error");
+    return false;
+  }
+  const name = (r.titel || r.strecke || "Rennen").slice(0, 60);
+  // schon einmal angelegt? Dann den vorhandenen Plan öffnen statt eines zweiten
+  const da = konto.plaene.find((x) => x.name === name);
+  if (konto.aktiv && da && await planOeffnen(da.id)) {
+    toast("Zu diesem Rennen hast du schon einen Plan – hier ist er.", "info");
+    return true;
+  }
+  const plan = pruefen({ ...STANDARD, start: r.start, dauerMin: r.dauerMin ?? STANDARD.dauerMin, rennen: { ...STANDARD.rennen, simulation: r.simulation, strecke: r.strecke } });
+  await neuerPlan(plan, name);
+  toast(`Plan für „${name}“ angelegt: Start, Strecke${r.dauerMin ? " und Renndauer" : ""} sind schon eingetragen.${r.dauerMin ? "" : " Bitte prüfe noch die Renndauer."} Rundenzeit und Verbrauch kommen aus der GSRA-App oder von dir.`, "success");
+  return true;
 }
 
 async function planLoeschen() {
@@ -980,7 +1006,7 @@ async function kontoStarten() {
   const leiste = document.getElementById("spPlanLeiste");
   if (!(await listeLaden())) {
     // SQL 045 fehlt: weiter wie bisher nur auf diesem Gerät
-    formularFuellen(planAusLinkOderGeraet() ?? planVomGeraet());
+    if (!(await planZumRennen())) formularFuellen(planAusLinkOderGeraet() ?? planVomGeraet());
     return;
   }
   konto.aktiv = true;
@@ -996,7 +1022,9 @@ async function kontoStarten() {
 
   const ausLink = planAusLinkOderGeraet();
   const wunsch = new URLSearchParams(location.search).get("plan");
-  if (ausLink) {
+  if (await planZumRennen()) {
+    /* aus dem Rennkalender */
+  } else if (ausLink) {
     konto.name = "Plan aus geteiltem Link";
     formularFuellen(ausLink);
     leisteAktualisieren();

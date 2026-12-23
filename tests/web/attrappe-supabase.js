@@ -69,7 +69,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       { id: ID(752), uploader_id: ID(3), url: "https://www.twitch.tv/videos/1", title: `Onboard ${BOESE}`, description: "", tags: ["Rennen"], thumbnail: null, created_at: vor(2700), updated_at: vor(2700) },
     ],
     events: [
-      { id: ID(801), title: "GSRA Endurance Cup – Lauf 3", simulation: "iRacing", track: "Spa-Francorchamps", event_date: in_(1500), description: "Vier Stunden, zwei Fahrer je Auto.", password: null, server_password: null, created_at: vor(3000) },
+      { id: ID(801), title: "GSRA Endurance Cup – Lauf 3", simulation: "iRacing", track: "Spa-Francorchamps", event_date: in_(1500), description: "Vier Stunden, zwei Fahrer je Auto.", dauer_min: 240, password: null, server_password: null, created_at: vor(3000) },
       { id: ID(802), title: `Sprint ${BOESE}`, simulation: "ACC", track: "Monza", event_date: in_(9000), description: "Zwei Läufe zu 25 Minuten.", password: "gsra", server_password: "gsra", created_at: vor(3000) },
     ],
     home_posts: [{ id: ID(851), titel: "Die GSRA-App ist da", text: "Live-Telemetrie, Rundenvergleich und dein Renningenieur am Funk.", bilder: [], veroeffentlicht: true, angeheftet: true, created_at: vor(1200) }],
@@ -96,7 +96,28 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       rollen: gruppe.rollen.map((r) => ({ ...r, rang: rang(r.id) })), gesperrt: rechte.includes("entfernen") ? gruppe.gesperrt : null,
       mitglieder: Object.fromEntries(tabellen.chat_members.filter((m) => m.chat_id === ID(103)).map((m) => [m.user_id, { rang: vonWem(m.user_id), stumm_bis: gruppe.stumm[m.user_id] ?? null, rollen: gruppe.hat[m.user_id] ?? [] }])) });
   };
+  // Rundenvergleiche an der Coaching-Buchung (SQL 069/074)
+  const vergleiche = leer ? [] : [
+    { id: ID(961), strecke: "Spa-Francorchamps", fahrzeug: "Porsche 911 GT3 R (992)", ref_zeit: 137.912, du_zeit: 138.604, nur_mitglieder: true, gueltig_bis: in_(43200), created_at: vor(90), notizen: 2 },
+    { id: ID(962), strecke: `Monza ${BOESE}`, fahrzeug: BOESE, ref_zeit: 106.2, du_zeit: 107.013, nur_mitglieder: true, gueltig_bis: in_(43200), created_at: vor(400), notizen: 0 },
+  ];
+  const angehaengt = leer ? new Map() : new Map([[ID(654), { ...vergleiche[1], notizen: 1 }]]);
+  // Stint-Pläne: bleiben im Browser-Tab, damit sich „Plan zu diesem Rennen gibt es schon“ prüfen lässt
+  const plaene = JSON.parse(sessionStorage.getItem("attrappe-plaene") || "[]");
+  tabellen.stint_plans = plaene;
   Object.assign(rpc, {
+    stint_plan_list: () => plaene.map(({ data, ...p }) => ({ ...p, role: "eigentuemer", rolle: "eigentuemer" })),
+    stint_plan_save: (w) => {
+      let p = plaene.find((x) => x.id === w._id);
+      if (!p) plaene.push((p = { id: crypto.randomUUID(), owner_id: ICH, version: 0 }));
+      Object.assign(p, { name: w._name, data: w._data, version: p.version + 1, updated_at: vor(0) });
+      sessionStorage.setItem("attrappe-plaene", JSON.stringify(plaene));
+      return { id: p.id, version: p.version };
+    },
+    vergleich_meine: () => vergleiche,
+    coaching_vergleiche_meine: () => [...angehaengt].map(([booking_id, v]) => ({ ...v, id: undefined, booking_id, vergleich_id: v.id })),
+    coaching_vergleich_ziele: () => [{ booking_id: ID(652), titel: "Bremspunkte und Trailbraking", coach: "Max Bremser", termin: in_(2880), vergleich_id: null }],
+    coaching_vergleich_setzen: (w) => { const v = vergleiche.find((x) => x.id === w?._vergleich); if (v) angehaengt.set(w._booking, v); else angehaengt.delete(w?._booking); return v ? in_(172800) : null; },
     group_state: (w) => (w?._chat === ID(103) ? gruppenStand() : { __fehler: "Du bist nicht in dieser Gruppe." }),
     group_role_save: (w) => { const r = gruppe.rollen.find((x) => x.id === w._id), neu = { name: w._name.trim(), color: w._color, rechte: w._rechte }; if (r) Object.assign(r, neu); else gruppe.rollen.push({ id: crypto.randomUUID(), ...neu }); return w._id; },
     group_role_move: (w) => { const i = gruppe.rollen.findIndex((x) => x.id === w._id), j = i + (w._hoch ? -1 : 1); [gruppe.rollen[i], gruppe.rollen[j]] = [gruppe.rollen[j], gruppe.rollen[i]]; },

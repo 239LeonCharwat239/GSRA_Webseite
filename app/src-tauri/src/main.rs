@@ -9,6 +9,7 @@ mod boxenfunk;
 mod lenkrad;
 mod live;
 mod satzanfang;
+mod setupablage;
 mod simbefehl;
 mod simulation;
 mod sprache;

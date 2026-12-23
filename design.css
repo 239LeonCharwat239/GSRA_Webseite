@@ -170,7 +170,8 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
 
 
 /* ================================================================================================ 4. Hover
-   Nur wo es wirklich eine Maus gibt */
+   Nur wo es wirklich eine Maus gibt. Ausgewähltes behält seine Farbe auch unter der Maus (Wunsch 23.12.): Hover-Regeln für
+   Auswählbares immer mit :not(.active) usw. schreiben – tests/web/hover-pruefung.js meldet Verstöße unter „verdeckt“. */
 @media (hover: hover) {
     /* 4.1 Hauptknöpfe: Gelb kippt nach Schwarz mit gelbem Rand */
     .login-btn:not(#logoutBtn):hover:not(:disabled) { color: var(--gsra-yellow) !important; }
@@ -206,31 +207,32 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
     /* 4.3 Kleine Knöpfe, Auswahl- und Ablageflächen mit Rahmen */
     .mk-locate-btn:hover, .mk-detail-link:not(.danger):hover, .dash-add-link:hover, .gsra-presence-change:hover, .career-knopf:not(.gefahr):hover,
     .gsra-dp-nav:hover:not(:disabled), .admin-tab:not(.active):hover, .dash-form .dash-file-picker:hover, .gsra-file:hover, .lv-dropzone:hover, .vd-vorschau:hover,
-    .dash-lang-chip:hover, .gsra-game-option:not(.active):not(.selected):hover, .co-duration-option:hover, .co-problem-reason:hover,
-    .co-slot-day:not(.active):not(.selected):hover, .co-slot-time:not(.active):not(.selected):hover, .kd-choice:not(.disabled):hover,
+    .dash-lang-chip:not(.active):hover, .gsra-game-option:not(.active):not(.selected):hover, .co-duration-option:not(.active):hover, .co-problem-reason:not(:has(input:checked)):hover,
+    .co-slot-day:not(.active):not(.selected):hover, .co-slot-time:not(.active):not(.selected):hover, .kd-choice:not(.disabled, .checked):hover,
     .ut-betrag:not(.aktiv):hover, .re-frage:hover, .gsra-dp-day:not(.selected):hover:not(:disabled), .gsra-dp-opt:not(.selected):hover,
     .wa-stat-chip:hover, .gsra-id-chip:hover, .btn-edit:hover, .admin-btn.dismiss:hover, .kal-edit:hover, .vd-tags button:hover, .gsra-filter-chip:hover,
-    .co-cal-add:hover, .rate-level:hover, .lv-bild-knoepfe button:not(.weg):hover, .whatsapp-reaction-pill:hover, .market-status-btn.aktiv:hover,
+    .co-cal-add:hover, .rate-level:hover, .lv-bild-knoepfe button:not(.weg):hover, .whatsapp-reaction-pill:not(.user-reacted):hover, .market-status-btn.aktiv:hover,
     .market-status-btn.reserviert:hover, .abo-friend-add:hover:not(:disabled), .kal-password:hover {
         background-color: var(--an-flaeche);
         border-color: var(--an-kante);
         color: #fff;
     }
+    .sp-umschalter label:not(:has(input:checked)):hover, .ut-umschalter label:not(:has(input:checked)):hover, .re-optionen label:hover input:not(:checked, :disabled) + span,
     .mk-chip:not(.active):hover, .co-chip:not(.active):hover, .sh-chip:not(.active):hover, .wissen-chip:not(.active):hover {
         background-color: var(--an-flaeche);
         border-color: var(--an-kante);
         color: #fff;
     }
     .gsra-id-chip:hover i, .wa-stat-chip:hover strong, .dash-lang-chip:not(.active):hover i { color: #fff; }
-    .vote-btn:not(:disabled):not(.sh-dl-count):hover { background: var(--an-flaeche); border-color: var(--an-kante); }
-    .vote-btn.like-btn:not(:disabled):hover, .market-status-btn.verkauft:hover, .wa-mini-btn.accept:hover { background: rgba(0, 194, 110, 0.16); border-color: #00c26e; color: #7ff0ba; }
+    .vote-btn:not(:disabled):not(.sh-dl-count):where(:not(.voted)):hover { background: var(--an-flaeche); border-color: var(--an-kante); }
+    .vote-btn.like-btn:not(:disabled, .voted):hover, .market-status-btn.verkauft:hover, .wa-mini-btn.accept:hover { background: rgba(0, 194, 110, 0.16); border-color: #00c26e; color: #7ff0ba; }
     select:hover, .gsra-dp-trigger:hover, .kal-field textarea:hover,
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(:focus):not(:disabled):hover,
     textarea:not(:focus):not(:disabled):hover { border-color: rgba(77, 141, 255, 0.6); }
     input[type="date"]::-webkit-calendar-picker-indicator:hover, input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
 
     /* 4.4 Runde Symbol-Knöpfe */
-    .wa-icon-btn:hover, .msg-action-btn:not(.delete-btn):hover, .wa-viewer-btn:hover, .wa-viewer-nav:hover, .gsra-notify-close:hover, .gsra-lightbox-close:hover,
+    .wa-icon-btn:not(.active):hover, .msg-action-btn:not(.delete-btn):hover, .wa-viewer-btn:hover, .wa-viewer-nav:hover, .gsra-notify-close:hover, .gsra-lightbox-close:hover,
     .gsra-dialog-close:hover, .modal-close:hover, .gsra-search-close:hover, .gsra-app-banner-zu:hover, .composer-tool:hover, .composer-mic:hover,
     .chat-header-btn:not(.btn-danger):hover, .voice-rec-btn:not(.voice-rec-delete):not(.voice-rec-send):hover, .voice-speed:hover, .mk-top-nav:hover,
     .wa-quick-reaction-bar span:hover {
@@ -248,8 +250,8 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
 
     /* 4.5 Menüs und Listen: blaue Fläche, links eine Kante – Schrift bleibt weiß */
     .wa-menu button:not(.danger):hover, .msg-context-list button:not(.danger):hover, .wa-msg-dropdown button:not(.danger):hover, .gsra-action-menu button:not(.danger):hover,
-    .gsra-account-menu a:hover, a.gsra-nav-item:not(.active):hover, .autocomplete-item:hover, .combo-option:hover, .gsra-combo-option:hover, .gsra-search-item:hover,
-    .gsra-select-option:hover, .wa-info-row:not(.danger):hover, .gsra-profile-link:not(.danger):hover, .gsra-social-link:hover, .gsra-report-msg:hover {
+    .gsra-account-menu a:not(.active):hover, a.gsra-nav-item:not(.active):hover, .autocomplete-item:hover, .combo-option:hover, .gsra-combo-option:hover, .gsra-search-item:hover,
+    .gsra-select-option:not(.active):hover, .wa-info-row:not(.danger):hover, .gsra-profile-link:not(.danger):hover, .gsra-social-link:hover, .gsra-report-msg:hover {
         background: linear-gradient(90deg, rgba(0, 85, 255, 0.3), rgba(0, 85, 255, 0.1));
         box-shadow: inset 3px 0 0 var(--gsra-blue);
         color: #fff;
@@ -263,7 +265,7 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
     .btn-delete:hover, .mk-detail-link.danger:hover, .career-knopf.gefahr:hover, .kal-delete:hover, .sp-icon-btn:hover, .market-report-btn:hover, .existing-img-remove:hover,
     .co-cal-remove:hover, .dash-social-remove:hover, .abo-team-remove:hover, .abo-team-leave:hover, .dash-session-end:hover:not(:disabled), .re-weg:hover,
     .gsra-report-reason:hover, .admin-btn.ban:hover, .admin-btn.ban-perm:hover, .chat-header-btn.btn-danger:hover, .msg-action-btn.delete-btn:hover, .voice-rec-delete:hover,
-    .wa-mini-btn.decline:hover, .lv-bild-knoepfe button.weg:hover, .vote-btn.dislike-btn:not(:disabled):hover {
+    .wa-mini-btn.decline:hover, .lv-bild-knoepfe button.weg:hover, .vote-btn.dislike-btn:not(:disabled, .voted):hover {
         background-color: var(--gefahr-flaeche);
         border-color: var(--gefahr);
         color: var(--gefahr-hell);
@@ -284,7 +286,7 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
         border-color: var(--an-kante);
         box-shadow: 0 16px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(77, 141, 255, 0.25);
     }
-    .wissen-eintrag:not([open]):hover, .mk-create-boost:hover { --licht: var(--licht-farbe); border-color: var(--an-kante); }
+    .wissen-eintrag:not([open]):hover, .mk-create-boost:not(.checked):hover { --licht: var(--licht-farbe); border-color: var(--an-kante); }
     .sh-card.pro:hover, .co-card.pro:hover, .co-pro-teaser:hover, .sh-teaser:hover {
         border-color: var(--gsra-yellow);
         box-shadow: 0 16px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 204, 0, 0.3);
@@ -299,7 +301,7 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
     .sh-teaser:hover > i:last-child, .co-pro-teaser:hover > i:last-child { transform: translateX(4px); }
     .vd-bild:hover .vd-play { background: var(--gsra-blue); color: #fff; transform: scale(1.08); }
     .wa-media-item:hover .wa-media-play { background: var(--gsra-blue); }
-    .wa-viewer-thumb:hover, .lv-leiste button:not(.aktiv):hover, .gallery-thumbnail:not(.active):hover { opacity: 1; border-color: var(--an-kante); }
+    .wa-viewer-thumb:not(.active):hover, .lv-leiste button:not(.aktiv):hover, .gallery-thumbnail:not(.active):hover { opacity: 1; border-color: var(--an-kante); }
     button.dash-avatar:hover, .wa-avatar.wa-info-avatar.clickable:hover { border-color: var(--an-kante); box-shadow: 0 0 0 4px rgba(0, 85, 255, 0.35); }
 
     /* 4.8 Reiter, Navigation, Textlinks */
@@ -395,7 +397,7 @@ nav a.nav-unread-glow::after { background: var(--gefahr); }
 .gsra-app-banner-knopf { flex: 0 0 auto; padding: 10px 24px; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
 .gsra-app-banner-zu { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; }
 
-.gsra-site-footer a:not(.gsra-footer-cancel) { color: var(--text-muted); }
+.gsra-site-footer a:where(:not(.gsra-footer-cancel)) { color: var(--text-muted); }
 
 
 /* ================================================================================================ 6. Messenger in GSRA-Farben
