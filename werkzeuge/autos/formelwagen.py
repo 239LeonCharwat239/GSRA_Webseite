@@ -7,6 +7,8 @@
 # jedem Auto, und nur Achsen, Nase, Seitenkästen und Flügel unterscheiden sich.
 import math
 
+from mathutils import Vector
+
 from formen import diffusor
 
 CFK, LACK = "karbon", "lack"
@@ -76,7 +78,14 @@ def kamera(a, y, z, farbe="k-gelb"):
 def spiegel(a, x, y, z, fuss, gross=(0.075, 0.032, 0.032), werkstoff=CFK):
     a.kissen((x, y, z), gross, werkstoff, True)
     a.spiegelglas(x, y - gross[1] * 0.98, z, gross[0] * 0.72, gross[2] * 0.62)
-    a.rohr([fuss, ((fuss[0] + x) / 2, y, (fuss[2] + z) / 2 + 0.02), (x - gross[0] * 0.5, y, z)], 0.0065, CFK, 6, True, 2.2)
+    # Fuß genau auf der Karosserie (nächster Punkt der Haut), mit kleinem Sockel
+    ort, n, _, weg = a.baum.find_nearest(Vector(fuss))
+    if weg > 0.16:
+        raise ValueError(f"Spiegelfuß {weg:.2f} m neben der Karosserie")
+    if n.x < 0:
+        n = -n
+    a.rohr([tuple(ort - n * 0.02), tuple(ort + n * 0.015), ((ort.x + x) / 2, y, (ort.z + z) / 2 + 0.015), (x - gross[0] * 0.5, y, z)], 0.0065, CFK, 8, True, 2.2)
+    a.rohr([tuple(ort - n * 0.008), tuple(ort + n * 0.006)], 0.013, CFK, 14, True, 1.7)
 
 
 def heckleuchte(a, y, z=0.28, b=0.045, h=0.045):

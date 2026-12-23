@@ -155,6 +155,7 @@ def unterboden(a, y0, ende, halb, z1, finnen, ueber=None):
 
 def wischer(a, pkt):
     a.rohr([(x, y, a.haut_z(x, y) + 0.008) for x, y in pkt], 0.0055, "schwarz", 5)
+    a.teile[-1]["aussen"] = True
 
 
 def antennen(a, y, dach_y):

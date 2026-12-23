@@ -4428,6 +4428,80 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
   }
 });
 
+/** Abstand eines Punktes von einem Dreieck */
+function zumDreieck(p: [number, number, number], ...ecken: Array<[number, number, number]>): number {
+  type V = [number, number, number];
+  const minus = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mal = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const kreuz = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const n = kreuz(minus(ecken[1], ecken[0]), minus(ecken[2], ecken[0])), l = Math.hypot(...n);
+  const h = l > 1e-12 ? mal(minus(p, ecken[0]), n) / l : 0, q = p.map((v, k) => v - (l > 1e-12 ? (n[k] * h) / l : 0)) as V;
+  if (l > 1e-12 && ecken.every((a, k) => mal(kreuz(minus(ecken[(k + 1) % 3], a), minus(q, a)), n) >= 0)) return Math.abs(h);
+  return Math.min(...ecken.map((a, k) => {
+    const d = minus(ecken[(k + 1) % 3], a), t = Math.max(0, Math.min(1, mal(minus(p, a), d) / (mal(d, d) || 1)));
+    return Math.hypot(...minus(p, [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t]));
+  }));
+}
+
+test("Spiegel hängen am Auto (Meldung 23.12.): außen auf der Karosserie, innen am Dachrahmen – bei jedem Auto", async () => {
+  const { EINZELAUTOS } = await import("../src/auto-datei.ts");
+  const { innenraumNach, innenraumFuer } = await import("../src/automodelle.ts");
+  type P = [number, number, number];
+  const weit = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  // alle, die einen Außenspiegel aus Blender haben: Glas suchen, Arm verfolgen, sein Fuß muss die Karosserie berühren
+  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS]) {
+    const e = (await autoDateiLesen(form)).m!.ecken, alle: Array<{ p: P; mat: number; glas: boolean }> = [];
+    for (let i = 0; i < e.length; i += 10) if (e[i] > 0.2 && e[i + 2] > 0.4) alle.push({ p: [e[i], e[i + 1], e[i + 2]], mat: Math.floor(e[i + 9]), glas: Math.abs(e[i + 6] - 0.62) < 0.01 && Math.abs(e[i + 8] - 0.72) < 0.01 });
+    const glas = alle.filter((a) => a.glas).map((a) => a.p);
+    assert.ok(glas.length > 10, `${form}: kein Spiegelglas gefunden`);
+    const mitte = [0, 1, 2].map((k) => glas.reduce((s, g) => s + g[k], 0) / glas.length) as P;
+    const arm = alle.filter((a) => a.mat === 11 && weit(a.p, mitte) < 0.3 && a.p[2] < mitte[2] + 0.02).sort((a, b) => weit(a.p, mitte) - weit(b.p, mitte));
+    assert.ok(arm.length > 12 && weit(arm[0].p, mitte) < 0.1, `${form}: Arm beginnt am Spiegel`);
+    // vom Spiegel aus in Schritten von höchstens 6 cm weiter: Wo kommt der Arm an?
+    const erreicht = [arm[0]];
+    for (const a of arm) if (erreicht.some((r) => weit(r.p, a.p) < 0.06)) erreicht.push(a);
+    const haut = alle.filter((a) => a.mat !== 11 && !a.glas && a.p[2] < mitte[2] - 0.03 && weit(a.p, mitte) > 0.08);
+    const spalt = Math.min(...erreicht.map((a) => Math.min(...haut.map((h) => weit(h.p, a.p)))));
+    assert.ok(spalt < 0.03, `${form}: Spiegel hängt ${(spalt * 100).toFixed(1)} cm neben der Karosserie`);
+    // aus dem Cockpit wird nur ein Teil der Karosserie gezeichnet – auch dort muss der Fuß auf sichtbarer Haut stehen
+    const m = (await autoDateiLesen(form)).m!, P = (i: number): P => [e[i * 10], e[i * 10 + 1], e[i * 10 + 2]];
+    let nah = 9;
+    for (let k = 0; k < m.haube; k += 3) {
+      const [i, j, l] = [m.folge[k], m.folge[k + 1], m.folge[k + 2]];
+      if (Math.floor(e[i * 10 + 9]) === 11 || Math.abs(e[i * 10 + 6] - 0.62) < 0.01) continue;
+      const A = P(i), B = P(j), C = P(l), M = [0, 1, 2].map((q) => (A[q] + B[q] + C[q]) / 3) as P;
+      if (A[0] > 0.1 && weit(M, mitte) > 0.13 && weit(M, mitte) < 0.6) for (const a of erreicht) nah = Math.min(nah, zumDreieck(a.p, A, B, C));
+    }
+    assert.ok(nah < 0.012, `${form}: aus dem Cockpit hängt der Spiegel ${(nah * 100).toFixed(1)} cm neben der Tür`);
+  }
+  // Innenspiegel: lückenlos vom Gehäuse bis unter das Dach
+  const innen = [...await Promise.all(EINZELAUTOS.map(async (f) => [f, (await autoDateiLesen(f)).m!.masse!] as const))].map(([f, m]) => ({ name: f as string, daten: innenraumNach(m).daten, dachY: m.innen.dachY, dachZ: m.innen.dachZ, x: Math.min(0.06, m.auge.x + 0.4) }));
+  innen.push({ name: "GT allgemein", daten: innenraumFuer("gt", false).daten, dachY: 0.1, dachZ: 1.28, x: 0.06 });
+  for (const { name, daten, dachY, dachZ, x } of innen) {
+    const nah: P[] = [];
+    for (let i = 0; i < daten.length; i += 10) if (Math.abs(daten[i] - x) < 0.035 && daten[i + 1] > dachY + 0.02 && daten[i + 1] < dachY + 0.22 && daten[i + 2] > dachZ - 0.14) nah.push([daten[i], daten[i + 1], daten[i + 2]]);
+    for (let z = dachZ - 0.09; z <= dachZ - 0.03; z += 0.01) assert.ok(nah.some((p) => Math.abs(p[2] - z) < 0.012), `${name}: Lücke im Halter des Innenspiegels bei ${z.toFixed(2)} m`);
+  }
+});
+
+test("Innenraum bleibt unter der Karosserie (Fund 23.12.): nichts sticht durch Tür oder Radkasten – bei jedem Auto", async () => {
+  const { EINZELAUTOS } = await import("../src/auto-datei.ts");
+  const { innenraumNach } = await import("../src/automodelle.ts");
+  const { einpassen, hautRaster } = await import("../src/einpassen.ts");
+  const nummern = (n: number) => Uint32Array.from({ length: n }, (_, i) => i);
+  let vorher = 0;
+  for (const form of EINZELAUTOS) {
+    const m = (await autoDateiLesen(form)).m!, roh = innenraumNach(m.masse!, true), neu = einpassen(roh, m);
+    assert.ok(neu.ecken % 3 === 0 && neu.ecken >= roh.ecken && neu.ecken < 70_000, `${form}: ${neu.ecken} Ecken`);
+    for (const seite of [1, -1] as const) {
+      const haut = hautRaster(m.ecken, m.folge, seite, 0), i = hautRaster(neu.daten, nummern(neu.ecken), seite, 0), alt = hautRaster(roh.daten, nummern(roh.ecken), seite, 0);
+      let schlimm = 0;
+      for (let k = 0; k < haut.length; k++) { if (haut[k] > 0.4 && i[k] > haut[k] + 0.001) schlimm++; if (haut[k] > 0.4 && alt[k] > haut[k] + 0.001) vorher++; }
+      assert.equal(schlimm, 0, `${form}: Innenraum sticht an ${schlimm} Stellen durch`);
+    }
+  }
+  assert.ok(vorher > 1000, "ohne Einpassen findet dieselbe Messung die Durchstiche");
+});
+
 test("Gepackte Autodateien: genau wiederhergestellt, beschädigte und aufgeblähte werden abgelehnt", async () => {
   const { gzipSync } = await import("node:zlib");
   const { auspacken } = await import("../src/auto-datei.ts");

@@ -9,6 +9,8 @@
 # Räder, Sitz und Startnummernfelder wie in app/src/automodelle.ts bzw. szene3d.ts.
 import math
 
+from mathutils import Vector
+
 GT_RAEDER = [(1.42, 0.345, 0.383), (-1.33, 0.355, 0.391)]
 
 
@@ -54,6 +56,7 @@ def lamellen(a, x0, x1, y0, y1, n, tief=0.03, werkstoff="karbon", spiegeln=True)
 
 
 def spiegel(a, x, y, z, fuss, gross=(0.105, 0.055, 0.056)):
+    """Außenspiegel; fuss = ungefähre Stelle des Arms, er wird auf die Haut gesetzt (Meldung 23.12.: Spiegel hing in der Luft)"""
     erstes = len(a.teile)
 
     def form(p, q, r):
@@ -61,10 +64,21 @@ def spiegel(a, x, y, z, fuss, gross=(0.105, 0.055, 0.056)):
         return (p * v + (0.12 if q > 0 else 0) * -1, q * (1.0 if q > 0 else 0.7), r * v)
     a.kissen((x, y, z), gross, "lack", True, form)
     a.spiegelglas(x, y - gross[1] * 0.74, z, gross[0] * 0.7, gross[2] * 0.62)
-    a.rohr([fuss, (fuss[0] + (x - fuss[0]) * 0.5, fuss[1] - 0.005, fuss[2] + (z - fuss[2]) * 0.75), (x - gross[0] * 0.5, y + 0.005, z - gross[2] * 0.35)], 0.009, "karbon", 6, True, 2.4)
+    for o in a.teile[erstes:]:
+        o["starr"] = (x, y, z)
+    ort, n, _, weg = a.baum.find_nearest(Vector(fuss))
+    if weg > 0.16:
+        raise ValueError(f"Spiegelfuß {weg:.2f} m neben der Karosserie")
+    if n.x < 0:
+        n = -n
+    p, q = ort + n * 0.018, Vector((x - gross[0] * 0.5, y + 0.005, z - gross[2] * 0.35))
+    a.rohr([tuple(ort - n * 0.02), tuple(p), tuple(p.lerp(q, 0.5) + n * 0.006), tuple(q)], 0.0095, "karbon", 8, True, 2.2)
+    arm = len(a.teile)
+    a.rohr([tuple(ort - n * 0.008), tuple(ort + n * 0.007)], 0.017, "karbon", 16, True, 1.7)
+    for o in a.teile[arm:]:
+        o["sockel"] = True
     for o in a.teile[erstes:]:
         o["innen"] = True
-        o["starr"] = (x, y, z)
 
 
 def diffusor(a, y0, ende, halb, z0, z1, finnen, seite=True):
@@ -245,7 +259,7 @@ AUTOS = {
         "kante": {"schweller": 0.7, "schulter": 0.55, "guertel": 0.6, "dach": 0.35},
         "querkanten": {0.93: (0.75, 6), 0.1: (0.35, 7), -1.62: (0.5, 6)}, "endkante": (0.55, 0.75),
         "woelbung": {"bug": 0.26, "bug_ab": 1.72, "heck": 0.1, "heck_ab": -1.85}, "sicken": [(0.33, 0.1, 0.016, 1.0, 2.1)],
-        "raeder": GT_RAEDER, "radhaus_innen": 0.55, "haube_ab": 0.86,
+        "raeder": GT_RAEDER, "radhaus_innen": 0.55, "haube_ab": 0.86, "flanke": (-0.6, 0.86, 0.84),
         "oeffnungen": [
             {"umrisse": [([(-0.5, 0.405), (0.5, 0.405), (0.58, 0.18), (-0.58, 0.18)], "vorn", 1.98, 2.6)], "tiefe": None, "r": 0.035},
             {"umrisse": [([(0.655, 0.37), (0.83, 0.4), (0.85, 0.2), (0.66, 0.18)], "vorn", 1.9, 2.6)], "tiefe": 0.09, "r": 0.03},
@@ -281,7 +295,7 @@ AUTOS = {
         "kante": {"schweller": 0.7, "schulter": 0.65, "guertel": 0.6, "dach": 0.4},
         "querkanten": {1.12: (0.7, 6), 0.2: (0.35, 7), -1.9: (0.4, 6)}, "endkante": (0.6, 0.8),
         "woelbung": {"bug": 0.3, "bug_ab": 1.72, "heck": 0.08, "heck_ab": -1.85},
-        "raeder": GT_RAEDER, "radhaus_innen": 0.55, "haube_ab": 0.86,
+        "raeder": GT_RAEDER, "radhaus_innen": 0.55, "haube_ab": 0.86, "flanke": (-0.6, 0.86, 0.84),
         "oeffnungen": [
             {"umrisse": [([(0.4, 0.33), (0.83, 0.375), (0.85, 0.17), (0.42, 0.155)], "vorn", 1.95, 2.6)], "tiefe": 0.13, "r": 0.03},
             {"umrisse": [([(-0.33, 0.27), (0.33, 0.27), (0.35, 0.17), (-0.35, 0.17)], "vorn", 1.98, 2.6)], "tiefe": 0.1, "r": 0.02},
@@ -318,7 +332,7 @@ AUTOS = {
         "kante": {"schweller": 0.7, "schulter": 0.2, "guertel": 0.3, "dach": 0.25},
         "querkanten": {0.93: (0.7, 6), 0.1: (0.3, 7)}, "endkante": (0.4, 0.6),
         "woelbung": {"bug": 0.3, "bug_ab": 1.7, "heck": 0.14, "heck_ab": -1.8},
-        "raeder": GT_RAEDER, "radhaus_innen": 0.55, "haube_ab": 0.86,
+        "raeder": GT_RAEDER, "radhaus_innen": 0.55, "haube_ab": 0.86, "flanke": (-0.6, 0.86, 0.84),
         "oeffnungen": [
             {"umrisse": [([(-0.3, 0.3), (0.3, 0.3), (0.33, 0.165), (-0.33, 0.165)], "vorn", 1.95, 2.6)], "tiefe": 0.11, "r": 0.03},
             {"umrisse": [([(0.41, 0.335), (0.8, 0.355), (0.82, 0.175), (0.42, 0.165)], "vorn", 1.9, 2.6)], "tiefe": 0.11, "r": 0.03},
@@ -353,7 +367,7 @@ AUTOS = {
         "kante": {"schweller": 0.6, "schulter": 0.5, "guertel": 0.55, "dach": 0.35},
         "querkanten": {0.98: (0.7, 6), 0.15: (0.3, 7), -1.7: (0.45, 6)}, "endkante": (0.5, 0.7),
         "woelbung": {"bug": 0.24, "bug_ab": 1.55, "heck": 0.1, "heck_ab": -1.75}, "sicken": [(0.3, 0.09, 0.012, 1.05, 1.85)],
-        "raeder": [(1.26, 0.322, 0.362), (-1.31, 0.322, 0.362)], "radhaus_innen": 0.5, "haube_ab": 0.84,
+        "raeder": [(1.26, 0.322, 0.362), (-1.31, 0.322, 0.362)], "radhaus_innen": 0.5, "haube_ab": 0.84, "flanke": (-0.6, 0.89, 0.77),
         "oeffnungen": [
             {"umrisse": [([(-0.4, 0.4), (0.4, 0.4), (0.48, 0.24), (-0.48, 0.24)], "vorn", 1.72, 2.4)], "tiefe": 0.13, "r": 0.03},
             {"umrisse": [([(-0.36, 0.49), (0.36, 0.49), (0.37, 0.46), (-0.37, 0.46)], "vorn", 1.75, 2.4)], "tiefe": 0.03, "r": 0.012},
@@ -388,7 +402,7 @@ AUTOS = {
         "kante": {"schweller": 0.7, "schulter": 0.6, "kamm": 0.3, "guertel": 0.1, "dach": 0.35},
         "querkanten": {1.2: (0.3, 8)}, "endkante": (0.5, 0.8),
         "woelbung": {"bug": 0.2, "bug_ab": 2.0, "heck": 0.05, "heck_ab": -2.1},
-        "raeder": [(1.55, 0.35, 0.398), (-1.6, 0.36, 0.405)], "radhaus_innen": 0.66, "haube_ab": 0.84, "flanke": (0.0, 0.64),
+        "raeder": [(1.55, 0.35, 0.398), (-1.6, 0.36, 0.405)], "radhaus_innen": 0.66, "haube_ab": 0.84, "flanke": (-0.6, 0.76, 0.7),
         "oeffnungen": [
             {"umrisse": [([(-0.5, 0.24), (0.5, 0.24), (0.52, 0.13), (-0.52, 0.13)], "vorn", 2.1, 2.8)], "tiefe": 0.14, "r": 0.025},
             {"umrisse": [([(0.72, 0.505), (0.945, 0.53), (0.95, 0.375), (0.73, 0.35)], "vorn", 1.9, 2.8)], "tiefe": 0.02, "r": 0.025, "boden": "glas", "wand": "schwarz"},

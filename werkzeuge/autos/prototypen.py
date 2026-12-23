@@ -108,7 +108,7 @@ def prototyp(oeffnungen, anbauteile, linien=None, masse=None, fugen=(), **neu):
         "kante": {"schweller": 0.8, "schulter": 0.68, "kamm": 0.62, "guertel": 0.2, "dach": 0.35},
         "querkanten": {1.12: (0.35, 9), 2.52: (0.4, 6)}, "endkante": (0.55, 0.85),
         "woelbung": {"bug": 0.26, "bug_ab": 1.9, "bug_weite": 0.6, "heck": 0.05, "heck_ab": -2.1},
-        "raeder": RAEDER, "radhaus_innen": 0.62, "haube_ab": 0.9, "flanke": (0.0, 0.66),
+        "raeder": RAEDER, "radhaus_innen": 0.62, "haube_ab": 0.9,
         "oeffnungen": [FLANKE, lueftung(), lueftung([([(0.74, y), (0.93, y - 0.012), (0.93, y - 0.045), (0.74, y - 0.033)], y) for y in (-1.45, -1.54, -1.63, -1.72, -1.81)]), *kanzel(), *oeffnungen],
         "fugen": [([(0.52, 0.66), (0.4, 0.93)], "seite", 0.2, 0.7), ([(-0.62, 0.95), (-0.6, 0.66)], "seite", 0.2, 0.7), ([(0.006, 1.2), (0.42, 1.14), (0.62, 1.2), (0.66, 0.95)], "oben", 0.3, 1.2), ([(-1.05, 0.1), (-1.03, 0.76)], "seite", 0.7, 1.3), *fugen],
         "anbauteile": anbauteile, "masse": {**copy.deepcopy(MASSE), **(masse or {})}, "splitter": "karbon",

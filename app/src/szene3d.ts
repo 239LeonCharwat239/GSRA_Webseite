@@ -25,6 +25,7 @@ import { eckenTeilen } from "./ecken-teilen.ts";
 import { gangText, LenkradAnzeige } from "./lenkrad-anzeige.ts";
 import { COCKPIT, FELGE_MASS, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, SCHLEIER_HOCH, VORDERRAD, innenraumFuer, fahrerNach, innenraumNach, koerperFuer, lenkradFuer, lenkradZierFuer, radFuer, radSchleier, type AutoTyp } from "./automodelle.ts";
 import { autoBereit, autoFuer, ohneDach, type AutoDatei, type AutoForm } from "./auto-datei.ts";
+import { einpassen } from "./einpassen.ts";
 import { RADHAUS_LUFT } from "./karosserie.ts";
 import { Gitter, halmBueschel, hoeheQuer, M, streckenBauen, type Stueck } from "./strecken-bau.ts";
 import { bildmasse, Bildregler, geraetLesen, PROFILE, type GeraetInfo, type GrafikProfil } from "./grafik.ts";
@@ -807,7 +808,7 @@ export class Szene3d {
       : { p: this.modell(`koerper-${a.typ}`, () => koerperFuer(a.typ).daten), m, rad: 0, koerper: true }];
     if (offen && masse && echt) {
       liste[0] = { ...echt, bis: neu.glas };
-      liste.push({ p: this.modell(`innen-${a.bau}-aussen`, () => innenraumNach(masse, true).daten), m, rad: 0, hell: 0.5 }, { p: this.modell(`fahrer-${a.bau}`, () => fahrerNach(masse).daten), m, rad: 0, hell: 0.6 });
+      liste.push({ p: this.modell(`innen-${a.bau}-aussen`, () => einpassen(innenraumNach(masse, true), neu).daten), m, rad: 0, hell: 0.5 }, { p: this.modell(`fahrer-${a.bau}`, () => fahrerNach(masse).daten), m, rad: 0, hell: 0.6 });
       const rad = autoFuer(`lenkrad-${a.typ}`);
       if (rad) liste.push({ p: this.modell(`lenkrad-neu-${a.typ}`, () => rad), m: this.lenkradLage(a, m), rad: 0, echt: true, hell: 0.6 });
     }

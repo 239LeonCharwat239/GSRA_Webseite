@@ -711,9 +711,32 @@ class Auto:
         self.f["haube_ab"] = float(np.interp(self.f["haube_ab"], *zip(*L)))
         self.nachschlagen()
 
+    @staticmethod
+    def teilen(vieleck, abstand):
+        """Vieleck [(Punkt, Normale)] an der Ebene abstand(Punkt) = 0 teilen: (Teil davor, Teil dahinter)"""
+        vor, nach = [], []
+        for (p, n), (q, m) in zip(vieleck, vieleck[1:] + vieleck[:1]):
+            a, b = abstand(p), abstand(q)
+            (vor if a >= 0 else nach).append((p, n))
+            if a * b < 0:
+                t = a / (a - b)
+                n2 = n + (m - n) * t
+                s = (p + (q - p) * t, n2 / max(1e-9, np.linalg.norm(n2)))
+                vor.append(s)
+                nach.append(s)
+        return vor, nach
+
     def fertig(self, ziel):
         """alles zu Dreiecken: Lage, Normale, Werkstoff, Farbe und Himmelslicht je Ecke"""
         zeilen, sichtbar, duenn = [], [], []
+        innen = self.f["masse"]["innen"] if "masse" in self.f else None
+        flanke = self.f.get("flanke") or ((-0.6, innen[1] + 0.06, innen[0] - 0.02) if innen else (9, 0, 9))
+        # sitzt der Spiegelfuß außerhalb davon (Tür vorn schmaler oder höher), gehört auch das Türstück um ihn dazu: ab y, bis z, ab |x|
+        sockel, fleck = [[v.co for v in o.data.vertices] for o in self.teile if o.get("sockel")], None
+        if sockel and not self.f.get("offen"):
+            fx, fy, fz = np.abs(np.concatenate([np.array(k) for k in sockel])).mean(axis=0)
+            if fx < flanke[2] - 0.01 or fz > flanke[1] + 0.01:
+                fleck = (fy - 0.14, fz + 0.03, fx - 0.06)
         for o, haut in ([(self.haut, True)] if self.haut else []) + [(t, False) for t in self.teile]:
             m = o.data
             if not haut:
@@ -732,10 +755,15 @@ class Auto:
                 if groesse < 2e-9:
                     continue
                 fl /= groesse
-                # aus dem Cockpit zu sehen: alles vor der Scheibe und die Spiegel
-                sichtbar.append(not o.get("fahrer") if self.f.get("offen") else bool(o.get("innen")) or (name != "glas" and (pkt[:, 1].min() > self.f["haube_ab"] or "flanke" in self.f and pkt[:, 1].min() > self.f["flanke"][0] and pkt[:, 2].max() < self.f["flanke"][1])))
+                # aus dem Cockpit zu sehen: alles vor der Scheibe, die Spiegel und die Türhaut, an der sie sitzen (flanke = ab y,
+                # bis z, ab |x|) – „aussen“ sind Teile auf der Scheibe, die sonst angeschnitten in der Luft hingen
+                vorn = not o.get("fahrer") if self.f.get("offen") else bool(o.get("innen")) or (name != "glas" and not o.get("aussen") and pkt[:, 1].min() > self.f["haube_ab"])
+                neben = not vorn and not self.f.get("offen") and name != "glas" and not o.get("aussen") and pkt[:, 1].min() > flanke[0] and pkt[:, 2].min() < flanke[1] and np.abs(pkt[:, 0]).max() > flanke[2]
+                if neben and not haut:
+                    vorn, neben = pkt[:, 2].max() < flanke[1] and np.abs(pkt[:, 0]).min() > flanke[2], False
                 if haut and name == "lack" and fl[2] < -0.75 and pkt[:, 2].max() < 0.24:
                     name = "karbon"
+                vieleck = []
                 for ecke, v in zip(t.loops, t.vertices):
                     if haut and name in ("lack", "glas", "rotglas"):
                         if v not in merk:
@@ -743,8 +771,30 @@ class Auto:
                         n = merk[v] if np.dot(merk[v], fl) > 0.2 else fl
                     else:
                         n = nor[ecke] if np.dot(nor[ecke], fl) > 0 else fl
-                    zeilen.append((name, co[v], n))
-                    duenn.append(bool(o.get("duenn")))
+                    vieleck.append((co[v], n))
+                teile = [(vieleck, vorn)]
+                if neben:  # Türhaut genau an der Fensterkante teilen, sonst sähe der Fahrer eine gezackte Kante
+                    seite = 1 if pkt[:, 0].mean() > 0 else -1
+                    unten, oben = self.teilen(vieleck, lambda p: flanke[1] - p[2])
+                    aussen_, rest = self.teilen(unten, lambda p: p[0] * seite - flanke[2]) if len(unten) > 2 else ([], [])
+                    teile = [(aussen_, True), (rest, False), (oben, False)] if len(aussen_) > 2 else [(vieleck, False)]
+                if fleck and haut and not vorn and name != "glas" and pkt[:, 1].max() > fleck[0] and pkt[:, 2].min() < fleck[1] and np.abs(pkt[:, 0]).max() > fleck[2] and pkt[:, 2].max() > fleck[1] - 0.18:  # tiefer verdeckt es die Verkleidung
+                    seite, alte, teile = 1 if pkt[:, 0].mean() > 0 else -1, teile, []
+                    for ganz, da in alte:
+                        ecken, reste = ganz, []
+                        for grenze in () if da else (lambda p: p[1] - fleck[0], lambda p: fleck[1] - p[2], lambda p: p[0] * seite - fleck[2]):
+                            if len(ecken) > 2:
+                                ecken, raus = self.teilen(ecken, grenze)
+                                reste.append((raus, False))
+                        teile += [*reste, (ecken, True)] if len(ecken) > 2 else [(ganz, False)]
+                for ecken, da in teile:
+                    for i in range(1, len(ecken) - 1):
+                        d = (ecken[0], ecken[i], ecken[i + 1])
+                        if len(teile) > 1 and np.linalg.norm(np.cross(d[1][0] - d[0][0], d[2][0] - d[0][0])) < 2e-9:
+                            continue
+                        sichtbar.append(da)
+                        zeilen += [(name, *e) for e in d]
+                        duenn += [bool(o.get("duenn"))] * 3
         namen = [z[0] for z in zeilen]
         lage, normale = np.array([z[1] for z in zeilen]), np.array([z[2] for z in zeilen])
         # gleiche Ecken zusammenfassen

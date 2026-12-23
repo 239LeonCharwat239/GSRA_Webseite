@@ -222,8 +222,11 @@ export function innenraumBauen(b: Bauer, p: InnenMasse) {
     b.schlauch([[s * (hb - 0.13), -0.8, 0.36], [s * (hb - 0.14), -0.15, 0.53], [s * (hb - 0.14), 0.05, 0.55], [s * (hb - 0.13), armY1 - 0.2, armZ - 0.12]], 0.019, KAEFIG, 9, { bezug: [1, 0, 0] });
     b.schlauch([[s * (hb - 0.13), -0.8, armZ - 0.08], [s * (hb - 0.14), -0.15, 0.6], [s * (hb - 0.14), 0.05, 0.58], [s * (hb - 0.13), armY1 - 0.2, 0.36]], 0.019, KAEFIG, 9, { bezug: [1, 0, 0] });
   }
-  // Rückspiegel an der Scheibe
-  b.mit([Math.min(0.06, fahrerX + 0.4), dachY + 0.17, dachZ - 0.105], -0.05, 0.35, () => {
+  // Rückspiegel: gebogener Halter vom Dachrahmen bis hinter das Gehäuse (Meldung 23.12.: er schwebte)
+  const sx = Math.min(0.06, fahrerX + 0.4);
+  b.quader(sx - 0.03, sx + 0.03, dachY + 0.03, dachY + 0.078, dachZ - 0.038, dachZ - 0.02, KARBON, 11);
+  b.schlauch([[sx, dachY + 0.055, dachZ - 0.03], [sx, dachY + 0.115, dachZ - 0.038], [sx, dachY + 0.17, dachZ - 0.062], [sx, dachY + 0.186, dachZ - 0.1]], [0.012, 0.0095, 0.0095, 0.012], VERKLEIDUNG, 0, { bezug: [1, 0, 0] });
+  b.mit([sx, dachY + 0.17, dachZ - 0.105], -0.05, 0.35, () => {
     b.platte(rechteck(0, 0, 0.2, 0.052, 0.018), -0.004, 0.022, 0.004, KARBON, 0);
     b.platte(rechteck(0, 0, 0.186, 0.04, 0.014), -0.0055, -0.004, 0.0005, [0.42, 0.47, 0.55], 4);
   });
