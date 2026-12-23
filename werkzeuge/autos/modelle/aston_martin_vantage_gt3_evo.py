@@ -1,7 +1,7 @@
 # Aston Martin Vantage GT3 EVO
 # Radstand 2705 mm (Serienauto); die Maße des Rennwagens nennt der Hersteller öffentlich nicht. Stellen aus dem Seitenfoto
 # (200 Bildpunkte je Meter): lange Haube, breites Maul mit Querlamellen, ovale Leuchten, durchgehendes Lichtband am Entenbürzel.
-from bausteine import beide, rennteile, scheiben, streifen
+from bausteine import beide, rennteile, rennwagen, scheiben, streifen
 from formen import kreis
 
 
@@ -40,7 +40,7 @@ TEILE = {
     "scheibe": (0.69, 0.51, 0.69), "splitter": (1.0, 1.85), "splitter_vor": 0.07, "canards": [((2.02, 0.2), (1.74, 0.31), 0.07)], "schweller": (1.0, 0.93, -0.93), "kaefig": (0.58, -0.8, -1.45), "antenne": (-1.0, -0.42),
     "spiegel": (0.985, 0.2, 0.93), "wischer": [(0.04, 0.6), (0.02, 0.34), (0.0, 0.06)], "diffusor": (-1.62, -2.36, 0.82, 0.3, (0.2, 0.5)), "fluegel": (-1.9, 1.19, 0.37, 0.93, (-1.72, 0.93), 0.4, 0.17, (0.13, 0.1, 0.07)),
 }
-AUTO = {
+AUTO = rennwagen({
     "linien": {
         "schweller": [(2.28, 0.64, 0.15), (2.08, 0.88, 0.1), (1.84, 0.95, 0.088), (0.9, 0.945, 0.085), (-0.8, 0.95, 0.085), (-1.75, 0.945, 0.12), (-2.0, 0.89, 0.2), (-2.2, 0.82, 0.28)],
         "taille": [(2.28, 0.0), (1.36, 0.0), (0.65, 0.03), (0.0, 0.045), (-0.55, 0.025), (-0.92, 0.0), (-2.2, 0.0)],
@@ -90,4 +90,4 @@ AUTO = {
     "masse": {"vorn": (0.85, 1.36, 0.345, 0.3), "hinten": (0.85, -1.345, 0.355, 0.31), "halb": 2.3, "auge": (-0.36, -0.56, 0.99), "lenkrad": (-0.36, -0.11, 0.79, 0.4),
               "innen": (0.83, 0.765, 0.03, 0.64, 1.13, -0.16, 0.7, 0.17), "tafel": (0.1, 0.85, 0.132), "seite": (-0.5, 0.42, 0.28, 0.71), "seiteX": (0.7, 1.2), "dach": (0.3, -0.88, -0.28, 1.06),
               "lichter": [(-0.62, -2.08, 0.79), (0.62, -2.08, 0.79)], "felge": 3},
-}
+})

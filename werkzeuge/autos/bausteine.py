@@ -1,8 +1,69 @@
 # Bausteine für einzelne Autos (originale.py, gt3.py …): was viele Rennwagen gemeinsam haben, an der Form des jeweiligen
 # Autos ausgerichtet – Gitter, Lichtbänder, Käfig, Schweller, Diffusor, Flügel.
+import copy
 import math
 
 from formen import spiegel
+
+
+def buckel(*orte):
+    """Schärfe einer Längskante, die nur an einigen Stellen hoch ist: (y, halbe Länge, Schärfe) – z. B. über den Rädern"""
+    return lambda y: max(s * math.exp(-((y - y0) / w) ** 2) for y0, w, s in orte)
+
+
+def rennwagen(f, vorn=0.07, hinten=0.045, schwelle=0.2, kante=0.4, luke=True):
+    """was alle GT-Rennwagen gemeinsam haben, passend zu den Rädern des Autos: abgesetzte Kotflügel (vorn/hinten = Tiefe des
+    Absatzes), Schulterkante über den Rädern, schwarzer Schweller, Dachluke über dem Fahrer"""
+    (yv, _, rv), (yh, _, rh) = f["raeder"]
+    a, h = yv - rv - 0.055, yh + rh + 0.06
+    linie = sorted(f["linien"]["schulter"])
+
+    def hoch(y):
+        for p, q in zip(linie, linie[1:]):
+            if p[0] <= y <= q[0]:
+                return p[2] + (q[2] - p[2]) * (y - p[0]) / (q[0] - p[0])
+        return linie[-1][2]
+    f.setdefault("absatz", [(a, vorn, 0.6, 0.1, hoch(a) + 0.02), (h, hinten, -0.5, 0.25, hoch(h) + 0.02)])
+    alt = f["kante"].get("schulter", 0)
+    if not callable(alt):
+        b = buckel((yv, 0.55, kante), (yh, 0.6, kante + 0.05))
+        f["kante"]["schulter"] = lambda y: max(alt, b(y))
+    if luke and "luke" not in f:
+        _, y0, y1, _ = f["masse"]["dach"]
+        f["luke"] = (-0.46, -0.1, y0 + 0.1, y1)
+    if schwelle:
+        f["oeffnungen"].insert(0, {"umrisse": [([(yv - rv - 0.02, schwelle), (yh + rh + 0.02, schwelle), (yh + rh + 0.02, 0.02), (yv - rv - 0.02, 0.02)], "seite", 0.55, 1.3)], "tiefe": 0.003, "r": 0.012, "boden": "karbon", "wand": "schwarz"})
+    return f
+
+
+def serie(basis, ohne=(), dazu=(), abbild=None, masse=None, **neu):
+    """Kundensport-Fassung (GT4, Markenpokal) eines vorhandenen Autos: dieselbe Grundform ohne die aufgesetzten Kotflügel des
+    GT3, mit eigenen Öffnungen und Anbauteilen, auf die eigenen Maße gebracht (Auto.abbilden).
+    ohne = Nummern der Öffnungen, die wegfallen (0 = schwarzer Schweller aus rennwagen); alle Angaben für Öffnungen und
+    Anbauteile gelten in den Maßen der Vorlage, masse in den echten."""
+    f = copy.deepcopy(basis)
+    for k in ("absatz", "luke"):
+        f.pop(k, None)
+    f["oeffnungen"] = [o for i, o in enumerate(f["oeffnungen"]) if i not in ohne] + list(dazu)
+    f.update(neu)
+    if abbild:
+        def karte(name):
+            t = abbild.get(name, [(-9, -9), (9, 9)])
+            return lambda v: next(q[1] + (r[1] - q[1]) * (v - q[0]) / (r[0] - q[0]) for q, r in zip(t, t[1:]) if q[0] <= v <= r[0])
+        y, z, m = karte("laengs"), karte("hoch"), f["masse"]
+        i = m["innen"]
+        f["abbild"] = abbild
+        m.update({"auge": (m["auge"][0], y(m["auge"][1]), z(m["auge"][2])), "lenkrad": (m["lenkrad"][0], y(m["lenkrad"][1]), z(m["lenkrad"][2]), m["lenkrad"][3]),
+                  "innen": (i[0], z(i[1]), y(i[2]), y(i[3]), z(i[4]), y(i[5]), i[6], i[7]), "tafel": (y(m["tafel"][0]), z(m["tafel"][1]), m["tafel"][2]),
+                  "seite": (y(m["seite"][0]), y(m["seite"][1]), z(m["seite"][2]), z(m["seite"][3])), "dach": (m["dach"][0], y(m["dach"][1]), y(m["dach"][2]), z(m["dach"][3])),
+                  "lichter": [(p, y(q), z(r)) for p, q, r in m["lichter"]]})
+    f["masse"].update(masse or {})
+    return f
+
+
+def oeffnung(sicht, a, b, tiefe, umriss, r=0.02, boden="schwarz", wand="schwarz"):
+    """eine Öffnung oder Mulde, kurz geschrieben (tiefe folgt der Haut)"""
+    return {"umrisse": [(u, sicht, a, b) for u in (umriss if isinstance(umriss[0], list) else [umriss])], "tiefe": tiefe, "r": r, "boden": boden, "wand": wand}
 
 
 def drin(p, umriss):
@@ -158,12 +219,22 @@ def heckfluegel_gt(a, y, z, tiefe, halb, fuss, x, platte=0.14, hals=(0.11, 0.075
     a.platte(band(mitte, [hals[0], (hals[0] + hals[1]) / 2, hals[1], hals[2], hals[2] * 0.7]), "seite", x - 0.007, x + 0.007, "karbon", 0.0, True)
 
 
+def fluegel_unten(a, y, z, tiefe, halb, fuss, x, platte=0.12, breit=0.085, neigung=0.15):
+    """Flügel auf zwei Stützen von unten (GT4); fuss = (y, z) auf dem Heckdeckel, breit = halbe Breite der Stütze unten"""
+    a.fluegel(halb, y, z, tiefe, -neigung, "karbon", 0.09, 0.05, 0.01)
+    hz = z + tiefe * neigung
+    a.platte([(y + 0.03, z - 0.02), (y + 0.005, z + 0.045), (y - tiefe - 0.01, hz + 0.045), (y - tiefe - 0.03, hz - 0.01), (y - tiefe * 0.85, z - platte), (y - tiefe * 0.3, z - platte)], "seite", halb, halb + 0.008, "karbon", 0.003, True)
+    fy, fz = fuss
+    a.platte([(fy + breit, fz - 0.05), (fy - breit, fz - 0.05), (y - tiefe * 0.72, z + 0.012), (y - tiefe * 0.14, z + 0.004)], "seite", x - 0.006, x + 0.006, "karbon", 0.0, True)
+
+
 def rennteile(a, t):
     """alles, was jeder GT3 hat; t = Maße dazu (siehe gt3.py)"""
     f = a.f["masse"]
     x, y, m = t["scheibe"]
     a.ablage([(-x, y), (-x * 0.58, y + (m - y) * 0.82), (0.0, m), (x * 0.58, y + (m - y) * 0.82), (x, y)], f["innen"][3] - 0.09, f["innen"][1] - 0.01)
-    a.splitter(*t["splitter"], 0.056, 0.073, t.get("splitter_vor", 0.05), t.get("splitter_hoch", 0.2))
+    z = t.get("splitter_z", 0.056)
+    a.splitter(*t["splitter"], z, z + 0.017, t.get("splitter_vor", 0.05), t.get("splitter_hoch", 0.2))
     for von, bis, breit in t.get("canards", []):
         a.leitblech(von, bis, breit)
     schweller(a, *t["schweller"])
@@ -173,7 +244,7 @@ def rennteile(a, t):
     spiegel(a, px, py, pz, t.get("spiegel_fuss", (0.84, py + 0.04, pz - 0.12)), t.get("spiegel_gross", (0.105, 0.064, 0.055)))
     wischer(a, t["wischer"])
     unterboden(a, *t["diffusor"], ueber=t.get("diffusor_ueber", 0.02))
-    heckfluegel_gt(a, *t["fluegel"])
+    (fluegel_unten if t.get("stuetzen") == "unten" else heckfluegel_gt)(a, *t["fluegel"])
 
 
 def beide(umriss):

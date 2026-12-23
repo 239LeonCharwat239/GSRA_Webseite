@@ -13,6 +13,7 @@ import { karteBauen, schilderLegen, verlustJeAbschnitt } from "../src/strecke.ts
 import { Rennbeobachter, berichtErstellen } from "../src/rennbericht.ts";
 import type { Feld } from "../src/typen.ts";
 import { messwerteKodieren, messwerteLesen } from "../../src/stint-messwerte.ts";
+import { gleichesAuto, gleicheStrecke, passung, setupAnker, setupAnkerLesen } from "../../src/setup-passend.ts";
 import { bremspunkte, liftMeter, sparAuswerten, sparBasis, sparText, sparTipp } from "../src/sparen.ts";
 import { SPOTTER_SAETZE, Spotter, seiteAus, spotterSatz, type Seite } from "../src/spotter.ts";
 import { abstandSatz, rufname } from "../src/vorlagen.ts";
@@ -4010,8 +4011,19 @@ test("Server-Funktion Renningenieur: Gespräch, Merken und Schutz (22.12.)", asy
   for (const [ende, status, rufe] of [["end_turn", 200, 2], ["max_tokens", 502, 1]] as const) {
     const v = await renningenieurServer(() => kiText("<eintrag>ziel: konstanter fahren</eintrag>", ende), { freigabe: frei });
     assert.equal((await v.fragen({ art: "gedaechtnis", lage: {} })).status, status);
-    assert.equal(v.rpc.length, rufe);
+    assert.equal(v.rpc.filter((x) => !x.startsWith("race_engineer_cost")).length, rufe);
+    // echte Kosten nachgetragen (SQL 071), auch wenn die Antwort nicht zu gebrauchen war: 10 Token hinein, 5 heraus
+    assert.deepEqual(v.rpc.filter((x) => x.startsWith("race_engineer_cost")).map((x) => (JSON.parse(x.slice(19)) as { _art: string })._art), ["gedaechtnis"]);
   }
+  // Kosten je Antwort: große Antwort teurer als kurze, ein ausgefallenes Modell zählt mit
+  const kosten = (l: string[]) => l.filter((x) => x.startsWith("race_engineer_cost")).map((x) => (JSON.parse(x.slice(19)) as { _usd: number })._usd);
+  const teuer = await renningenieurServer(() => ({ ...kiText("Kurve 4."), usage: { input_tokens: 5000, output_tokens: 1000 } }));
+  await teuer.fragen({ art: "frage", lage: { runde: 1 }, frage: "Wie viel Sprit?" });
+  await teuer.fragen({ art: "analyse", lage: { runde: 1 }, frage: "Warum?" });
+  assert.deepEqual(kosten(teuer.rpc), [0.001, 0.02]);
+  const ausfall = await renningenieurServer((a) => (a.model === "claude-sonnet-5-6" ? new Error("503") : { ...kiText("Kurve 4."), usage: { input_tokens: 5000, output_tokens: 1000 } }));
+  await ausfall.fragen({ art: "analyse", lage: { runde: 1 }, frage: "Warum?" });
+  assert.deepEqual(kosten(ausfall.rpc), [0.031]);
   // ohne Anmeldung, gesperrt, Grenze, zu groß: keine Anfrage an die KI
   assert.equal((await s.fragen({ art: "funk", lage: {} }, {})).status, 401);
   assert.equal((await s.fragen({ art: "loeschen", lage: {} })).status, 400);
@@ -4334,7 +4346,7 @@ test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sit
   for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS] as const) {
     const typ = form === "cup" || form === "prototyp" || form === "formel" ? form : "gt" as const, { roh, m } = await autoDateiLesen(form);
     assert.ok(m, `${form}: lesbar`);
-    assert.equal(!!m.masse, (EINZELAUTOS as string[]).includes(form), `${form}: Maße`);
+    assert.equal(!!m.masse, form === "formel" || (EINZELAUTOS as string[]).includes(form), `${form}: Maße`);
     assert.ok(roh.length < 520_000, `${form}: ${roh.length} Bytes`);
     assert.ok(m.glas >= m.haube && m.glas < m.folge.length && (m.folge.length - m.glas) % 3 === 0 || typ === "formel", `${form}: Scheiben am Ende`);
     assert.ok(m.folge.length / 3 < 95_000 && m.folge.length % 3 === 0, `${form}: ${m.folge.length / 3} Dreiecke`);
@@ -4354,9 +4366,10 @@ test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sit
     }
     assert.ok(endlich && lichtOk, `${form}: Orte, Normalen und Himmelslicht im Rahmen`);
     assert.equal(imRad, 0, `${form}: ${imRad} Ecken stecken im Rad`);
-    assert.ok([1, 4, 5, 11].every((k) => mats.has(k)), `${form}: Lack, Glas, Leuchten, Karbon (${[...mats]})`);
-    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < 1.45 && unten > 0.02 && unten < 0.16, `${form}: Maße ${max} ${unten}`);
-    assert.ok(Math.abs(max[1] - halb) < 0.12 && Math.abs(max[2] - halb) < 0.25, `${form}: Länge ${max}`);
+    assert.ok((typ === "formel" ? [1, 5, 11] : [1, 4, 5, 11]).every((k) => mats.has(k)), `${form}: Lack, Glas (nicht beim offenen Formelwagen), Leuchten, Karbon (${[...mats]})`);
+    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < 1.5 && unten > 0.02 && unten < 0.16, `${form}: Maße ${max} ${unten}`);
+    // Nullpunkt = Mitte des Radstands: beim Formelwagen steht das Heck weiter über als die Nase, die ganze Länge stimmt
+    assert.ok(Math.abs(max[1] - halb) < (typ === "formel" ? 0.2 : 0.12) && Math.abs(max[2] - halb) < 0.25 && Math.abs(max[1] + max[2] - 2 * halb) < 0.25, `${form}: Länge ${max}`);
     const mittel = hell / (m.ecken.length / 10);
     assert.ok(mittel > 0.3 && mittel < 0.95, `${form}: Himmelslicht im Mittel ${mittel}`);
     // aus dem Cockpit gesehen steht nichts vor den Augen (die Haube bleibt unter der Blickrichtung)
@@ -4380,9 +4393,13 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
     "McLaren 720S GT3 EVO": "mclaren-720s-gt3-evo", "Chevrolet Corvette Z06 GT3.R": "corvette-z06-gt3r", "Aston Martin Vantage GT3 EVO": "aston-martin-vantage-gt3-evo",
     "Ford Mustang GT3": "ford-mustang-gt3", "Acura NSX GT3 EVO 22": "acura-nsx-gt3-evo",
     // andere Fassungen desselben Namens bekommen kein falsches Modell, sondern die passende Bauform
-    "Porsche 911 GT3 R": "gt-heck", "Porsche 911 GT3 Cup (992)": "gt-heck", "Ferrari 488 GT3 Evo 2020": "gt-mitte", "Ferrari 296 Challenge": "gt-mitte",
-    "Mercedes-AMG GT3": "gt-front", "Mercedes-AMG GT4": "gt-front", "Audi R8 LMS": "gt-mitte", "BMW M4 GT4": "gt-front", "BMW Z4 GT3": "gt-front", "McLaren MP4-12C GT3": "gt-mitte", "McLaren 570S GT4": "gt-mitte",
-    "Ford Mustang GT4": "gt-front", "Aston Martin Vantage GT4": "gt-front", "Chevrolet Corvette C8.R": "gt-mitte",
+    "Porsche 911 GT3 R": "gt-heck", "Ferrari 488 GT3 Evo 2020": "gt-mitte", "Mercedes-AMG GT3": "gt-front", "Audi R8 LMS": "gt-mitte", "BMW Z4 GT3": "gt-front", "McLaren MP4-12C GT3": "gt-mitte",
+    "Chevrolet Corvette C8.R": "gt-mitte", "BMW M8 GTE": "gt-front", "Porsche 911 RSR": "gt-heck", "Ford Mustang FR500S": "gt-front",
+    // GT4 und Markenpokale (Wunsch 23.12.)
+    "BMW M4 G82 GT4 Evo": "bmw-m4-gt4", "BMW M4 GT4": "bmw-m4-gt4", "BMW M4 F82 GT4 - 2018": "bmw-m4-gt4-f82", "Mercedes-AMG GT4": "mercedes-amg-gt4", "Aston Martin Vantage GT4": "aston-martin-vantage-gt4",
+    "Ford Mustang GT4": "ford-mustang-gt4", "McLaren 570S GT4": "mclaren-570s-gt4", "Porsche 718 Cayman GT4 Clubsport MR": "porsche-718-cayman-gt4",
+    "Porsche 911 GT3 Cup (992)": "porsche-992-cup", "Porsche 911 Cup (992.2)": "porsche-992-2-cup", "Porsche 911 GT3 Cup (992.2)": "porsche-992-2-cup", "[Legacy] Porsche 911 GT3 Cup": "porsche-992-cup",
+    "Ferrari 296 Challenge": "ferrari-296-challenge", "Global Mazda MX-5 Cup": "mazda-mx5-cup", "[Legacy] Mazda MX-5 Cup - 2010": "mazda-mx5-cup-2010", "[Legacy] Mazda MX-5 Roadster - 2010": "mazda-mx5-cup-2010",
   };
   for (const [name, form] of Object.entries(namen)) assert.equal(autoForm(name, "gt"), form, name);
   assert.equal(autoForm(null, "formel"), "formel");
@@ -4449,4 +4466,54 @@ test("Automodelle aus Blender: kaputte Dateien werden abgelehnt, Bauform folgt d
   assert.equal(bauformFuer(null, "gt"), "gt-front");
   assert.equal(bauformFuer("Porsche 963 GTP", "prototyp"), "prototyp");
   assert.equal(bauformFuer("Dallara F3", "formel"), "formel");
+});
+
+test("Letzte Fahrt: zusammenhängende Runden mit einem Auto auf einer Strecke, Abstand zur Bestzeit bei gleicher Nässe", async () => {
+  const { letzteFahrt } = await import("../src/rundenwahl.ts");
+  type E = Parameters<typeof letzteFahrt>[0][number];
+  const e = (id: number, minuten: number, zeit: number, x: Partial<E> = {}): E =>
+    ({ id, strecke: "Monza", fahrzeug: "Ferrari 296 GT3", datum: new Date(Date.UTC(2026, 11, 20, 18, 0) + minuten * 60_000).toISOString(), zeit, gueltig: true, bestzeit: false, ...x });
+  assert.equal(letzteFahrt([]), null);
+  // neueste zuerst: heute drei Runden (eine ungültig), dazwischen ein anderes Auto, gestern die Bestzeit
+  const f = letzteFahrt([e(6, 6, 109.2), e(5, 5, 90, { fahrzeug: "BMW M4 GT3 EVO" }), e(4, 4, 100, { gueltig: false }), e(3, 2, 108.9), e(2, -1440, 108.1), e(1, -1441, 101, { strecke: "Spa" })]);
+  assert.deepEqual(f?.runden.map((r) => r.id), [6, 4, 3]);
+  assert.equal(f?.beste?.id, 3);
+  assert.equal(f?.bestzeit, 108.1);
+  // im Nassen zählt nur eine nasse Bestzeit; ohne gültige Runde gibt es keine
+  assert.equal(letzteFahrt([e(2, 5, 120, { nass: "nass" }), e(1, -1440, 108)])?.bestzeit, 120);
+  const nurUngueltig = letzteFahrt([e(1, 0, 100, { gueltig: false })]);
+  assert.equal(nurUngueltig?.beste, null);
+  assert.equal(nurUngueltig?.bestzeit, null);
+  // kaputtes Datum beendet die Fahrt, statt alles zusammenzuziehen
+  assert.equal(letzteFahrt([e(2, 5, 110), e(1, 0, 111, { datum: "kaputt" })])?.runden.length, 1);
+});
+
+test("Passende Setups: Link aus der App, Autos und Strecken trotz anderer Schreibweise (23.12.)", () => {
+  const w = { auto: "Lamborghini Huracán GT3 EVO", strecke: "Autodromo Nazionale Monza" };
+  const anker = setupAnker(w.auto, w.strecke)!;
+  assert.match(anker, /^fuer=[A-Za-z0-9_-]+$/);
+  assert.deepEqual(setupAnkerLesen(`#${anker}`), w);
+  assert.equal(setupAnker("", "Monza"), null);
+  for (const s of ["", "#fuer=", "#fuer=%%%%%%%%%", "#fuer=AbCdEfGhIj", `#fuer=${"a".repeat(601)}`, "#messwerte=AbCdEfGh"]) assert.equal(setupAnkerLesen(s), null, s);
+  // Schadcode im Link: spitze Klammern fallen weg, zu lange Texte werden gekürzt
+  assert.deepEqual(setupAnkerLesen(`#${setupAnker("<img src=x>", "x".repeat(300))}`), { auto: "img src=x", strecke: "x".repeat(80) });
+  // Namen aus iRacing gegen die Auswahlliste im Setup Hub
+  for (const [a, b, gleich] of [
+    ["BMW M4 GT3 EVO", "BMW M4 GT3 / GT3 EVO", true], ["BMW M4 GT3 EVO", "BMW M4 GT4", false], ["BMW M4 F82 GT4 - 2018", "BMW M4 GT4", true],
+    ["Porsche 911 GT3 R (992)", "Porsche 911 GT3 R (992)", true], ["Porsche 911 GT3 R (992)", "Porsche 911 GT3 Cup (991.2 & 992)", false],
+    ["Porsche 911 GT3 Cup (992)", "Porsche 911 GT3 Cup (991.2 & 992)", true], ["Porsche 911 GT3 R (992)", "Porsche 911 GT3 R", true], ["Porsche 911 GT3 R (992)", "Porsche 991 GT3 R", false], ["Porsche 911 GT3 Cup (992)", "Porsche 911 GT3 R (992)", false],
+    ["Mercedes-AMG GT3 2020", "Mercedes-AMG GT3 / GT3 EVO", true], ["Mercedes-AMG GT4", "Mercedes-AMG GT3 / GT3 EVO", false],
+    ["Mercedes-AMG W12 E Performance", "Mercedes-AMG W13 E Performance", false], ["Lamborghini Huracan GT3 EVO", "Lamborghini Huracán GT3 EVO", true],
+    ["Audi R8 LMS EVO II GT3", "Audi R8 LMS EVO II GT3", true], ["Chevrolet Corvette Z06 GT3.R", "Chevrolet Corvette Z06 GT3.R", true],
+    ["Ferrari 296 GT3", "Ferrari 488 GT3 Evo 2020", false], ["Ferrari 296 Challenge", "Ferrari 296 GT3", false], ["Ford Mustang GT4", "Ford Mustang GT3", false],
+    ["Global Mazda MX-5 Cup", "Mazda MX-5 Roadster / Cup", true], ["Porsche 718 Cayman GT4 Clubsport MR", "Porsche 718 Cayman GT4 Clubsport", true],
+    ["McLaren 570S GT4", "McLaren 720S GT3 EVO", false], ["Dallara P217", "Dallara F3", false],
+  ] as const) assert.equal(gleichesAuto(a, b), gleich, `${a} / ${b}`);
+  for (const [a, b, gleich] of [
+    ["Autodromo Nazionale Monza", "Autodromo Nazionale di Monza - Grand Prix", true], ["Nürburgring Combined – 24h", "Nürburgring Combined - Gesamtstrecke 24h", true], ["Circuit de Spa-Francorchamps", "Spa-Francorchamps", true],
+    ["Autodromo Internazionale Enzo e Dino Ferrari", "Autodromo Internazionale Enzo e Dino Ferrari (Imola) - Grand Prix", true],
+    ["Motorsport Arena Oschersleben", "Motorsport Arena Oschersleben - Grand Prix", true], ["Michelin Raceway Road Atlanta", "Atlanta Motor Speedway – Oval", false],
+    ["Autodromo Nazionale Monza", "Autodromo Internazionale Enzo e Dino Ferrari (Imola)", false], ["Nürburgring Combined", "Red Bull Ring", false], ["Suzuka International Racing Course", "Okayama International Circuit", false],
+  ] as const) assert.equal(gleicheStrecke(a, b), gleich, `${a} / ${b}`);
+  assert.deepEqual([passung(w, "Lamborghini Huracán GT3 EVO", "Autodromo Nazionale di Monza"), passung(w, "Lamborghini Huracán GT3 EVO", "Red Bull Ring"), passung(w, "Audi R8 LMS EVO II GT3", "Autodromo Nazionale di Monza")], [2, 1, 0]);
 });

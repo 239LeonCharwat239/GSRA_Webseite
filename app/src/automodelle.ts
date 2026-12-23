@@ -560,9 +560,9 @@ export function innenraumFuer(typ: AutoTyp, haube = true): Modell {
 }
 
 /** Innenraum eines einzelnen Autos nach seinen Maßen (die Haube kommt aus seinem Modell) */
-export function innenraumNach(m: AutoMasse, aussen = false): Modell {
+export function innenraumNach(m: AutoMasse, aussen = false, offen = false): Modell {
   const b = new Bauer();
-  innenraumBauen(b, { form: null, ...m.innen, fahrerX: m.auge.x, aussen });
+  innenraumBauen(b, { form: null, ...m.innen, fahrerX: m.auge.x, aussen, offen });
   return b.fertig();
 }
 

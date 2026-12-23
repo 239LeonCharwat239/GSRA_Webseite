@@ -310,11 +310,13 @@ const STUFEN: Record<"funk" | "frage" | "analyse" | "nachbesprechung" | "gedaech
 
 type Anweisung = string | Array<{ type: "text"; text: string; cache_control?: { type: "ephemeral" } }>;
 type Beitrag = { role: "user" | "assistant"; content: string };
-type KiAntwort = { text: string; abgebrochen: boolean } | { abgelehnt: boolean };
+type KiAntwort = ({ text: string; abgebrochen: boolean } | { abgelehnt: boolean }) & { /** Kosten aller Versuche in US-Dollar (SQL 071) */ usd: number };
+// Bricht eine Anfrage ab, kennt niemand ihre Kosten – dann zählt eine vorsichtige Schätzung
+const USD_ABBRUCH: Record<Modell, number> = { haiku: 0.001, sonnet: 0.03 };
 
 /** Die Stufen der Reihe nach fragen. Protokolliert werden nur Zahlen, nie Inhalte */
 async function kiAntwort(schluessel: string, art: keyof typeof STUFEN, system: Anweisung, messages: Beitrag[], gross = true): Promise<KiAntwort> {
-  let abgelehnt = false;
+  let abgelehnt = false, usd = 0;
   for (const s of STUFEN[art]) {
     // Kostenrahmen (SQL 070): außerhalb antwortet gleich das günstige Modell – die Person merkt davon nichts
     if (!gross && s.modell === "sonnet") continue;
@@ -329,16 +331,24 @@ async function kiAntwort(schluessel: string, art: keyof typeof STUFEN, system: A
         messages,
       });
       const u = n.usage;
+      usd += kostenUsd(s.modell, u);
       // Kontrolle Prompt-Caching: „gelesen“ > 0 heißt, die Grundregeln kamen zu einem Bruchteil des Preises
       console.log(`Renningenieur ${art} (${s.modell}): Cache gelesen ${u.cache_read_input_tokens ?? 0}, geschrieben ${u.cache_creation_input_tokens ?? 0}, neu ${u.input_tokens}, Antwort ${u.output_tokens}, Ende ${n.stop_reason}, Kosten ≈ ${kostenText(s.modell, u)}`);
       if (n.stop_reason === "refusal") { abgelehnt = true; continue; }
       const text = n.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join(" ").trim();
-      if (text) return { text, abgebrochen: n.stop_reason === "max_tokens" };
+      if (text) return { text, abgebrochen: n.stop_reason === "max_tokens", usd };
     } catch (e) {
+      usd += USD_ABBRUCH[s.modell];
       console.error(`Renningenieur ${art} (${s.modell}):`, e instanceof Error ? e.message.slice(0, 200) : "unbekannter Fehler");
     }
   }
-  return { abgelehnt };
+  return { abgelehnt, usd };
+}
+
+/** Echte Kosten nachtragen (SQL 071) – nach der Antwort, damit niemand darauf wartet. Vor 071 fehlt die Funktion: egal */
+function kostenMelden(db: { rpc: (name: string, werte: Record<string, unknown>) => PromiseLike<unknown> }, art: string, usd: number): void {
+  const p = Promise.resolve(db.rpc("race_engineer_cost", { _art: art, _usd: Number(usd.toFixed(5)) })).catch(() => {});
+  (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(p);
 }
 
 /** Verdichtetes Gedächtnis aus der KI-Antwort lesen (höchstens 10 Einträge, nur erlaubte Arten) */
@@ -429,6 +439,7 @@ Deno.serve(async (req) => {
         art: textSauber(m.art, 12), quelle: m.quelle === "renningenieur" ? "renningenieur" : "fahrer", text: textSauber(m.text, 300),
       }));
       const v = await kiAntwort(schluessel, "gedaechtnis", GEDAECHTNIS_AUFTRAG, [{ role: "user", content: `<eintraege>\n${JSON.stringify(eintraege)}\n</eintraege>` }], freigabe.gross !== false);
+      kostenMelden(db, art, v.usd);
       // abgebrochen heißt: Einträge könnten fehlen – dann lieber alles lassen, wie es ist
       const neu = "text" in v && !v.abgebrochen ? eintraegeLesen(v.text) : [];
       if (!neu.length) return antwort({ fehler: "Gedächtnis bleibt wie es ist.", grund: "leer" }, 502);
@@ -444,6 +455,7 @@ Deno.serve(async (req) => {
     const danach = chat && (daten.lage as { phase?: unknown }).phase === "nachbesprechung" ? `\n${DANACH}` : "";
     const inhalt = `<messwerte>\n${lage}\n</messwerte>${chat ? `\n<frage>\n${frage}\n</frage>` : ""}\n<auftrag>\n${AUFTRAG[art]}${danach}\n</auftrag>`;
     const ki = await kiAntwort(schluessel, art, system, [...verlauf, { role: "user", content: inhalt }], freigabe.gross !== false);
+    kostenMelden(db, art, ki.usd);
     if (!("text" in ki)) {
       return ki.abgelehnt ? antwort({ fehler: "Dazu sagt der Renningenieur nichts.", grund: "abgelehnt" }, 422)
         : antwort({ fehler: "Der Renningenieur ist gerade nicht erreichbar.", grund: "leer" }, 502);

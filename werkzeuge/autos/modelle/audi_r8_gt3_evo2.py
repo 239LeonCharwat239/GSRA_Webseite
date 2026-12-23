@@ -1,7 +1,7 @@
 # Audi R8 LMS GT3 evo II
 # Länge 4599 mm, Breite 1997 mm, Höhe 1171 mm (audi.com, technische Daten), Radstand 2700 mm; Stellen aus dem Seitenfoto
 # (301 Bildpunkte je Meter): Kabine weit vorn, Mittelmotor, Seitenblende hinter der Tür, breites schwarzes Heck.
-from bausteine import glas, rennteile, schwarz_rand, streifen, waben
+from bausteine import glas, rennteile, rennwagen, schwarz_rand, streifen, waben
 from formen import auspuff, kreis
 
 
@@ -44,7 +44,7 @@ TEILE = {
     "antenne": (-0.62, -0.1), "spiegel": (0.97, 0.62, 0.92), "wischer": [(0.03, 1.07), (0.02, 0.8), (0.0, 0.5)], "diffusor": (-1.7, -2.3, 0.78, 0.31, (0.2, 0.5)),
     "fluegel": (-1.93, 1.17, 0.37, 0.92, (-1.72, 0.93), 0.4, 0.14, (0.12, 0.08, 0.06)),
 }
-AUTO = {
+AUTO = rennwagen({
     "linien": {
         "schweller": [(2.3, 0.66, 0.15), (2.1, 0.86, 0.1), (1.8, 0.93, 0.09), (0.9, 0.915, 0.085), (-0.6, 0.925, 0.085), (-1.75, 0.925, 0.12), (-2.05, 0.87, 0.2), (-2.28, 0.8, 0.28)],
         "taille": [(2.3, 0.0), (1.35, 0.0), (0.7, 0.035), (0.0, 0.05), (-0.4, 0.035), (-0.8, 0.0), (-2.28, 0.0)],
@@ -106,4 +106,4 @@ AUTO = {
     "masse": {"vorn": (0.83, 1.35, 0.34, 0.3), "hinten": (0.83, -1.35, 0.355, 0.31), "halb": 2.3, "auge": (-0.35, -0.12, 0.985), "lenkrad": (-0.35, 0.34, 0.79, 0.4),
               "innen": (0.85, 0.76, 0.48, 1.1, 1.12, 0.28, 0.75, 0.16), "tafel": (0.54, 0.85, 0.132), "seite": (-0.3, 0.68, 0.29, 0.73), "seiteX": (0.7, 1.2), "dach": (0.3, -0.5, 0.1, 1.04),
               "lichter": [(-0.72, -2.2, 0.78), (0.72, -2.2, 0.78)], "felge": 4},
-}
+}, hinten=0.03)

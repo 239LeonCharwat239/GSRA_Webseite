@@ -1651,6 +1651,19 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     animation: toastSlideIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
 }
 
+/* Ladefehler: steht fest unten, bis man neu lädt oder schließt (supabase-client.js) */
+.lade-hinweis {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 9000; box-sizing: border-box;
+    display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(680px, calc(100vw - 24px)); padding: 12px 14px 12px 18px;
+    border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.16); border-left: 3px solid #ff4d4d; background: #14161b; color: #fff; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+.lade-hinweis p { margin: 0; font-size: 14px; line-height: 1.45; }
+.lade-hinweis button { flex: none; font: inherit; cursor: pointer; }
+.lade-hinweis-neu { padding: 9px 16px; border-radius: 8px; border: 1px solid #ffcc00; background: #ffcc00; color: #0b0c10; font-weight: 800; }
+.lade-hinweis-neu:is(:hover, :focus-visible) { background: #0b0c10; color: #ffcc00; }
+.lade-hinweis-zu { width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: #b8bcc6; font-size: 22px; line-height: 1; }
+.lade-hinweis-zu:is(:hover, :focus-visible) { color: #fff; background: rgba(255, 255, 255, 0.08); }
+@media (max-width: 560px) { .lade-hinweis { flex-wrap: wrap; width: calc(100vw - 24px); } .lade-hinweis p { flex: 1 1 100%; } }
 .toast.toast-error { border-left-color: #ff4d4d; }
 .toast.toast-success { border-left-color: #00ff88; }
 .toast.toast-info { border-left-color: var(--gsra-yellow); }
@@ -8930,6 +8943,10 @@ button.dash-avatar {
     cursor: not-allowed;
 }
 
+.sh-wunsch { display: flex; align-items: center; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap; margin: 16px 0 4px; padding: 14px 18px; border-radius: 12px; border: 1px solid rgba(0, 85, 255, 0.45); background: rgba(0, 85, 255, 0.1); }
+.sh-wunsch[hidden] { display: none; }
+.sh-wunsch p { flex: 1 1 280px; margin: 0; line-height: 1.5; }
+.sh-wunsch strong { display: block; color: #fff; }
 .sh-empty {
     grid-column: 1 / -1;
     display: flex;

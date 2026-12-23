@@ -45,3 +45,26 @@ export function nachStrecke(liste: Eintrag[]): Array<{ strecke: string; runden: 
   }
   return [...m.entries()].map(([strecke, runden]) => ({ strecke, runden }));
 }
+
+export type Fahrt = { strecke: string; fahrzeug: string | null; datum: string; /** neueste zuerst */ runden: Eintrag[];
+  /** schnellste gültige Runde der Fahrt */ beste: Eintrag | null; /** schnellste gespeicherte mit diesem Auto bei gleicher Nässe */ bestzeit: number | null };
+const PAUSE_MS = 90 * 60_000;
+/** Die letzte Fahrt (Wunsch 23.12.: ohne laufende Simulation nicht nur Striche zeigen): die neueste Runde und alle davor mit
+ *  demselben Auto auf derselben Strecke, solange dazwischen höchstens 90 Minuten liegen. liste: neueste zuerst (eintraege()) */
+export function letzteFahrt(liste: Eintrag[]): Fahrt | null {
+  const e = liste[0];
+  if (!e) return null;
+  const runden: Eintrag[] = [];
+  let zuletzt = Date.parse(e.datum);
+  for (const x of liste) {
+    if (x.strecke !== e.strecke || x.fahrzeug !== e.fahrzeug) continue;
+    const t = Date.parse(x.datum);
+    if (!(zuletzt - t <= PAUSE_MS)) break;
+    runden.push(x);
+    zuletzt = t;
+  }
+  const schnellste = (l: Eintrag[]) => l.reduce<Eintrag | null>((b, x) => (x.gueltig && (!b || x.zeit < b.zeit) ? x : b), null);
+  const beste = schnellste(runden);
+  const bestzeit = beste ? schnellste(liste.filter((x) => x.strecke === e.strecke && x.fahrzeug === e.fahrzeug && x.nass === beste.nass))?.zeit ?? null : null;
+  return { strecke: e.strecke, fahrzeug: e.fahrzeug, datum: e.datum, runden, beste, bestzeit };
+}

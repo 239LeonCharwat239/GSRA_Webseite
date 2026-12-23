@@ -24,7 +24,7 @@ import { tempoName, tempoWert } from "./einheiten.ts";
 import { eckenTeilen } from "./ecken-teilen.ts";
 import { gangText, LenkradAnzeige } from "./lenkrad-anzeige.ts";
 import { COCKPIT, FELGE_MASS, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, SCHLEIER_HOCH, VORDERRAD, innenraumFuer, fahrerNach, innenraumNach, koerperFuer, lenkradFuer, lenkradZierFuer, radFuer, radSchleier, type AutoTyp } from "./automodelle.ts";
-import { autoBereit, autoFuer, type AutoDatei, type AutoForm } from "./auto-datei.ts";
+import { autoBereit, autoFuer, ohneDach, type AutoDatei, type AutoForm } from "./auto-datei.ts";
 import { RADHAUS_LUFT } from "./karosserie.ts";
 import { Gitter, halmBueschel, hoeheQuer, M, streckenBauen, type Stueck } from "./strecken-bau.ts";
 import { bildmasse, Bildregler, geraetLesen, PROFILE, type GeraetInfo, type GrafikProfil } from "./grafik.ts";
@@ -795,7 +795,7 @@ export class Szene3d {
     const neu = autoFuer(a.bau), echt = neu && { p: this.modell(`auto-${a.bau}`, () => neu), m, rad: 0, koerper: true, echt: true };
     const masse = neu?.masse, felge = masse && autoFuer(masse.felge);
     const liste: Teil[] = innen && echt
-      ? [{ p: masse ? this.modell(`innen-${a.bau}`, () => innenraumNach(masse).daten) : this.modell(`innen-${a.typ}-ohne-haube`, () => innenraumFuer(a.typ, false).daten), m, rad: 0 }, { ...echt, bis: neu.haube }]
+      ? [{ p: masse && a.typ !== "formel" ? this.modell(`innen-${a.bau}`, () => innenraumNach(masse, false, ohneDach(a.bau)).daten) : this.modell(`innen-${a.typ}-ohne-haube`, () => innenraumFuer(a.typ, false).daten), m, rad: 0 }, { ...echt, bis: neu.haube }]
       : [innen
       ? { p: this.modell(`innen-${a.typ}`, () => innenraumFuer(a.typ).daten), m, rad: 0 }
       : echt ? echt

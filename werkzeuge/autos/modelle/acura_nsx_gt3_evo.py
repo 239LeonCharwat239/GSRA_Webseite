@@ -2,7 +2,7 @@
 # Länge 4612 mm, Breite 2039 mm, Höhe 1219 mm, Radstand 2630 mm (Unterlage „Acura Motorsports Vehicles“ des Herstellers);
 # Stellen aus dem Seitenfoto (172 Bildpunkte je Meter): Kabine weit vorn, frei stehende hintere Dachsäule mit Lufteinlass, Kiemen
 # auf der Motorhaube, Leuchten aus einzelnen Lichtwürfeln.
-from bausteine import rennteile, scheiben, streifen, waben
+from bausteine import rennteile, rennwagen, scheiben, streifen, waben
 from formen import auspuff, kreis
 
 
@@ -36,7 +36,7 @@ TEILE = {
     "kaefig": (0.85, -0.46, -1.05), "antenne": (-0.72, -0.28), "spiegel": (0.985, 0.42, 0.87), "spiegel_fuss": (0.85, 0.44, 0.75), "wischer": [(0.03, 0.88), (0.02, 0.62), (0.0, 0.33)],
     "diffusor": (-1.6, -2.42, 0.84, 0.32, (0.2, 0.5)), "fluegel": (-1.96, 1.13, 0.37, 0.93, (-1.76, 0.91), 0.38, 0.18, (0.12, 0.09, 0.07)),
 }
-AUTO = {
+AUTO = rennwagen({
     "linien": {
         "schweller": [(2.28, 0.68, 0.15), (2.06, 0.88, 0.1), (1.8, 0.95, 0.088), (0.85, 0.92, 0.085), (-0.65, 0.93, 0.085), (-1.6, 0.945, 0.12), (-2.0, 0.9, 0.2), (-2.33, 0.83, 0.3)],
         "taille": [(2.28, 0.0), (1.3, 0.0), (0.72, 0.045), (0.0, 0.07), (-0.5, 0.05), (-0.88, 0.0), (-2.33, 0.0)],
@@ -90,4 +90,4 @@ AUTO = {
     "masse": {"vorn": (0.85, 1.3, 0.345, 0.3), "hinten": (0.85, -1.33, 0.355, 0.31), "halb": 2.38, "auge": (-0.34, -0.26, 0.985), "lenkrad": (-0.34, 0.19, 0.775, 0.42),
               "innen": (0.85, 0.735, 0.34, 0.92, 1.11, 0.12, 0.76, 0.16), "tafel": (0.39, 0.83, 0.132), "seite": (-0.36, 0.55, 0.27, 0.66), "seiteX": (0.7, 1.2), "dach": (0.3, -0.56, -0.08, 1.06),
               "lichter": [(-0.7, -2.25, 0.77), (0.7, -2.25, 0.77)], "felge": 4},
-}
+}, hinten=0.03)

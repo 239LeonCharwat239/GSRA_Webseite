@@ -11,18 +11,19 @@
 # masse: vorn/hinten = Radmitte quer, längs, Halbmesser, Breite; halb = halbe Länge; auge = Fahrerauge; lenkrad = Mitte und
 # Neigung; innen = Armaturenbrett und Dach (siehe InnenMasse in cockpit.ts); tafel = Anzeige; seite, seiteX, dach = Startnummer;
 # lichter = Rücklichter; felge = Nummer der Felge (felgen.py).
-from bausteine import antennen, glas, kaefig, schweller, streifen, unterboden, waben, wischer
+from bausteine import antennen, glas, kaefig, rennwagen, schweller, streifen, unterboden, waben, wischer
 from formen import auspuff, heckfluegel, kreis, lamellen, spiegel
 
 
 # ---------------------------------------------------------------- Porsche 911 GT3 R (992)
 # Länge 4619 mm, Radstand 2507 mm, Breite 2039 mm (vorn) / 2050 mm (hinten), Reifen 30/68-18 und 31/71-18. Aus dem Seitenfoto
 # (228 Bildpunkte je Meter): Überhang vorn nur 0,87 m, hinten 1,24 m; Räder stehen fast ohne Luft in den Kotflügeln.
-def porsche_992_gt3r(a):
+def porsche_992_gt3r(a, cup=False):
     a.ablage([(-0.7, 0.8), (-0.4, 0.91), (0.0, 0.94), (0.4, 0.91), (0.7, 0.8)], 0.84, 0.75)
-    a.splitter(0.985, 1.86, 0.056, 0.072, 0.05, 0.2)
-    a.leitblech((2.06, 0.27), (1.82, 0.36), 0.07)
-    a.leitblech((2.02, 0.385), (1.82, 0.47), 0.06)
+    a.splitter(0.985, 1.86, 0.1 if cup else 0.056, 0.12 if cup else 0.072, 0.03 if cup else 0.05, 0.2, not cup)
+    if not cup:
+        a.leitblech((2.06, 0.27), (1.82, 0.36), 0.07)
+        a.leitblech((2.02, 0.385), (1.82, 0.47), 0.06)
     schweller(a, 1.0, 1.0, -0.68)
     # Front: Gitter, senkrechte Stege, seitliche Kanäle
     waben(a, [(-0.48, 0.345), (0.48, 0.345), (0.53, 0.19), (-0.53, 0.19)], 0.05, 1, 0.042)
@@ -38,7 +39,7 @@ def porsche_992_gt3r(a):
         a.auflegen(kreis(0.712 + dx, 0.618 + dz, 0.014, 8), "vorn", 0.023, "led", 1, 0.004, True, 0.05)
     a.auflegen(kreis(0.712, 0.618, 0.116, 28, 0.97), "vorn", 0.004, "glas", 1, 0.004, True, 0.05)
     # Auslass hinter dem Vorderrad und Einlass vor dem Hinterrad: Lamellen
-    for k in range(6):
+    for k in range(0 if cup else 6):
         z = 0.28 + k * 0.066
         aussen = min(a.haut_x(1.05, z), a.haut_x(0.96, z + 0.02)) - 0.008
         a.platte([(1.05, z), (0.955, z + 0.02), (0.955, z + 0.028), (1.05, z + 0.008)], "seite", 0.8, aussen, "karbon", 0.0, True)
@@ -74,11 +75,12 @@ def porsche_992_gt3r(a):
 
 # ---------------------------------------------------------------- Ferrari 296 GT3
 # Radstand 2660 mm, Breite 2050 mm, Spur 1726 mm (vorn) / 1710 mm (hinten); Höhen aus Seitenfotos abgelesen
-def ferrari_296_gt3(a):
+def ferrari_296_gt3(a, cup=False):
     a.ablage([(-0.66, 0.955), (-0.4, 1.06), (0.0, 1.09), (0.4, 1.06), (0.66, 0.955)], 0.86, 0.755)
     a.splitter(0.99, 1.76, 0.056, 0.074, 0.06, 0.2)
-    a.leitblech((2.04, 0.26), (1.68, 0.36), 0.085)
-    a.leitblech((2.02, 0.39), (1.7, 0.49), 0.075)
+    if not cup:
+        a.leitblech((2.04, 0.26), (1.68, 0.36), 0.085)
+        a.leitblech((2.02, 0.39), (1.7, 0.49), 0.075)
     schweller(a, 1.005, 0.84, -0.96, 0.06, 0.078, 0.13)
     # Front: breites Wabengitter, seitliche Kanäle, Zusatzlampen dunkel
     waben(a, [(-0.585, 0.355), (0.585, 0.355), (0.63, 0.185), (-0.63, 0.185)], 0.045, 1, 0.044)
@@ -93,9 +95,10 @@ def ferrari_296_gt3(a):
     a.auflegen(FERRARI_LAMPE, "vorn", 0.004, "glas", 1, 0.004, True, 0.05)
     kaefig(a, 1.0, -0.36, -0.95)
     # Haube: schräge Rampe im Auslass, zwei kleine Einlässe
-    lamellen(a, 0.02, 0.33, 1.72, 1.5, 4, 0.03)
+    lamellen(a, 0.02, 0.33, 1.72, 1.5, 4, 0.03, "lack" if cup else "karbon")
     # Kotflügel vorn: Karbonfeld mit Lamellen
-    lamellen(a, 0.75, 0.885, 1.56, 1.06, 6, 0.018)
+    if not cup:
+        lamellen(a, 0.75, 0.885, 1.56, 1.06, 6, 0.018)
     for x, y in ((0.33, 2.03), (0.6, 1.12)):
         a.niete(x, y, 0.016, "dunkelmetall")
     wischer(a, [(0.05, 1.03), (0.03, 0.76), (0.0, 0.46)])
@@ -122,7 +125,7 @@ PORSCHE_FENSTER = [([(0.43, 0.835), (0.1, 1.075), (-0.07, 1.108), (-0.32, 1.108)
 
 
 ORIGINALE = {
-    "porsche-992-gt3r": {
+    "porsche-992-gt3r": rennwagen({
         "linien": {
             "schweller": [(2.31, 0.62, 0.16), (2.1, 0.86, 0.105), (1.8, 0.95, 0.088), (0.9, 0.925, 0.085), (-0.6, 0.94, 0.085), (-1.6, 0.94, 0.115), (-2.05, 0.87, 0.2), (-2.32, 0.78, 0.29)],
             "taille": [(2.31, 0.0), (1.44, 0.0), (0.9, 0.03), (0.2, 0.05), (-0.3, 0.035), (-0.7, 0.0), (-2.32, 0.0)],
@@ -178,8 +181,8 @@ ORIGINALE = {
         "masse": {"vorn": (0.838, 1.44, 0.34, 0.3), "hinten": (0.845, -1.067, 0.355, 0.31), "halb": 2.32, "auge": (-0.34, -0.12, 1.02), "lenkrad": (-0.34, 0.33, 0.8, 0.4),
                   "innen": (0.83, 0.76, 0.47, 0.93, 1.165, 0.2, 0.7, 0.17), "tafel": (0.53, 0.852, 0.132), "seite": (-0.2, 0.72, 0.27, 0.73), "seiteX": (0.7, 1.2), "dach": (0.3, -0.62, -0.02, 1.1),
                   "lichter": [(-0.72, -2.0, 0.76), (0.0, -2.24, 0.79), (0.72, -2.0, 0.76)], "felge": 1},
-    },
-    "ferrari-296-gt3": {
+    }),
+    "ferrari-296-gt3": rennwagen({
         "linien": {
             "schweller": [(2.3, 0.7, 0.16), (2.1, 0.88, 0.105), (1.75, 0.94, 0.09), (0.85, 0.925, 0.088), (-0.95, 0.93, 0.088), (-1.75, 0.93, 0.12), (-2.05, 0.88, 0.22), (-2.2, 0.84, 0.3)],
             "taille": [(2.3, 0.0), (1.28, 0.0), (0.7, 0.045), (0.0, 0.065), (-0.5, 0.05), (-0.95, 0.0), (-2.2, 0.0)],
@@ -233,5 +236,5 @@ ORIGINALE = {
         "masse": {"vorn": (0.848, 1.28, 0.345, 0.3), "hinten": (0.85, -1.38, 0.355, 0.31), "halb": 2.32, "auge": (-0.34, -0.14, 0.99), "lenkrad": (-0.34, 0.31, 0.79, 0.4),
                   "innen": (0.86, 0.755, 0.47, 0.96, 1.215, 0.24, 0.77, 0.15), "tafel": (0.51, 0.846, 0.132), "seite": (-0.3, 0.6, 0.27, 0.72), "seiteX": (0.7, 1.2), "dach": (0.3, -0.42, 0.16, 1.05),
                   "lichter": [(-0.6, -2.2, 0.795), (0.6, -2.2, 0.795)], "felge": 2},
-    },
+    }, hinten=0.03),
 }

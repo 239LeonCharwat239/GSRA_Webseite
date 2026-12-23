@@ -27,10 +27,26 @@ const EINZELN = {
   "ford-mustang-gt3": /ford mustang gt3/,
   "acura-nsx-gt3-evo": /(acura|honda) nsx gt3/,
   "lamborghini-temerario-gt3": /lamborghini temerario/,
+  // GT4
+  "bmw-m4-gt4-f82": /bmw m4.*gt4.*2018|bmw m4.*f82/,
+  "bmw-m4-gt4": /bmw m4.*gt4/,
+  "mercedes-amg-gt4": /mercedes.*gt4/,
+  "aston-martin-vantage-gt4": /aston martin.*gt4/,
+  "ford-mustang-gt4": /mustang gt4/,
+  "mclaren-570s-gt4": /mclaren 570s/,
+  "porsche-718-cayman-gt4": /cayman/,
+  // Markenpokale
+  "porsche-992-2-cup": /porsche.*\bcup\b.*992[ .-]2|porsche.*992[ .-]2.*\bcup\b/,
+  "porsche-992-cup": /porsche.*\bcup\b/,
+  "ferrari-296-challenge": /ferrari 296 challenge/,
+  "mazda-mx5-cup-2010": /mx-?5.*2010/,
+  "mazda-mx5-cup": /mx-?5/,
 } as const satisfies Record<string, RegExp>;
 export type Einzelauto = keyof typeof EINZELN;
 export const EINZELAUTOS = Object.keys(EINZELN) as Einzelauto[];
 export type AutoForm = Bauform | Einzelauto;
+/** Wagen ohne Dach */
+export const ohneDach = (f: AutoForm | undefined) => f === "mazda-mx5-cup" || f === "mazda-mx5-cup-2010";
 export type Lenkradform = `lenkrad-${AutoTyp}`;
 export type Felge = `felge-${number}`;
 type Datei = AutoForm | Lenkradform | Felge;

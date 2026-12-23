@@ -1059,7 +1059,7 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .strecken-suche:focus-visible { outline: 2px solid var(--gelb); outline-offset: 1px; }
 .alle-runden span { font-size: 15px; line-height: 1; margin-right: 2px; }
 .strecken-mehr { align-self: center; justify-self: start; }
-.zuletzt { margin: 16px 0 14px; }
+.zuletzt { margin: 16px 0 14px; container: zuletzt / inline-size; }
 .zuletzt[hidden] { display: none; }
 .zuletzt h4 { margin: 0 0 6px; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--leise); }
 .zuletzt-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
@@ -1074,6 +1074,13 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .zuletzt-runde small { color: var(--leise); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .zuletzt-runde small.bestzeit { color: var(--gruen); font-weight: 700; }
 .zuletzt-runde small.ungueltig { color: var(--rot); }
+/* schmales Fenster oder Handy: Strecke und Zeit oben, Datum und Auto darunter – sonst stand dort „Autodro…“ */
+@container zuletzt (max-width: 760px) {
+  .zuletzt-runde { grid-template-columns: 72px minmax(0, 1fr) auto; row-gap: 2px; column-gap: 12px; }
+  .zuletzt-runde .auto-foto { grid-column: 1; grid-row: 1 / span 2; width: 72px; }
+  .zuletzt-runde .zuletzt-datum { grid-column: 2; grid-row: 2; }
+  .zuletzt-runde small { grid-column: 3; grid-row: 2; max-width: 190px; }
+}
 .runden-dialog { max-width: 680px; width: calc(100vw - 32px); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); }
 .runden-dialog[open] { display: flex; flex-direction: column; }
 .dialog.runden-dialog input[type="search"] { font-family: inherit; font-size: 14px; letter-spacing: 0; text-align: left; padding: 8px 12px; margin: 0 0 10px;
@@ -1125,11 +1132,6 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 @media (max-width: 760px) {
   .strecken-werkzeuge { width: 100%; }
   .strecken-suche { flex: 1 1 100%; width: auto; }
-  /* Handy: Strecke und Zeit oben, Datum und Auto darunter */
-  .zuletzt-runde { grid-template-columns: 52px minmax(0, 1fr) auto; row-gap: 2px; column-gap: 10px; }
-  .zuletzt-runde .auto-foto { grid-column: 1; grid-row: 1 / span 2; width: 52px; }
-  .zuletzt-runde .zuletzt-datum { grid-column: 2; grid-row: 2; }
-  .zuletzt-runde small { grid-column: 3; grid-row: 2; }
   .runden-dialog { padding: 16px; }
   .runden-zeilen li { flex-wrap: wrap; }
   .runden-info { flex-basis: 100%; }
@@ -1173,6 +1175,33 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .live-schritte li { display: flex; align-items: center; gap: 12px; color: var(--text); font-weight: 600; }
 .live-schritte b { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--gelb); color: var(--gelb); font-size: 13px; }
 .seite[data-seite="live"].wartet .cockpit, .seite[data-seite="live"].wartet .werte-reihe { opacity: 0.45; }
+/* Ohne Simulation, aber mit gespeicherten Runden (23.12.): letzte Fahrt statt leerer Anzeigen */
+.seite[data-seite="live"].wartet.mit-fahrt :is(.cockpit, .werte-reihe, .zweispaltig), .seite[data-seite="live"]:not(.wartet) .letzte-fahrt,
+.seite[data-seite="runden"].mit-fahrt > .werte-reihe,
+.seite[data-seite="bericht"].alte-fahrt :is(.kachel:has(#bPlaetze, #bSprit), #bKiKnopf, .karte:has(#bKaempfe), .karte:has(#bVerkehr)) { display: none; }
+.letzte-fahrt { margin-bottom: 18px; }
+.letzte-fahrt[hidden] { display: none; }
+.fahrt-karte { display: grid; grid-template-columns: minmax(170px, 270px) minmax(0, 1fr) auto; grid-template-areas: "bild text knoepfe" "bild werte knoepfe"; gap: 14px 28px; align-items: center; margin-bottom: 14px; padding: 18px 26px; border-top: 3px solid var(--blau); }
+.fahrt-karte > .fahrt-auto { grid-area: bild; }
+.fahrt-karte > .fahrt-text { grid-area: text; align-self: end; }
+.fahrt-karte > .fahrt-werte { grid-area: werte; align-self: start; }
+.fahrt-karte > .fahrt-knoepfe { grid-area: knoepfe; }
+.fahrt-auto { display: block; width: 100%; height: auto; filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.45)); }
+.fahrt-text h2 { margin: 4px 0; font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; }
+.karte.fahrt-karte .fahrt-text h2::before { display: none; }
+.fahrt-text p { margin: 0; color: var(--leise); }
+.fahrt-werte { display: flex; flex-wrap: wrap; gap: 10px 30px; margin: 0; }
+.fahrt-werte dt { margin-bottom: 4px; font-size: 11px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--leise); white-space: nowrap; }
+.fahrt-werte dd { margin: 0; font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fahrt-werte .gelb dd { color: var(--gelb); }
+.fahrt-werte .gut dd { color: var(--gruen); }
+.fahrt-knoepfe { display: grid; gap: 8px; }
+.fahrt-titel { margin: 0 0 8px; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--leise); }
+.seite[data-seite="bericht"].alte-fahrt .zweispaltig { grid-template-columns: minmax(0, 1fr); }
+#bKurven td.zeit, #bKurven td:nth-child(2), #bKurven td.warn { white-space: nowrap; }
+.bericht-fahrt { margin: 0 0 14px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--rand); border-left: 3px solid var(--gelb); background: var(--flaeche-2); font-weight: 700; overflow-wrap: anywhere; }
+.bericht-fahrt[hidden] { display: none; }
+.navi .anzahl:empty { display: none; }
 
 .cockpit {
   display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 0.8fr); gap: 0;
@@ -1219,6 +1248,12 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .funk-symbol svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .funk-live #lFunkText { font-size: 17px; line-height: 1.55; padding: 14px 16px; border-radius: 4px 14px 14px 14px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--rand); margin-bottom: 10px; }
 
+@media (max-width: 1080px) {
+  .fahrt-karte { grid-template-columns: minmax(110px, 170px) minmax(0, 1fr); grid-template-areas: "bild text" "werte werte" "knoepfe knoepfe"; padding: 16px; }
+  .fahrt-karte > .fahrt-text { align-self: center; }
+  .fahrt-text h2 { font-size: 18px; }
+  .fahrt-knoepfe { display: flex; flex-wrap: wrap; }
+}
 @media (max-width: 1100px) {
   .live-warten { grid-template-columns: 1fr; }
   .cockpit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1264,6 +1299,10 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .vergleich-werte .mit-auto { position: relative; container-type: inline-size; }
 .wert-auto { display: flex; flex-direction: column; align-items: flex-end; position: absolute; right: 12px; top: 8px; bottom: 8px; width: min(46%, 190px); justify-content: center; gap: 2px; pointer-events: none; }
 .wert-auto[hidden] { display: none; }
+/* schmale Kachel: Auto unter die Zeit statt darüber (23.12., bei 900 px verdeckte es die Rundenzeit) */
+.wert:has(> .wert-auto) { container: wert / inline-size; }
+@container wert (max-width: 270px) { .wert-auto { position: static; width: 100%; align-items: flex-start; margin-top: 2px; } .wert-auto img { max-width: 130px; }
+  .vergleich-werte .mit-auto:has(.wert-auto:not([hidden])) > :is(.titel, strong, small) { max-width: none; } }
 .wert-auto img { display: block; width: 100%; max-width: 160px; height: auto; min-height: 0; object-fit: contain; }
 .wert-auto span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--leise); font-size: 11.5px; font-weight: 700; }
 .vergleich-werte .mit-auto:has(.wert-auto:not([hidden])) > :is(.titel, strong, small) { max-width: 52%; }

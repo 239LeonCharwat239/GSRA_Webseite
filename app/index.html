@@ -51,7 +51,7 @@
 
       <p class="navi-gruppe">Rennen</p>
       <button type="button" data-reiter="live" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 18a8.5 8.5 0 1 1 14.8 0M12 14l4.5-5M12 14h.01"/></svg><span>Live</span></button>
-      <button type="button" data-reiter="runden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 2M9 2.5h6"/></svg><span>Runden</span> <span class="anzahl" id="rundenAnzahl">0</span></button>
+      <button type="button" data-reiter="runden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 2M9 2.5h6"/></svg><span>Runden</span> <span class="anzahl" id="rundenAnzahl"></span></button>
       <button type="button" data-reiter="vergleich"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 6-8 3 3M3 21h18"/></svg><span>Vergleich</span></button>
       <button type="button" data-reiter="sprit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M14 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3M7 7h4"/></svg><span>Sprit &amp; Stint</span></button>
       <button type="button" data-reiter="bericht"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9zM7 4.5H5V21h14V4.5h-2M8 11h8M8 15h8M8 19h5"/></svg><span>Bericht</span></button>
@@ -235,6 +235,9 @@
         </div>
       </div>
 
+      <!-- Ohne Simulation: deine letzte Fahrt und deine Strecken statt leerer Anzeigen (23.12.) -->
+      <div class="letzte-fahrt" id="lLetzteFahrt" hidden></div>
+
       <!-- Cockpit: die wichtigsten Werte groß -->
       <div class="karte cockpit">
         <div class="cockpit-tempo">
@@ -338,12 +341,13 @@
       </div>
       <div class="karte">
         <h2>Deine Runden <small>Ungültig sind Runden mit Boxengasse, Zurücksetzen oder Datenlücke</small></h2>
-        <p class="leer" id="rLeer">Noch keine Runde. Fahr los – oder starte die Demo oben rechts.</p>
+        <p class="leer" id="rLeer">Noch keine Runde in dieser Sitzung. Fahr los – oder starte unten links die Demo.</p>
         <table class="tabelle" id="rTabelle" hidden>
           <thead><tr><th>Runde</th><th>Zeit</th><th class="r-abstand-kopf">zur Besten</th><th>Sprit</th><th>Status</th><th></th></tr></thead>
           <tbody id="rZeilen"></tbody>
         </table>
       </div>
+      <div class="karte zuletzt" id="rLetzte" hidden></div>
     </section>
 
     <!-- VERGLEICH -->
@@ -703,6 +707,8 @@
 
     <!-- BERICHT (Nachbesprechung nach der Sitzung) -->
     <section class="seite" data-seite="bericht" aria-label="Bericht">
+      <!-- Nach einem Neustart: Bericht zur letzten gespeicherten Fahrt (23.12.) -->
+      <p class="bericht-fahrt" id="bFahrt" hidden></p>
       <div class="raster">
         <div class="kachel"><span class="titel">Runden</span><strong id="bRunden">–</strong><small id="bRundenInfo">gültig</small></div>
         <div class="kachel"><span class="titel">Bestzeit</span><strong id="bBeste">–</strong><small id="bSchnitt">&nbsp;</small></div>

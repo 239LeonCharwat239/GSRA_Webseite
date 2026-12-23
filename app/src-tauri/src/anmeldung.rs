@@ -153,6 +153,12 @@ pub fn stint_anker(anker: &str) -> Option<String> {
     base64url(messwerte, 8, 2000).then(|| format!("messwerte={messwerte}"))
 }
 
+/// Anker für den Setup Hub: nur „fuer=“ + base64url (Auto und Strecke, src/setup-passend.ts)
+pub fn setup_anker(anker: &str) -> Option<String> {
+    let wunsch = anker.strip_prefix("fuer=")?;
+    base64url(wunsch, 8, 600).then(|| format!("fuer={wunsch}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

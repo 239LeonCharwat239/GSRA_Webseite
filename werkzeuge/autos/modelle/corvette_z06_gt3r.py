@@ -1,7 +1,7 @@
 # Chevrolet Corvette Z06 GT3.R
 # Länge 4637 mm, Breite 2050 mm, Radstand 2722 mm (tfsport.co.uk, en.wikipedia.org); Formen aus Fotos vorn, seitlich, hinten:
 # scharfe Kanten, Kabine weit vorn, Wabenfeld vor der Scheibe, Bumerang-Einlass hinter der Tür, vier eckige Rückleuchten.
-from bausteine import rennteile, scheiben, streifen, waben
+from bausteine import rennteile, rennwagen, scheiben, streifen, waben
 from formen import auspuff, kreis
 
 
@@ -36,7 +36,7 @@ TEILE = {
     "kaefig": (1.0, -0.36, -1.0), "antenne": (-0.7, -0.12), "spiegel": (0.985, 0.56, 0.9), "spiegel_fuss": (0.85, 0.58, 0.77), "wischer": [(0.03, 1.03), (0.02, 0.76), (0.0, 0.46)],
     "diffusor": (-1.7, -2.32, 0.8, 0.33, (0.28, 0.42, 0.56)), "diffusor_ueber": 0.04, "fluegel": (-1.95, 1.17, 0.36, 0.93, (-1.78, 0.93), 0.4, 0.14, (0.12, 0.085, 0.065)),
 }
-AUTO = {
+AUTO = rennwagen({
     "linien": {
         "schweller": [(2.24, 0.66, 0.16), (2.04, 0.87, 0.11), (1.8, 0.95, 0.09), (0.85, 0.93, 0.085), (-0.7, 0.94, 0.085), (-1.7, 0.945, 0.12), (-2.0, 0.9, 0.2), (-2.24, 0.84, 0.3)],
         "taille": [(2.24, 0.0), (1.3, 0.0), (0.7, 0.05), (0.0, 0.075), (-0.5, 0.05), (-0.9, 0.0), (-2.24, 0.0)],
@@ -89,4 +89,4 @@ AUTO = {
     "masse": {"vorn": (0.85, 1.3, 0.345, 0.3), "hinten": (0.85, -1.422, 0.355, 0.31), "halb": 2.31, "auge": (-0.35, -0.12, 0.98), "lenkrad": (-0.35, 0.33, 0.78, 0.42),
               "innen": (0.86, 0.745, 0.48, 1.05, 1.125, 0.28, 0.76, 0.16), "tafel": (0.53, 0.838, 0.132), "seite": (-0.3, 0.66, 0.27, 0.69), "seiteX": (0.7, 1.2), "dach": (0.3, -0.5, 0.08, 1.04),
               "lichter": [(-0.72, -2.17, 0.78), (0.72, -2.17, 0.78)], "felge": 3},
-}
+}, hinten=0.03)

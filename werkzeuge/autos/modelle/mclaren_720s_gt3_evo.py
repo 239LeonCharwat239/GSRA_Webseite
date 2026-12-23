@@ -2,7 +2,7 @@
 # Länge 4664 mm, Breite 2040 mm, Radstand 2696 mm, Überhang vorn 1155 mm / hinten 813 mm, Spur 1745/1716 mm (McLaren, technisches
 # Datenblatt); Stellen aus dem Seitenfoto (271 Bildpunkte je Meter): Tropfenkabine, „Augenhöhlen“ als Scheinwerfer, tiefe
 # Mulde in der Haube, hoch liegende Endrohre.
-from bausteine import rennteile, scheiben, streifen, waben
+from bausteine import rennteile, rennwagen, scheiben, streifen, waben
 from formen import auspuff, kreis
 
 
@@ -41,7 +41,7 @@ TEILE = {
     "spiegel": (0.985, 0.55, 0.89), "spiegel_fuss": (0.85, 0.58, 0.76), "wischer": [(0.03, 1.02), (0.02, 0.75), (0.0, 0.46)], "diffusor": (-1.65, -2.32, 0.72, 0.34, (0.17, 0.45)), "diffusor_ueber": 0.07,
     "fluegel": (-1.95, 1.13, 0.37, 0.93, (-1.62, 0.9), 0.4, 0.13, (0.1, 0.075, 0.06)),
 }
-AUTO = {
+AUTO = rennwagen({
     "linien": {
         "schweller": [(2.22, 0.68, 0.14), (2.0, 0.88, 0.1), (1.7, 0.95, 0.088), (0.75, 0.93, 0.085), (-0.8, 0.94, 0.085), (-1.75, 0.94, 0.12), (-2.0, 0.88, 0.22), (-2.2, 0.8, 0.32)],
         "taille": [(2.22, 0.0), (1.177, 0.0), (0.65, 0.03), (-0.1, 0.05), (-0.6, 0.03), (-1.0, 0.0), (-2.2, 0.0)],
@@ -95,4 +95,4 @@ AUTO = {
     "masse": {"vorn": (0.85, 1.177, 0.345, 0.3), "hinten": (0.845, -1.519, 0.355, 0.31), "halb": 2.29, "auge": (-0.33, -0.14, 0.98), "lenkrad": (-0.33, 0.31, 0.775, 0.42),
               "innen": (0.86, 0.735, 0.46, 1.05, 1.14, 0.26, 0.76, 0.17), "tafel": (0.51, 0.83, 0.132), "seite": (-0.32, 0.55, 0.25, 0.68), "seiteX": (0.7, 1.2), "dach": (0.3, -0.52, 0.04, 1.05),
               "lichter": [(-0.62, -2.13, 0.765), (0.62, -2.13, 0.765)], "felge": 5},
-}
+}, hinten=0.03)

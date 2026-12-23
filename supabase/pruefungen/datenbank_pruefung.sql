@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–070)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–071)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 237 Funktionen, 72 Tabellen, 0 Spalten-Rechte, 259 Zugriffsregeln,
---          305 Prüfregeln, 48 Trigger, 10 Speicher, 5 Zeitpläne.
+-- Erfasst: 240 Funktionen, 74 Tabellen, 0 Spalten-Rechte, 259 Zugriffsregeln,
+--          312 Prüfregeln, 48 Trigger, 10 Speicher, 5 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -155,12 +155,15 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.profiles_username_rules()', 'profiles_username_rules', '8f50dc51786158f7d025cacc246e87eb', false, 'search_path=public', true, true, true),
     ('public.profiles_username_unique()', 'profiles_username_unique', 'b268a5e31e6fec074b3dd3fa534d8c2d', true, 'search_path=public', false, false, true),
     ('public.purge_message_history()', 'purge_message_history', 'a5672b07df902be2178e6920bb90dff3', true, 'search_path=public', false, false, true),
+    ('public.race_engineer_book(_user uuid, _usd numeric, _frei boolean)', 'race_engineer_book', 'e1a6aa3c6978ecad03b876250ebbf070', true, 'search_path=public', false, false, true),
     ('public.race_engineer_clean(_t text, _max integer)', 'race_engineer_clean', '52fe792343d7dfc3bf0e6abb6db546b5', false, 'search_path=public', true, true, true),
+    ('public.race_engineer_cost(_art text, _usd numeric)', 'race_engineer_cost', '62145c6926971d8c1ffeda43cd9e1742', true, 'search_path=public', false, true, true),
     ('public.race_engineer_learn(_art text, _text text)', 'race_engineer_learn', 'd2418b484f8ea2e3d95c20d219ca2791', true, 'search_path=public', false, true, true),
     ('public.race_engineer_memory_compact(_eintraege jsonb)', 'race_engineer_memory_compact', '4f15729874846c38150705e3a6a3101e', true, 'search_path=public', false, true, true),
+    ('public.race_engineer_plan(_user uuid)', 'race_engineer_plan', '0d4adc45ba10ccec538108334ba62616', true, 'search_path=public', false, false, true),
     ('public.race_engineer_remember(_art text, _text text)', 'race_engineer_remember', '3168c1da73374ef1cfb9dca6fa7a346a', true, 'search_path=public', false, true, true),
     ('public.race_engineer_save(_name text, _rufname text, _art text, _gespraechig text, _stimme text, _sprache text, _themen jsonb)', 'race_engineer_save', 'f840ab8cd5f8a2a91f0330f6dab44877', true, 'search_path=public', false, true, true),
-    ('public.race_engineer_turn(_art text)', 'race_engineer_turn', '33c6afd97520c2bb5c892113f7cc4676', true, 'search_path=public', false, true, true),
+    ('public.race_engineer_turn(_art text)', 'race_engineer_turn', '2e217be9b667f257469f887cebde992e', true, 'search_path=public', false, true, true),
     ('public.rate_seller(_listing_id text, _rating integer, _tags text[], _comment text)', 'rate_seller', 'dd2aba9c580e9b8b4bf828422bb0eab1', true, 'search_path=public', false, true, true),
     ('public.reference_lap_add(_strecke text, _fahrzeug text, _laenge_m real, _zeit_s real, _quelle text, _zeitverlauf real[], _tempo real[], _gas real[], _bremse real[])', 'reference_lap_add', '3c354c8d685f6acddcec229fff2cec9f', true, 'search_path=public', false, true, true),
     ('public.reference_lap_admin_delete(_id uuid)', 'reference_lap_admin_delete', 'c900583052ed94ae752f5a0b6998adf3', true, 'search_path=public', false, true, true),
@@ -286,7 +289,9 @@ et(name, rls, a_s, a_i, a_u, a_d, m_s, m_i, m_u, m_d, mig) as (values
     ('pro_painters', true, false, false, false, false, true, true, false, true, true),
     ('pro_videos', true, false, false, false, false, true, false, false, false, true),
     ('profiles', true, true, true, true, true, true, true, true, true, false),
+    ('race_engineer_costs', true, false, false, false, false, false, false, false, false, true),
     ('race_engineer_daily', true, false, false, false, false, false, false, false, false, true),
+    ('race_engineer_limits', true, false, false, false, false, false, false, false, false, true),
     ('race_engineer_memory', true, false, false, false, false, true, false, false, true, true),
     ('race_engineer_monthly', true, false, false, false, false, false, false, false, false, true),
     ('race_engineer_settings', true, false, false, false, false, true, false, false, false, true),
@@ -756,9 +761,16 @@ ec(tab, name, typ, h, gueltig) as (values
     ('profiles', 'profiles_languages_check', 'c', '204b7d5a10d716ed32c7af4f30bbba09', true),
     ('profiles', 'profiles_role_check', 'c', '5deb2c5f664c6de13d320686a403bd3e', true),
     ('profiles', 'profiles_social_links_check', 'c', 'a8b6a714d82e6916472310d4a0c788a1', true),
+    ('race_engineer_costs', 'race_engineer_costs_pkey', 'p', 'a663a2ec51191135a657447bdeb25952', true),
+    ('race_engineer_costs', 'race_engineer_costs_usd_check', 'c', 'dd01767667f8969a08dca357edfe9368', true),
+    ('race_engineer_costs', 'race_engineer_costs_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
     ('race_engineer_daily', 'race_engineer_daily_anzahl_check', 'c', '5bbfa6f8f76f0cdefe4704bd69ea3b88', true),
     ('race_engineer_daily', 'race_engineer_daily_gross_check', 'c', '32f7871662411a9a1f93ef56f26c8246', true),
     ('race_engineer_daily', 'race_engineer_daily_pkey', 'p', '69546c8e7e5934e86f1f08b21cc83494', true),
+    ('race_engineer_limits', 'race_engineer_limits_check', 'c', '65762c9cda9d19262de569feac041663', true),
+    ('race_engineer_limits', 'race_engineer_limits_name_check', 'c', 'aba73265e85c33234bc82c06fd025738', true),
+    ('race_engineer_limits', 'race_engineer_limits_pkey', 'p', 'c302dc585e3d60f2f29aa138474141ea', true),
+    ('race_engineer_limits', 'race_engineer_limits_usd_check', 'c', 'a4e0be413c281f304097c1980a29f841', true),
     ('race_engineer_memory', 'race_engineer_memory_art_check', 'c', '5934ca70104b820ca74180d2ec188a9d', true),
     ('race_engineer_memory', 'race_engineer_memory_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('race_engineer_memory', 'race_engineer_memory_quelle_check', 'c', 'c2eb4fbd1e84dc2305d0f1e4b949eb7f', true),
@@ -1133,7 +1145,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 070' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 071' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

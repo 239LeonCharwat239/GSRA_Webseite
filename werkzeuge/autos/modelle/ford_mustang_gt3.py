@@ -1,7 +1,7 @@
 # Ford Mustang GT3
 # Radstand 2719 mm (Serienauto); die Maße des Rennwagens nennt der Hersteller öffentlich nicht. Überhänge und Stellen aus zwei
 # Seitenfotos (schräg von vorn und von hinten): hohe, kantige Front mit schmalem Grill, Fließheck, je drei stehende Rückleuchten.
-from bausteine import beide, rennteile, scheiben, streifen, waben
+from bausteine import beide, rennteile, rennwagen, scheiben, streifen, waben
 from formen import kreis
 
 
@@ -36,7 +36,7 @@ TEILE = {
     "scheibe": (0.69, 0.51, 0.69), "splitter": (1.0, 1.87), "splitter_vor": 0.08, "canards": [((2.16, 0.24), (1.8, 0.34), 0.05)], "schweller": (1.0, 0.95, -0.93), "kaefig": (0.57, -0.8, -1.5), "antenne": (-1.05, -0.5),
     "spiegel": (0.985, 0.2, 1.0), "wischer": [(0.04, 0.6), (0.02, 0.34), (0.0, 0.06)], "diffusor": (-1.65, -2.58, 0.86, 0.32, (0.2, 0.5)), "fluegel": (-2.2, 1.22, 0.38, 0.93, (-1.72, 1.03), 0.42, 0.17, (0.14, 0.11, 0.08)),
 }
-AUTO = {
+AUTO = rennwagen({
     "linien": {
         "schweller": [(2.4, 0.68, 0.17), (2.2, 0.89, 0.11), (1.9, 0.96, 0.09), (0.9, 0.95, 0.085), (-0.8, 0.955, 0.085), (-1.8, 0.95, 0.12), (-2.1, 0.9, 0.2), (-2.42, 0.84, 0.28)],
         "taille": [(2.4, 0.0), (1.38, 0.0), (0.65, 0.025), (0.0, 0.035), (-0.55, 0.02), (-0.9, 0.0), (-2.42, 0.0)],
@@ -89,4 +89,4 @@ AUTO = {
     "masse": {"vorn": (0.85, 1.38, 0.345, 0.3), "hinten": (0.85, -1.34, 0.355, 0.31), "halb": 2.48, "auge": (-0.36, -0.56, 1.06), "lenkrad": (-0.36, -0.11, 0.85, 0.4),
               "innen": (0.84, 0.82, 0.03, 0.64, 1.21, -0.16, 0.72, 0.17), "tafel": (0.1, 0.908, 0.132), "seite": (-0.42, 0.44, 0.31, 0.75), "seiteX": (0.7, 1.2), "dach": (0.3, -0.95, -0.32, 1.14),
               "lichter": [(-0.65, -2.32, 0.84), (0.65, -2.32, 0.84)], "felge": 3},
-}
+})

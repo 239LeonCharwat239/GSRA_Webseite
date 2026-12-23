@@ -1,7 +1,7 @@
 # Mercedes-AMG GT3 (2020)
 # Länge 4746 mm, Breite 2049 mm (carsales.com.au), Radstand 2630 mm (Serienauto); Höhen und Stellen aus dem Seitenfoto
 # (282 Bildpunkte je Meter): sehr lange Haube, Fahrer sitzt fast vor der Hinterachse, rundes Heck.
-from bausteine import beide, glas, rennteile, schwarz_rand, streifen, waben
+from bausteine import beide, glas, rennteile, rennwagen, schwarz_rand, streifen, waben
 from formen import kreis
 
 
@@ -49,7 +49,7 @@ TEILE = {
     "spiegel": (0.985, 0.02, 0.955), "wischer": [(0.04, 0.43), (0.02, 0.18), (0.0, -0.1)], "diffusor": (-1.6, -2.36, 0.78, 0.26, (0.2, 0.5)),
     "fluegel": (-2.0, 1.2, 0.37, 0.93, (-1.8, 0.96), 0.4, 0.15, (0.13, 0.1, 0.075)),
 }
-AUTO = {
+AUTO = rennwagen({
     "linien": {
         "schweller": [(2.36, 0.64, 0.16), (2.15, 0.87, 0.105), (1.85, 0.95, 0.09), (0.9, 0.945, 0.085), (-0.8, 0.95, 0.085), (-1.75, 0.945, 0.12), (-2.05, 0.89, 0.2), (-2.32, 0.8, 0.28)],
         "taille": [(2.36, 0.0), (1.34, 0.0), (0.6, 0.025), (0.0, 0.035), (-0.6, 0.02), (-0.95, 0.0), (-2.32, 0.0)],
@@ -104,4 +104,4 @@ AUTO = {
     "masse": {"vorn": (0.85, 1.34, 0.345, 0.3), "hinten": (0.85, -1.29, 0.355, 0.31), "halb": 2.37, "auge": (-0.36, -0.72, 1.01), "lenkrad": (-0.36, -0.27, 0.81, 0.4),
               "innen": (0.83, 0.785, -0.13, 0.48, 1.15, -0.31, 0.7, 0.17), "tafel": (-0.06, 0.872, 0.132), "seite": (-0.62, 0.3, 0.3, 0.74), "seiteX": (0.7, 1.2), "dach": (0.3, -1.02, -0.42, 1.08),
               "lichter": [(-0.62, -2.2, 0.8), (0.62, -2.2, 0.8)], "felge": 3},
-}
+})

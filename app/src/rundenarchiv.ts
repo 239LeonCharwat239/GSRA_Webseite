@@ -130,7 +130,18 @@ function oeffnen(): Promise<IDBDatabase> {
 }
 const anfrage = <T>(r: IDBRequest<T>) => new Promise<T>((ok, fehler) => { r.onsuccess = () => ok(r.result); r.onerror = () => fehler(r.error); });
 
-/** Alle Runden (ohne Messpunkte wäre schneller – bei 25 Runden je Auto und Strecke ist das unkritisch) */
+/** Alle Runden ohne ihre Messdaten – für Listen und Kärtchen (23.12.: beim Start der App geladen). In Päckchen gelesen, damit
+ *  bei einem großen Archiv (je Runde etwa 380 KB) nie alle Messdaten gleichzeitig im Speicher liegen */
+export async function alleRundenLeicht(): Promise<ArchivRunde[]> {
+  const db = await oeffnen(), s = db.transaction(SPEICHER).objectStore(SPEICHER), alle: ArchivRunde[] = [];
+  for (let ab: IDBKeyRange | undefined; ;) {
+    const teil = await anfrage(s.getAll(ab, 20) as IDBRequest<ArchivRunde[]>);
+    for (const { bewegung: _b, linie: _l, quer: _q, flaechen: _f, ...r } of teil) alle.push({ ...r, daten: new Float32Array(0) });
+    if (teil.length < 20) return alle;
+    ab = IDBKeyRange.lowerBound(teil[teil.length - 1].id, true);
+  }
+}
+/** Alle Runden mit Messdaten (Abgleich mit dem Konto) */
 export async function alleRunden(): Promise<ArchivRunde[]> {
   const db = await oeffnen();
   return anfrage(db.transaction(SPEICHER).objectStore(SPEICHER).getAll() as IDBRequest<ArchivRunde[]>);

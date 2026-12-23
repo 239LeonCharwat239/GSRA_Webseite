@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL] =
-    Array.from({ length: 70 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL] =
+    Array.from({ length: 71 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
 const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 70);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
@@ -5146,6 +5146,126 @@ if (RE_MERKEN_SQL && RE_CHAT_SQL) {
         await db.exec(`delete from auth.users where id in ('${A}', '${B}', '${S}')`);
     } else {
         check("070 fehlt im Ordner supabase/migrations", false);
+    }
+}
+
+// --- 071: KI-Kosten je Abo in Geld begrenzt (23.12.) – kein Abo kostet mehr, als es einbringt ---
+{
+    const id = (n) => `71000000-0000-0000-0000-0000000007${String(n).padStart(2, "0")}`;
+    const FREI = id(1), POLE = id(2), CHEF = id(3), MIT = id(4), GESPERRT = id(5), ADMIN = id(6), TEAM = "71000000-0000-0000-0000-000000000799";
+    const alle = [FREI, POLE, CHEF, MIT, GESPERRT, ADMIN];
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ('${FREI}', 'V71 Frei'), ('${POLE}', 'V71 Pole'), ('${CHEF}', 'V71 Chef'), ('${MIT}', 'V71 Mitglied'), ('${GESPERRT}', 'V71 Gesperrt'), ('${ADMIN}', 'V71 Admin');
+      update public.profiles set role = 'admin' where id = '${ADMIN}';
+      insert into public.user_plans (user_id, status, current_period_end) values ('${POLE}', 'active', now() + interval '20 days');
+      insert into public.teams (id, owner_id, status, current_period_end) values ('${TEAM}', '${CHEF}', 'active', now() + interval '20 days');
+      insert into public.team_members (team_id, user_id) values ('${TEAM}', '${CHEF}'), ('${TEAM}', '${MIT}') on conflict do nothing;`);
+    const turn = async (uid, art) => { const r = await as(uid, () => q(`select public.race_engineer_turn('${art}') as r`)); return r.error ? { fehler: r.error } : r.rows[0]?.r; };
+    const melden = (uid, art, usd) => as(uid, () => q(`select public.race_engineer_cost('${art}', ${usd})`));
+    const ruhe = (uid) => db.exec(`update public.race_engineer_usage set created_at = created_at - interval '5 minutes' where user_id = '${uid}'`);
+    // Vorher: ein kostenloses Konto bekommt denselben Rahmen wie ein bezahltes (150 große Auswertungen)
+    await db.exec(`insert into public.race_engineer_monthly (user_id, monat, anzahl, gross) values ('${FREI}', date_trunc('month', now())::date, 149, 149)`);
+    const vor = await turn(FREI, "analyse");
+    check("Vor 071: kostenloses Konto bekommt die 150. große Auswertung (Lücke nachgewiesen)", vor?.erlaubt === true && vor.gross === true, JSON.stringify(vor));
+    await db.exec(`delete from public.race_engineer_usage where user_id = '${FREI}'; delete from public.race_engineer_monthly where user_id = '${FREI}'`);
+    if (KI_ABO_SQL) {
+        await db.exec(readFileSync(KI_ABO_SQL, "utf8"));
+        await db.exec("update public.race_engineer_limits set usd = 3.61 where name = 'pole'");
+        const ctl71 = await db.exec(readFileSync(KI_ABO_SQL, "utf8")); // zweiter Lauf
+        const rows71 = ctl71[ctl71.length - 1].rows;
+        console.log("Kontrolle 071:\n  " + rows71.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 071: bereit, nichts direkt lesbar", rows71.map(r => r.ergebnis).join(",") === "bereit,ja,ja", rows71.map(r => r.ergebnis).join(", "));
+        check("071: geänderte Beträge überstehen einen zweiten Lauf", Number((await one("select usd from public.race_engineer_limits where name = 'pole'")).usd) === 3.61);
+        await db.exec("update public.race_engineer_limits set usd = 3.60 where name = 'pole'");
+        const kosten = async (uid) => Number((await one(`select coalesce(sum(usd), 0) as n from public.race_engineer_costs where user_id = '${uid}'`)).n);
+        const setzen = (uid, usd, tage = 0) => db.exec(`delete from public.race_engineer_costs where user_id = '${uid}'; insert into public.race_engineer_costs (user_id, tag, usd) values ('${uid}', (now() at time zone 'utc')::date - ${tage}, ${usd})`);
+        const heute = (usd) => db.exec(`insert into public.race_engineer_daily (tag, frei_usd) values ((now() at time zone 'utc')::date, ${usd}) on conflict (tag) do update set frei_usd = excluded.frei_usd, gross = 0`);
+        await heute(0);
+
+        // Buchen und echte Kosten nachtragen
+        const a1 = await turn(POLE, "analyse");
+        check("071: Pole bekommt das große Modell, gebucht sind die Mindestkosten", a1?.gross === true && a1.einstellungen?.name === "Kim" && await kosten(POLE) === 0.015, JSON.stringify([a1?.gross, await kosten(POLE)]));
+        await melden(POLE, "analyse", 0.034);
+        check("071: echte Kosten werden nachgetragen", await kosten(POLE) === 0.034, String(await kosten(POLE)));
+        await melden(POLE, "analyse", 0.4);
+        check("071: nur einmal je Anfrage", await kosten(POLE) === 0.034, String(await kosten(POLE)));
+        await turn(POLE, "funk"); await melden(POLE, "funk", 0.0001);
+        check("071: Nachtragen kann nichts verbilligen", await kosten(POLE) === 0.0345, String(await kosten(POLE)));
+        await turn(POLE, "frage"); await melden(POLE, "frage", 999);
+        check("071: ein Ausreißer zählt höchstens 0,50 $", await kosten(POLE) === 0.5345, String(await kosten(POLE)));
+        await turn(POLE, "funk"); await ruhe(POLE); await melden(POLE, "funk", 0.3);
+        check("071: nach drei Minuten wird nichts mehr nachgetragen", await kosten(POLE) === 0.535, String(await kosten(POLE)));
+
+        // Grenzen je Abo: erst das günstige Modell, dann der eingebaute Renningenieur
+        for (const [name, uid, gross, usd] of [["Paddock", FREI, 0.25, 0.5], ["Pole", POLE, 2.4, 3.6], ["Alliance", MIT, 2.4, 3.6], ["Admin ohne Abo", ADMIN, 2.4, 3.6]]) {
+            await setzen(uid, gross - 0.01); const k1 = await turn(uid, "analyse");
+            await setzen(uid, gross); const k2 = await turn(uid, "analyse");
+            await setzen(uid, usd - 0.001); const k3 = await turn(uid, "funk");
+            await setzen(uid, usd); const k4 = await turn(uid, "funk");
+            check(`071: ${name} – großes Modell bis ${gross} $, günstiges bis ${usd} $, dann Schluss`,
+                k1?.gross === true && k2?.erlaubt === true && k2.gross === false && k3?.erlaubt === true && k4?.erlaubt === false && k4.grund === "monat", JSON.stringify([k1?.gross, k2?.gross, k3?.erlaubt, k4]));
+            await setzen(uid, usd, 29); const k5 = await turn(uid, "funk");
+            await setzen(uid, usd, 30); const k6 = await turn(uid, "analyse");
+            check(`071: ${name} – gerechnet wird über 30 Tage, nicht je Kalendermonat`, k5?.erlaubt === false && k6?.gross === true, JSON.stringify([k5, k6?.gross]));
+            await setzen(uid, 0);
+        }
+        // Team: gemeinsamer Rahmen
+        await db.exec("update public.race_engineer_limits set usd = 5, gross_usd = 4 where name = 'alliance_team'");
+        await setzen(CHEF, 3.5); await setzen(MIT, 0.6);
+        const t1 = await turn(MIT, "analyse");
+        await setzen(MIT, 1.5);
+        const t2 = await turn(MIT, "funk"), t3 = await turn(POLE, "analyse");
+        check("071: Team-Rahmen gilt für alle Mitglieder zusammen, andere bleiben unberührt",
+            t1?.erlaubt === true && t1.gross === false && t2?.erlaubt === false && t3?.gross === true, JSON.stringify([t1?.gross, t2, t3?.gross]));
+        await db.exec("update public.race_engineer_limits set usd = 13, gross_usd = 8.6 where name = 'alliance_team'");
+        // Notbremse: nur kostenlose Konten
+        await heute(3); const n1 = await turn(FREI, "analyse");
+        await heute(5); const n2 = await turn(FREI, "funk"), n3 = await turn(POLE, "analyse");
+        check("071: Tagesrahmen aller kostenlosen Konten bremst nur kostenlose Konten",
+            n1?.erlaubt === true && n1.gross === false && n2?.erlaubt === false && n2.grund === "gesamt" && n3?.gross === true, JSON.stringify([n1?.gross, n2, n3?.gross]));
+        await heute(0);
+        const vorTag = Number((await one("select frei_usd from public.race_engineer_daily where tag = (now() at time zone 'utc')::date")).frei_usd);
+        await turn(POLE, "funk"); await turn(FREI, "funk");
+        const nachTag = Number((await one("select frei_usd from public.race_engineer_daily where tag = (now() at time zone 'utc')::date")).frei_usd);
+        check("071: in den Tagesrahmen zählen nur kostenlose Konten", Math.abs(nachTag - vorTag - 0.0005) < 1e-9, String(nachTag - vorTag));
+        // abgelaufenes Abo fällt auf Paddock zurück
+        await db.exec(`update public.user_plans set current_period_end = now() - interval '10 days' where user_id = '${POLE}'`);
+        await setzen(POLE, 0.6);
+        const ab = await turn(POLE, "funk");
+        check("071: abgelaufenes Abo hat nur noch den Paddock-Rahmen", ab?.erlaubt === false, JSON.stringify(ab));
+        // bisherige Grenzen gelten weiter
+        await setzen(FREI, 0); await db.exec(`delete from public.race_engineer_usage where user_id = '${FREI}'`);
+        let minute = 0; for (let i = 0; i < 25; i++) if ((await turn(FREI, "funk"))?.grund === "minute") minute++;
+        check("071: 20 Anfragen je Minute gelten weiter", minute === 5, String(minute));
+        const zuWenig = await turn(MIT, "gedaechtnis");
+        check("071: Gedächtnis unter 10 Einträgen „nicht nötig“ gilt weiter", zuWenig?.grund === "nicht_noetig", JSON.stringify(zuWenig));
+
+        // verboten
+        await db.exec(`insert into public.user_bans (user_id, reason) values ('${GESPERRT}', 'Test')`);
+        for (const [text, uid, art] of [["Gast", null, "funk"], ["Gesperrter", GESPERRT, "analyse"], ["unbekannte Art", MIT, "alles"]]) {
+            const r = await turn(uid, art);
+            check(`071 verboten: ${text}`, Boolean(r?.fehler), JSON.stringify(r));
+        }
+        for (const [text, uid, sql] of [
+            ["Gast – Kosten melden", null, "select public.race_engineer_cost('funk', 0.1)"],
+            ["Mitglied – negativer Betrag", MIT, "select public.race_engineer_cost('funk', -1)"],
+            ["Mitglied – Beträge lesen", MIT, "select * from public.race_engineer_limits"],
+            ["Mitglied – eigenen Rahmen erhöhen", MIT, "update public.race_engineer_limits set usd = 9999 returning usd"],
+            ["Mitglied – Kosten lesen", MIT, "select * from public.race_engineer_costs"],
+            ["Mitglied – Kosten löschen", MIT, `delete from public.race_engineer_costs where user_id = '${MIT}' returning usd`],
+            ["Mitglied – für andere buchen", MIT, `select public.race_engineer_book('${POLE}', 5, false)`],
+            ["Mitglied – Abo anderer über die neue Funktion", MIT, `select public.race_engineer_plan('${ADMIN}')`],
+        ]) {
+            const r = await as(uid, () => q(sql));
+            check(`071 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || "durchgelassen!");
+        }
+        const vorher71 = await kosten(FREI);
+        for (let i = 0; i < 30; i++) await melden(FREI, "analyse", 0.5);
+        check("071: Kosten melden ohne Anfrage bucht nichts (kein Blockieren der anderen)", await kosten(FREI) === vorher71, String(await kosten(FREI)));
+        await db.exec(`delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")})`);
+        check("071: Kosten verschwinden mit dem Konto", Number((await one(`select count(*) as n from public.race_engineer_costs where user_id in (${alle.map((x) => `'${x}'`).join(", ")})`)).n) === 0);
+    } else {
+        check("071 fehlt im Ordner supabase/migrations", false);
     }
 }
 

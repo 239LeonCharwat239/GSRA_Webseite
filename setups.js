@@ -504,6 +504,7 @@ function bindHubControls() {
         clearTimeout(timer);
         timer = setTimeout(() => { hubFilter.search = e.target.value.trim().toLowerCase(); renderSetups(); }, 200);
     });
+    document.addEventListener('gsra-setup-wunsch', () => { if (loadedSetups.length) renderSetups(); });
     document.getElementById('openUploadBtn').addEventListener('click', () => {
         if (!currentUser) return showToast('Bitte melde dich an, um Setups hochzuladen.', 'error');
         document.getElementById('uploadModal').style.display = 'flex';
@@ -575,15 +576,41 @@ async function loadSetups() {
     renderSetups(false);
 }
 
+// Hinweis über der Liste, wenn die App nach Auto und Strecke gefragt hat
+function wunschZeigen(wunsch, gesamt, genau) {
+    const box = document.getElementById('setupWunsch');
+    box.hidden = !wunsch;
+    if (!wunsch) return box.replaceChildren();
+    const text = document.createElement('p'), titel = document.createElement('strong'), alle = document.createElement('button');
+    titel.textContent = [wunsch.auto, wunsch.strecke].filter(Boolean).join(' · ');
+    text.append(titel, !gesamt ? 'Für dieses Auto gibt es noch kein Setup.'
+        : !wunsch.strecke ? 'Setups für dein Auto.'
+        : !genau ? 'Für diese Strecke gibt es noch keins. Hier sind Setups für dein Auto auf anderen Strecken.'
+        : genau === gesamt ? 'Setups für dein Auto auf dieser Strecke.' : 'Zuerst die Setups für diese Strecke, danach die für andere Strecken.');
+    alle.type = 'button';
+    alle.className = 'sh-btn';
+    alle.textContent = 'Alle Setups zeigen';
+    alle.addEventListener('click', () => {
+        history.replaceState(null, '', location.pathname + location.search);
+        window.gsraSetupWunsch = null;
+        renderSetups();
+    });
+    box.replaceChildren(text, alle);
+}
+
 // resetPaging: bei neuem Filter, neuer Suche oder Sortierung wieder oben mit 24 Karten beginnen
 function renderSetups(resetPaging = true) {
     if (resetPaging) shownSetups = SETUP_PAGE;
     const list = document.getElementById('setupList');
     const score = (s) => (Number(s.likes) || 0) - (Number(s.dislikes) || 0);
+    // Aus der App (setup-passend.ts): nur das eigene Auto, die eigene Strecke zuerst
+    const wunsch = window.gsraSetupWunsch;
+    const passt = (s) => wunsch && (s.simulation || 'iRacing') === 'iRacing' ? wunsch.passung(s.car_model || '', s.track_name || '') : 0;
     let items = loadedSetups.filter(s => {
         if (hubFilter.sim !== 'all' && (s.simulation || 'iRacing') !== hubFilter.sim) return false;
         if (hubFilter.kind === 'pro' && !s.is_pro) return false;
         if (hubFilter.kind === 'community' && s.is_pro) return false;
+        if (wunsch && !passt(s)) return false;
         if (!hubFilter.search) return true;
         return `${simLabel(s.simulation)} ${s.car_model} ${s.track_name} ${s.file_name} ${s.setup_type} ${s.description} ${uploaderNames[s.uploader_id] || ''}`.toLowerCase().includes(hubFilter.search);
     });
@@ -592,9 +619,11 @@ function renderSetups(resetPaging = true) {
         : hubFilter.sort === 'downloads'
             ? (a, b) => (Number(b.download_count) || 0) - (Number(a.download_count) || 0) || score(b) - score(a)
             : (a, b) => (Number(b.is_pro) - Number(a.is_pro)) || score(b) - score(a));
+    if (wunsch) items.sort((a, b) => passt(b) - passt(a));
+    wunschZeigen(wunsch, items.length, items.filter(s => passt(s) === 2).length);
     document.getElementById('setupCount').textContent = `${items.length} ${items.length === 1 ? 'Setup' : 'Setups'}`;
     if (!items.length) {
-        list.innerHTML = `<div class="sh-empty"><i class="fa-solid fa-sliders"></i><strong>Keine passenden Setups</strong><span>${loadedSetups.length ? 'Probiere eine andere Simulation oder Suche.' : 'Sei der Erste und teile dein Setup mit der Community.'}</span></div>`;
+        list.innerHTML = `<div class="sh-empty"><i class="fa-solid fa-sliders"></i><strong>Keine passenden Setups</strong><span>${wunsch ? 'Lade dein eigenes hoch oder sieh dir alle Setups an.' : loadedSetups.length ? 'Probiere eine andere Simulation oder Suche.' : 'Sei der Erste und teile dein Setup mit der Community.'}</span></div>`;
         return;
     }
     const rest = items.length - shownSetups;

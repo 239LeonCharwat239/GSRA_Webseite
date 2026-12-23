@@ -149,6 +149,8 @@ export type InnenMasse = {
   tafel?: { y: number; z: number; breite: number };
   /** von außen durch die Scheiben gesehen: Dach und Säulen gehören dann zur Karosserie, der Käfig zum Modell */
   aussen?: boolean;
+  /** Wagen ohne Dach (MX-5 Cup): über dem Fahrer nur Scheibenrahmen und Käfig */
+  offen?: boolean;
 };
 
 /** Geschlossenes Cockpit (GT, Tourenwagen, Prototyp): Armaturenbrett, Schalttafel, A-Säulen, Dach, Türen, Käfig; davor die
@@ -201,14 +203,18 @@ export function innenraumBauen(b: Bauer, p: InnenMasse) {
   }
   // Dach: Himmel, gerundete Kante über der Scheibe
   const oben = p.saeuleX - p.saeuleEin;
-  b.leiste(-oben, oben, [[dachY + 0.075, dachZ + 0.02], [dachY + 0.07, dachZ - 0.012], [dachY + 0.04, dachZ - 0.03], [dachY - 0.02, dachZ - 0.032], [dachY - 0.12, dachZ - 0.012], [-1.3, dachZ - 0.01]], HIMMEL, 0);
+  if (p.offen) {
+    // Scheibenrahmen oben, dahinter das Querrohr des Käfigs
+    b.schlauch([[-oben, dachY + 0.05, dachZ - 0.012], [0, dachY + 0.075, dachZ + 0.006], [oben, dachY + 0.05, dachZ - 0.012]], 0.024, VERKLEIDUNG, 0, { flach: 1.4, bezug: [0, 1, 0.2] });
+    b.schlauch([[-oben + 0.062, dachY - 0.02, dachZ - 0.02], [oben - 0.062, dachY - 0.02, dachZ - 0.02]], 0.019, KAEFIG, 9, { bezug: [0, 1, 0.2] });
+  } else b.leiste(-oben, oben, [[dachY + 0.075, dachZ + 0.02], [dachY + 0.07, dachZ - 0.012], [dachY + 0.04, dachZ - 0.03], [dachY - 0.02, dachZ - 0.032], [dachY - 0.12, dachZ - 0.012], [-1.3, dachZ - 0.01]], HIMMEL, 0);
   for (const s of [-1, 1]) {
     // A-Säule und Dachholm in einem Zug, innen daran entlang das Käfigrohr
     const zug = (ein: number, tief: number) => [
       [s * (p.saeuleX - ein), armY1 + 0.03, armZ - 0.06], [s * (p.saeuleX - p.saeuleEin * 0.38 - ein), armY1 + (dachY - armY1) * 0.42, armZ + (dachZ - armZ) * 0.5 - tief],
       [s * (oben - ein), dachY + 0.05, dachZ - 0.012 - tief], [s * (oben - 0.015 - ein), dachY - 0.35, dachZ + 0.005 - tief], [s * (oben - 0.03 - ein), -1.2, dachZ - 0.02 - tief],
     ];
-    b.schlauch(zug(0, 0), [0.036, 0.032, 0.034, 0.036, 0.036], VERKLEIDUNG, 0, { flach: 1.35, bezug: [0, 1, 0.2] });
+    b.schlauch(zug(0, 0).slice(0, p.offen ? 3 : 5), p.offen ? [0.036, 0.032, 0.026] : [0.036, 0.032, 0.034, 0.036, 0.036], VERKLEIDUNG, 0, { flach: 1.35, bezug: [0, 1, 0.2] });
     b.schlauch(zug(0.062, 0.02), 0.019, KAEFIG, 9, { bezug: [0, 1, 0.2] });
     // Tür: Fensterkante, Verkleidung mit Griffmulde, Flankenschutz
     b.koerper([{ y: -1.2, w: 0.045, z0: armZ - 0.16, z1: armZ - 0.03, r: 0.45 }, { y: 0.1, w: 0.045, z0: armZ - 0.15, z1: armZ - 0.015, r: 0.45 }, { y: armY1, w: 0.05, z0: armZ - 0.14, z1: armZ - 0.01, r: 0.45 }], INNEN, 0, s * (hb - 0.03), 16, 4);

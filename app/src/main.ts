@@ -33,6 +33,7 @@ import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./
 import { spracheName, spracheVonText } from "./sprachen.ts";
 import { gedaechtnisVerdichten, kiFragen, kiVerfuegbar, merkenSpeichern, persoenlichkeitLaden, type Persoenlichkeit } from "./ki.ts";
 import { messwerteKodieren } from "../../src/stint-messwerte.ts";
+import { setupAnker } from "../../src/setup-passend.ts";
 import "../../src/hinweise.ts";
 import { bremspunkte, sparAuswerten, sparBasis, sparText, sparTipp, type Bremspunkt, type SparAuswertung, type SparBasis } from "./sparen.ts";
 import { Chat, pruefSatz, pruefSaetze } from "./chat.ts";
@@ -83,11 +84,11 @@ import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten } from "./kopf
 import { aktualisierungEinrichten } from "./aktualisierung.ts";
 import { eigeneStimmeEinrichten } from "./eigene-stimme.ts";
 import { kiStimmenEinrichten } from "./ki-stimmen.ts";
-import { ablegen, alleRunden, alsRunde, lackFelder, profilLaden, rundenDerStrecke, streckeLoeschen, streckenKarten, type ArchivRunde, type StreckenKarte } from "./rundenarchiv.ts";
+import { ablegen, alleRundenLeicht, alsRunde, lackFelder, profilLaden, rundenDerStrecke, streckeLoeschen, streckenKarten, type ArchivRunde, type StreckenKarte } from "./rundenarchiv.ts";
 import { querMitteln } from "./querneigung.ts";
 import { abstandZurIdeallinie, asphaltProfil, ideallinie, linientreue, TREFFER_M, treueSatz, type Linientreue } from "./ideallinie.ts";
 import { anUntergrundAnpassen, mitBreiten, randsteineFinden, zusammenfassen, type Streckenprofil, type Ursprung } from "./profil.ts";
-import { eintraege, nachStrecke, passt, type Eintrag } from "./rundenwahl.ts";
+import { eintraege, letzteFahrt, nachStrecke, passt, type Eintrag, type Fahrt } from "./rundenwahl.ts";
 import { gemeinsamLaden, gemeinsamTeilen, gemeinsamZurueckziehen, linieUmrechnen, teilenAn, teilenSetzen, zusammenfuehren, type GemeinsamesProfil } from "./strecken-gemeinsam.ts";
 import { ibtDialogEinrichten, ergebnisText } from "./ibt-ansicht.ts";
 import { IbtAuto, type TelemetrieDatei } from "./ibt-auto.ts";
@@ -1022,6 +1023,7 @@ function statusZeigen() {
   const leer = !demo.laeuft && !status?.verbunden && !zaehler.runden.length;
   $("lWarten").hidden = !leer;
   document.querySelector<HTMLElement>('[data-seite="live"]')?.classList.toggle("wartet", leer);
+  letzteFahrtZeigen();
   const s = sitzung;
   $("sitzungText").textContent = s ? [s.strecke, s.streckenlaengeM ? streckeText(s.streckenlaengeM) : null, s.fahrzeug, s.sitzungsart].filter(Boolean).join(" · ") : "";
 }
@@ -1041,6 +1043,7 @@ function allesZuruecksetzen() {
   $("lFunkQuelle").className = "";
   $("bKiText").hidden = true;
   $("bKiStatus").textContent = "";
+  if (!webAnsicht) void streckenZeigen(); // die eben gefahrenen Runden sind jetzt die letzte Fahrt
   letztesFeld = null;
   letzterBefund = null;
   letzteAbstaende = new Map();
@@ -1491,7 +1494,7 @@ function gegnerLage(g: Gegner | null, vor: boolean): Record<string, unknown> | n
 }
 
 function rundeFertig(r: Runde) {
-  $("rundenAnzahl").textContent = String(zaehler.runden.length);
+  $("rundenAnzahl").textContent = String(zaehler.runden.length || "");
   offizielleKurvenAktualisieren(); // Kurvennummern wie auf dem Streckenplan, bevor der Funkspruch entsteht
   // Regenreifen: iRacing nennt die Mischung mit Namen (Sitzungsinfo)
   const mischung = zaehler.jetzt?.reifenMischung;
@@ -2495,7 +2498,8 @@ function rundenZeigen() {
   const beste = zaehler.beste;
   // schnellste Runde ohne Sperre (neben der Strecke, Vorfallpunkte) – nur die darf Referenz werden
   const besteSauber = zaehler.runden.filter((x) => x.gueltig && !x.sperre && x.punkte.length > 10 && gruppe(x) === "trocken").reduce<Runde | null>((b, x) => (!b || x.zeit < b.zeit ? x : b), null);
-  $("rundenAnzahl").textContent = String(runden.length);
+  $("rundenAnzahl").textContent = String(runden.length || "");
+  letzteFahrtZeigen();
   $("rLeer").hidden = runden.length > 0;
   $("rTabelle").hidden = runden.length === 0;
   // Kennzahlen: Bestzeit, Schnitt und Konstanz aus den gültigen Runden (Ausreißer über +5 % zählen nicht zur Konstanz)
@@ -2932,12 +2936,97 @@ if (!webAnsicht) {
 /** Kärtchen je gespeicherter Strecke; Klick lädt ihre Runden in die Auswahl */
 async function streckenZeigen() {
   try {
-    const liste = await alleRunden();
+    const liste = await alleRundenLeicht();
     streckenListe = streckenKarten(liste);
     rundenEintraege = eintraege(liste);
   } catch { /* ohne IndexedDB: nur diese Sitzung */ }
   streckenRendern();
+  letzteFahrtZeigen();
+  if (aktiverReiter === "bericht") berichtZeigen();
   if (rundenDialog.open) rundenDialogFuellen();
+}
+
+/** Knopf für eine gespeicherte Runde: Auto, Datum, Strecke, Zeit – Klick vergleicht sie mit der Bestzeit ihrer Strecke */
+function rundenKnopf(e: Eintrag, klick: () => void): HTMLLIElement {
+  const b = neu("button", "zuletzt-runde");
+  b.type = "button";
+  b.title = e.fahrzeug ? `${e.fahrzeug} – mit der Bestzeit vergleichen` : "Mit der Bestzeit vergleichen";
+  b.append(autoFotoBauen(e.fahrzeug) ?? neu("span", "auto-foto"), neu("span", "zuletzt-datum", datumKurz(e.datum)), neu("strong", "", e.strecke), neu("span", "zuletzt-zeit", zeitText(e.zeit)),
+    neu("small", e.bestzeit ? "bestzeit" : e.gueltig ? "" : "ungueltig", [e.bestzeit ? "Bestzeit" : e.gueltig ? e.fahrzeug ?? "" : "ungültig", e.nass].filter(Boolean).join(" · ")));
+  b.addEventListener("click", klick);
+  const li = neu("li");
+  li.append(b);
+  return li;
+}
+/** Von „Live“, „Runden“ oder „Bericht“ aus: Runde im Vergleich öffnen */
+function rundeOeffnen(e: Eintrag) {
+  reiterZeigen("vergleich");
+  void rundeAusArchiv(e.strecke, e.id, "x");
+}
+
+// Ohne laufende Sitzung (23.12.): „Live“, „Runden“ und „Bericht“ zeigen die letzte gespeicherte Fahrt statt leerer Anzeigen
+let fahrt: Fahrt | null = null;
+let fahrtZeichen = "";
+function letzteFahrtZeigen() {
+  const f = webAnsicht || zaehler.runden.length ? null : letzteFahrt(rundenEintraege.filter((e) => !istDemoRunde(e)));
+  const zeichen = f ? `${f.strecke}|${f.fahrzeug}|${f.datum}|${f.runden.length}|${rundenEintraege.length}|${streckenListe.length}` : "";
+  if (zeichen === fahrtZeichen) return;
+  fahrtZeichen = zeichen;
+  fahrt = f;
+  for (const s of ["live", "runden"]) document.querySelector<HTMLElement>(`[data-seite="${s}"]`)?.classList.toggle("mit-fahrt", Boolean(f));
+  $("lLetzteFahrt").hidden = $("rLetzte").hidden = !f;
+  if (!f) {
+    $("lLetzteFahrt").replaceChildren();
+    $("rLetzte").replaceChildren();
+    return;
+  }
+  // Runden: die letzten zehn aus dem Archiv
+  const ul = neu("ul", "zuletzt-liste");
+  ul.append(...rundenEintraege.slice(0, 10).map((e) => rundenKnopf(e, () => rundeOeffnen(e))));
+  $("rLetzte").replaceChildren(neu("h2", "", "Zuletzt gespeichert"), ul);
+
+  // Live: letzte Fahrt groß, daneben die anderen Strecken
+  const karte = neu("div", "karte fahrt-karte");
+  const bild = autoFotoBauen(f.fahrzeug, "fahrt-auto");
+  const text = neu("div", "fahrt-text");
+  text.append(neu("span", "live-warten-marke", "Deine letzte Fahrt"), neu("h2", "", f.strecke), neu("p", "", [f.fahrzeug, datumKurz(f.datum)].filter(Boolean).join(" · ")));
+  const werte = neu("dl", "fahrt-werte");
+  const wert = (name: string, zahlText: string, klasse = "") => {
+    const d = neu("div", klasse);
+    d.append(neu("dt", "", name), neu("dd", "", zahlText));
+    werte.append(d);
+  };
+  const gueltig = f.runden.filter((e) => e.gueltig).length;
+  wert("Schnellste Runde", f.beste ? zeitText(f.beste.zeit) : "–", "gelb");
+  if (f.beste && f.bestzeit != null) wert("Zu deiner Bestzeit", f.beste.zeit <= f.bestzeit ? "Bestzeit" : `+${zahl(f.beste.zeit - f.bestzeit, 3)} s`, f.beste.zeit <= f.bestzeit ? "gut" : "");
+  wert("Runden", gueltig === f.runden.length ? String(gueltig) : `${gueltig} von ${f.runden.length} gültig`);
+  const knoepfe = neu("div", "fahrt-knoepfe");
+  const ansehen = neu("button", "knopf", "Fahrt ansehen"), bericht = neu("button", "knopf leise", "Bericht");
+  ansehen.type = bericht.type = "button";
+  // die neueste gültige Runde gegen die Bestzeit – ist sie selbst die Bestzeit, wählt der Vergleich eine passende zweite
+  const x = f.runden.find((e) => e.gueltig && e !== f.beste) ?? f.beste ?? f.runden[0];
+  ansehen.addEventListener("click", () => rundeOeffnen(x));
+  bericht.addEventListener("click", () => reiterZeigen("bericht"));
+  knoepfe.append(ansehen, bericht);
+  const anker = setupAnker(f.fahrzeug ?? "", f.strecke);
+  if (anker) {
+    const setups = neu("button", "knopf leise", "Passende Setups");
+    setups.type = "button";
+    setups.title = "Setups für dieses Auto, diese Strecke zuerst";
+    setups.addEventListener("click", () => webBereichZeigen("setups.html", anker));
+    knoepfe.append(setups);
+  }
+  karte.append(...(bild ? [bild] : []), text, werte, knoepfe);
+  const andere = streckenListe.filter((k) => k.strecke !== f.strecke && !istDemoRunde(k)).slice(0, 4).map((k) => {
+    const b = neu("button", "strecke-karte");
+    b.type = "button";
+    b.append(neu("strong", "", k.strecke), neu("span", "strecke-zeit", k.beste ? zeitText(k.beste) : "–"), neu("small", "", `${k.runden} ${k.runden === 1 ? "Runde" : "Runden"}${k.besteAuto ? ` · ${k.besteAuto}` : ""}`));
+    b.addEventListener("click", () => { reiterZeigen("vergleich"); void streckeWaehlen(k.strecke); });
+    return b;
+  });
+  const reihe = neu("div", "strecken-karten");
+  reihe.append(...andere);
+  $("lLetzteFahrt").replaceChildren(karte, ...(andere.length ? [neu("h3", "fahrt-titel", "Weitere Strecken"), reihe] : []));
 }
 
 /** Gespeicherte Runde in den Vergleich: ihre Strecke laden (falls nötig) und als Referenz bzw. deine Runde setzen */
@@ -2970,15 +3059,8 @@ function zuletztZeigen() {
   const xId = archivId(auswahl.x);
   const ul = neu("ul", "zuletzt-liste");
   for (const e of liste) {
-    const b = neu("button", "zuletzt-runde");
-    b.type = "button";
-    b.title = e.fahrzeug ? `${e.fahrzeug} – mit der Bestzeit vergleichen` : "Mit der Bestzeit vergleichen";
-    b.setAttribute("aria-current", String(e.id === xId));
-    b.append(autoFotoBauen(e.fahrzeug) ?? neu("span", "auto-foto"), neu("span", "zuletzt-datum", datumKurz(e.datum)), neu("strong", "", e.strecke), neu("span", "zuletzt-zeit", zeitText(e.zeit)),
-      neu("small", e.bestzeit ? "bestzeit" : e.gueltig ? "" : "ungueltig", [e.bestzeit ? "Bestzeit" : e.gueltig ? e.fahrzeug ?? "" : "ungültig", e.nass].filter(Boolean).join(" · ")));
-    b.addEventListener("click", () => void rundeAusArchiv(e.strecke, e.id, "x"));
-    const li = neu("li");
-    li.append(b);
+    const li = rundenKnopf(e, () => void rundeAusArchiv(e.strecke, e.id, "x"));
+    li.firstElementChild?.setAttribute("aria-current", String(e.id === xId));
     ul.append(li);
   }
   box.replaceChildren(neu("h4", "", such ? "Passende Runden" : "Zuletzt gefahren"), ul);
@@ -5521,8 +5603,23 @@ function vergleichZeigen() {
 }
 
 // ---------------------------------------------------------------- Bericht (Nachbesprechung)
+let berichtFahrt: { zeichen: string; runden: Runde[]; laengeM: number } | null = null;
+/** Runden der letzten Fahrt aus dem Archiv holen (Messdaten liegen in der Datenbank) */
+async function berichtFahrtLaden(f: Fahrt, zeichen: string) {
+  const ids = new Set(f.runden.map((e) => e.id));
+  const da = (await rundenDerStrecke(f.strecke).catch(() => [] as ArchivRunde[])).filter((a) => a.id != null && ids.has(a.id)).sort((a, b) => a.datum.localeCompare(b.datum));
+  berichtFahrt = { zeichen, runden: da.map(alsRunde), laengeM: da.find((a) => a.laengeM)?.laengeM ?? 4000 };
+  if (aktiverReiter === "bericht" && zeichen === fahrtZeichen) berichtZeigen();
+}
 function berichtZeigen() {
-  const b = berichtErstellen(zaehler.runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
+  // ohne Runden in dieser Sitzung: Bericht zur letzten gespeicherten Fahrt (Gegner und Sprit stehen nicht im Archiv)
+  const f = zaehler.runden.length ? null : fahrt;
+  if (f && berichtFahrt?.zeichen !== fahrtZeichen) void berichtFahrtLaden(f, fahrtZeichen);
+  const alt = f && berichtFahrt?.zeichen === fahrtZeichen && berichtFahrt.runden.length ? berichtFahrt : null;
+  $("bFahrt").hidden = !alt;
+  if (alt && f) $("bFahrt").textContent = `Letzte Fahrt: ${[f.strecke, f.fahrzeug, datumKurz(f.datum)].filter(Boolean).join(" · ")}`;
+  document.querySelector<HTMLElement>('[data-seite="bericht"]')?.classList.toggle("alte-fahrt", Boolean(alt));
+  const b = alt ? berichtErstellen(alt.runden, null, alt.laengeM) : berichtErstellen(zaehler.runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
   $("bRunden").textContent = b.runden ? String(b.gueltig) : "–";
   $("bRundenInfo").textContent = b.runden ? `gültig von ${b.runden}` : "gültig";
   $("bBeste").textContent = rundenzeitText(b.beste);
@@ -5900,6 +5997,9 @@ void kontoStarten(istApp);
 window.addEventListener("resize", () => {
   if (aktiverReiter === "live" && !webAktiv()) live();
 });
+
+// letzte Fahrt für „Live“, „Runden“ und „Bericht“
+if (!webAnsicht) void streckenZeigen();
 
 // Web-Ansicht (/telemetrie/ auf der Webseite, web-ansicht.ts): nur der Vergleich; die Runden kommen aus dem Konto
 if (webAnsicht) {

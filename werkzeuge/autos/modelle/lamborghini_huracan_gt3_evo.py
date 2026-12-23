@@ -1,7 +1,7 @@
 # Lamborghini Huracán GT3 EVO
 # Länge 4551 mm, Radstand 2648 mm (lamborghini.com); Stellen aus einem Mitzieher genau von der Seite (242 Bildpunkte je Meter):
 # ein Keil vom Bug bis zum Dach, sechseckige Seitenfenster, zwei große Öffnungen in der Haube, offenes schwarzes Heck.
-from bausteine import rennteile, scheiben, streifen, waben
+from bausteine import rennteile, rennwagen, scheiben, streifen, waben
 from formen import auspuff, kreis
 
 
@@ -39,7 +39,7 @@ TEILE = {
     "kaefig": (1.02, -0.36, -1.0), "antenne": (-0.7, -0.15), "spiegel": (0.985, 0.58, 0.86), "spiegel_fuss": (0.85, 0.6, 0.74), "wischer": [(0.03, 1.05), (0.02, 0.78), (0.0, 0.48)],
     "diffusor": (-1.7, -2.3, 0.82, 0.34, (0.2, 0.5)), "fluegel": (-1.85, 1.15, 0.37, 0.93, (-1.66, 0.93), 0.38, 0.16, (0.12, 0.09, 0.07)),
 }
-AUTO = {
+AUTO = rennwagen({
     "linien": {
         "schweller": [(2.2, 0.66, 0.15), (2.0, 0.87, 0.1), (1.65, 0.95, 0.088), (0.7, 0.92, 0.085), (-0.8, 0.93, 0.085), (-1.75, 0.945, 0.12), (-2.0, 0.9, 0.2), (-2.2, 0.84, 0.3)],
         "taille": [(2.2, 0.0), (1.115, 0.0), (0.55, 0.045), (-0.2, 0.07), (-0.7, 0.05), (-1.05, 0.0), (-2.2, 0.0)],
@@ -95,4 +95,4 @@ AUTO = {
     "masse": {"vorn": (0.848, 1.115, 0.345, 0.3), "hinten": (0.85, -1.533, 0.355, 0.31), "halb": 2.26, "auge": (-0.34, -0.12, 0.965), "lenkrad": (-0.34, 0.33, 0.765, 0.42),
               "innen": (0.85, 0.725, 0.48, 1.08, 1.115, 0.26, 0.76, 0.16), "tafel": (0.53, 0.82, 0.132), "seite": (-0.42, 0.5, 0.26, 0.67), "seiteX": (0.7, 1.2), "dach": (0.3, -0.5, 0.06, 1.03),
               "lichter": [(-0.73, -2.14, 0.83), (0.73, -2.14, 0.83)], "felge": 3},
-}
+}, hinten=0.03)

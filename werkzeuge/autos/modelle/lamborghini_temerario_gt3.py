@@ -2,7 +2,7 @@
 # Die Maße des Rennwagens nennt der Hersteller öffentlich nicht („längerer Radstand und breitere Spur als der Huracán GT3“);
 # Radstand hier 2680 mm (Huracán GT3 2648, Serienauto 2658), Stellen aus Fotos vorn, seitlich, hinten: flache Haifischnase, breites
 # schwarzes Maul mit lackierten Klingen, hoher Einlass vor dem Hinterrad, sechseckige Rückleuchten und Endrohr hoch in der Mitte.
-from bausteine import beide, rennteile, scheiben, streifen, waben
+from bausteine import beide, rennteile, rennwagen, scheiben, streifen, waben
 from formen import kreis
 
 
@@ -36,7 +36,7 @@ TEILE = {
     "kaefig": (1.1, -0.29, -0.95), "antenne": (-0.65, -0.1), "spiegel": (0.985, 0.6, 0.89), "spiegel_fuss": (0.85, 0.62, 0.76), "wischer": [(0.03, 1.13), (0.02, 0.86), (0.0, 0.56)],
     "diffusor": (-1.7, -2.4, 0.84, 0.33, (0.2, 0.5)), "fluegel": (-1.98, 1.17, 0.37, 0.93, (-1.76, 0.945), 0.38, 0.16, (0.12, 0.09, 0.07)),
 }
-AUTO = {
+AUTO = rennwagen({
     "linien": {
         "schweller": [(2.3, 0.7, 0.15), (2.08, 0.89, 0.1), (1.75, 0.955, 0.088), (0.78, 0.925, 0.085), (-0.75, 0.935, 0.085), (-1.7, 0.945, 0.12), (-2.0, 0.9, 0.2), (-2.3, 0.84, 0.3)],
         "taille": [(2.3, 0.0), (1.2, 0.0), (0.6, 0.045), (-0.15, 0.07), (-0.65, 0.05), (-1.0, 0.0), (-2.3, 0.0)],
@@ -87,4 +87,4 @@ AUTO = {
     "masse": {"vorn": (0.85, 1.2, 0.345, 0.3), "hinten": (0.85, -1.48, 0.355, 0.31), "halb": 2.36, "auge": (-0.34, -0.05, 0.985), "lenkrad": (-0.34, 0.41, 0.78, 0.42),
               "innen": (0.85, 0.74, 0.56, 1.16, 1.13, 0.34, 0.77, 0.16), "tafel": (0.61, 0.835, 0.132), "seite": (-0.36, 0.5, 0.29, 0.66), "seiteX": (0.7, 1.2), "dach": (0.3, -0.42, 0.14, 1.05),
               "lichter": [(-0.74, -2.23, 0.8), (0.74, -2.23, 0.8)], "felge": 3},
-}
+}, hinten=0.03)

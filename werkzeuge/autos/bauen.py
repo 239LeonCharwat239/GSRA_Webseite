@@ -25,6 +25,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from felgen import FELGEN  # noqa: E402
+from formelwagen import FORMELN  # noqa: E402
 from formen import AUTOS  # noqa: E402
 from lenkraeder import LENKRAEDER  # noqa: E402
 from originale import ORIGINALE  # noqa: E402
@@ -35,7 +36,7 @@ STOFFE = {
     "lack": (1, (1.0, 1.0, 1.0)), "glas": (4, (0.03, 0.034, 0.042)), "schwarz": (0, (0.028, 0.028, 0.031)), "rahmen": (0, (0.05, 0.05, 0.054)),
     "karbon": (11, (0.13, 0.13, 0.15)), "metall": (9, (0.6, 0.62, 0.66)), "dunkelmetall": (9, (0.2, 0.2, 0.22)), "led": (5, (0.93, 0.96, 1.0)),
     "rot": (5, (0.95, 0.12, 0.1)), "rotglas": (4, (0.3, 0.018, 0.016)), "reflektor": (9, (0.45, 0.47, 0.5)), "haken": (0, (0.75, 0.1, 0.06)),
-    "helm": (0, (0.86, 0.87, 0.9)), "spiegel": (9, (0.62, 0.66, 0.72)), "kaefig": (0, (0.5, 0.51, 0.53)), "mulde": (1, (1.0, 1.0, 1.0)), "ledgelb": (5, (1.0, 0.82, 0.12)), "reifen": (12, (0.07, 0.07, 0.075)), "bremse": (15, (0.4, 0.4, 0.42)), "felge": (9, (0.56, 0.57, 0.6)), "felgedunkel": (9, (0.25, 0.255, 0.27)),
+    "helm": (0, (0.86, 0.87, 0.9)), "spiegel": (9, (0.62, 0.66, 0.72)), "kaefig": (0, (0.5, 0.51, 0.53)), "mulde": (1, (1.0, 1.0, 1.0)), "ledgelb": (5, (1.0, 0.82, 0.12)), "reifen": (12, (0.07, 0.07, 0.075)), "bremse": (15, (0.4, 0.4, 0.42)), "felge": (9, (0.56, 0.57, 0.6)), "felgedunkel": (9, (0.25, 0.255, 0.27)), "felgeschwarz": (9, (0.115, 0.116, 0.122)),
     # Lenkräder: Bezug, Gummi, Naht, Kappen der Taster
     "stoff": (0, (0.21, 0.21, 0.22)), "gummi": (0, (0.16, 0.16, 0.168)), "naht": (0, (0.8, 0.62, 0.05)), "weiss": (0, (0.82, 0.83, 0.85)), "schwarzglanz": (9, (0.09, 0.09, 0.1)), "ledaus": (4, (0.05, 0.06, 0.06)),
     "k-rot": (0, (0.72, 0.07, 0.05)), "k-blau": (0, (0.05, 0.2, 0.72)), "k-gruen": (0, (0.06, 0.45, 0.17)), "k-gelb": (0, (0.92, 0.68, 0.03)), "k-orange": (0, (0.9, 0.34, 0.04)),
@@ -239,6 +240,10 @@ class Auto:
         self.roh = o
         self.fein, self.haut = self.unterteilt(4), self.unterteilt(self.f.get("stufe", 3))
         weg(o)
+        self.nachschlagen()
+
+    def nachschlagen(self):
+        """feine Haut für Normalen und Auflagepunkte vormerken"""
         d = self.fein.data
         d.calc_loop_triangles()
         self.fp = np.array([v.co for v in d.vertices])
@@ -272,6 +277,12 @@ class Auto:
         for (x0, breit, hoehe, y0, y1) in self.f.get("sicken", []):
             oben = glatt((z - 0.45) / 0.15)
             p[:, 2] += hoehe * np.exp(-((x - x0) / breit) ** 2) * glatt((y - y0) / 0.15) * glatt((y1 - y) / 0.25) * oben
+        # abgesetzte Kotflügel: hinter dem Vorderrad springt die Flanke nach innen (lang > 0) und läuft wieder aus, vor dem
+        # Hinterrad genauso nach vorn (lang < 0) – wie bei den echten Rennwagen mit ihren aufgesetzten Verbreiterungen
+        for (y0, tiefe, lang, z0, z1) in self.f.get("absatz", []):
+            weg_ = (y0 - y) * math.copysign(1, lang)
+            stufe = glatt(weg_ / 0.03) * (1 - glatt((weg_ - 0.05) / (abs(lang) - 0.05)))
+            p[:, 0] -= np.sign(p[:, 0]) * tiefe * stufe * glatt((z - z0) / 0.1) * (1 - glatt((z - z1) / 0.12)) * (x > 0.5)
         m.vertices.foreach_set("co", p.ravel())
         m.update()
 
@@ -287,7 +298,7 @@ class Auto:
         bestoffen(m, werkstoff)
         return o
 
-    def vertiefen(self, umrisse, tiefe, boden, wand="rahmen"):
+    def vertiefen(self, umrisse, tiefe, boden, wand="rahmen", einseitig=False):
         """Vertiefungen folgen der Form: Säulen minus versetzte Haut, das Ergebnis aus der Karosserie schneiden.
         umrisse: Liste (Umriss, Sicht, a, b) – bei „seite“ werden a, b für links gespiegelt"""
         koerper = []
@@ -296,7 +307,7 @@ class Auto:
                 koerper += [prisma(umriss, sicht, a, b, wand), prisma(umriss, sicht, -b, -a, wand)]
             else:
                 mitte = min(p[0] for p in umriss) < 0 < max(p[0] for p in umriss)
-                koerper += [prisma(u, sicht, a, b, wand) for u in ([umriss] if mitte else beidseits(umriss, sicht))]
+                koerper += [prisma(u, sicht, a, b, wand) for u in ([umriss] if mitte or einseitig else beidseits(umriss, sicht))]
         if tiefe is None:  # durchgehende Öffnung mit eigenem Boden
             for k in koerper:
                 verknuepfen(self.haut, k, "DIFFERENCE")
@@ -307,6 +318,11 @@ class Auto:
     def keil(self, oben, seite, r=0.05, werkstoff="mulde"):
         """Mulde mit schrägem Boden (Haube): Umriss von oben und von der Seite, geschnitten wird, was in beiden liegt"""
         k = verknuepfen(prisma(rund(oben, r), "oben", 0.2, 1.7, werkstoff), prisma(seite, "seite", -1.3, 1.3, werkstoff), "INTERSECT")
+        verknuepfen(self.haut, k, "DIFFERENCE")
+
+    def aushoehlen(self, oben, z0, z1, wandstaerke, werkstoff="schwarz"):
+        """Innenraum eines offenen Autos: Umriss von oben ab Höhe z0, die Außenhaut bleibt als Schale stehen"""
+        k = verknuepfen(prisma(rund(oben, 0.07), "oben", z0, z1, werkstoff), self.innen(wandstaerke, werkstoff), "INTERSECT")
         verknuepfen(self.haut, k, "DIFFERENCE")
 
     def auf(self, sicht, p, von=None):
@@ -323,13 +339,16 @@ class Auto:
         for a, b in zip(umriss, umriss[1:] + umriss[:1]):
             k = max(1, int(math.dist(a, b) / fein))
             rand += [(a[0] + (b[0] - a[0]) * i / k, a[1] + (b[1] - a[1]) * i / k) for i in range(k)]
-        pkt = []
+        pkt, achse = [], {"seite": 0, "vorn": 1, "oben": 2}[sicht]
+        mitte, _ = self.auf(sicht, (mx, my), von)
         for q in rand + [(mx, my)]:
             o, n = self.auf(sicht, q, von)
             if o is None:
                 return
-            pkt.append(o - n * tiefe)
-        n = len(rand)
+            # Randpunkte, die am Teil vorbei weit dahinter treffen (Leuchte → Tür), gehören nicht dazu
+            if abs(o[achse] - mitte[achse]) < 0.4:
+                pkt.append(o - n * tiefe)
+        n = len(pkt) - 1
         for s in ([1, -1] if spiegeln else [1]):
             e = [(p[0] * s, p[1], p[2]) for p in pkt]
             self.teile.append(objekt("auflage", e, [(n, i, (i + 1) % n) for i in range(n)], werkstoff))
@@ -365,7 +384,7 @@ class Auto:
                 break
             rand.append((float(x), y + vor))
         rand += [(breite, max(hinten + 0.06, rand[-1][1] - 0.09)), (breite, hinten)]
-        self.platte([p for p in reversed(rand)] + [(-x, y) for x, y in rand[1:]], "oben", z0, z1, "karbon", 0.004)
+        self.platte([p for p in reversed(rand)] + [(-x, y) for x, y in rand[1:]], "oben", z0, z1, self.f.get("splitter", "karbon"), 0.004)
         if seite:
             v = rand[-2][1]
             self.platte([(hinten, z0 + 0.004), (v, z0 + 0.004), (v - 0.015, z0 + 0.06), (v - 0.1, z0 + 0.105), (hinten, z0 + 0.12)], "seite", breite - 0.012, breite - 0.002, "karbon", 0.0, True)
@@ -433,6 +452,69 @@ class Auto:
         if spiegeln:
             self.spiegelbild(o)
         return o
+
+    def schale(self, ringe, werkstoff="lack", spiegeln=False, stufe=3, enden=0.6, schnitte=()):
+        """weicher Körper aus Querschnitten: ringe = Listen gleich vieler Punkte (x, y, z), eine gerade Anzahl; Enden geschlossen"""
+        n, m = len(ringe[0]), len(ringe)
+        e = [p for r in ringe for p in r]
+        f = [(k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i) for k in range(m - 1) for i in range(n)]
+        for k in (0, m - 1):
+            e.append(tuple(sum(p[j] for p in ringe[k]) / n for j in range(3)))
+            f += [(k * n + (i - 1) % n, k * n + i, k * n + i + 1, len(e) - 1) for i in range(0, n, 2)]
+        o = aussen(objekt("schale", e, f, werkstoff))
+        q = o.data.attributes.new("crease_edge", "FLOAT", "EDGE")
+        for k in o.data.edges:
+            a, b = k.vertices
+            if max(a, b) < m * n and a // n == b // n and a // n in (0, m - 1):
+                q.data[k.index].value = enden
+        s = o.modifiers.new("weich", "SUBSURF")
+        s.levels = s.render_levels = stufe
+        angewandt(o)
+        for umriss, sicht, a, b, w in schnitte:
+            verknuepfen(o, prisma(umriss, sicht, a, b, w), "DIFFERENCE")
+        self.teile.append(o)
+        if spiegeln:
+            self.spiegelbild(o)
+        return o
+
+    def blatt(self, stationen, werkstoff="karbon", spiegeln=False, woelbung=0.1, dicke=0.05):
+        """Flügelblatt mit wechselnder Tiefe und Stellung: stationen = (x, y und z der Vorderkante, Tiefe, Anstellung; negativ =
+        Hinterkante hoch), dazwischen weich"""
+        n, prof = 12, []
+        for i in range(n + 1):
+            u = (1 - math.cos(math.pi * i / n)) / 2
+            prof.append((u, dicke * math.sqrt(u) * (1 - u) * 1.5 + 0.006))
+        for i in range(n - 1, 0, -1):
+            u = (1 - math.cos(math.pi * i / n)) / 2
+            prof.append((u, -woelbung * math.sqrt(u) * (1 - u) * 1.9))
+        g = [verlauf(stationen, k) for k in range(1, 5)]
+        x0, x1 = stationen[0][0], stationen[-1][0]
+        s = max(1, round((x1 - x0) / 0.07)) if len(stationen) > 2 else 1
+        e, m, f = [], len(prof), []
+        for k in range(s + 1):
+            x = x0 + (x1 - x0) * k / s
+            y, z, t, w = (h(x) for h in g)
+            c, d = math.cos(w), math.sin(w)
+            e += [(x, y - u * t * c - h * t * d, z - u * t * d + h * t * c) for u, h in prof]
+        for k in range(s):
+            f += [(k * m + i, k * m + (i + 1) % m, (k + 1) * m + (i + 1) % m, (k + 1) * m + i) for i in range(m)]
+        f += [tuple(range(m)), tuple(range((s + 1) * m - 1, s * m - 1, -1))]
+        o = aussen(objekt("blatt", e, f, werkstoff))
+        self.teile.append(o)
+        if spiegeln:
+            self.spiegelbild(o)
+
+    def kugel(self, mitte, radien, werkstoff, quer=(-180, 180), hoch=(-90, 90), schritte=(28, 16)):
+        """Ellipsoid oder ein Ausschnitt davon; quer = Winkel um die Hochachse (0 = vorn), hoch = über dem Äquator (Grad)"""
+        reihen = []
+        for j in range(schritte[1] + 1):
+            b = math.radians(hoch[0] + (hoch[1] - hoch[0]) * j / schritte[1])
+            zeile = []
+            for i in range(schritte[0] + 1):
+                a = math.radians(quer[0] + (quer[1] - quer[0]) * i / schritte[0])
+                zeile.append((mitte[0] + radien[0] * math.cos(b) * math.sin(a), mitte[1] + radien[1] * math.cos(b) * math.cos(a), mitte[2] + radien[2] * math.sin(b)))
+            reihen.append(zeile)
+        self.flaeche(reihen, werkstoff)
 
     def spiegelbild(self, o):
         m = o.data.copy()
@@ -556,7 +638,7 @@ class Auto:
 
     def radkante(self, y0, r, R):
         """umgelegte Kante am Kotflügel: Streifen, der aus der Form herauswächst"""
-        stufen = [(0.0, -0.05), (0.0, 0.013), (0.007, 0.0185), (0.02, 0.0175), (0.045, 0.009), (0.075, -0.0015)]
+        stufen = self.f.get("radkante", [(0.0, -0.05), (0.0, 0.013), (0.004, 0.0185), (0.03, 0.0185), (0.037, 0.0125), (0.062, 0.004), (0.08, -0.002)])
         for s in (1, -1):
             reihen = []
             for i in range(61):
@@ -585,13 +667,49 @@ class Auto:
             if "keil" in eintrag:
                 self.keil(*eintrag["keil"])
                 continue
+            if "hohl" in eintrag:
+                self.aushoehlen(*eintrag["hohl"])
+                continue
             self.vertiefen([(rund(u, eintrag.get("r", 0.02)), s, a, b) for u, s, a, b in eintrag["umrisse"]], eintrag["tiefe"], eintrag.get("boden", "schwarz"), eintrag.get("wand", "rahmen"))
         fugen = [(q, s, a, b) for zug, s, a, b in f["fugen"] for q in strich(zug, f.get("fuge", 0.006))]
         for q in fugen:  # einzeln: die Stücke eines Zugs überlappen sich
             self.vertiefen([q], 0.009, "schwarz", "schwarz")
+        # Dachluke über dem Fahrer (links): x0, x1, y0, y1
+        if "luke" in f:
+            x0, x1, y0, y1 = f["luke"]
+            r = rund([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.05, 3)
+            for q in strich(r + r[:1], 0.005):
+                self.vertiefen([(q, "oben", 0.9, 1.6)], 0.007, "schwarz", "schwarz", True)
         for y0, r, R in f["raeder"]:
             self.radkante(y0, r, R)
         f["anbauteile"](self)
+        if "abbild" in f:
+            self.abbilden(f["abbild"])
+
+    def abbilden(self, w):
+        """das fertige Auto auf die Maße eines nahen Verwandten bringen (GT4 und Cup aus der GT3-Form, siehe bausteine.serie):
+        längs und hoch über Stützpunkte (alt, neu), quer ab der Tür gestaucht (schmalere Kotflügel). Rund um die Räder ist die
+        Abbildung längs eine reine Verschiebung, damit die Radhäuser rund bleiben."""
+        L, H, (tuer, k) = w.get("laengs", [(-9, -9), (9, 9)]), w.get("hoch", [(-9, -9), (9, 9)]), w.get("breit", (9, 1))
+
+        def neu(p):
+            b = np.abs(p[:, 0])
+            return np.stack([np.sign(p[:, 0]) * np.where(b > tuer, tuer + (b - tuer) * k, b), np.interp(p[:, 1], *zip(*L)), np.interp(p[:, 2], *zip(*H))], axis=1)
+        for o in [self.fein, self.haut] + self.teile:
+            m = o.data
+            p = np.empty(len(m.vertices) * 3)
+            m.vertices.foreach_get("co", p)
+            p = p.reshape(-1, 3)
+            if "starr" in o:  # Spiegel behalten ihre Form und rücken nur mit
+                q = np.array([list(o["starr"])])
+                q[0, 0] *= np.sign(p[:, 0].mean())
+                p = p + neu(q) - q
+            else:
+                p = neu(p)
+            m.vertices.foreach_set("co", p.ravel())
+            m.update()
+        self.f["haube_ab"] = float(np.interp(self.f["haube_ab"], *zip(*L)))
+        self.nachschlagen()
 
     def fertig(self, ziel):
         """alles zu Dreiecken: Lage, Normale, Werkstoff, Farbe und Himmelslicht je Ecke"""
@@ -743,6 +861,17 @@ class Rad(Lenkrad):
     """Rad: wie das Lenkrad, dünne Schalen sind von beiden Seiten zu sehen"""
     reichweite = 0.12
 
+    def rundschrift(self, wort, r, winkel, hoehe, x, werkstoff):
+        """Beschriftung auf der Reifenflanke, im Bogen um die Achse; von außen (+x) zu lesen"""
+        self.text(wort, 0.0, 0.0, 0.0, hoehe, werkstoff)
+        m = self.teile[-1].data
+        p = np.empty(len(m.vertices) * 3)
+        m.vertices.foreach_get("co", p)
+        p = p.reshape(-1, 3)
+        w, h = winkel - p[:, 0] / r, r + p[:, 2]
+        m.vertices.foreach_set("co", np.stack([np.full(len(w), x), np.cos(w) * h, np.sin(w) * h], axis=1).ravel())
+        m.update()
+
     def flaeche(self, reihen, werkstoff, spiegeln=False):
         Auto.flaeche(self, reihen, werkstoff, spiegeln)
 
@@ -759,7 +888,7 @@ def los():
     welche, ziel = arg[0], arg[1]
     os.makedirs(ziel, exist_ok=True)
     bericht = []
-    for name, form in {**AUTOS, **ORIGINALE, **modelle(welche), **LENKRAEDER, **FELGEN}.items():
+    for name, form in {**AUTOS, **FORMELN, **ORIGINALE, **modelle(welche), **LENKRAEDER, **FELGEN}.items():
         if welche not in ("alle", name):
             continue
         for o in list(bpy.data.objects):

@@ -14,7 +14,7 @@
 //! * Neue Fenster entstehen nicht: Erlaubtes öffnet sich im selben Bereich, anderes im normalen Browser.
 //! * Seiten nur aus einer festen Liste; der Stint-Planer bekommt Messwerte nur als geprüften Anker (base64url).
 
-use crate::anmeldung::{stint_anker, WEBSEITE};
+use crate::anmeldung::{setup_anker, stint_anker, WEBSEITE};
 use std::sync::Mutex;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, State, Url, WebviewUrl};
@@ -90,6 +90,8 @@ pub fn adresse(seite: &str, anker: Option<&str>) -> Option<String> {
     match anker {
         None => Some(format!("{WEBSEITE}/{seite}")),
         Some(a) if seite == "stintplaner.html" => stint_anker(a).map(|a| format!("{WEBSEITE}/{seite}#{a}")),
+        // Setups für Auto und Strecke der letzten Fahrt (23.12.)
+        Some(a) if seite == "setups.html" => setup_anker(a).map(|a| format!("{WEBSEITE}/{seite}#{a}")),
         // Begriff im Nachschlagewerk (Wunsch 06.12.: „Untersteuern“ aus der Telemetrie direkt aufschlagen)
         Some(a) if seite == "nachschlagewerk.html" && begriff_anker(a) => Some(format!("{WEBSEITE}/{seite}#{a}")),
         Some(_) => None,
@@ -471,6 +473,18 @@ mod tests {
         assert_eq!(adresse("messenger.html", Some(gut)), None);
         assert_eq!(adresse("stintplaner.html", Some("messwerte=<script>")), None);
         assert_eq!(adresse("stintplaner.html", Some("x=AbCdEfGh")), None);
+    }
+
+    #[test]
+    fn setups_fuer_auto_und_strecke() {
+        assert_eq!(
+            adresse("setups.html", Some("fuer=eyJ2IjoxfQ_-")).as_deref(),
+            Some("https://gsra-webseite.vercel.app/setups.html#fuer=eyJ2IjoxfQ_-")
+        );
+        assert_eq!(adresse("setups.html", Some("fuer=<script>")), None);
+        assert_eq!(adresse("setups.html", Some("messwerte=AbCdEfGh")), None);
+        assert_eq!(adresse("setups.html", Some(&format!("fuer={}", "a".repeat(601)))), None);
+        assert_eq!(adresse("stintplaner.html", Some("fuer=AbCdEfGh")), None);
     }
 
     #[test]
