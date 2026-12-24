@@ -35,7 +35,7 @@ import { extras, extrasEinrichten } from "./extras.ts";
 import { BLICK_NULL, blickVeraendert, gestenEinrichten, type Blick } from "./blick-steuerung.ts";
 import { checkZeilen, kurveImBereich, kurvenWerte } from "./kurven-check.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
-import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
+import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
 import { spracheName, spracheVonText } from "./sprachen.ts";
 import { gedaechtnisVerdichten, kiFragen, kiVerfuegbar, merkenSpeichern, persoenlichkeitLaden, type Persoenlichkeit } from "./ki.ts";
@@ -45,7 +45,8 @@ import "../../src/hinweise.ts";
 import { bremspunkte, sparAuswerten, sparBasis, sparText, sparTipp, type Bremspunkt, type SparAuswertung, type SparBasis } from "./sparen.ts";
 import { Chat, pruefSatz, pruefSaetze } from "./chat.ts";
 import { Spotter, spotterSatz } from "./spotter.ts";
-import { abstandSatz, rufname, type Gegner } from "./vorlagen.ts";
+import { abstandSatz, NAH_HINTER, NAH_VOR, rufname, type Gegner } from "./vorlagen.ts";
+import { COACH_ABO, COACH_AUS, coachArchivDa, coachNahDran, coachStart, coachWartet, funkStille, funkWiederAn, mitfahrJetzt, mitfahrNaechste, mitfahrNeueVorlage, mitfahrPause, mitfahrQuellen, mitfahrStart, mitfahrWartet, mitfahrWechsel, modusGewechselt, zielText } from "./funk-texte.ts";
 import { istErklaerfrage, istMehrteilig, ruheBefehl, teilfragen, zuordnen, type Zuordnung } from "./verstehen.ts";
 import { funksatz, schnellsteSatz } from "./funksaetze.ts";
 import { feldEingefahren, ichBinSchnellster, SchnellsteWaechter, schnellsteImFeld } from "./schnellste-runde.ts";
@@ -61,7 +62,6 @@ import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, s
 import { aenderung, aenderungSatz, iratingAntwort, iratingFrage, iratingLage } from "./irating.ts";
 import { Aufzeichner, lesen, Wiedergabe, type Aufnahme } from "./aufzeichnung.ts";
 import { lageFuer, ohneLeere } from "./lage-auswahl.ts";
-import { waehle } from "./abwechslung.ts";
 import { hochladen as kontoHochladen, holen as kontoHolen, liste as kontoListe, loeschen as kontoLoeschen } from "./aufzeichnung-konto.ts";
 import { ANSAGE_MODI, ansageModusBefehl, bilanzSatz, bremsAnsage, bremsStellen, bremsStellenAusReferenz, kurveNachBremspunkt, Mitfahrer, mitfahrBefehl, wichtigeBremspunkte, type AnsageModus } from "./mitfahren.ts";
 import { coachBefehl, coachBilanz, coachBilanzSatz, coachingPlan, LiveCoach, type CoachHinweis } from "./live-coaching.ts";
@@ -150,7 +150,7 @@ const sitzungsWetter = new SitzungsWetter();
 const jetztGruppe = (): Fahrbahn => sitzungsWetter.fahrbahn ?? "trocken";
 const besteFuer = (g: Fahrbahn = jetztGruppe()): Runde | null => schnellsteBei(zaehler.runden, g);
 /** „ (nass)“ hinter Zeiten und Quellen – leer, wenn trocken */
-const nassKlammer = (g: Fahrbahn, en = false) => (g === "trocken" ? "" : en ? ` (${g === "nass" ? "wet" : "damp"})` : ` (${g})`);
+const nassKlammer = (g: Fahrbahn) => (g === "trocken" ? "" : ` (${g})`);
 let sitzung: Sitzung | null = null;
 let status: Status | null = null;
 /** meldet der Sprechtaste, ob iRacing läuft (Signalwort hört nur dann mit – Fund 05.12., Musik am Laptop) */
@@ -327,9 +327,9 @@ function mitfahrVorlage(en: boolean): { stellen: number[]; quelle: string; art: 
   const eigene = beste && beste.punkte.length > 10 ? beste : ganz.reduce<Runde | null>((b, r) => (!b || r.zeit < b.zeit ? r : b), null);
   const ref = g === "trocken" ? referenzen.find((r) => r.bremse) : undefined;
   if (ref?.bremse && (!eigene || ref.zeit < eigene.zeit)) {
-    return { stellen: bremsStellenAusReferenz(ref.bremse, L), quelle: `${en ? "the GSRA reference lap" : "der GSRA-Referenzrunde"} ${zeitText(ref.zeit)}`, art: "referenz" };
+    return { stellen: bremsStellenAusReferenz(ref.bremse, L), quelle: `${mitfahrQuellen("referenz", en)} (${zeitIn(en ? "en" : "de", ref.zeit)})`, art: "referenz" };
   }
-  if (eigene) return { stellen: bremsStellen(eigene.punkte.map((x) => x.a), eigene.punkte.map((x) => x.b), L), quelle: `${g === "trocken" ? (en ? "your best lap" : "deiner Bestzeit") : en ? `your best ${g === "nass" ? "wet" : "damp"} lap` : `deiner schnellsten Runde bei ${g === "nass" ? "Nässe" : "feuchter Strecke"}`} ${zeitText(eigene.zeit)}`, art: "eigene" };
+  if (eigene) return { stellen: bremsStellen(eigene.punkte.map((x) => x.a), eigene.punkte.map((x) => x.b), L), quelle: `${mitfahrQuellen(g, en)} (${zeitIn(en ? "en" : "de", eigene.zeit)})`, art: "eigene" };
   return null;
 }
 // Ansagen beim Mitfahren (Wunsch 06.12.): vor den Bremspunkten „Kurve 4: 10 Meter später bremsen – etwa beim
@@ -388,15 +388,7 @@ function mitfahrModusSetzen(modus: AnsageModus, frage?: string): string {
   // nicht an: einschalten – dessen Antwort sagt schon, was in welchem Modus kommt
   if (!warAn) return mitfahrenUmschalten(true);
   mitfahrenAnzeigen();
-  if (modus === "aus") return en ? "Okay – just the beep at the braking points, no call-outs." : "Alles klar – nur noch der Piepton an den Bremspunkten, ohne Ansagen.";
-  if (modus === "alle") return en ? "Okay – before every corner I'll tell you where to brake, and beep right there." : "Alles klar – vor jeder Kurve sage ich dir, wo du bremst, und piepe genau dort.";
-  return en ? "Okay – I'll only call the corners where you were off last lap, in metres." : "Alles klar – ich sage nur da etwas, wo du in der letzten Runde daneben lagst, in Metern.";
-}
-/** Zusatz zur Startmeldung: was außer dem Piepton kommt */
-function modusZusatz(en: boolean): string {
-  if (mitfahrModus === "alle") return en ? " Before every corner I'll tell you where to brake." : " Vor jeder Kurve sage ich dir vorher, wo du bremst.";
-  if (mitfahrModus === "wichtig") return en ? " From the next lap I'll also tell you where you were off, in metres." : " Ab der nächsten Runde sage ich dir vorher, wo du daneben lagst – in Metern.";
-  return "";
+  return modusGewechselt(modus, en);
 }
 function mitfahrenAnzeigen() {
   const knopf = $("lMitfahren");
@@ -436,20 +428,17 @@ function mitfahrenUmschalten(an = !(mitfahrer || mitfahrenGeplant), naechsteRund
     mitfahrenGeplant = true;
     mitfahrenWartet = true;
     mitfahrenAnzeigen();
-    return en ? "Will do – as soon as you've done a clean lap, I'll beep at its braking points. No need to ask again."
-      : "Mach ich – sobald du eine saubere Runde hast, piepe ich dir an ihren Bremspunkten. Du musst nicht nochmal fragen.";
+    return mitfahrWartet(en);
   }
   const mitten = (zaehler.jetzt?.anteil ?? 0) > 0.05;
   if (naechsteRunde && mitten) {
     mitfahrer = null;
     mitfahrenGeplant = true;
     mitfahrenAnzeigen();
-    return en ? `Got it – from the next lap I'll beep at ${v.stellen.length} braking points from ${v.quelle}. Say "beep off" to stop.`
-      : `Alles klar – ab der nächsten Runde piepe ich an ${v.stellen.length} Bremspunkten aus ${v.quelle}. Sag „Piepton aus“, wenn ich aufhören soll.`;
+    return mitfahrNaechste(v.quelle, v.stellen.length, en);
   }
   mitfahrenStarten(v);
-  return en ? `Got it – I'll beep at ${v.stellen.length} braking points from ${v.quelle}, every lap until you say "beep off".${mitten ? " This lap from the next braking point." : ""}${modusZusatz(en)}`
-    : `Alles klar – ich piepe an ${v.stellen.length} Bremspunkten aus ${v.quelle}, jede Runde, bis du „Piepton aus“ sagst.${mitten ? " In dieser Runde ab dem nächsten Bremspunkt." : ""}${modusZusatz(en)}`;
+  return mitfahrStart({ quelle: v.quelle, anzahl: v.stellen.length, mitten, modus: mitfahrModusJetzt() }, en);
 }
 /** An der Ziellinie: geplanten Piepton starten, bei neuer eigener Bestzeit nachlernen, Bremspunkt-Bilanz ansagen */
 function mitfahrenRunde(r: Runde, beste: Runde | null) {
@@ -458,10 +447,7 @@ function mitfahrenRunde(r: Runde, beste: Runde | null) {
     const v = mitfahrVorlage(en);
     if (v?.stellen.length) {
       mitfahrenStarten(v);
-      if (mitfahrenWartet) {
-        chat?.melden(en ? `Clean lap in the bag – from now on I'll beep at ${v.stellen.length} braking points from ${v.quelle}.`
-          : `Saubere Runde im Kasten – ab jetzt piepe ich an ${v.stellen.length} Bremspunkten aus ${v.quelle}.`);
-      }
+      if (mitfahrenWartet) chat?.melden(mitfahrJetzt(v.quelle, v.stellen.length, en));
       mitfahrenWartet = false;
     }
     return;
@@ -469,13 +455,13 @@ function mitfahrenRunde(r: Runde, beste: Runde | null) {
   if (!mitfahrer) return;
   const satz: string[] = [];
   const b = mitfahrer.letzteBilanz;
-  if (b && b.gemessen >= 2) satz.push(bilanzSatz(b, en));
+  const punkte = mitfahrer.stellen;
+  if (b && b.gemessen >= 2) satz.push(bilanzSatz(b, en, (nr) => (punkte[nr - 1] == null ? null : kurveNachBremspunkt(punkte[nr - 1]!, mitfahrKurven(), RASTER, laenge() ?? 4000))));
   if (mitfahrQuelle === "eigene" && beste === r) {
     const v = mitfahrVorlage(en);
     if (v?.art === "eigene" && v.stellen.length) {
       mitfahrenStarten(v);
-      const nass = gruppe(r) !== "trocken";
-      satz.push(en ? `${nass ? "Your quickest in these conditions" : "New best lap"} – I'm using its braking points from now on.` : `${nass ? "Deine schnellste bei dieser Nässe" : "Neue Bestzeit"} – ab jetzt piepe ich an ihren Bremspunkten.`);
+      satz.push(mitfahrNeueVorlage(gruppe(r) !== "trocken", en));
     }
   }
   if (satz.length) chat?.melden(satz.join(" "));
@@ -493,14 +479,14 @@ function gruppeGewechselt(): string {
   const en = ansageSprache() !== "de", v = mitfahrVorlage(en);
   if (v?.stellen.length) {
     mitfahrenStarten(v);
-    return en ? `The beep now follows ${v.quelle}.` : `Der Piepton kommt jetzt aus ${v.quelle}.`;
+    return mitfahrWechsel(v.quelle, en);
   }
   mitfahrer = null;
   mitfahrQuelle = null;
   mitfahrenGeplant = true;
   mitfahrenWartet = true;
   mitfahrenAnzeigen();
-  return en ? "The beep pauses until you've done a clean lap in these conditions." : "Der Piepton macht Pause, bis du bei dieser Nässe eine saubere Runde hast.";
+  return mitfahrPause(en);
 }
 function wetterPruefen(p: Probe) {
   const e = sitzungsWetter.aufnehmen(p);
@@ -548,8 +534,7 @@ async function coachArchivLaden(strecke: string, fahrzeug: string | null, schlue
   coachPlanen();
   if (coachAn && !vorher && coachStand && liveCoach.plan.length) {
     const en = ansageSprache() !== "de";
-    chat?.melden(en ? `Found your saved laps here – coaching starts right away against ${coachStand.en}.`
-      : `Deine gespeicherten Runden von hier sind da – das Coaching läuft ab sofort gegen ${coachStand.de}.`);
+    chat?.melden(coachArchivDa(en ? coachStand.en : coachStand.de, en));
   }
 }
 
@@ -575,10 +560,11 @@ function coachPlanen() {
   const beste = alle.reduce((b, r) => (r.zeit < b.zeit ? r : b));
   const o = alle.length >= 2 ? optimaleRunde(alle, kurvenFinden(spur(beste), L)) : null;
   let ref: Runde = beste;
-  let stand = { de: `deine Bestzeit ${zeitText(beste.zeit)}${nassKlammer(g)}`, en: `your best lap ${zeitText(beste.zeit).replace(",", ".")}${nassKlammer(g, true)}` };
+  const klammer = (zeit: number, en = false) => `(${zeitIn(en ? "en" : "de", zeit)}${g === "trocken" ? "" : `, ${en ? (g === "nass" ? "wet" : "damp") : g}`})`;
+  let stand = { de: `deine Bestzeit ${klammer(beste.zeit)}`, en: `your best lap ${klammer(beste.zeit, true)}` };
   if (o && o.gewinn > 0.0005) {
     ref = { nr: 0, zeit: o.zeit, gueltig: true, grund: null, sprit: null, spritEnde: null, inBox: false, punkte: o.punkte, flaechen: [] };
-    stand = { de: `deine Geist-Runde ${zeitText(o.zeit)}${nassKlammer(g)}`, en: `your ghost lap ${zeitText(o.zeit).replace(",", ".")}${nassKlammer(g, true)}` };
+    stand = { de: `deine Geist-Runde ${klammer(o.zeit)}`, en: `your ghost lap ${klammer(o.zeit, true)}` };
   }
   if (ref === du) {
     liveCoach.planSetzen([]);
@@ -599,26 +585,17 @@ function coachUmschalten(an = !coachAn, frage?: string): string {
   const en = ansageSprache(frage) !== "de";
   // Live-Coaching = der Algorithmus, wo du Zeit holst – im Pole-Abo (Wunsch 07.12.)
   if (an && !pole()) {
-    return en ? "Live coaching is part of the Pole membership – you'll find it under Membership."
-      : "Live-Coaching gibt es im Pole-Abo – unter „Mitgliedschaft“ kannst du es dir ansehen.";
+    return en ? COACH_ABO.en : COACH_ABO.de;
   }
   coachAn = an;
   try { localStorage.setItem(COACH_SPEICHER, an ? "an" : "aus"); } catch { /* ohne Speicher: nur für diese Sitzung */ }
   coachLetzter = "";
   coachPlanen();
-  if (!an) return en ? "Okay, coaching off." : "Alles klar, kein Coaching mehr.";
+  if (!an) return en ? COACH_AUS.en : COACH_AUS.de;
   const n = liveCoach.plan.length;
-  if (!coachStand) {
-    const ab = coachFehlen === 1 ? (en ? "after your next clean lap" : "nach deiner nächsten sauberen Runde") : (en ? "once you have two clean laps" : "sobald du zwei saubere Runden hast");
-    return en ? `Will do – ${ab} I'll tell you before the corners where the time is.`
-      : `Mach ich – ${ab} sage ich dir vor den Kurven, wo die Zeit liegt.`;
-  }
-  if (!n) {
-    return en ? `Will do – right now you're close to ${coachStand.en} everywhere. As soon as time is lost somewhere, I'll tell you before that corner.`
-      : `Mach ich – gerade bist du überall nah an ${coachStand.de}. Sobald irgendwo Zeit liegt, sage ich es dir vor der Kurve.`;
-  }
-  return en ? `Got it – I'm coaching you against ${coachStand.en}: before ${n === 1 ? "one corner" : `${n} corners`} I'll tell you what to change, and after the lap whether it worked. Say "coaching off" to stop.`
-    : `Alles klar – ich coache dich gegen ${coachStand.de}: vor ${n === 1 ? "einer Kurve" : `${n} Kurven`} sage ich dir kurz, was du ändern kannst, und nach der Runde, ob es geholfen hat. Sag „Coaching aus“, wenn ich aufhören soll.`;
+  if (!coachStand) return coachWartet(coachFehlen, en);
+  if (!n) return coachNahDran(coachStand.en, en);
+  return coachStart(en ? coachStand.en : coachStand.de, n, en);
 }
 
 /** Bei jeder Messung: Hinweis ansagen, wenn das Auto in sein Fenster kommt und der Funk frei ist */
@@ -1646,7 +1623,9 @@ function funkMelden(vorlage: string, lage: Record<string, unknown>, besonders = 
   $("lFunkText").textContent = vorlage;
   quelle.textContent = "Kurz gesagt";
   quelle.className = "";
-  if (!angemeldet() || ausWiedergabe || !besonders || !funkE.vorlesen || !kiVerfuegbar()) {
+  // Steht der ganze Spruch als Aufnahme bereit, bleibt es dabei: Er kommt sofort statt nach Sekunden, in der gewählten Stimme statt
+  // im kleinen Modell, und kostet nichts (Wünsche 24.12.: Klang wie in der Werkstatt, Kosten senken). Fragen beantwortet weiter die KI.
+  if (!angemeldet() || ausWiedergabe || !besonders || !funkE.vorlesen || !kiVerfuegbar() || ganzAufgenommen(vorlage, ansageSprache())) {
     if (funkE.vorlesen) void vorlesen(vorlage);
     return;
   }
@@ -1688,17 +1667,17 @@ function stimmenFuellen() {
 
 function funkEinrichten() {
   const vorlesenFeld = $<HTMLInputElement>("fVorlesen");
-  const klangFeld = $<HTMLInputElement>("fKlang");
+  const klangFeld = $<HTMLSelectElement>("fKlang");
   const laut = $<HTMLInputElement>("fLaut");
   const spotterFeld = $<HTMLInputElement>("fSpotter");
   const namenFeld = $<HTMLInputElement>("fNamen");
   vorlesenFeld.checked = funkE.vorlesen;
-  klangFeld.checked = funkE.klang;
+  klangFeld.value = funkE.klang;
   spotterFeld.checked = funkE.spotter;
   namenFeld.checked = funkE.namenAnKi;
   laut.value = String(funkE.lautstaerke);
   const merken = () => {
-    funkE = { vorlesen: vorlesenFeld.checked, klang: klangFeld.checked, lautstaerke: Number(laut.value), stimme: $<HTMLSelectElement>("fStimme").value, spotter: spotterFeld.checked, namenAnKi: namenFeld.checked };
+    funkE = { vorlesen: vorlesenFeld.checked, klang: KLAENGE.find((k) => k === klangFeld.value) ?? "natuerlich", lautstaerke: Number(laut.value), stimme: $<HTMLSelectElement>("fStimme").value, spotter: spotterFeld.checked, namenAnKi: namenFeld.checked };
     funkSpeichern(funkE);
   };
   for (const f of [vorlesenFeld, klangFeld, spotterFeld, namenFeld, laut, $("fStimme")]) f.addEventListener("change", merken);
@@ -1820,33 +1799,12 @@ function zielSatz(en: boolean): string | null {
   if (ende == null) return null;
   const l = iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null);
   const plus = l.ich?.irating ? aenderung(l.ich.irating, l.klasse.map((x) => x.irating as number), Math.min(ende, l.klasse.length || ende)) : null;
-  const ir = plus != null ? ` ${aenderungSatz(plus, en)}` : "";
-  const diff = start != null ? start - ende : 0;
   // Fund 29.11. (Oschersleben): Ohne Sprit vor dem Ziel stehen geblieben – dann nicht „sauber nach Hause gefahren“
-  const p = zaehler.jetzt;
-  const liegengeblieben = p != null && ((p.sprit != null && p.sprit < 0.1) || (p.tempo ?? 0) < 1) && !p.inBox;
-  if (liegengeblieben) {
-    const ohneSprit = p.sprit != null && p.sprit < 0.1;
-    return en
-      ? `The race is over – ${ohneSprit ? "you ran out of fuel just before the line" : "you stopped before the line"}, P${ende}.${ir}${ohneSprit ? " We'll look at the fuel plan in the debrief." : ""}`
-      : `Das Rennen ist vorbei – ${ohneSprit ? "der Sprit war kurz vor dem Ziel leer" : "du bist vor dem Ziel stehen geblieben"}, Platz ${ende}.${ir}${ohneSprit ? " Den Sprit-Plan schauen wir uns in der Nachbesprechung an." : ""}`;
-  }
-  // mehrere Fassungen je Fall (abwechslung.ts) – klingt nicht jedes Mal gleich
-  const fall = diff > 0 ? "vor" : diff < 0 ? "zurueck" : "gehalten";
-  if (en) {
-    const kern = waehle(`ziel-en-${fall}`, {
-      vor: [`Chequered flag! Great race – from P${start} up to P${ende}.`, `That's the flag! P${ende}, you gained ${diff} places – brilliant.`, `Flag's out – P${ende}! Fought your way up from P${start}, well done.`],
-      zurueck: [`Chequered flag! P${ende} – not everything went right today, that's what the debrief is for.`, `That's the flag, P${ende}. Tough one – we'll look at it together.`, `Flag's out. P${ende} – we lost a few places, but we'll learn from it.`],
-      gehalten: [`Chequered flag! P${ende}, position held – clean drive home.`, `That's the flag – P${ende}, held it all the way. Solid.`, `Flag's out, P${ende}. Kept it clean and kept your spot.`],
-    }[fall]);
-    return `${kern}${ir} ${waehle("ziel-en-schluss", ["Debrief is coming up.", "Let's talk it through in a moment.", "Debrief in a minute."])}`;
-  }
-  const kern = waehle(`ziel-de-${fall}`, {
-    vor: [`Zielflagge! Starkes Rennen – du hast dich von Platz ${start} auf Platz ${ende} vorgearbeitet.`, `Das ist die Flagge! Platz ${ende}, ${diff} ${diff === 1 ? "Platz" : "Plätze"} gutgemacht – richtig stark.`, `Zielflagge – Platz ${ende}! Von ${start} nach vorne gekämpft, klasse gemacht.`],
-    zurueck: [`Zielflagge! Platz ${ende} – heute lief nicht alles rund, aber genau dafür gibt es die Nachbesprechung.`, `Das ist die Flagge, Platz ${ende}. War ein zähes Rennen – wir schauen es uns gleich zusammen an.`, `Zielflagge. Platz ${ende} – ein paar Plätze verloren, aber daraus lernen wir.`],
-    gehalten: [`Zielflagge! Platz ${ende} gehalten – sauber nach Hause gefahren.`, `Das ist die Flagge – Platz ${ende}, die ganze Zeit gehalten. Solide.`, `Zielflagge, Platz ${ende}. Sauber gefahren und den Platz verteidigt.`],
-  }[fall]);
-  return `${kern}${ir} ${waehle("ziel-de-schluss", ["Gleich kommt die Nachbesprechung.", "Gleich sprechen wir drüber.", "Nachbesprechung kommt gleich."])}`;
+  const p = zaehler.jetzt, leer = p?.sprit != null && p.sprit < 0.1;
+  return zielText({
+    start, ende, irating: plus != null ? aenderungSatz(plus, en) : "",
+    liegengeblieben: p != null && !p.inBox && (leer || (p.tempo ?? 0) < 1) ? (leer ? "ohne Sprit" : "ja") : null,
+  }, en);
 }
 function zielflagge() {
   if (zielGesagt) return;
@@ -2050,6 +2008,9 @@ type Nachbar = {
 
 // Abstände der letzten Runde je Auto – daraus die Tendenz („holt 0,3 pro Runde“)
 let letzteAbstaende = new Map<number, number>();
+/** Wer zuletzt mit Namen genannt wurde und vor wie vielen Runden – nach fünf Runden kommt der Name wieder */
+const genannt: Record<"vor" | "hinter", { idx: number; runden: number } | null> = { vor: null, hinter: null };
+const NAME_ALLE = 5;
 let abstandMitKurve = false; // wechselt die Rechenart, ist der Unterschied zur Vorrunde keine echte Tendenz
 function gegnerMitTrend(): { vor: Gegner | null; hinter: Gegner | null } {
   const { vor, hinter } = nachbarn();
@@ -2058,13 +2019,19 @@ function gegnerMitTrend(): { vor: Gegner | null; hinter: Gegner | null } {
     letzteAbstaende.clear();
   }
   const neu = new Map<number, number>();
-  const mach = (n: Nachbar): Gegner | null => {
+  const mach = (n: Nachbar, seite: "vor" | "hinter"): Gegner | null => {
     if (!n || n.abstand_s == null) return null;
     const vorher = letzteAbstaende.get(n.idx);
     neu.set(n.idx, n.abstand_s);
-    return { name: n.name, nummer: n.nummer, abstand: n.abstand_s, trend: vorher != null ? Math.round((n.abstand_s - vorher) * 100) / 100 : null };
+    const trend = vorher != null ? Math.round((n.abstand_s - vorher) * 100) / 100 : null;
+    // angesagt wird nur, wer nah genug ist (vorlagen.ts) – erst dann gilt der Name als genannt
+    const g = genannt[seite], bekannt = g?.idx === n.idx && g.runden < NAME_ALLE;
+    const wirdGesagt = seite === "vor" ? n.abstand_s <= NAH_VOR : n.abstand_s <= NAH_HINTER && (trend == null || trend <= 0.05);
+    if (bekannt) g!.runden++;
+    else genannt[seite] = wirdGesagt ? { idx: n.idx, runden: 1 } : null;
+    return { name: n.name, nummer: n.nummer, abstand: n.abstand_s, trend, bekannt };
   };
-  const ergebnis = { vor: mach(vor), hinter: mach(hinter) };
+  const ergebnis = { vor: mach(vor, "vor"), hinter: mach(hinter, "hinter") };
   letzteAbstaende = neu;
   return ergebnis;
 }
@@ -2232,10 +2199,7 @@ function ruheUmschalten(still: boolean): string {
   funkSpeichern(funkE);
   const feld = document.getElementById("fVorlesen") as HTMLInputElement | null;
   if (feld) feld.checked = !still;
-  return still
-    ? (en ? waehle("still-en", ["Copy, radio silence. I'll only answer when you ask. Say \"radio on\" to bring me back.", "Understood – I'm quiet until you say \"radio on\"."])
-      : waehle("still-de", ["Verstanden, Funkstille. Ich antworte nur noch, wenn du mich fragst. Sag „Funk an“, wenn ich mich wieder melden soll.", "Alles klar, ich bin ganz still – bis du „Funk an“ sagst."]))
-    : (en ? "I'm back on the radio." : waehle("funk-an-de", ["Alles klar, ich melde mich wieder jede Runde.", "Bin wieder da – ab jetzt melde ich mich wieder."]));
+  return still ? funkStille(en) : funkWiederAn(en);
 }
 
 /** Strategie für die KI (feste Rechnung der App – die KI erklärt sie nur) */
@@ -2336,7 +2300,8 @@ function lokaleAntwort(frage: string): string | null {
     const v = verbrauchProRunde(zaehler.runden);
     const sprit = zaehler.jetzt?.sprit;
     if (!v || sprit == null) return ansage(code, "nochNichts");
-    const satz = ansage(code, "sprit", { l: z(sprit), v: z(v, 2), r: z(Math.floor((sprit / v) * 10) / 10) });
+    // ab drei Runden zählt das Zehntel nicht mehr
+      const reicht = sprit / v, satz = ansage(code, "sprit", { l: z(sprit), v: z(v, 2), r: reicht >= 3 ? Math.floor(reicht) : z(Math.floor(reicht * 10) / 10) });
     return code === "de" ? `${satz} Ob es bis ins Ziel reicht, siehst du unter „Sprit & Stint“.` : satz;
   }
   if (a === "letzte") {

@@ -1,16 +1,23 @@
-// Schreibt die Liste aller Ansagen, die für die App aufgenommen werden (ansagen.json, liegt fest im Projekt):
-// node werkzeuge/stimmen/liste.mjs – danach nimmt GitHub alles neu auf (mehrere Stunden), also nur bei Bedarf.
+// Ergänzt die Liste aller Ansagen, die für die App aufgenommen werden (ansagen.json, liegt fest im Projekt):
+// node werkzeuge/stimmen/liste.mjs – danach nimmt GitHub auf, was neu ist (mehrere Stunden), also nur bei Bedarf.
 // Die Sätze kommen aus den Vorlagen der App selbst (app/src/aufnahme-liste.ts). „k“ ist der Schlüssel, unter dem die
-// App die Aufnahme sucht, „t“ der Text zum Sprechen. Wichtiges zuerst: ganze Sätze, dann übliche Rundenzeiten – reicht
-// die Zeit einer Aufnahme nicht, fehlen nur seltene Zeiten (dafür spricht in der App die bisherige Stimme).
-import { writeFileSync } from "node:fs";
+// App die Aufnahme sucht, „t“ der Text zum Sprechen.
+// Was schon in der Liste steht, bleibt an seinem Platz: Die Nummer ist der Name der Aufnahme, und fertige Aufnahmen werden
+// wiederverwendet (aufnehmen.py). Neues kommt hinten an, Wichtiges zuerst – reicht die Zeit nicht, fehlt nur Seltenes
+// (das spricht in der App das kleine Modell mit derselben Stimme).
+import { readFileSync, writeFileSync } from "node:fs";
 import { festeSaetze } from "../../app/src/aufnahme-liste.ts";
 import { aufnahmeSchluessel } from "../../app/src/aufnahmen.ts";
 
-const zeit = /^(eins |zwei )?\S+( \S+)? komma \S+$/;
-const stufe = (k) => (!zeit.test(k) ? 0 : /^(eins (?!dreißig|vierzig|fünfzig|\S+und(dreißig|vierzig|fünfzig))|achtundfünfzig|neunundfünfzig)/.test(k) ? 1 : k.startsWith("eins ") ? 2 : 3);
-const liste = festeSaetze().map((t) => ({ k: aufnahmeSchluessel(t), t: t.replace(/:\.$/, ":") }));
+const datei = new URL("ansagen.json", import.meta.url);
+const neu = new Map(festeSaetze().map((t) => [aufnahmeSchluessel(t), t]));
+const alt = JSON.parse(readFileSync(datei, "utf8"));
+const weg = alt.filter((e) => !neu.has(e.k));
+for (const e of alt) neu.delete(e.k);
+/** selten: hohe Nummern, zusammengefasste Kurven weit hinten auf der Strecke, Namen */
+const selten = (t) => /(und(zwanzig|dreißig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig)|vierzig|sechzig|siebzig|hundert\p{L}+)(?!\p{L})/u.test(t) || /^Hier ist |^Kurve \S+ bis /.test(t);
+const dazu = [...neu].map(([k, t]) => ({ k, t }));
 // ähnlich lange Sätze nebeneinander: Sie werden zu viert aufgenommen, der längste bestimmt die Rechenzeit
-liste.sort((a, b) => stufe(a.k) - stufe(b.k) || (stufe(a.k) === 0 ? a.t.length - b.t.length : 0));
-writeFileSync(new URL("ansagen.json", import.meta.url), `[\n${liste.map((e) => JSON.stringify(e)).join(",\n")}\n]\n`);
-console.log(`${liste.length} Ansagen, davon ${liste.filter((e) => stufe(e.k) === 0).length} Sätze und Satzteile`);
+dazu.sort((a, b) => Number(selten(a.t)) - Number(selten(b.t)) || a.t.length - b.t.length);
+writeFileSync(datei, `[\n${[...alt, ...dazu].map((e) => JSON.stringify(e)).join(",\n")}\n]\n`);
+console.log(`${alt.length + dazu.length} Ansagen, davon neu ${dazu.length}${weg.length ? `; nicht mehr gebraucht: ${weg.map((e) => e.t).join(" | ")}` : ""}`);

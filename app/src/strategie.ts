@@ -163,6 +163,10 @@ export function pflichtSatz(b: BoxPflicht, p: Plan | null, en: boolean): string 
   return `${grund}${sprit}`;
 }
 
+export const fensterOffen = (bis: number, en: boolean): string => (en
+  ? `Pit window is open – you can box any time until the end of lap ${bis}.`
+  : `Das Box-Fenster ist offen, du kannst ab jetzt rein. Letzte Möglichkeit: Runde ${bis}.`);
+
 /** Meldet sich von selbst: Plan (einmal und wenn er sich ändert), Box-Fenster offen, letzte Runde zum Reinkommen */
 export class StrategieWaechter {
   private planKennung = "";
@@ -220,7 +224,7 @@ export class StrategieWaechter {
         // „Fenster offen“ einmal je Plan (Fund 29.11.: kam jede Runde, weil das Fenster mitwandert) – und nicht
         // direkt nach dem Plan-Satz, der das Fenster schon nennt
         this.gemeldet.add(`offen${p.stopps}`);
-        if (!geaendert) raus.push({ text: en ? `Pit window is open – you can box any time until the end of lap ${p.fensterBis}.` : `Das Box-Fenster ist offen – du kannst ab jetzt rein, spätestens am Ende von Runde ${p.fensterBis}.`, wichtig: false });
+        if (!geaendert) raus.push({ text: fensterOffen(p.fensterBis, en), wichtig: false });
       }
     }
     return raus;

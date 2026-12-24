@@ -1,4 +1,4 @@
-import { wegAnsage } from "./einheiten.ts";
+import { auf5, wegAnsage } from "./einheiten.ts";
 // „Fahr eine Runde mit mir“ (Wunsch 27./28.11.): Ein kurzer Piepton genau dort, wo in der Referenzrunde die Bremse
 // kommt – so lernt man die Bremspunkte, ohne auf den Bildschirm zu schauen. Referenz: die schnellste GSRA-Referenzrunde
 // mit Pedalwerten (geteilte eigene Runden), sonst deine eigene Bestzeit. Von fremden Autos gibt es keine Pedale.
@@ -88,7 +88,7 @@ export function bremsAnsage(i: number, abw: number | null, ziel: BremsZiel | nul
   const de = ziel?.de ?? `${i + 1}. Bremspunkt`, en = ziel?.en ?? `Braking point ${i + 1}`;
   const sDe = schildText(ziel?.vorKurveM ?? null), sEn = schildText(ziel?.vorKurveM ?? null, true);
   if (abw != null && Math.abs(abw) >= SPUERBAR_M && (modus === "alle" || wichtig.has(i))) {
-    const m = Math.min(30, Math.max(5, Math.round(Math.abs(abw) / 5) * 5));
+    const m = Math.min(30, auf5(abw));
     const spaeter = abw < 0; // eben zu früh gebremst → später bremsen
     const w = wegAnsage(m); // Meter oder Fuß (Menü „Anzeige“)
     return {
@@ -98,7 +98,7 @@ export function bremsAnsage(i: number, abw: number | null, ziel: BremsZiel | nul
   }
   if (modus !== "alle") return null;
   if (abw != null) return { de: `${de}: Bremspunkt passt${sDe ? ` – ${sDe}` : ""}.`, en: `${en}: braking point spot on${sEn ? `, ${sEn}` : ""}.` };
-  return { de: `${de}: bremsen ${sDe ?? "beim Piepton"}.`, en: `${en}: brake ${sEn ?? "on the beep"}.` };
+  return { de: `${de}: bremsen${sDe ? `, ${sDe}` : " beim Piepton"}.`, en: `${en}: brake ${sEn ?? "on the beep"}.` };
 }
 
 /** Sagt, wann gepiept wird: wenn das Auto den nächsten Bremspunkt erreicht (mit kurzem Vorlauf für die Tonausgabe) */
@@ -195,14 +195,19 @@ export class Mitfahrer {
 
 export type Bilanz = { gemessen: number; von: number; passend: number; frueh: number; spaet: number; groesste: { nr: number; meter: number } | null };
 
-/** Kurze Rückmeldung nach der Runde (Deutsch oder Englisch) */
-export function bilanzSatz(b: Bilanz, en: boolean): string {
+/** Kurze Rückmeldung nach der Runde (Deutsch oder Englisch). ort(nr) = Kurve hinter Bremspunkt nr: „vor Kurve 5“ sagt dem Fahrer mehr als
+ *  „am 3. Bremspunkt“ */
+export function bilanzSatz(b: Bilanz, en: boolean, ort: (nr: number) => BremsZiel | null = () => null): string {
   const g = b.groesste;
-  const wo = g ? (en ? ` Biggest gap at braking point ${g.nr}: ${Math.abs(g.meter)} metres ${g.meter < 0 ? "too early" : "too late"}.`
-    : ` Am deutlichsten am ${g.nr}. Bremspunkt: ${Math.abs(g.meter)} Meter zu ${g.meter < 0 ? "früh" : "spät"}.`) : "";
-  return en
-    ? `Braking points: ${b.passend} of ${b.gemessen} spot on${b.frueh ? `, ${b.frueh} too early` : ""}${b.spaet ? `, ${b.spaet} too late` : ""}.${wo}`
-    : `Bremspunkte: ${b.passend} von ${b.gemessen} passen${b.frueh ? `, ${b.frueh} zu früh` : ""}${b.spaet ? `, ${b.spaet} zu spät` : ""}.${wo}`;
+  if (en) {
+    return `Braking points: ${b.passend} of ${b.gemessen} spot on${b.frueh ? `, ${b.frueh} too early` : ""}${b.spaet ? `, ${b.spaet} too late` : ""}.${
+      g ? ` Biggest gap at braking point ${g.nr}: ${Math.abs(g.meter)} metres ${g.meter < 0 ? "too early" : "too late"}.` : ""}`;
+  }
+  if (b.passend === b.gemessen) return `Alle ${b.gemessen} Bremspunkte passen.`;
+  const zahl = (n: number, wie: string) => (n ? `${n === 1 ? "einer" : n} ${wie}` : "");
+  const liste = [zahl(b.passend, b.passend === 1 ? "passt" : "passen"), zahl(b.frueh, "zu früh"), zahl(b.spaet, "zu spät")].filter(Boolean).join(", ");
+  const k = g ? ort(g.nr) : null;
+  return `Bremspunkte: ${liste}.${g ? ` Am deutlichsten: ${k ? `vor ${k.de}` : `am ${g.nr}. Bremspunkt`}, ${wegAnsage(auf5(g.meter)).de} zu ${g.meter < 0 ? "früh" : "spät"}.` : ""}`;
 }
 
 // Funk-Befehl (Deutsch und Englisch) – wird VOR der KI ausgewertet (chat.ts „befehl“).

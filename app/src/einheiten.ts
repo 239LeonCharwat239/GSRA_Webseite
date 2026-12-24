@@ -138,6 +138,8 @@ export const streckeText = (m: number) => (aktiv.weg === "ft" || aktiv.tempo ===
 /** Gewicht: Pfund, wenn Gallonen gewählt sind (USA), sonst Kilogramm */
 export const gewichtText = (kg: number) => (aktiv.menge === "gal" ? `${zahlE(kg * 2.20462, 0)} lb` : `${zahlE(kg, 0)} kg`);
 
+/** Meter für Ansagen auf 5 runden (mindestens 5, ohne Vorzeichen) */
+export const auf5 = (m: number): number => Math.max(5, Math.round(Math.abs(m) / 5) * 5);
 /** Ansage (Sprache): Meter wie bisher, Fuß auf 5 gerundet (mindestens 5) */
 export const wegAnsage = (m: number): { de: string; en: string } => {
   if (aktiv.weg !== "ft") return { de: `${m} Meter`, en: `${m} metres` };

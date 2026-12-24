@@ -23,6 +23,18 @@ const LAUT: f32 = 0.07;
 /// So viel Sprache braucht ein Satz mindestens (Sekunden je Buchstabe; normal sind etwa 0,06)
 const SPRACHE_JE_BUCHSTABE: f32 = 0.03;
 
+/// Längste sinnvolle Dauer eines Satzes samt Vorspann: Sekunden je Buchstabe (normal sind 0,06 bis 0,09, langsame eigene
+/// Stimmen etwas mehr) und ein fester Teil für Pausen. Was länger dauert, ist Geräusch (gemessen am 24.12.: 11 bis 14 s
+/// statt 4 bis 5 s).
+const HOECHSTENS_JE_BUCHSTABE: f32 = 0.1;
+const HOECHSTENS_FEST: f32 = 3.0;
+pub fn hoechstdauer(text: &str) -> f32 {
+    HOECHSTENS_FEST + HOECHSTENS_JE_BUCHSTABE * buchstaben(text)
+}
+fn buchstaben(text: &str) -> f32 {
+    text.chars().filter(|c| c.is_alphanumeric()).count() as f32
+}
+
 /// Text mit Vorspannwort; `false`, wenn der Satz schon so anfängt (sonst sagte die Stimme „Okay. Okay“)
 pub fn mit_vorspann(text: &str) -> (String, bool) {
     let erstes = text.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty()).unwrap_or("").to_lowercase();
@@ -64,8 +76,9 @@ pub fn satz_beginn(ton: &[f32], rate: usize) -> Option<usize> {
 /// Wurde der Satz wirklich gesprochen? Selten bleibt das Modell nach dem ersten Wort stumm (1 von 20 Sätzen, 22.12.).
 pub fn satz_gesprochen(ton: &[f32], rate: usize, text: &str) -> bool {
     let sprache = laute_abschnitte(ton, rate).iter().filter(|x| **x).count() as f32 / JE_SEKUNDE as f32;
-    sprache >= SPRACHE_JE_BUCHSTABE * text.chars().filter(|c| c.is_alphanumeric()).count() as f32
+    sprache >= SPRACHE_JE_BUCHSTABE * buchstaben(text)
 }
+
 /// Vorspannwort abschneiden, mit 10 ms Einblenden gegen ein Knacken
 pub fn vorspann_weg(ton: &[f32], rate: usize) -> Vec<f32> {
     let Some(ab) = satz_beginn(ton, rate) else { return ton.to_vec() };
@@ -118,6 +131,24 @@ mod tests {
         assert!(!satz_gesprochen(&ton(&[(300, 0.3), (2500, 0.0)]), RATE, satz), "nur „Okay.“ und dann Stille");
         assert!(!satz_gesprochen(&[], RATE, satz));
         assert!(satz_gesprochen(&ton(&[(250, 0.3)]), RATE, "Box."));
+    }
+
+    #[test]
+    fn hoechstdauer_laesst_normale_saetze_durch() {
+        // gemessene Längen (Sekunden, mit Vorspann) der beiden Stimmen vom 24.12.
+        for (satz, normal, geraeusch) in [
+            ("Okay. Vor dir fährt Weber, etwa eins Komma zwei Sekunden.", 3.1, None),
+            ("Okay. Becker ist eins Komma zwei Sekunden vor dir, du holst drei Zehntel pro Runde.", 5.2, Some(11.8)),
+            ("Okay. Du hast einunddreißig Komma fünf Liter im Tank und verbrauchst zwei Komma vier eins Liter pro Runde.", 5.8, Some(14.2)),
+            ("Okay. Der Schnellste ist Schulz, dir fehlen vier Zehntel, am meisten in Kurve sieben.", 4.6, Some(12.8)),
+            ("Okay. Ehrlich gesagt, dein Heck rutscht beim Herausbeschleunigen, gib später Gas.", 3.9, Some(10.7)),
+        ] {
+            let g = hoechstdauer(satz);
+            assert!(normal * 1.4 < g, "{satz}: {g} s lässt auch einer langsamen Stimme Zeit");
+            assert!(geraeusch.is_none_or(|x| x > g), "{satz}: Geräusch wird bei {g} s abgebrochen");
+        }
+        // ein Wort nach langer Pause (0,6 s Stille, „Okay“, bis 1,5 s Pause)
+        assert!(hoechstdauer("Okay. Box.") >= 3.6);
     }
 
     #[test]

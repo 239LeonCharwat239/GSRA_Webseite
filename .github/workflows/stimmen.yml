@@ -10,10 +10,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "werkzeuge/stimmen/stimmen.json"
-      - "werkzeuge/stimmen/entwerfen.py"
-      - "werkzeuge/stimmen/funk.py"
-      - ".github/workflows/stimmen.yml"
+      - "werkzeuge/stimmen/stimmen.json" # nur bei neuen Entwürfen; funk.py und entwerfen.py nutzt auch stimmen-paket.yml
   workflow_dispatch:
 
 permissions:

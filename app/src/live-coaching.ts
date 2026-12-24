@@ -5,7 +5,7 @@
 import { zahl, type Befund, type Kurve, type Spur } from "./analyse.ts";
 import type { Verhalten } from "./fahrverhalten.ts";
 import { AUS_WORT } from "./mitfahren.ts";
-import { tempoAnsage, wegAnsage } from "./einheiten.ts";
+import { auf5, tempoAnsage, wegAnsage } from "./einheiten.ts";
 
 export type CoachArt = "spaeter-bremsen" | "sauber-bremsen" | "tempo" | "gas" | "untersteuern" | "uebersteuern";
 export type CoachHinweis = {
@@ -34,10 +34,9 @@ export type CoachOptionen = {
 const name = (k: Kurve) => k.name ?? String(k.nr);
 const kurveDe = (k: Kurve) => `Kurve ${name(k)}`;
 const kurveEn = (k: Kurve) => `Turn ${name(k).replace(/ und /g, " and ").replace(/ bis /g, " to ")}`;
-const auf5 = (m: number) => Math.round(m / 5) * 5;
 
 /** Ein Satz je Kurve: das Wichtigste zuerst (dieselben Schwellen wie im Vergleich, analyse.ts) */
-function satzFuer(b: Befund, vh: Verhalten | undefined): { art: CoachArt; de: string; en: string } | null {
+export function coachSatz(b: Befund, vh: Verhalten | undefined): { art: CoachArt; de: string; en: string } | null {
   const K = kurveDe(b.kurve), T = kurveEn(b.kurve);
   const bd = b.bremsDiffM, sd = b.scheitelDiffKmh, gd = b.gasDiffM;
   if (bd != null && bd <= -4.5 && sd <= -2.5) {
@@ -45,7 +44,7 @@ function satzFuer(b: Befund, vh: Verhalten | undefined): { art: CoachArt; de: st
   }
   if (bd != null && bd >= 4.5) {
     // in kleinen Schritten: die Hälfte des Unterschieds, auf 5 m gerundet, 5 bis 15 m
-    const m = Math.min(15, Math.max(5, auf5(bd / 2)));
+    const m = Math.min(15, auf5(bd / 2));
     const w = wegAnsage(m);
     return { art: "spaeter-bremsen", de: `${K}: ${w.de} später bremsen.`, en: `${T}: brake ${w.en} later.` };
   }
@@ -104,7 +103,7 @@ export function coachingPlan(alle: Befund[], verhalten: Verhalten[], x: Spur, op
   const plan: CoachHinweis[] = [];
   for (const b of kandidaten) {
     if (plan.length >= max) break;
-    const satz = satzFuer(b, verhalten.find((v) => v.kurve.nr === b.kurve.nr));
+    const satz = coachSatz(b, verhalten.find((v) => v.kurve.nr === b.kurve.nr));
     if (!satz) continue;
     const k = b.kurve;
     // dein Bremspunkt: erste Bremse über 15 % zwischen Kurvenbeginn und Scheitel, sonst der Kurvenbeginn (schnellster Punkt)

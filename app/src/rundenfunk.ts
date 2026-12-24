@@ -7,7 +7,7 @@
 // Fertige Sätze aus Messwerten, ohne KI – Deutsch und Englisch (andere Sprachen: ansagen.ts).
 import type { Befund } from "./analyse.ts";
 import { kurveText } from "./analyse.ts";
-import { tempoAnsage, wegAnsage } from "./einheiten.ts";
+import { auf5, tempoAnsage, wegAnsage } from "./einheiten.ts";
 import { abstandSatz, type Gegner } from "./vorlagen.ts";
 import { waehle } from "./abwechslung.ts";
 import type { Fahrbahn } from "./naesse.ts";
@@ -32,7 +32,8 @@ export type RundenFakten = {
 
 const z = (x: number, stellen: number, en: boolean) => (en ? x.toFixed(stellen) : x.toFixed(stellen).replace(".", ","));
 
-/** Was der Fahrer an dieser Stelle ändern soll – ein kurzer Satz aus den Messwerten; null = verteilt sich */
+/** Was der Fahrer an dieser Stelle ändern soll – ein kurzer Satz aus den Messwerten; null = verteilt sich. Im Deutschen auf 5 Meter
+ *  gerundet: Genauer trifft beim Fahren niemand, und diese Sätze gibt es als Aufnahme (aufnahme-liste.ts) */
 export function stellenRat(b: Befund, en = false): string | null {
   const brems = b.bremsDiffM, mitte = b.scheitelDiffKmh, gas = b.gasDiffM;
   const weg = (m: number) => wegAnsage(Math.round(Math.abs(m)))[en ? "en" : "de"];
@@ -40,9 +41,10 @@ export function stellenRat(b: Befund, en = false): string | null {
   if (brems != null && brems <= -4.5 && mitte <= -2.5) {
     return en ? "You brake later there but lose the middle of the corner, so brake a touch earlier." : "Du bremst dort später, verlierst aber die Kurvenmitte, also eine Spur früher bremsen.";
   }
-  if (brems != null && brems >= 4.5) return en ? `You're braking ${weg(brems)} earlier than on your best lap.` : `Du bremst dort ${weg(brems)} früher als auf deiner Bestzeit.`;
+  const rund = (m: number) => `rund ${wegAnsage(auf5(m)).de}`;
+  if (brems != null && brems >= 4.5) return en ? `You're braking ${weg(brems)} earlier than on your best lap.` : `Du bremst dort ${rund(brems)} früher als auf deiner Bestzeit.`;
   if (mitte <= -2.5) return en ? `You're ${tempo(mitte)} slower mid-corner, so release the brake more gently.` : `In der Kurvenmitte fehlen dir ${tempo(mitte)}, lös die Bremse weicher.`;
-  if (gas != null && gas >= 8.5) return en ? `You're ${weg(gas)} later on the throttle, open the wheel sooner.` : `Du gehst ${weg(gas)} später aufs Gas, mach die Lenkung früher auf.`;
+  if (gas != null && gas >= 8.5) return en ? `You're ${weg(gas)} later on the throttle, open the wheel sooner.` : `Du gehst ${rund(gas)} später aufs Gas, mach die Lenkung früher auf.`;
   return null;
 }
 
@@ -53,15 +55,18 @@ export function rundenFunk(f: RundenFakten, art = "kumpel", en = false): string 
   const knapp = art === "knapp";
   const s: string[] = [];
   const u = f.unterschied;
-  const wo = f.fahrbahn === "nass" ? { de: "im Nassen", en: "in the wet" } : f.fahrbahn === "feucht" ? { de: "bei feuchter Strecke", en: "on a damp track" } : null;
+  const wo = f.fahrbahn === "nass" ? { de: "im Nassen", vorn: "Im Nassen: ", en: "in the wet" } : f.fahrbahn === "feucht" ? { de: "bei feuchter Strecke", vorn: "Bei feuchter Strecke: ", en: "on a damp track" } : null;
   if (f.art === "best") {
-    const um = u != null && u > 0 ? (en ? `, ${z(u, 2, en)} seconds quicker` : `, ${z(u, 2, en)} Sekunden schneller als vorher`) : "";
-    s.push(wo ? (en ? `Your best lap ${wo.en}, ${f.zeit}${um}.` : `Deine schnellste Runde ${wo.de}, ${f.zeit}${um}.`) : en ? `Best lap, ${f.zeit}${um}.` : `Bestzeit, ${f.zeit}${um}.`);
+    const um = u != null && u >= 0.005 ? (en ? `, ${z(u, 2, en)} seconds quicker` : `, ${z(u, 2, en)} Sekunden schneller als vorher`) : "";
+    s.push(wo ? (en ? `Your best lap ${wo.en}, ${f.zeit}${um}.` : `Deine schnellste Runde ${wo.de}: ${f.zeit}${um}.`) : en ? `Best lap, ${f.zeit}${um}.` : `Bestzeit, ${f.zeit}${um}.`);
     if (f.schnellsteImFeld) s.push(en ? "That's the fastest lap in the field." : "Das ist die schnellste Runde im Feld.");
     else if (art === "motivator" && !(f.rennen && imZweikampf(f))) s.push(en ? "Well done." : "Stark gemacht.");
   } else if (f.art === "langsamer" && u != null && (!f.rennen || u < 3)) {
-    s.push(knapp ? (en ? `${f.zeit}, plus ${z(u, 2, en)}.` : `${f.zeit}, plus ${z(u, 2, en)}.`)
-      : en ? `${f.zeit}, ${z(u, 2, en)} seconds off your best${wo ? ` ${wo.en}` : ""}.` : `${f.zeit}, ${z(u, 2, en)} Sekunden über deiner ${wo ? `schnellsten Runde ${wo.de}` : "Bestzeit"}.`);
+    if (en) s.push(knapp ? `${f.zeit}, plus ${z(u, 2, en)}.` : `${f.zeit}, ${z(u, 2, en)} seconds off your best${wo ? ` ${wo.en}` : ""}.`);
+    else {
+      const um = u < 0.005 ? ", gleichauf mit deiner Bestzeit" : !knapp ? `, ${z(u, 2, en)} Sekunden über deiner Bestzeit` : u < 2.95 ? `, plus ${z(u, 2, en)} s` : "";
+      s.push(`${wo?.vorn ?? ""}${f.zeit}${um}.`);
+    }
   } else {
     s.push(`${f.zeit}.`);
     if (f.schnellsteImFeld) s.push(en ? "That's the fastest lap in the field." : "Das ist die schnellste Runde im Feld.");
@@ -75,9 +80,9 @@ export function rundenFunk(f: RundenFakten, art = "kumpel", en = false): string 
   const b = f.stelle;
   if (b && b.verlust >= 0.05 && (!f.rennen || b.verlust >= 0.15)) {
     const ort = en ? `Turn ${(b.kurve.name ?? String(b.kurve.nr)).replace(/ und /g, " and ").replace(/ bis /g, " to ")}` : kurveText(b.kurve);
-    s.push(knapp ? `${ort}: ${z(b.verlust, 2, en)}.`
+    s.push(knapp ? `${ort}: ${z(b.verlust, 2, en)}${en ? "" : " s"}.`
       : en ? waehle("stelle-en", [`Most of it is in ${ort}, ${z(b.verlust, 2, en)}.`, `${ort} costs you the most, ${z(b.verlust, 2, en)}.`])
-        : waehle("stelle-de", [`Das meiste liegt in ${ort}, ${z(b.verlust, 2, en)}.`, `Am meisten kostet dich ${ort}, ${z(b.verlust, 2, en)}.`]));
+        : waehle("stelle-de", [`Die meiste Zeit liegt hier: ${ort}, ${z(b.verlust, 2, en)} Sekunden.`, `Größter Verlust: ${ort}, ${z(b.verlust, 2, en)} Sekunden.`]));
     const rat = stellenRat(b, en);
     if (rat && !knapp) s.push(rat);
     return s.join(" ");

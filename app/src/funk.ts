@@ -1,30 +1,33 @@
 // Funk des Renningenieurs in der App – alles läuft auf dem PC, nichts wird hochgeladen.
 //  * Sprachausgabe über die Stimmen des Systems (natürliche Stimmen zuerst).
-//  * Funk-Klang: Klick und kurzes Rauschen vor und nach jedem Spruch, leises Rauschen darunter.
-//  * Testaufnahme: eine eigene Sprachaufnahme (z. B. WhatsApp-Sprachnachricht) läuft durch einen echten Funk-Filter
-//    (Bandbegrenzung wie ein Funkgerät, leichte Verzerrung, Kompressor). Die Datei wird nur gelesen, nicht gespeichert.
-// Hinweis: Die Systemstimmen lassen sich technisch nicht durch den Filter schicken (der Browser gibt sie nicht als
-// Ton-Daten heraus) – deshalb dort nur Klick und Rauschen. Mit einer KI-Stimme (später) geht der volle Filter.
+//  * Klang (Fund 24.12.: „die Stimmen klingen schlechter als in der Werkstatt“ – die App schickte jede Aufnahme durch ein
+//    nachgebildetes Funkgerät): „Natürlich“ = genau wie aufgenommen (Standard), „Leichter Funk“ = leiser Klick, volle
+//    Stimme, „Funkgerät“ = enges Sprachband, Verzerrung, Kompressor und Rauschen wie früher.
+//  * Testaufnahme: eine eigene Sprachaufnahme (z. B. WhatsApp-Sprachnachricht) läuft immer durch den Funk-Filter.
+//    Die Datei wird nur gelesen, nicht gespeichert.
+// Hinweis: Spricht der Browser selbst (nur in der Vorschau), gibt es den Ton nicht als Daten – dort nur Klick und Rauschen.
 
 import { LAENDERCODE, spracheVonText } from "./sprachen.ts";
 import { amSatzende } from "./kuerzen.ts";
 import { zahlenAusschreiben, zumSprechen } from "./ansagen.ts";
-import { spruchZerlegen } from "./aufnahmen.ts";
-import type { Aufnahmen } from "./aufnahmen.ts";
+import { pausenKuerzen, putzen, spruchPlanen } from "./aufnahmen.ts";
+import type { Aufnahmen, Ton } from "./aufnahmen.ts";
 
 export type Stimmlage = "ruhig" | "energisch" | "tief" | "hell";
+export type Klang = "natuerlich" | "leicht" | "funk";
+export const KLAENGE: readonly Klang[] = ["natuerlich", "leicht", "funk"];
 /** namenAnKi: Namen anderer Fahrer an den KI-Renningenieur schicken (aus = nur Startnummern; Datenschutz) */
-export type FunkEinstellungen = { vorlesen: boolean; klang: boolean; lautstaerke: number; stimme: string; spotter: boolean; namenAnKi: boolean };
+export type FunkEinstellungen = { vorlesen: boolean; klang: Klang; lautstaerke: number; stimme: string; spotter: boolean; namenAnKi: boolean };
 
 const SPEICHER = "gsra_funk";
-const STANDARD: FunkEinstellungen = { vorlesen: true, klang: true, lautstaerke: 0.8, stimme: "", spotter: true, namenAnKi: true };
+const STANDARD: FunkEinstellungen = { vorlesen: true, klang: "natuerlich", lautstaerke: 0.8, stimme: "", spotter: true, namenAnKi: true };
 
 export function funkLaden(): FunkEinstellungen {
   try {
     const roh = JSON.parse(localStorage.getItem(SPEICHER) || "{}") as Partial<FunkEinstellungen>;
     return {
       vorlesen: typeof roh.vorlesen === "boolean" ? roh.vorlesen : STANDARD.vorlesen,
-      klang: typeof roh.klang === "boolean" ? roh.klang : STANDARD.klang,
+      klang: KLAENGE.includes(roh.klang as Klang) ? roh.klang as Klang : STANDARD.klang, // früher nur an/aus: gilt als „Natürlich“
       lautstaerke: typeof roh.lautstaerke === "number" && roh.lautstaerke >= 0 && roh.lautstaerke <= 1 ? roh.lautstaerke : STANDARD.lautstaerke,
       stimme: typeof roh.stimme === "string" ? roh.stimme.slice(0, 200) : "",
       spotter: typeof roh.spotter === "boolean" ? roh.spotter : STANDARD.spotter,
@@ -65,6 +68,19 @@ function funkKette(c: AudioContext, ziel: AudioNode): AudioNode {
   hoch.connect(tief).connect(mitte).connect(verzerrung).connect(kompressor).connect(ziel);
   return hoch;
 }
+
+/** Leichter Funk: Die Stimme bleibt ganz, nur Bässe und Zischen etwas weniger und die Lautstärke gleichmäßiger */
+function leichteKette(c: AudioContext, ziel: AudioNode): AudioNode {
+  const hoch = new BiquadFilterNode(c, { type: "highpass", frequency: 170, Q: 0.6 });
+  const tief = new BiquadFilterNode(c, { type: "lowpass", frequency: 7200, Q: 0.6 });
+  const mitte = new BiquadFilterNode(c, { type: "peaking", frequency: 2100, Q: 0.8, gain: 2 });
+  const kompressor = new DynamicsCompressorNode(c, { threshold: -22, knee: 12, ratio: 3, attack: 0.005, release: 0.15 });
+  hoch.connect(tief).connect(mitte).connect(kompressor).connect(ziel);
+  return hoch;
+}
+const kette = (c: AudioContext, ziel: AudioNode, klang: Klang): AudioNode => (klang === "funk" ? funkKette(c, ziel) : klang === "leicht" ? leichteKette(c, ziel) : ziel);
+/** Klick am Anfang und Ende: beim leichten Funk deutlich leiser */
+const klickPegel = (e: FunkEinstellungen, klang = e.klang) => e.lautstaerke * (klang === "leicht" ? 0.45 : 1);
 
 /** Klick + kurzes Rauschen (Taste am Funkgerät gedrückt bzw. losgelassen) */
 function funkKlick(c: AudioContext, ziel: AudioNode, wann: number, lautstaerke: number, lang = 0.11): void {
@@ -126,11 +142,12 @@ export function beiFehlenderStimme(f: (sprache: string) => void): void {
 /** Eigene (geklonte) Stimme aus der App (stimme.rs): erzeugt den Ton auf dem PC; null = Systemstimmen */
 export type EigeneStimme = {
   sprache: string;
-  erzeugen: (text: string) => Promise<{ rate: number; ton: Float32Array }>;
+  /** dieselbe Stimme wie die fertigen Aufnahmen (KI-Stimme): Beides darf sich in einem Funkspruch abwechseln */
+  wieAufnahmen?: boolean;
+  erzeugen: (text: string) => Promise<Ton>;
   /** laufende Erzeugung in der App abbrechen (veralteter Spruch) */
   abbrechen?: () => void;
 };
-type Ton = { rate: number; ton: Float32Array };
 let eigene: EigeneStimme | null = null;
 // Kurze Sätze der eigenen Stimme bleiben fertig erzeugt im Speicher („Moment, ich schau nach.“) – kommen dann sofort
 const tonSpeicher = new Map<string, Promise<Ton>>();
@@ -150,15 +167,27 @@ export function systemTonSetzen(f: SystemTon | null): void {
   systemTon = f;
 }
 
-/** Fertig aufgenommene Ansagen (aufnahmen.ts): kommen sofort und haben Vorrang, wenn der ganze Funkspruch daraus
- *  besteht. null = keine Aufnahmen für die gewählte Stimme */
-let aufnahmen: Aufnahmen<AudioBuffer> | null = null;
-export function aufnahmenSetzen(a: Aufnahmen<AudioBuffer> | null): void {
+/** Fertig aufgenommene Ansagen (aufnahmen.ts): kommen sofort und haben Vorrang. null = keine für die gewählte Stimme */
+let aufnahmen: Aufnahmen | null = null;
+export function aufnahmenSetzen(a: Aufnahmen | null): void {
   aufnahmen = a;
 }
 
-/** Text für die eigene Stimme: wie zum Vorlesen aufbereitet, Zahlen in Worten (die Stimme liest keine Ziffern) */
-const fuerEigene = (satz: string, sprache: string) => zahlenAusschreiben(zumSprechen(satz, sprache));
+/** Besteht der ganze Spruch aus Aufnahmen der gewählten Stimme? Dann kommt er sofort, kostet nichts und klingt am besten */
+export function ganzAufgenommen(text: string, sprache: string): boolean {
+  const da = aufnahmen;
+  return Boolean(da && da.sprache === sprache && spruchPlanen(saetze(text), da.hat)?.every((p) => p.aufnahmen));
+}
+
+/** Mengen kurz wie am Funk: „31,5 Liter“ → „31 Liter“ (Sprit nie aufgerundet), „2,41 Liter“ → „2,4 Liter“, „27,8 °C“ → „28 °C“.
+ *  An langen Zahlwörtern mit „Komma“ verschluckte sich das kleine Modell (Messung 24.12.: „einunddreißig Komfün Liter“). */
+const mengenKurz = (satz: string) => satz
+  .replace(/(?<![\d.,:])(\d{2,3}),(\d+)(?=\s*(Liter|l|Grad|°C|km\/h|Prozent|%)(?![\p{L}\d]))/gu, (_, a: string, b: string, einheit: string) => (/^l/i.test(einheit) ? a : String(Math.round(Number(`${a}.${b}`)))))
+  .replace(/(?<![\d.,:])(\d,\d)\d+(?=\s*(?:Liter|l)(?![\p{L}\d]))/gu, "$1");
+
+/** Text für die eigene Stimme: wie zum Vorlesen aufbereitet, Zahlen in Worten (die Stimme liest keine Ziffern).
+ *  Doppelpunkte werden zu Kommas: Dort erfand das kleine Modell in 3 von 3 Versuchen ein Wort dazu (Messung 24.12.). */
+export const fuerEigene = (satz: string, sprache: string) => zahlenAusschreiben(zumSprechen((sprache === "de" ? mengenKurz(satz) : satz).replace(/\s*\(([^()]*)\)/g, ", $1,").replace(/,\s*(?=[,.:;!?]|$)/g, ""), sprache)).replace(/:(?=\s)/g, ",");
 
 function eigenerTon(stimme: EigeneStimme, text: string): Promise<Ton> {
   const da = tonSpeicher.get(text);
@@ -167,7 +196,7 @@ function eigenerTon(stimme: EigeneStimme, text: string): Promise<Ton> {
     tonSpeicher.set(text, da); // zuletzt benutzt nach hinten
     return da;
   }
-  const p = stimme.erzeugen(text);
+  const p = stimme.erzeugen(text).then((t) => ({ rate: t.rate, ton: pausenKuerzen(putzen(t.ton, t.rate), t.rate) })); // Ränder und Lautstärke wie bei den Aufnahmen
   if (text.length <= SPEICHER_LAENGE) {
     tonSpeicher.set(text, p);
     p.catch(() => tonSpeicher.delete(text));
@@ -292,11 +321,11 @@ async function auftragSprechen(a: Auftrag): Promise<void> {
   // Klick und Rauschen erst, wenn der erste Ton bereit ist (sonst rauscht es während der Erzeugung)
   let bettAus: (() => void) | null = null;
   const beginnen = async () => {
-    if (bettAus || !a.e.klang || a.abgebrochen) return;
+    if (bettAus || a.e.klang === "natuerlich" || a.abgebrochen) return;
     const c = audio();
-    funkKlick(c, c.destination, c.currentTime + 0.01, a.e.lautstaerke);
-    bettAus = rauschBett(c, a.e.lautstaerke);
-    await warten(160);
+    funkKlick(c, c.destination, c.currentTime + 0.01, klickPegel(a.e));
+    bettAus = a.e.klang === "funk" ? rauschBett(c, a.e.lautstaerke) : () => undefined;
+    await warten(a.e.klang === "funk" ? 160 : 90);
   };
   try {
     if (await aufnahmenSprechen(a, beginnen)) return;
@@ -313,32 +342,50 @@ async function auftragSprechen(a: Auftrag): Promise<void> {
   } finally {
     if (bettAus) {
       (bettAus as () => void)();
-      if (!a.abgebrochen) { const c = audio(); funkKlick(c, c.destination, c.currentTime + 0.02, a.e.lautstaerke, 0.16); }
+      if (!a.abgebrochen) { const c = audio(); funkKlick(c, c.destination, c.currentTime + 0.02, klickPegel(a.e), a.e.klang === "funk" ? 0.16 : 0.08); }
     }
   }
 }
 
-/** Funkspruch ganz aus fertigen Aufnahmen; false = nicht möglich, dann (oder ab diesem Satz) die bisherige Stimme */
+/** Funkspruch aus fertigen Aufnahmen; false = nicht möglich, dann (oder für die restlichen Sätze) die bisherige Stimme.
+ *  Sätze, die es nicht als Aufnahme gibt (Fahrername, freie Antwort), spricht das kleine Modell mit derselben Stimme – es
+ *  rechnet schon, während die Aufnahme davor läuft. Früher sprach es dann den ganzen Spruch (Fund 24.12.: Weil „Du liegst
+ *  auf Platz 3“ fehlte, war selbst die Hörprobe nicht die Stimme aus der Werkstatt). Mit der Windows-Stimme wird nie gemischt. */
 async function aufnahmenSprechen(a: Auftrag, beginnen: () => Promise<void>): Promise<boolean> {
   const quelle = aufnahmen;
   if (!quelle || quelle.sprache !== a.sprache) return false;
-  const teile = spruchZerlegen(a.saetze, quelle.hat);
-  if (!teile) return false;
-  try {
-    // erst alles laden: Fehlt eine Datei, spricht den ganzen Spruch die bisherige Stimme
-    const toene = await Promise.all(teile.map((satz) => Promise.all(satz.map(quelle.laden))));
-    for (const satz of toene) {
-      for (const ton of satz) {
-        if (a.abgebrochen) return true;
-        await beginnen();
-        await pufferAbspielen(ton, a.e);
-      }
-      a.index++;
+  const stimme = eigene?.wieAufnahmen && eigene.sprache === a.sprache ? eigene : null;
+  const plan = spruchPlanen(a.saetze, quelle.hat, stueckeFuerEigene);
+  if (!plan || (!stimme && plan.some((p) => !p.aufnahmen))) return false;
+  let folge: Promise<unknown> = Promise.resolve();
+  const toene = plan.map(({ satz, aufnahmen: teile }) => {
+    let t: Promise<Ton[]>;
+    if (teile) t = Promise.all(teile.map(quelle.laden));
+    else {
+      t = folge.then(() => (a.abgebrochen ? Promise.reject(new Error("abgebrochen")) : eigenerTon(stimme!, fuerEigene(satz, a.sprache)))).then((ton) => [ton]);
+      folge = t.catch(() => undefined);
     }
-    return true;
-  } catch {
-    return a.abgebrochen;
+    t.catch(() => undefined); // abgebrochene Sätze sind kein Fehler
+    return t;
+  });
+  for (const [i, laden] of toene.entries()) {
+    let teile: Ton[];
+    try {
+      teile = await laden;
+    } catch {
+      if (a.abgebrochen) return true;
+      // Eine Datei fehlt oder das Modell blieb stumm: Den Rest spricht die bisherige Stimme – gesagt wird jeder Satz nur einmal
+      [a.saetze, a.index] = [plan.slice(i).map((p) => p.satz), 0];
+      return false;
+    }
+    for (const [j, ton] of teile.entries()) {
+      if (a.abgebrochen) return true;
+      await beginnen();
+      await tonAbspielen(ton.rate, ton.ton, a.e, i && !j ? SATZPAUSE : 0);
+    }
+    if (a.abgebrochen) return true;
   }
+  return true;
 }
 
 /** Eigene Stimme: Die Sätze entstehen nacheinander und der Wiedergabe voraus – der erste spricht, sobald er fertig ist */
@@ -359,25 +406,27 @@ async function eigeneSprechen(a: Auftrag, stimme: EigeneStimme, beginnen: () => 
     const { rate, ton } = await toene[i];
     if (a.abgebrochen) return;
     await beginnen();
-    await tonAbspielen(rate, ton, a.e);
+    await tonAbspielen(rate, ton, a.e, a.index ? SATZPAUSE : 0);
     if (a.abgebrochen) return;
     a.index = i + 1;
   }
 }
 
-/** Ton der eigenen Stimme abspielen – durch den echten Funk-Filter; während der Spotter spricht, leiser */
-function tonAbspielen(rate: number, ton: Float32Array, e: FunkEinstellungen): Promise<void> {
+/** Kurz absetzen zwischen zwei Sätzen (Sekunden, dazu kommen Vor- und Nachlauf aus aufnahmen.ts: zusammen knapp 0,4 s) */
+const SATZPAUSE = 0.16;
+/** Aufnahme oder Ton der eigenen Stimme abspielen; während der Spotter spricht, leiser */
+function tonAbspielen(rate: number, ton: Float32Array, e: FunkEinstellungen, pause = 0): Promise<void> {
   if (!ton.length) return Promise.resolve();
   const c = audio();
   const puffer = c.createBuffer(1, ton.length, rate);
   puffer.copyToChannel(ton as Float32Array<ArrayBuffer>, 0);
-  return pufferAbspielen(puffer, e);
+  return pufferAbspielen(puffer, e, pause);
 }
 
 /** Pegel des Renningenieurs, während der Spotter spricht (Wunsch 28.11.: im Hintergrund noch hörbar) */
 const IM_HINTERGRUND = 0.65; // Wunsch 28./29.11.: 30 % und 50 % waren zu leise
 
-function pufferAbspielen(puffer: AudioBuffer, e: FunkEinstellungen): Promise<void> {
+function pufferAbspielen(puffer: AudioBuffer, e: FunkEinstellungen, pause = 0): Promise<void> {
   const c = audio();
   const ausgang = new GainNode(c, { gain: Math.max(0, Math.min(1, e.lautstaerke)) });
   ausgang.connect(c.destination);
@@ -385,14 +434,14 @@ function pufferAbspielen(puffer: AudioBuffer, e: FunkEinstellungen): Promise<voi
   pegel.connect(ausgang);
   ingenieurPegel = pegel;
   const quelle = new AudioBufferSourceNode(c, { buffer: puffer });
-  quelle.connect(e.klang ? funkKette(c, pegel) : pegel);
+  quelle.connect(kette(c, pegel, e.klang));
   aktiveQuelle = quelle;
   return new Promise((fertig) => {
     quelle.onended = () => {
       if (aktiveQuelle === quelle) aktiveQuelle = null;
       fertig();
     };
-    quelle.start();
+    quelle.start(pause ? c.currentTime + pause : 0);
   });
 }
 
@@ -566,13 +615,11 @@ export async function aufnahmeAbspielen(datei: File, e: FunkEinstellungen): Prom
   const quelle = new AudioBufferSourceNode(c, { buffer: puffer });
   const ausgang = new GainNode(c, { gain: 0.9 * lautstaerke });
   ausgang.connect(c.destination);
-  const start = c.currentTime + 0.18;
-  if (e.klang) {
-    quelle.connect(funkKette(c, ausgang));
-    funkKlick(c, c.destination, c.currentTime + 0.02, lautstaerke);
-    const aus = rauschBett(c, lautstaerke);
-    quelle.onended = () => { aus(); funkKlick(c, c.destination, c.currentTime + 0.02, lautstaerke, 0.16); };
-  } else quelle.connect(ausgang);
+  const start = c.currentTime + 0.18, klang: Klang = e.klang === "leicht" ? "leicht" : "funk", klick = klickPegel({ ...e, lautstaerke }, klang);
+  quelle.connect(kette(c, ausgang, klang));
+  funkKlick(c, c.destination, c.currentTime + 0.02, klick);
+  const aus = klang === "funk" ? rauschBett(c, lautstaerke) : () => undefined;
+  quelle.onended = () => { aus(); funkKlick(c, c.destination, c.currentTime + 0.02, klick, 0.16); };
   quelle.start(start);
   aktiveAufnahme = quelle;
   return puffer.duration;

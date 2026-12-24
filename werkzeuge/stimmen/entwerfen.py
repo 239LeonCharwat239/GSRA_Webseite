@@ -31,8 +31,8 @@ def modell_laden(modell: tuple[str, str]):
     return torch, Qwen3TTSModel.from_pretrained(ordner, device_map="cpu", dtype=torch.float32)
 
 
-def aufbereiten(ton: np.ndarray, rate: int) -> np.ndarray:
-    return np.asarray(raender(np.asarray(ton, dtype=np.float32).reshape(-1).tolist(), rate), dtype=np.float32)
+def aufbereiten(ton: np.ndarray, rate: int, satz: str = "") -> np.ndarray:
+    return np.asarray(raender(np.asarray(ton, dtype=np.float32).reshape(-1).tolist(), rate, satz), dtype=np.float32)
 
 
 def main() -> None:

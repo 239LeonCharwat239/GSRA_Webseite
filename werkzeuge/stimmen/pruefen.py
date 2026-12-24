@@ -12,7 +12,7 @@ import re
 
 
 def _zahlwoerter() -> dict[str, str]:
-    """Zahlwörter 0–100 und ihre Ordnungszahlen („dreiundzwanzig“, „dreiundzwanzigste“) → Ziffern"""
+    """Zahlwörter 0–999 und die Ordnungszahlen bis 100 („dreiundzwanzig“, „dreiundzwanzigste“) → Ziffern"""
     klein = "null eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn".split()
     zehner = ["", "", "zwanzig", "dreißig", "vierzig", "fünfzig", "sechzig", "siebzig", "achtzig", "neunzig"]
     wort = {i: w for i, w in enumerate(klein)}
@@ -21,25 +21,59 @@ def _zahlwoerter() -> dict[str, str]:
         wort[n] = f"{'ein' if e == 1 else klein[e]}und{z}" if e else z
     wort[100] = "einhundert"
     ordnung = {1: "erste", 3: "dritte", 7: "siebte", 8: "achte"}
-    aus = {"ein": "1", "eine": "1", "hundert": "100"}
+    aus = {"ein": "1", "eine": "1"}
     for n, w in wort.items():
         aus[w] = str(n)
         o = ordnung.get(n) or (w + "te" if n < 20 else w + "ste")
         aus[o] = aus[o + "n"] = str(n)
+    for n in range(100, 1000):
+        h, rest = n // 100, wort[n % 100] if n % 100 else ""
+        for vorn in ("ein", "") if h == 1 else (klein[h],):
+            aus[f"{vorn}hundert{rest}"] = str(n)
     return aus
 
 
 ZAHLEN = _zahlwoerter()
 
 
+# So schreibt die Erkennung manches ab: Einheiten kurz, Brüche mit Ziffern, „Zweikämpfen“ als „2 Kämpfen“
+KURZ = [
+    (r"['’]", ""),  # „geht's“ = „gehts“
+    (r"\bkm\s?/?\s?h\b", " kilometer pro stunde "),
+    (r"(?<=\d)\s?(m|sek|s)\b", lambda t: " meter" if t[1] == "m" else " sekunden"),
+    (r"(?<=\d)/10\b|\b10tel\b", " zehntel"),
+    (r"(?<=\d)/100\b|\b100stel\b", " hundertstel"),
+    (r"\bzwei(?=k[aä]mpf)", "zwei "),
+    (r"\b(ex|iks|icks)\b", "x"),
+    (r"\bauf (?=platz\b)", ""),  # das kurze „auf“ lässt sie oft weg, obwohl es zu hören ist
+]
+
+
 def woerter(t: str) -> list[str]:
     """Wörter klein und ohne Satzzeichen. Zahlen einzeln als Ziffern und ohne „Komma“: Die Erkennung schreibt
     „eins siebenundzwanzig Komma eins“ mal als „1,27,1“, mal als „127,1“ – gemeint ist immer 1-2-7-1."""
+    t = t.lower()
+    for muster, ersatz in KURZ:
+        t = re.sub(muster, ersatz, t)
     aus = []
-    for w in re.findall(r"\w+", re.sub(r"['’]", "", t.lower())):  # „geht's“ = „gehts“
+    for w in re.findall(r"\w+", t):
+        er = "er" if w.endswith("er") and (w[:-2].isdigit() or w[:-2] in ZAHLEN) else ""  # „Hunderter“ = „100er“
+        w = w.removesuffix(er)
         w = ZAHLEN.get(w, w)
-        aus += list(w) if w.isdigit() else [] if w == "komma" else [w]
+        aus += [*w, er] if er else list(w) if w.isdigit() else [] if w == "komma" else [w]
     return aus
+
+
+# Gleich klingende Schreibweisen: Die Erkennung schreibt „Marko“ statt „Marco“ – gesprochen ist es dasselbe
+GLEICH = [(r"ß", "ss"), (r"ph", "f"), (r"th", "t"), (r"ck|c(?!h)", "k"), (r"[ae][iy]", "ai"), (r"y", "i"), (r"ie", "i"), (r"(?<=[aeiouäöü])h(?![aeiouäöü])", ""), (r"([^\W\d])\1+", r"\1")]
+
+
+def klang(t: str) -> str:
+    """Text so, wie er klingt: ohne Lücken, gleiche Laute gleich geschrieben"""
+    t = "".join(woerter(t))
+    for muster, ersatz in GLEICH:
+        t = re.sub(muster, ersatz, t)
+    return t
 
 
 def verstanden(soll: str, ist: str) -> float:
@@ -55,12 +89,19 @@ def richtig(soll: str, ist: str) -> bool:
     a, b = "".join(woerter(soll)), "".join(woerter(ist))
     if re.sub(r"\D", "", a) != re.sub(r"\D", "", b):
         return False
-    if a == b:
+    if a == b or klang(soll) == klang(ist):
         return True
     # Ein Buchstabe anders („liegt“ statt „liegst“) ist ab 14 Buchstaben erlaubt – Anfang und Ende müssen trotzdem sitzen.
     # Vorher galt das erst ab 25; deshalb fehlen in stimmen-paket-1 viele „Du liegst auf Platz …“.
     genug = 0.95 if len(a) >= 25 else 0.93
     return len(a) >= 14 and a[:3] == b[:3] and a[-3:] == b[-3:] and difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= genug
+
+
+def endet_richtig(davor: str, satz: str, ist: str) -> bool:
+    """Wie „richtig“, nur hat die Erkennung die Aufnahme direkt hinter der Stimmprobe gehört (davor = deren Text): Das
+    Mitgeschriebene muss mit dem letzten Wort der Probe und genau diesem Satz enden. Im Zusammenhang versteht sie kurze
+    Stücke sicherer – für sich allein wurde „Du liegst auf Platz zehn“ in keiner einzigen Stimme anerkannt."""
+    return klang(ist).endswith(klang(f"{davor.split()[-1]} {satz}"))
 
 
 def anfang_stimmt(soll: str, ist: str) -> bool:
@@ -119,20 +160,75 @@ def pegel(ton, rate: int) -> list[float]:
     return [math.sqrt(sum(v * v for v in ton[i : i + n]) / n) for i in range(0, len(ton) - n + 1, n)]
 
 
-def raender(ton: list[float], rate: int) -> list[float]:
-    """Stille am Rand weg, Ende weich ausblenden, gleichmäßige Lautstärke"""
+LAUT, SPITZE = 0.1, 0.95  # Mittel der Sprache und höchste Spitze: alle Ansagen gleich laut
+VORLAUF, NACHLAUF = 10, 21  # Luft vor und nach der Sprache in 10 ms
+
+
+def _inseln(p: list[float]) -> list[list]:
+    """Stellen mit Ton [Anfang, Ende, lauteste Stelle] in 10 ms: bis 34 dB unter der lautesten, Lücken bis 50 ms gehören dazu"""
+    grenze, aus = max(0.0015, 0.02 * max(p, default=0)), []
+    for i, v in enumerate(p):
+        if v <= grenze:
+            continue
+        if aus and i - aus[-1][1] <= 5:
+            aus[-1][1:] = [i + 1, max(aus[-1][2], v)]
+        else:
+            aus.append([i, i + 1, v])
+    return aus
+
+
+def raender(ton: list[float], rate: int, satz: str = "") -> list[float]:
+    """Stille und fremde Laute am Rand weg, Ende weich ausblenden, gleichmäßige Lautstärke. Gleiche Regeln wie „putzen“ in
+    app/src/aufnahmen.ts (Fund 24.12.: Bei „Klar 2“ begann fast jede Aufnahme mit dem letzten Laut der Stimmprobe; hintereinander
+    klang das wie ein abgehacktes „Ja“). Weg kommen nur kurze Laute, die eine deutliche Pause vom Satz trennt."""
     p, n = pegel(ton, rate), max(1, rate // 100)
-    if not p or max(p) < 0.01:
+    hoch = max(p, default=0)
+    if hoch < 0.01:
         raise ValueError("nur Stille")
-    # Die Grenze richtet sich nach der Stimme (34 dB darunter): Leise ausklingende Laute bleiben ganz, dazu 200 ms Luft
-    grenze = max(0.002, 0.02 * sorted(p)[int(0.9 * (len(p) - 1))])
-    da = [i for i, v in enumerate(p) if v > grenze]
-    aus = ton[max(0, da[0] - 10) * n : (da[-1] + 21) * n]
+    inseln = _inseln(p)
+    # vor „St“ und „Sp“ macht der Mund mitten im Laut selbst eine Pause („Sch-tark“)
+    leise = 0.178 * hoch if satz and not re.match("s[tp]", satz, re.IGNORECASE) else 0
+
+    def fremd(teil: list[list], pause: int, hinten: bool) -> bool:
+        lang, laut = teil[-1][1] - teil[0][0], max(x[2] for x in teil)
+        return (
+            (lang <= 26 and (pause >= 20 if laut < 0.32 * hoch else hinten and pause >= 30))
+            or (laut < 0.05 * hoch and pause >= 12)
+            or (not hinten and lang <= 30 and laut < leise and pause >= 6)
+        )
+
+    a, b = 0, len(inseln)
+    for i in range(1, b):
+        if fremd(inseln[a:i], inseln[i][0] - inseln[i - 1][1], False):
+            a = i
+    for i in range(b - 1, a, -1):
+        if fremd(inseln[i:b], inseln[i][0] - inseln[i - 1][1], True):
+            b = i
+    ab = max(inseln[a - 1][1] + 1 if a else 0, inseln[a][0] - VORLAUF)
+    bis = min(inseln[b][0] - 1 if b < len(inseln) else len(p) + 1, inseln[b - 1][1] + NACHLAUF)
+    aus = list(ton[ab * n : bis * n])
+    for i in range(min(len(aus), n)):
+        aus[i] *= i / n
     blende = min(len(aus), 4 * n)
     for i in range(blende):
         aus[-1 - i] *= i / blende
-    laut = min(0.1 / math.sqrt(sum(v * v for v in aus) / len(aus)), 0.95 / max(abs(v) for v in aus))
+    # gleich laut: Mittel nur über die Sprache, Pausen zählen nicht
+    sprache = [v * v for v in p[ab:bis] if v > 0.05 * hoch]
+    laut = min(LAUT / math.sqrt(sum(sprache) / len(sprache)), SPITZE / max(abs(v) for v in aus))
     return [v * laut for v in aus]
+
+
+def ohne_rand(ton: list[float], rate: int, hinten: bool) -> list[float] | None:
+    """Ton ohne das kurze erste bzw. letzte Stück (bis 0,9 s), das eine Pause ab 150 ms abtrennt; None = da ist keins.
+    Stimmt der Satz auch ohne das Stück (Spracherkennung), gehörte es nicht dazu – egal, wie laut es ist."""
+    n, inseln = max(1, rate // 100), _inseln(pegel(ton, rate))
+    paare = list(zip(inseln, inseln[1:]))
+    for x, y in reversed(paare) if hinten else paare:
+        if (inseln[-1][1] - y[0] if hinten else x[1] - inseln[0][0]) > 90:
+            return None
+        if y[0] - x[1] >= 15:
+            return ton[: (y[0] - 1) * n] if hinten else ton[(x[1] + 1) * n :]
+    return None
 
 
 # Das große Modell hört oft auf, während der letzte Laut noch klingt – der Satz wirkt abgehackt (Rückmeldung 22.12.,
@@ -160,12 +256,22 @@ def pausen_vor_nachsatz(ton, rate: int) -> list[int]:
     return stellen[::-1]
 
 
+def silben(text: str) -> int:
+    return len(re.findall(r"[aeiouäöüy]+", text.lower()))
+
+
 def tempo(ton, rate: int, text: str) -> float:
     """Silben je Sekunde, ohne die Pausen"""
     p = pegel(ton, rate)
     grenze = 0.06 * sorted(p)[int(0.95 * (len(p) - 1))] if p else 0
     sprache = sum(v > grenze for v in p) / 100
-    return len(re.findall(r"[aeiouäöüy]+", text.lower())) / sprache if sprache else 0.0
+    return silben(text) / sprache if sprache else 0.0
+
+
+def tempo_passt(ton, rate: int, text: str) -> bool:
+    """Zu langsam oder zu schnell = Aussetzer oder verschluckte Silben. Ein einzelnes Wort („feucht“) dauert je Silbe länger"""
+    return (2 if silben(text) > 3 else 1) <= tempo(ton, rate, text) <= 11
+
 
 def natuerlich(mitte: float, bereich: list[int]) -> bool:
     return bereich[0] <= mitte <= bereich[1]

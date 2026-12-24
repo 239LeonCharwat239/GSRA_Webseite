@@ -12,7 +12,7 @@
 //! * Grenzen: Aufnahme 3–20 s, Text höchstens 600 Zeichen; Nullzeichen werden entfernt (sonst Absturz in der C-Schnittstelle).
 
 use crate::aufnahme::referenz_kuerzen;
-use crate::satzanfang::{mit_vorspann, satz_gesprochen, vorspann_weg};
+use crate::satzanfang::{hoechstdauer, mit_vorspann, satz_gesprochen, vorspann_weg};
 use crate::sprache::{laden, modell_pruefen, threads_fuer_sprache, vollstaendig, zu_leise, Datei, Fortschritt};
 use std::collections::HashMap;
 use std::fs;
@@ -38,6 +38,16 @@ const EREIGNIS: &str = "gsra://stimme-laden";
 pub const MIN_REFERENZ_S: f32 = 3.0;
 pub const MAX_REFERENZ_S: f32 = 20.0;
 pub const MAX_TEXT: usize = 600;
+/// Rechenschritte je Lautabschnitt: erster und zweiter Versuch. Messung am 24.12. (zwei Stimmen, zehn Sätze, mitgeschrieben
+/// von der Spracherkennung): Mit 2 Schritten gehen einzelne Silben verloren („die Reif sind warm“). Mit 3 waren alle Sätze
+/// vollständig. Mit 5 und 8 verlief sich eine Männerstimme in 2 von 4 und 4 von 10 Sätzen in Geräusch. Die Rechenzeit
+/// ist bei 2 und 3 gleich.
+const SCHRITTE: [i32; 2] = [3, 2];
+/// So viele Abschnitte (80 ms) spricht das Modell nach dem gemeldeten Satzende weiter. Mit dem Standard endete etwa jeder
+/// vierte Satz abgeschnitten, mit 8 klingt jeder rund 100 ms aus.
+const NACHKLANG: usize = 8;
+/// Abschnitte je Sekunde
+const ABSCHNITTE_JE_S: f32 = 12.5;
 
 #[derive(Default)]
 pub struct Stimme {
@@ -258,17 +268,22 @@ pub async fn stimme_sprechen(app: AppHandle, text: String, ki: bool) -> Result<t
             return Err("abgebrochen".to_string());
         }
         let (mit, vorspann) = mit_vorspann(&text);
-        let gc = sherpa_onnx::GenerationConfig {
-            reference_audio: Some(r.0.clone()),
-            reference_sample_rate: r.1,
-            // 2 statt 5 Rechenschritte je Lautabschnitt: rund 10 % schneller, gleich gut verstanden (Messung 22.12.)
-            num_steps: 2,
-            // kurze Sätze in einem Zug sprechen: Jeder einzeln erzeugte Abschnitt hätte wieder einen eigenen Anfang
-            extra: Some(HashMap::from([("min_char_in_sentence".to_string(), serde_json::json!(200))])),
-            ..Default::default()
-        };
-        // Selten bleibt das Modell stumm – dann einmal neu; klappt es wieder nicht, spricht die Windows-Stimme den Satz
-        for _ in 0..2 {
+        let grenze = hoechstdauer(&mit);
+        // Selten bleibt das Modell stumm oder hört nicht mehr auf – dann einmal neu; klappt es wieder nicht, spricht die
+        // Windows-Stimme den Satz
+        for num_steps in SCHRITTE {
+            let gc = sherpa_onnx::GenerationConfig {
+                reference_audio: Some(r.0.clone()),
+                reference_sample_rate: r.1,
+                num_steps,
+                extra: Some(HashMap::from([
+                    // kurze Sätze in einem Zug sprechen: Jeder einzeln erzeugte Abschnitt hätte wieder einen eigenen Anfang
+                    ("min_char_in_sentence".to_string(), serde_json::json!(200)),
+                    ("frames_after_eos".to_string(), serde_json::json!(NACHKLANG)),
+                    ("max_frames".to_string(), serde_json::json!((grenze * ABSCHNITTE_JE_S).ceil() as usize)),
+                ])),
+                ..Default::default()
+            };
             // Während der Erzeugung nachsehen, ob der Spruch noch gebraucht wird (sonst sofort aufhören)
             let pruef = abbruch.clone();
             let weiter = move |_: &[f32], _: f32| pruef.load(Ordering::SeqCst) == nr;
@@ -278,6 +293,9 @@ pub async fn stimme_sprechen(app: AppHandle, text: String, ki: bool) -> Result<t
             }
             let rate = audio.sample_rate();
             let hz = rate.max(1) as usize;
+            if audio.samples().len() as f32 / hz as f32 >= grenze - 0.1 {
+                continue; // bis zur Grenze gesprochen: Das ist kein Satz mehr, sondern Geräusch
+            }
             let ton = if vorspann { vorspann_weg(audio.samples(), hz) } else { audio.samples().to_vec() };
             if satz_gesprochen(&ton, hz, &text) {
                 return Ok(tauri::ipc::Response::new(referenz_kodieren(&ton, rate)));

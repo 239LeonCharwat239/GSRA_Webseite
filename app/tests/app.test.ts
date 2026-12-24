@@ -48,7 +48,7 @@ import { reifenRat, wetterBericht, wetterFrage } from "../src/wetter.ts";
 import { kurvenBezeichnung, offizielleKurvenFinden } from "../src/kurven-offiziell.ts";
 import { funkCheckAntwort, istFunkCheck } from "../src/funkcheck.ts";
 import { festeSaetze } from "../src/aufnahme-liste.ts";
-import { aufnahmeSchluessel, spruchZerlegen, zerlegen } from "../src/aufnahmen.ts";
+import { aufnahmeSchluessel, putzen, spruchPlanen, zerlegen } from "../src/aufnahmen.ts";
 import { istSchwierig } from "../src/chat.ts";
 import { ANSAGE_SPRACHEN, absicht, ansage, FERTIGE_SAETZE, nichtVerstanden, ordnungWort, pruefenIn, zahlenAusschreiben, zahlIn, zahlWort, zumSprechen } from "../src/ansagen.ts";
 import { ibtLesen } from "../src/ibt.ts";
@@ -394,17 +394,25 @@ test("Vorlagen-Funk: Vordermann mit Abstand und Tendenz, im Stil, ohne KI", () =
   const vor = { name: "Tom Becker", nummer: "7", abstand: 1.24, trend: -0.31 };
   const hinter = { name: "Mia Schulz", nummer: "11", abstand: 0.8, trend: -0.2 };
   const k = abstandSatz("kumpel", vor, null, () => 0)!;
-  assert.equal(k, "Becker ist 1,2 vor dir, du holst 0,3 pro Runde, in etwa 3 Runden bist du dran.");
-  assert.match(abstandSatz("profi", vor, null, () => 0)!, /^Abstand nach vorn 1,2, Becker\. Du holst 0,3 pro Runde/);
-  assert.match(abstandSatz("locker", { ...vor, trend: 0.4 }, null, () => 0)!, /zieht gerade 0,4 pro Runde weg/);
-  assert.equal(abstandSatz("knapp", vor, hinter, () => 0), "Vorne Becker, 1,2, du holst 0,3. Hinten Schulz, 0,8.");
+  assert.equal(k, "Becker ist 1,2 s vor dir, du holst 0,3 s pro Runde, in etwa 3 Runden bist du dran.");
+  assert.match(abstandSatz("profi", vor, null, () => 0)!, /^Abstand nach vorn 1,2 s, Becker\. Du holst 0,3 s pro Runde/);
+  assert.match(abstandSatz("locker", { ...vor, trend: 0.4 }, null, () => 0)!, /zieht gerade 0,4 s pro Runde weg/);
+  assert.equal(abstandSatz("knapp", vor, hinter, () => 0), "Vorne Becker, 1,2 s, du holst 0,3 s. Hinten Schulz, 0,8 s.");
+  assert.equal(zahlenAusschreiben(zumSprechen(k, "de")), "Becker ist eins Komma zwei Sekunden vor dir, du holst drei Zehntel pro Runde, in etwa drei Runden bist du dran.");
+  // schon genannt: nur noch der Abstand – so funkt auch ein echter Renningenieur (Wunsch 24.12., dann alles aus Aufnahmen)
+  const da = { ...vor, bekannt: true }, dahinter = { ...hinter, bekannt: true };
+  assert.equal(abstandSatz("kumpel", da, dahinter), "Nach vorn 1,2 s, du holst 0,3 s pro Runde, in etwa 3 Runden bist du dran. Nach hinten 0,8 s, kommt 0,2 s pro Runde näher.");
+  assert.equal(abstandSatz("knapp", da, dahinter), "Nach vorn 1,2 s, du holst 0,3 s pro Runde. Nach hinten 0,8 s.");
+  assert.equal(abstandSatz("locker", { ...da, trend: 0.4 }, null), "Nach vorn 1,2 s, du verlierst 0,4 s pro Runde.");
+  assert.equal(abstandSatz("motivator", { ...da, trend: 0 }, null), "Nach vorn 1,2 s, der Abstand bleibt gleich. Bleib dran.");
+  assert.equal(abstandSatz("kumpel", { ...da, trend: null, abstand: 0.02 }, null), "Nach vorn 0,1 s.", "nie „0,0 Sekunden“");
   // nie Floskeln oder Kürzel, die man am Funk nicht versteht (Fund 21.12.)
   for (const art of ["kumpel", "profi", "motivator", "knapp", "locker"]) for (const z of [0, 0.99]) for (const t of [-0.3, 0, 0.4, null]) {
     const s = abstandSatz(art, { ...vor, trend: t }, { ...hinter, trend: t }, () => z) ?? "";
     assert.doesNotMatch(s, /Tendenz|minus|plus|\bYo\b|undefined|null|NaN|!!/i, s);
   }
   assert.equal(abstandSatz("kumpel", { ...vor, abstand: 5 }, { ...hinter, abstand: 3 }), null, "weit weg: nichts sagen");
-  assert.equal(abstandSatz("kumpel", { ...vor, trend: null }, null, () => 0), "Becker ist 1,2 vor dir.", "ohne Tendenz keine Behauptung");
+  assert.equal(abstandSatz("kumpel", { ...vor, trend: null }, null, () => 0), "Becker ist 1,2 s vor dir.", "ohne Tendenz keine Behauptung");
   assert.match(abstandSatz("kumpel", { ...vor, trend: 0.01 }, null, () => 0)!, /Abstand bleibt gleich/);
   assert.equal(rufname({ name: "Auto 12", nummer: "12", abstand: 1, trend: null }), "die 12");
   assert.equal(abstandSatz("unbekannt", vor, null, () => 0.99)!.length > 10, true, "unbekannte Art → Kumpel");
@@ -553,11 +561,12 @@ test("Vorlesen: Einheiten ausgeschrieben, Komma je Sprache, Rundenzeit wie am Fu
   assert.equal(zumSprechen("Du hast 4 l im Tank, 2,35 l pro Runde.", "de"), "Du hast 4 Liter im Tank, 2,35 Liter pro Runde.");
   assert.equal(zumSprechen("4L übrig", "de"), "4 Liter übrig");
   assert.equal(zumSprechen("You have 4 l left, gap 1,2 s.", "en"), "You have 4 litres left, gap 1.2 seconds.");
-  assert.equal(zumSprechen("Bestzeit 1:27,120 – 0,3 s schneller", "de"), "Bestzeit 1 27,1 – 0,3 Sekunden schneller");
+  assert.equal(zumSprechen("Bestzeit 1:27,120 – 0,3 s schneller", "de"), "Bestzeit 1 27,1 – 3 Zehntel schneller");
   assert.equal(zumSprechen("Best lap 1:27.120", "en"), "Best lap 1 27.1");
   assert.equal(zumSprechen("Имаш 4 l, 240 km/h, 80 m", "bg"), "Имаш 4 литра, 240 километра в час, 80 метра");
   // nichts verschlimmbessern: Wörter mit l/s/m am Anfang, Uhrzeiten ohne Nachkommastelle
   assert.equal(zumSprechen("Kurve 3 links, Box um 14:30", "de"), "Kurve 3 links, Box um 14:30");
+  assert.equal(zumSprechen("Runde 5 läuft, Platz 3 möglich, 4 später", "de"), "Runde 5 läuft, Platz 3 möglich, 4 später", "Umlaute sind Buchstaben");
   assert.equal(zumSprechen("die 27 ist 1,2 vor dir", "en"), "die 27 ist 1.2 vor dir");
   assert.equal(zahlIn("de", 1.25, 2), "1,25");
   assert.equal(zahlIn("en", 1.25, 2), "1.25");
@@ -608,7 +617,38 @@ test("Eigene Stimme: deutsche Zahlen in Worten (die geklonte Stimme liest keine 
   assert.equal(sprich("Die 3. Runde zählt nicht."), "Die dritte Runde zählt nicht.");
   assert.equal(sprich("In der 3. Runde, die 2. Kurve"), "In der dritten Runde, die zweite Kurve");
   assert.equal(sprich("die 3. Runden"), "die dritten Runden");
+  // Fund 24.12.: „Am deutlichsten am drei. Bremspunkt“ und „beim 100er-Schild“ mit Ziffern
+  for (const [text, soll] of [
+    ["Am deutlichsten am 3. Bremspunkt.", "Am deutlichsten am dritten Bremspunkt."], ["3. Bremspunkt: bremsen", "dritter Bremspunkt: bremsen"],
+    ["Der 4. Gang passt, im 3. Gang bleiben.", "Der vierte Gang passt, im dritten Gang bleiben."], ["Dein 2. Stopp, das 1. Rennen, am 24. Dezember", "Dein zweiter Stopp, das erste Rennen, am vierundzwanzigsten Dezember"],
+    ["Du liegst auf Platz 3. Runde 5 läuft.", "Du liegst auf Platz drei. Runde fünf läuft."], ["Platz 3. Stark!", "Platz drei. Stark!"],
+    ["etwa beim 100er-Schild", "etwa beim Hunderter-Schild"], ["beim 250er-Schild", "beim Zweihundertfünfziger-Schild"], ["mit dem 911er", "mit dem Neunelfer"],
+    ["noch 1 Runde, 1 Liter", "noch eine Runde, ein Liter"], ["Platz 1, Runde 21", "Platz eins, Runde einundzwanzig"],
+  ] as const) assert.equal(sprich(text), soll);
+  // Zeitunterschiede wie am Funk: Vorher las die Stimme „null Komma drei eins Sekunden“
+  for (const [text, soll] of [
+    ["0,31 Sekunden über deiner Bestzeit", "drei Zehntel über deiner Bestzeit"], ["0,08 s besser", "acht Hundertstel besser"], ["0,01 s", "ein Hundertstel"], ["0,004 s", "vier Tausendstel"],
+    ["0,95 s", "eine Sekunde"], ["mit 1,0 Sekunden Vorsprung", "mit einer Sekunde Vorsprung"], ["1,25 s", "eins Komma drei Sekunden"], ["2,00 s", "zwei Sekunden"], ["4,2 s", "vier Komma zwei Sekunden"],
+    ["4,20 Sekunden über deiner Bestzeit", "gut vier Sekunden über deiner Bestzeit"], ["4,70 Sekunden über deiner Bestzeit", "knapp fünf Sekunden über deiner Bestzeit"], ["5,10 Sekunden schneller als vorher", "fünf Sekunden schneller als vorher"],
+    ["12,40 Sekunden über deiner Bestzeit", "zwölf Sekunden über deiner Bestzeit"], ["1:43,412, 0,10 Sekunden über deiner Bestzeit.", "eins dreiundvierzig Komma vier, ein Zehntel über deiner Bestzeit."], ["5 Sekunden Strafe", "fünf Sekunden Strafe"],
+  ] as const) assert.equal(sprich(text), soll);
+  assert.equal(zumSprechen("0,31 s off", "en"), "0.31 seconds off", "nur Deutsch");
 });
+test("Eigene Stimme: Klammern und Doppelpunkte werden zu Kommas (Messung 24.12.: am Doppelpunkt erfand das Modell Wörter)", async () => {
+  const { fuerEigene } = await import("../src/funk.ts");
+  assert.equal(fuerEigene("Ehrlich gesagt: Dein Heck rutscht.", "de"), "Ehrlich gesagt, Dein Heck rutscht.");
+  assert.doesNotMatch(fuerEigene("Kurve 7: später bremsen, deine Bestzeit (1:27,120, nass) ist drin.", "de"), /[:()\d]/);
+  assert.doesNotMatch(fuerEigene("Du bist 1:58,900 gefahren (Bestzeit).", "de"), /[()]|, *[.,]/);
+  // Mengen kürzer: An „einunddreißig Komma fünf Liter“ verschluckte sich das kleine Modell. Zeiten und Abstände bleiben genau
+  for (const [text, soll] of [
+    ["Du hast 31,5 Liter im Tank und verbrauchst 2,41 Liter pro Runde.", "Du hast einunddreißig Liter im Tank und verbrauchst zwei Komma vier Liter pro Runde."],
+    ["Noch 9,8 l, 104,96 l gehen rein.", "Noch neun Komma acht Liter, einhundertvier Liter gehen rein."],
+    ["Die Strecke hat 27,8 °C.", "Die Strecke hat achtundzwanzig Grad."],
+    ["Weber ist 12,4 Sekunden vor dir.", "Weber ist zwölf Komma vier Sekunden vor dir."],
+    ["Runde 12, 5 Liter mehr", "Runde zwölf, fünf Liter mehr"],
+  ] as const) assert.equal(fuerEigene(text, "de"), soll);
+});
+
 test("Fertige Aufnahmen: Sätze aus wenigen Teilen, mit Fahrernamen nie, Liste deckt die festen Ansagen ab", async () => {
   const { readFileSync } = await import("node:fs");
   const hat = (k: string) => verzeichnis.has(k);
@@ -618,21 +658,151 @@ test("Fertige Aufnahmen: Sätze aus wenigen Teilen, mit Fahrernamen nie, Liste d
   assert.ok(liste.every((s) => !/[\d{}|]/.test(s) && s.length <= 200), "alles in Worten, keine offenen Platzhalter");
   assert.deepEqual(zerlegen("Neue Bestzeit: 1:27,120. Stark!", hat), ["neue bestzeit", "eins siebenundzwanzig komma eins", "stark"]);
   assert.deepEqual(zerlegen("Neue Bestzeit: 0:58,412. Stark!", hat), ["neue bestzeit", "achtundfünfzig komma vier", "stark"]);
-  assert.deepEqual(zerlegen("a b c", (k) => ["a", "b", "c", "b c"].includes(k)), ["a", "b c"], "so wenige Teile wie möglich");
+  const abc = (k: string) => ["a", "b", "c", "b c"].includes(k);
+  assert.deepEqual(zerlegen("a, b, c", abc), ["a", "b c"], "so wenige Teile wie möglich");
+  assert.equal(zerlegen("a b c", abc), null, "ohne Satzzeichen wird nichts zusammengesetzt – das klänge zerhackt");
+  // Fund 24.12.: Aufnahmen aus mehreren Sätzen fand die App nie, weil sie Satz für Satz suchte – dann sprach das kleine Modell
+  const { saetze: teilen } = await import("../src/funk.ts");
+  for (const s of ["Ja, ich hör dich gut. Was brauchst du?", "Outlap vorbei. Ab jetzt läuft die Zeit."]) assert.deepEqual(spruchPlanen(teilen(s), hat), [{ satz: s, aufnahmen: [aufnahmeSchluessel(s)] }]);
+  assert.deepEqual(spruchPlanen(["Weber!", "Outlap vorbei.", "Ab jetzt läuft die Zeit.", "Letzte Runde."], hat)?.map((p) => p.aufnahmen?.length ?? 0), [0, 1, 1]);
   // jede Rundenzeit von 40 s bis 2:30,9 und jeder Platz bis 60
   for (let z = 400; z < 1510; z += 7) assert.equal(zerlegen(`Runde 8: ${Math.floor(z / 600)}:${String(Math.floor(z / 10) % 60).padStart(2, "0")},${z % 10}49.`, hat)?.length, 2);
   for (const p of [1, 21, 60]) assert.equal(zerlegen(ansage("de", "platz", { p }), hat)?.length, 1);
-  // ein Name oder eine freie Antwort: der ganze Funkspruch bleibt bei der bisherigen Stimme
+  // ein Name oder eine freie Antwort: Diesen Satz spricht das kleine Modell mit derselben Stimme, die übrigen sind Aufnahmen
   assert.equal(zerlegen(ansage("de", "vor", { wer: "Weber", s: "2,5" }), hat), null);
-  assert.equal(spruchZerlegen(["Letzte Runde.", "Vor dir fährt Weber."], hat), null);
-  assert.deepEqual(spruchZerlegen(["Letzte Runde.", "Du liegst auf Platz 3."], hat), [["letzte runde"], ["du liegst auf platz drei"]]);
-  assert.equal(spruchZerlegen([], hat), null);
+  assert.deepEqual(spruchPlanen(["Letzte Runde.", "Vor dir fährt Weber."], hat), [{ satz: "Letzte Runde.", aufnahmen: ["letzte runde"] }, { satz: "Vor dir fährt Weber.", aufnahmen: null }]);
+  assert.deepEqual(spruchPlanen(["Oh.", "Weber!", "Letzte Runde.", "Na dann."], hat, (s) => [s.join(" ")].filter(Boolean)),
+    [{ satz: "Oh. Weber!", aufnahmen: null }, { satz: "Letzte Runde.", aufnahmen: ["letzte runde"] }, { satz: "Na dann.", aufnahmen: null }], "freie Sätze hintereinander zusammen, Reihenfolge bleibt");
+  assert.equal(spruchPlanen(["Vor dir fährt Weber."], hat), null, "nichts aufgenommen: die bisherige Stimme");
+  assert.equal(spruchPlanen([], hat), null);
   assert.equal(zerlegen("…", hat), null);
   // Aufgenommen ist, was in ansagen.json steht. Ein neuer Satz fällt nicht auf (dann spricht die bisherige Stimme) –
   // fehlt zu viel: node werkzeuge/stimmen/liste.mjs und neu aufnehmen lassen
   const aufgenommen = new Set((JSON.parse(readFileSync(new URL("../../werkzeuge/stimmen/ansagen.json", import.meta.url), "utf8")) as Array<{ k: string }>).map((e) => e.k));
   const fehlt = [...verzeichnis].filter((k) => !aufgenommen.has(k));
   assert.ok(fehlt.length <= 30, `${fehlt.length} Ansagen sind nicht aufgenommen: ${fehlt.slice(0, 5).join(" | ")}`);
+});
+test("Fertige Aufnahmen: Was beim Fahren ständig kommt, spricht nie das kleine Modell (Fund 24.12.: „klingt anders als in der Werkstatt“)", async () => {
+  const { rundenFunk } = await import("../src/rundenfunk.ts");
+  const { ungueltigSatz, korrekturSatz } = await import("../src/rundenansage.ts");
+  const { coachSatz } = await import("../src/live-coaching.ts");
+  const { saetze: teilen } = await import("../src/funk.ts");
+  const F = await import("../src/funk-texte.ts");
+  const aufgenommen = new Set(festeSaetze().map(aufnahmeSchluessel));
+  const hat = (k: string) => aufgenommen.has(k);
+  const ganz = (text: string | null) => {
+    assert.ok(text);
+    const frei = (spruchPlanen(teilen(text), hat) ?? [{ satz: text, aufnahmen: null }]).filter((p) => !p.aufnahmen);
+    assert.deepEqual(frei, [], text);
+  };
+  const kurve = (name: string) => ({ nr: 4, name, start: 0, scheitel: 0, ende: 0 });
+  const stelle = (name: string, i: number) => ({ kurve: kurve(name), verlust: 0.05 + i * 0.13, einfahrt: 0, ausfahrt: 0, bremsDiffM: i % 3 ? null : 5 + i * 2.3, scheitelDiffKmh: i % 3 === 1 ? -3 - i : 0, gasDiffM: i % 3 === 2 ? 9 + i * 3 : null, ursachen: [], tipp: "" });
+  for (let i = 0; i < 18; i++) for (const art of ["kumpel", "motivator", "knapp", "locker"]) for (const fahrbahn of ["trocken", "feucht", "nass"] as const) {
+    const zeit = `1:${String(20 + i).padStart(2, "0")},${String(i * 53).padStart(3, "0")}`, ort = ["4", "4 und 5", "7 bis 9", "17", "2 bis 5"][i % 5]!;
+    const basis = { zeit, unterschied: i * 0.17, stelle: stelle(ort, i), rennen: false, vor: null, hinter: null, schnellster: null, fahrbahn };
+    ganz(rundenFunk({ ...basis, art: "langsamer" }, art));
+    ganz(rundenFunk({ ...basis, art: "best", stelle: null }, art));
+    // Zweikampf: Den Namen sagt er beim ersten Mal, danach reichen die Abstände
+    const wer = { name: "Tom Becker", nummer: "7", bekannt: true };
+    ganz(rundenFunk({ ...basis, art: "langsamer", rennen: true, vor: { ...wer, abstand: 0.4 + i * 0.14, trend: 0.5 - i * 0.06 }, hinter: i % 2 ? { ...wer, abstand: 0.3 + i * 0.06, trend: -0.1 - i * 0.05 } : null }, art));
+  }
+  const runde = (grund: string, xNeu: number) => ({ nr: 5, zeit: 90, gueltig: false, grund, sprit: null, spritEnde: null, inBox: false, punkte: [], xNeu });
+  for (const x of [0, 1, 2, 4]) for (const ort of ["in Kurve 5", "nach Kurve 12", null]) for (let i = 0; i < 6; i++) {
+    ganz(ungueltigSatz(runde("Neben der Strecke", x), ort, "de"));
+    if (x) ganz(ungueltigSatz(runde("Vorfallpunkte in der Runde", x), ort, "de"));
+    ganz(korrekturSatz(runde("", x), ort, "de"));
+  }
+  for (let i = 0; i < 12; i++) {
+    const c = coachSatz(stelle("6", i), undefined);
+    if (c) ganz(`Kurve ${i + 1}: ${c.de}`);
+    const ziel = { de: "Kurve 8", en: "turn 8", vorKurveM: 60 + i * 20 };
+    ganz(bremsAnsage(0, i % 2 ? i * 3 : -i * 3, ziel, "alle", new Set())!.de);
+    ganz(bremsAnsage(0, null, ziel, "alle", new Set())!.de);
+    ganz(bilanzSatz({ gemessen: 3 + i, von: 20, passend: i, frueh: 1 + (i % 3), spaet: 2 - (i % 3), groesste: { nr: 2, meter: i % 2 ? 12 + 5 * i : -11 - 5 * i } }, false, () => ziel));
+    for (const liegengeblieben of [null, "ohne Sprit", "ja"] as const) ganz(F.zielText({ start: i % 4 ? 8 : null, ende: 1 + i, liegengeblieben }, false));
+  }
+  for (const text of [F.mitfahrStart({ quelle: `${F.mitfahrQuellen("referenz", false)} (1:27,120)`, anzahl: 8, mitten: true, modus: "alle" }, false), F.coachStart("deine Bestzeit (1:43,412, nass)", 3, false), F.funkStille(false), F.funkWiederAn(false),
+    "Runde 12: 1:43,412.", "Deine letzte Runde: 1:43,412. Die 7. Runde zählt nicht.", "Neue Bestzeit: 1:27,120. Stark!", "Hier ist Kim, dein Renningenieur.", ansage("de", "platz", { p: 14 })]) ganz(text);
+  // Freies bleibt beim kleinen Modell mit derselben Stimme: Fahrername beim ersten Mal, Sprit-Zahlen
+  assert.equal(spruchPlanen(["Becker ist 1,2 s vor dir."], hat), null);
+  assert.deepEqual(spruchPlanen(teilen(ansage("de", "sprit", { r: 12, l: "31,5", v: "2,41" })), hat)?.map((p) => Boolean(p.aufnahmen)), [true, false], "die Antwort kommt sofort, die Zahlen danach");
+});
+test("Aufnahmen putzen: Rest der Stimmprobe und lange Stille weg, leise Satzteile bleiben, alles gleich laut", () => {
+  const RATE = 24_000;
+  /** Abschnitte [ms, Lautstärke] als Ton */
+  const ton = (...teile: Array<[number, number]>) => Float32Array.from(teile.flatMap(([ms, l]) => Array.from({ length: ms * 24 }, (_, i) => Math.sin(i * 0.06) * l)));
+  const s = (t: Float32Array) => t.length / RATE;
+  const mittel = (t: Float32Array, von: number, bis: number) => Math.sqrt(t.slice(von * RATE, bis * RATE).reduce((a, v) => a + v * v, 0) / ((bis - von) * RATE));
+  // wie bei „Klar 2“ gemessen: Rest der Stimmprobe (130 ms, 15 dB leiser), 600 ms Stille, der Satz, Ausklingen
+  const a = putzen(ton([130, 0.05], [600, 0], [900, 0.3], [400, 0]), RATE);
+  assert.ok(Math.abs(s(a) - 1.12) < 0.03, `60 ms Vorlauf, Satz, 160 ms Nachlauf: ${s(a)}`);
+  assert.ok(mittel(a, 0, 0.05) < 0.001, "der Rest ist weg");
+  assert.ok(Math.abs(mittel(a, 0.2, 0.8) - 0.1) < 0.005, "Sprache immer gleich laut");
+  // dasselbe am Ende (Rest vom Nachsatz)
+  assert.ok(Math.abs(s(putzen(ton([100, 0], [900, 0.3], [300, 0], [120, 0.04], [100, 0]), RATE)) - 1.12) < 0.03);
+  // der Rest besteht aus zwei leisen Lauten; und am Ende ein ganzes, lautes „Ja“ (so bei „Ab jetzt läuft die Zeit.“ aufgenommen)
+  assert.ok(Math.abs(s(putzen(ton([10, 0.01], [70, 0], [170, 0.02], [230, 0], [900, 0.3], [200, 0]), RATE)) - 1.12) < 0.03);
+  assert.ok(Math.abs(s(putzen(ton([100, 0], [900, 0.2], [370, 0], [210, 0.3], [200, 0]), RATE)) - 1.12) < 0.03);
+  // Stille zählt nicht zur Lautstärke: Vorher war derselbe Satz mit viel Stille davor lauter
+  for (const still of [0, 200, 1400]) assert.ok(Math.abs(mittel(putzen(ton([still, 0], [900, 0.05]), RATE), 0.2, 0.8) - 0.1) < 0.005, `${still} ms`);
+  // Das gehört zum Satz und bleibt: „Copy. Prüfe.“ (lauter erster Teil), leises „eins“ kurz davor, das „t“ in „acht“
+  for (const [teile, soll] of [
+    [[[400, 0.2], [570, 0], [490, 0.3]], 1.68],
+    [[[100, 0], [210, 0.035], [100, 0], [1300, 0.3]], 1.83],
+    [[[230, 0.3], [590, 0], [700, 0.3]], 1.74],
+    [[[900, 0.3], [400, 0], [350, 0.3]], 1.87],
+    [[[100, 0], [900, 0.3], [80, 0], [40, 0.03], [100, 0]], 1.24],
+  ] as Array<[Array<[number, number]>, number]>) assert.ok(Math.abs(s(putzen(ton(...teile), RATE)) - soll) < 0.04, `${JSON.stringify(teile)} → ${s(putzen(ton(...teile), RATE))}`);
+  // Ist der Satz bekannt, fällt vorn auch ein leiser Rest nach kurzer Pause weg (15 dB leiser) – aber nicht das „Sch“ in „Stark“ und nichts Lauteres
+  const kurz: Array<[number, number]> = [[100, 0.045], [80, 0], [900, 0.3], [200, 0]];
+  assert.ok(Math.abs(s(putzen(ton(...kurz), RATE, "neue bestzeit")) - 1.12) < 0.03);
+  for (const [teile, satz] of [[kurz, "stark gemacht"], [kurz, "Spa"], [kurz, ""], [[[220, 0.075], ...kurz.slice(1)], "eins zehn komma acht"]] as Array<[Array<[number, number]>, string]>) {
+    assert.ok(s(putzen(ton(...teile), RATE, satz)) > 1.25, `${satz || "ohne Satz"}: bleibt`);
+  }
+  // hört der Ton mitten im Laut auf (kleines Modell), klingt er kurz aus und die Pause danach ist genauso lang
+  const ab = putzen(ton([900, 0.3]), RATE);
+  assert.ok(Math.abs(s(ab) - 1.12) < 0.001 && mittel(ab, 0.965, 1.12) === 0 && mittel(ab, 0.95, 0.96) < 0.02 && mittel(ab, 0.8, 0.9) > 0.09);
+  // nie übersteuert, Anfang und Ende ohne Knacken, Stille bleibt Stille
+  const laut = ton([500, 0.02]);
+  laut[6000] = 0.9;
+  assert.ok(putzen(laut, RATE).every((v) => Math.abs(v) <= 0.951));
+  assert.ok(a[0] === 0 && a.at(-1) === 0);
+  assert.deepEqual(putzen(new Float32Array(2400), RATE), new Float32Array(2400));
+  assert.equal(putzen(new Float32Array(0), RATE).length, 0);
+});
+test("Kleines Modell: lange Pausen mitten im Spruch werden kürzer, kurze bleiben (Messung 24.12.: bis 1,2 s)", async () => {
+  const { pausenKuerzen } = await import("../src/aufnahmen.ts");
+  const rate = 24_000, ton = (...teile: Array<[number, number]>) => Float32Array.from(teile.flatMap(([ms, laut]) => Array.from({ length: ms * 24 }, (_, i) => Math.sin(i * 0.06) * laut)));
+  const lang = (t: Float32Array) => Math.round((t.length / rate) * 1000);
+  assert.equal(lang(pausenKuerzen(ton([800, 0.3], [1200, 0], [600, 0.3]), rate)), 800 + 360 + 600);
+  assert.equal(lang(pausenKuerzen(ton([800, 0.3], [1200, 0], [600, 0.3], [700, 0.0005], [500, 0.2]), rate)), 800 + 360 + 600 + 360 + 500, "auch zwei Pausen und leises Rauschen");
+  const normal = ton([800, 0.3], [400, 0], [600, 0.3]);
+  assert.equal(pausenKuerzen(normal, rate), normal, "eine normale Satzpause bleibt");
+  const rand = ton([900, 0], [600, 0.3], [900, 0]);
+  assert.equal(pausenKuerzen(rand, rate), rand, "Ränder schneidet putzen");
+  assert.equal(pausenKuerzen(new Float32Array(0), rate).length, 0);
+  // an der Schnittstelle kein Knacken: Nachbarwerte springen nicht
+  const k = pausenKuerzen(ton([800, 0.3], [1200, 0.004], [600, 0.3]), rate);
+  for (let i = 800 * 24 + 100; i < (800 + 360) * 24 - 100; i++) assert.ok(Math.abs(k[i + 1]! - k[i]!) < 0.001);
+});
+
+test("KI-Stimme: Die Hörprobe besteht nur aus Sätzen, die es in dieser Stimme gibt; alter Funk-Schalter gilt als „Natürlich“", async () => {
+  (globalThis as unknown as { window: object }).window ??= {};
+  const { probeSatz } = await import("../src/ki-stimmen.ts");
+  const alle = new Set(["neue bestzeit", "stark", "letzte runde", "eins siebenundzwanzig komma eins", "eins einunddreißig komma vier", "du liegst auf platz drei", "du liegst auf platz zehn"]);
+  const ohne = (...weg: string[]) => probeSatz((k) => alle.has(k) && !weg.includes(k));
+  assert.equal(ohne(), "Neue Bestzeit: 1:27,1. Stark! Du liegst auf Platz 3.");
+  assert.equal(ohne("du liegst auf platz drei"), "Neue Bestzeit: 1:27,1. Stark! Du liegst auf Platz 10.", "der Satz fehlte in drei von fünf Stimmen");
+  assert.equal(ohne("eins siebenundzwanzig komma eins", "stark", "du liegst auf platz drei", "du liegst auf platz zehn"), "Neue Bestzeit: 1:31,4. Letzte Runde.");
+  assert.equal(probeSatz(() => false), "Neue Bestzeit: 1:27,1. Stark!");
+  const { funkLaden } = await import("../src/funk.ts");
+  const speicher = globalThis as unknown as { localStorage?: { getItem: (k: string) => string | null } };
+  const vorher = speicher.localStorage;
+  for (const [roh, soll] of [["{}", "natuerlich"], ['{"klang":true}', "natuerlich"], ['{"klang":false}', "natuerlich"], ['{"klang":"funk"}', "funk"], ['{"klang":"leicht"}', "leicht"], ['{"klang":"<b>"}', "natuerlich"]] as const) {
+    speicher.localStorage = { getItem: () => roh };
+    assert.equal(funkLaden().klang, soll, roh);
+  }
+  if (vorher) speicher.localStorage = vorher; else delete speicher.localStorage;
 });
 test("Rundenarchiv: Messpunkte verdichten, je Auto 5 schnellste + 20 letzte behalten, Kärtchen je Strecke", () => {
   const punkte = Array.from({ length: 5400 }, (_, i) => ({ a: i / 5399, t: i / 60, v: 50 + (i % 7), g: 1, b: 0, gang: 4, l: 0.5, r: 0.1 }));
@@ -1225,7 +1395,11 @@ test("Piepton: Bremspunkt-Bilanz nach der Runde; Schaden-Check meldet jedes Erge
   assert.equal(b.frueh, 1);
   assert.equal(b.spaet, 1);
   assert.equal(b.groesste?.nr, 3);
-  assert.match(bilanzSatz(b, false), /1 von 3 passen, 1 zu früh, 1 zu spät\. Am deutlichsten am 3\. Bremspunkt: 3\d Meter zu spät\./);
+  assert.equal(bilanzSatz(b, false), "Bremspunkte: einer passt, einer zu früh, einer zu spät. Am deutlichsten: am 3. Bremspunkt, 30 Meter zu spät.");
+  assert.equal(bilanzSatz(b, false, (nr) => (nr === 3 ? { de: "Kurve 5", en: "turn 5", vorKurveM: null } : null)), "Bremspunkte: einer passt, einer zu früh, einer zu spät. Am deutlichsten: vor Kurve 5, 30 Meter zu spät.");
+  assert.equal(bilanzSatz({ ...b, passend: 3, frueh: 0, spaet: 0, groesste: null }, false), "Alle 3 Bremspunkte passen.");
+  assert.equal(bilanzSatz({ ...b, gemessen: 7, passend: 5, frueh: 2, spaet: 0, groesste: { nr: 1, meter: -12 } }, false), "Bremspunkte: 5 passen, 2 zu früh. Am deutlichsten: am 1. Bremspunkt, 10 Meter zu früh.");
+  assert.match(bilanzSatz(b, true), /^Braking points: 1 of 3 spot on, 1 too early, 1 too late\. Biggest gap at braking point 3: 3\d metres too late\.$/);
   // Schaden-Check
   const gesagt = new Set<string>();
   const basis = { lenkungSchiefGrad: null, topspeedVorherKmh: null, topspeedJetztKmh: null, ausfluege: 0 };
@@ -1353,8 +1527,8 @@ test("X je Vorfall, Einschlag aus Kollision, Schaden über die Fahrhöhe, Ausspr
   assert.equal(sprich("Becker: 2,345 iRating, B 3.10.", "en"), "Becker: 2345 eye-rating, B licence, safety rating 3.10.");
   assert.equal(sprich("Dein Safety Rating ist 4.99."), "Dein Säifti-Rehting ist 4,99.");
   assert.equal(sprich("#10 Casey Seitz ist vor dir, #7 hat eine Strafe offen, 1x für dich, 3 X für Seitz."), "Casey Seitz ist vor dir, Nummer 7 hat eine Strafe offen, ein X für dich, 3 X für Seitz.");
-  assert.equal(sprich("Etwa +12 iRating, dann -5, ±0,29 s, 9 % weniger, Ø 0,24 s."), "Etwa plus 12 Ei-Rehting, dann minus 5, plus minus 0,29 Sekunden, 9 Prozent weniger, im Schnitt 0,24 Sekunden.");
-  assert.equal(sprich("In 1.200 m Kurve 5, Runde 3-5, 0,308 s."), "In 1200 Meter Kurve 5, Runde 3-5, 0,308 Sekunden.");
+  assert.equal(sprich("Etwa +12 iRating, dann -5, ±0,29 s, 9 % weniger, Ø 0,24 s."), "Etwa plus 12 Ei-Rehting, dann minus 5, plus minus 3 Zehntel, 9 Prozent weniger, im Schnitt 2 Zehntel.");
+  assert.equal(sprich("In 1.200 m Kurve 5, Runde 3-5, 0,308 s."), "In 1200 Meter Kurve 5, Runde 3-5, 3 Zehntel.");
   assert.equal(sprich("A 1.25 second gap", "en"), "A 1.25 second gap", "englisches „A“ ist keine Lizenz");
   assert.match(zumSprechen("iRacing", "en"), /eye-racing/);
 });
@@ -2554,7 +2728,7 @@ test("Mitfahren mit Ansagen (Wunsch 06.12.): Meter früher/später, Bremsschild,
   assert.equal(m.bremsAnsage(3, 60, null, "wichtig", wichtig)?.de, "4. Bremspunkt: 30 Meter früher bremsen.");
   assert.equal(m.bremsAnsage(1, 4, z1, "wichtig", wichtig), null, "4 m: passt");
   assert.equal(m.bremsAnsage(1, 4, z1, "alle", wichtig)?.de, "Kurve 1: Bremspunkt passt – etwa beim 100er-Schild.");
-  assert.equal(m.bremsAnsage(1, null, z1, "alle", wichtig)?.de, "Kurve 1: bremsen etwa beim 100er-Schild.");
+  assert.equal(m.bremsAnsage(1, null, z1, "alle", wichtig)?.de, "Kurve 1: bremsen, etwa beim 100er-Schild.");
   assert.equal(m.bremsAnsage(1, null, null, "alle", wichtig)?.de, "2. Bremspunkt: bremsen beim Piepton.");
   assert.equal(m.bremsAnsage(2, 23, z1, "aus", wichtig), null);
   // Zeitpunkt: 4,5 bis 1,6 s vor dem Bremspunkt, einmal je Runde, erst nach dem vorigen Bremspunkt
@@ -3765,7 +3939,12 @@ test("Funksprüche nach der Runde: das Wichtigste in höchstens drei kurzen Sät
   const basis = { zeit: "1:43,412", art: "langsamer" as const, unterschied: 0.308, stelle, rennen: false, vor: null, hinter: null, schnellster: null };
   const vor = { name: "Tom Becker", nummer: "7", abstand: 1.2, trend: -0.3 }, hinter = { name: "Mia Schulz", nummer: "11", abstand: 0.8, trend: -0.2 };
   const saetze = (t: string) => t.split(/(?<=[.!?])\s+/).length;
-  assert.match(rundenFunk(basis), /^1:43,412, 0,31 Sekunden über deiner Bestzeit\. .*Kurve 4, 0,21\. Du bremst dort 9 Meter früher als auf deiner Bestzeit\.$/);
+  assert.match(rundenFunk(basis), /^1:43,412, 0,31 Sekunden über deiner Bestzeit\. (Die meiste Zeit liegt hier|Größter Verlust): Kurve 4, 0,21 Sekunden\. Du bremst dort rund 10 Meter früher als auf deiner Bestzeit\.$/);
+  // im Nassen zählt die Bestzeit im Nassen; gleich schnell heißt nicht „0,00 Sekunden“
+  assert.match(rundenFunk({ ...basis, zeit: "1:58,900", fahrbahn: "nass" }), /^Im Nassen: 1:58,900, 0,31 Sekunden über deiner Bestzeit\. /);
+  assert.equal(rundenFunk({ ...basis, art: "best", unterschied: 0.21, stelle: null, fahrbahn: "feucht" }), "Deine schnellste Runde bei feuchter Strecke: 1:43,412, 0,21 Sekunden schneller als vorher.");
+  assert.equal(rundenFunk({ ...basis, unterschied: 0.002, stelle: null }), "1:43,412, gleichauf mit deiner Bestzeit.");
+  assert.equal(rundenFunk({ ...basis, unterschied: 4.1, stelle: null }, "knapp"), "1:43,412.");
   assert.match(rundenFunk({ ...basis, zeit: "1:43.412" }, "kumpel", true), /^1:43\.412, 0\.31 seconds off your best\. .*Turn 4.*0\.21.* You're braking 9 metres earlier/);
   const kampf = rundenFunk({ ...basis, rennen: true, vor, hinter });
   assert.match(kampf, /Becker/);
@@ -3791,7 +3970,7 @@ test("Funk in allen 28 Sprachen: Name, Start, letzte Runde – nie deutsch in ei
       if (c !== "de") assert.doesNotMatch(s, /Renningenieur|Flagge|Runde|Gern\./, c);
     }
   }
-  assert.equal(funksatz("de", "name", "Kim"), "Ich bin Kim, dein Renningenieur.");
+  assert.equal(funksatz("de", "name", "Kim"), "Hier ist Kim, dein Renningenieur.");
 });
 
 test("Faktencheck: erfundene Zahlen der KI werden nicht gesprochen (Fund 21.12.: „Hirngespinst“)", async () => {

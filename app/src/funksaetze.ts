@@ -4,7 +4,7 @@
 type Satz = { name: string; start: string; letzte: string; gern: string; schnellste: string; schnellsteDu: string };
 
 export const FUNKSAETZE: Record<string, Satz> = {
-  de: { name: "Ich bin {name}, dein Renningenieur.", start: "Grüne Flagge, das Rennen läuft.", letzte: "Letzte Runde.", gern: "Gern.", schnellste: "Neue schnellste Runde: {wer}, {zeit}.", schnellsteDu: "Das ist die schnellste Runde im Feld." },
+  de: { name: "Hier ist {name}, dein Renningenieur.", start: "Grüne Flagge, das Rennen läuft.", letzte: "Letzte Runde.", gern: "Gern.", schnellste: "Neue schnellste Runde: {wer}, {zeit}.", schnellsteDu: "Das ist die schnellste Runde im Feld." },
   en: { name: "I'm {name}, your race engineer.", start: "Green flag, the race is on.", letzte: "Last lap.", gern: "No problem.", schnellste: "New fastest lap: {wer}, {zeit}.", schnellsteDu: "That's the fastest lap in the field." },
   es: { name: "Soy {name}, tu ingeniero de pista.", start: "Bandera verde, la carrera está en marcha.", letzte: "Última vuelta.", gern: "De nada.", schnellste: "Nueva vuelta rápida: {wer}, {zeit}.", schnellsteDu: "Es la vuelta más rápida de todos." },
   fr: { name: "Je suis {name}, ton ingénieur de course.", start: "Drapeau vert, la course est lancée.", letzte: "Dernier tour.", gern: "De rien.", schnellste: "Nouveau meilleur tour : {wer}, {zeit}.", schnellsteDu: "C'est le meilleur tour du plateau." },

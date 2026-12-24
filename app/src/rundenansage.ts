@@ -49,7 +49,7 @@ export function ungueltigSatz(r: Runde, ort: string | null, sprache: string): st
       : waehle("inlap-de", ["Boxenrunde – die zählt nicht für die Bestzeit.", "Das war die Runde mit der Box, die kommt nicht in die Wertung."]);
   }
   if (r.grund === "Neben der Strecke") {
-    if (x > 0 && !ort) return en ? `That lap doesn't count – you went off track, iRacing gave you ${x}x.` : `Die Runde zählt nicht – du warst neben der Strecke, dafür gab's ${x}x.`;
+    if (x > 0 && !ort) return en ? `That lap doesn't count – you went off track, iRacing gave you ${x}x.` : `Die Runde zählt nicht, du warst neben der Strecke. Dafür gab's ${x}x.`;
     if (x > 0) {
       return en
         ? waehle("abseits-x-en", [
@@ -58,24 +58,24 @@ export function ungueltigSatz(r: Runde, ort: string | null, sprache: string): st
           `Lap's gone – off track${wo}, that's ${xText(x, en)}.`,
         ])
         : waehle("abseits-x-de", [
-          `Die Runde zählt nicht – du warst${wo} neben der Strecke, dafür gab's ${xText(x, en)}.`,
-          `Runde ungültig:${wo} alle vier Räder neben der Strecke, ${xText(x, en)} von iRacing.`,
-          `Die geht nicht in die Wertung –${wo} warst du neben der Strecke, ${xText(x, en)}.`,
+          `Die Runde zählt nicht, du warst neben der Strecke,${wo}. Dafür gab's ${xText(x, en)}.`,
+          `Runde ungültig: alle vier Räder neben der Strecke,${wo}. Das macht ${xText(x, en)}.`,
+          `Die geht nicht in die Wertung, du warst neben der Strecke,${wo}. Dafür gab's ${xText(x, en)}.`,
         ]);
     }
     return en
       ? `That lap doesn't count – you were off track${wo} for a couple of seconds.`
-      : `Die Runde zählt nicht – du warst${wo} ein paar Sekunden neben der Strecke.`;
+      : `Die Runde zählt nicht, du warst ein paar Sekunden neben der Strecke${wo ? `,${wo}` : ""}.`;
   }
   if (r.grund === "Vorfallpunkte in der Runde") {
     const wieviel = x > 0 ? `${xText(x, en)}` : en ? "incident points" : "Vorfallpunkte";
     return en
       ? waehle("vorfall-en", [`That lap doesn't count, ${wieviel}${wo}.`, `Lap invalid, iRacing gave you ${wieviel}${wo}.`])
-      : waehle("vorfall-de", [`Die Runde zählt nicht, ${wieviel}${wo}.`, `Runde ungültig, iRacing gibt dir ${wieviel}${wo}.`]);
+      : waehle("vorfall-de", [`Die Runde zählt nicht, ${wieviel}${wo ? `,${wo}` : ""}.`, `Runde ungültig, du hast ${wieviel} bekommen${wo ? `,${wo}` : ""}.`]);
   }
   const grund: Record<string, [string, string]> = {
     "Zurückgesetzt": ["das Auto wurde zurückgesetzt", "the car was reset"],
-    "Datenlücke": ["zwischendurch kamen keine Daten aus iRacing", "iRacing stopped sending data for a moment"],
+    "Datenlücke": ["zwischendurch fehlten Daten aus dem Spiel", "iRacing stopped sending data for a moment"],
     "Rückwärts über die Linie": ["du bist rückwärts über die Linie gefahren", "you crossed the line backwards"],
     "Nicht auf der Strecke": ["das Auto war zwischendurch nicht auf der Strecke", "the car left the track session for a moment"],
   };
@@ -111,6 +111,6 @@ export function korrekturSatz(r: Runde, ort: string | null, sprache: string): st
   const x = r.xNeu ?? 0;
   const wo = ort ? ` ${ort}` : "";
   if (sprache === "en") return `Correction: the last lap doesn't count after all – iRacing flagged the off-track${wo}${x ? ` with ${x}x` : ""}.`;
-  if (sprache === "de") return `Korrektur: Die Runde eben zählt doch nicht – iRacing hat den Ausflug${wo}${x ? ` mit ${x}x` : ""} gewertet.`;
+  if (sprache === "de") return `Korrektur: Die Runde eben zählt doch nicht, der Ausflug wurde gewertet${x ? `, ${x}x` : ""}${wo ? `,${wo}` : ""}.`;
   return null;
 }

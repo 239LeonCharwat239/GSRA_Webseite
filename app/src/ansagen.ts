@@ -22,11 +22,11 @@ type Sprache = {
 const S: Record<string, Sprache> = {
   de: {
     t: {
-      probe: "Funkcheck. Hier ist {name}, ich höre dich laut und deutlich. Sprit reicht noch für sieben Runden, wir holen dich am Ende der 23. Runde rein.",
+      probe: "Funkcheck. Hier ist {name}. Ich höre dich laut und deutlich. Sprit reicht noch für sieben Runden, wir holen dich am Ende der 23. Runde rein.",
       vor: "Vor dir fährt {wer}, etwa {s} Sekunden.", hinter: "Hinter dir fährt {wer}, etwa {s} Sekunden.",
       niemand: "Da fährt gerade niemand – oder ich habe noch keine Daten vom Feld.",
-      sprit: "Du hast {l} Liter im Tank und verbrauchst {v} Liter pro Runde – das reicht für etwa {r} Runden.",
-      letzte: "Deine letzte Runde: {zeit}.", beste: "Deine Bestzeit: {zeit}, gefahren in der {nr}. Runde.", platz: "Du liegst auf Platz {p}.",
+      sprit: "Der Sprit reicht noch für etwa {r} Runden. Du hast {l} Liter im Tank und verbrauchst {v} Liter pro Runde.",
+      letzte: "Deine letzte Runde: {zeit}.", beste: "Deine Bestzeit: {zeit}, Runde {nr}.", platz: "Du liegst auf Platz {p}.",
       nochNichts: "Dafür habe ich noch keine Daten – fahr erst eine saubere Runde.",
       anmelden: "Melde dich an – dann kann ich dir dazu ausführlich antworten. Sprit, Abstände und Rundenzeiten sage ich dir auch so.",
       keineKi: "Dafür brauche ich die KI – sie ist gerade nicht erreichbar. Sprit, Abstände und Rundenzeiten sage ich dir trotzdem.",
@@ -630,16 +630,54 @@ export function ordnungWort(n: number): string {
 /** „05“ in einer Rundenzeit → „null fünf“ (sonst klingt 1:05,3 wie „eins fünf Komma drei“, Fund 22.12.) */
 const mitNull = (z: string) => (/^0\d$/.test(z) ? `null ${zahlWort(Number(z))}` : zahlWort(Number(z)));
 
+// Ordnungszahlen gibt es nur vor diesen Wörtern – „Platz 3. Stark!“ ist ein Satzende
+const DER = "Platz|Startplatz|Stint|Sektor|Gang|Stopp|Boxenstopp|Bremspunkt|Versuch|Abschnitt|Schritt|Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember";
+const DIE = "Runde|Kurve|Position|Sitzung|Reihe|Startreihe|Schikane|Woche|Saison";
+const DAS = "Rennen|Mal|Training|Qualifying";
+const ORDNUNG = new RegExp(`([.!?:–]\\s+|(?<!\\p{L})(?:der|die|das|diese[rs]?|jede[rs]?|eine?|deine?|meine?)\\s+)?(?<![\\d,.:]|(?:Platz|Kurve|Runde|Position|Nummer|Gang|Stint|Sektor) )(\\d{1,5})\\.(?=\\s+(${DER}|${DIE}|${DAS}|Runden|Kurven|Gänge)(?!\\p{L}))`, "giu");
+const eins = (liste: string, wort: string) => liste.split("|").some((x) => x.toLowerCase() === wort.toLowerCase());
+/** „die 3. Runde“ → „dritte“ (Fund 22.12.: „Die dritten Runde zählt nicht“), „der 3. Gang“ → „dritte“, „am 3. Bremspunkt“ → „dritten“,
+ *  „3. Bremspunkt:“ → „dritter“ */
+function ordnungImSatz(davor: string | undefined, zahl: string, wort: string): string {
+  const ten = ordnungWort(Number(zahl)), te = ten.slice(0, -1);
+  if (davor == null) return ten;
+  const v = davor.toLowerCase().replace(/[^a-z]/g, ""), ohne = ["", "ein", "dein", "mein"].includes(v);
+  if (eins(DER, wort)) return ["der", "dieser", "jeder"].includes(v) ? te : ohne ? `${te}r` : ten;
+  if (eins(DIE, wort)) return ["", "die", "diese", "jede", "eine", "deine", "meine"].includes(v) ? te : ten;
+  if (eins(DAS, wort)) return ["das", "dieses", "jedes"].includes(v) ? te : ohne ? `${te}s` : ten;
+  return ten;
+}
+/** „100er-Schild“ → „Hunderter-Schild“ (Fund 24.12.: Die Stimme bekam Ziffern) */
+function erWort(n: number): string {
+  const w = n === 911 ? "neunelf" : zahlWort(n).replace(/^ein(?=hundert|tausend)/, "");
+  return `${w.charAt(0).toUpperCase()}${w.slice(1)}er`;
+}
+
 /** Deutsche Ziffern in Worte: Ordnungszahlen, Kommazahlen (Nachkommastellen einzeln), Startnummern „#27“ */
 export function zahlenAusschreiben(text: string): string {
   return text
     .replace(/#(\d{1,4})\b/g, (_, z: string) => `Nummer ${zahlWort(Number(z))}`)
-    // „die 3. Runde“ → „die dritte Runde“ (Fund 22.12.: „Die dritten Runde zählt nicht“), „der 3. Runde“ → „dritten“
-    .replace(/\b((?:die|diese|deine|eine)\s+)(\d{1,5})\.(?=\s+(?:Runde|Kurve|Position|Sitzung)\b)/gi, (_, d: string, z: string) => d + ordnungWort(Number(z)).slice(0, -1))
-    // nur vor typischen Wörtern – „Platz 3. Stark!“ ist ein Satzende, keine Ordnungszahl
-    .replace(/\b(\d{1,5})\.(?=\s+(?:Runde|Runden|Kurve|Kurven|Platz|Position|Stint|Sitzung|Rennen|Mal|Sektor)\b)/g, (_, z: string) => ordnungWort(Number(z)))
+    .replace(ORDNUNG, (_, d: string | undefined, z: string, wort: string, stelle: number) => (d ?? "") + ordnungImSatz(d ?? (stelle ? undefined : ""), z, wort))
+    .replace(/(?<![\d,.:])(\d{1,4})er\b/g, (_, z: string) => erWort(Number(z)))
+    // „noch 1 Runde“ → „eine Runde“, „1 Zehntel“ → „ein Zehntel“
+    .replace(/(?<![\d,.:])1(?=\s(?:Runde|Kurve|Sekunde|Minute|Stunde|Strafe|Meile|Gallone)\b)/g, "eine")
+    .replace(/(?<![\d,.:])1(?=\s(?:Liter|Meter|Kilometer|Grad|Prozent|Zehntel|Hundertstel|Tausendstel|Stopp|Boxenstopp|Platz|Punkt|Auto|Rennen|X)\b)/g, "ein")
     .replace(/\b(\d{1,6}),(\d{1,4})\b/g, (_, g: string, k: string) => `${mitNull(g)} Komma ${[...k].map((d) => EINER[Number(d)]).join(" ")}`)
     .replace(/\b\d{1,6}\b/g, (z) => zahlWort(Number(z)));
+}
+
+/** Zeitunterschied, wie man ihn am Funk sagt: „acht Hundertstel“, „drei Zehntel“, „eine Sekunde“, „eins Komma zwei Sekunden“. Vorher
+ *  las die Stimme „null Komma drei eins Sekunden“. Auf dem Bildschirm bleibt der genaue Wert stehen.
+ *  grob = Abstand zur eigenen Bestzeit: ab drei Sekunden zählt das Zehntel nicht mehr („gut vier Sekunden“) */
+function zeitAmFunk(s: number, grob: boolean): string {
+  if (s < 0.0005) return "0 Sekunden";
+  if (s < 0.0095) return `${Math.round(s * 1000)} Tausendstel`;
+  if (s < 0.095) return `${Math.round(s * 100)} Hundertstel`;
+  const zehntel = Math.round(s * 10), ganz = Math.round(s);
+  if (zehntel < 10) return `${zehntel} Zehntel`;
+  if (zehntel === 10) return "1 Sekunde";
+  if (grob && s >= 2.95) return s >= 9.95 || Math.abs(s - ganz) < 0.15 ? `${ganz} Sekunden` : `${s > ganz ? "gut" : "knapp"} ${ganz} Sekunden`;
+  return `${String(zehntel / 10).replace(".", ",")} Sekunden`;
 }
 
 /** Text zum Vorlesen aufbereiten: Rundenzeiten wie am Funk, Kommazahlen je Sprache, Einheiten ausgeschrieben */
@@ -664,9 +702,10 @@ export function zumSprechen(text: string, code: string): string {
     // Rundenzeit 1:27,120 → „1 27,1“ (so sagt man es am Funk), unter einer Minute ohne „null“: 0:58,412 → „58,4“
     .replace(/\b(\d{1,2}):(\d{2})[,.](\d)\d{0,2}\b/g, (_, m: string, ss: string, z: string) => `${Number(m) ? `${m} ${ss}` : Number(ss)}${s.punkt ? "." : ","}${z}`)
     .replace(/(\d)\s?km\/h\b/g, `$1 ${kmh}`)
-    .replace(/(\d)\s?l\b(?!\w)/gi, `$1 ${liter}`)
-    .replace(/(\d)\s?s\b(?![\w'])/g, `$1 ${sekunden}`)
-    .replace(/(\d)\s?m\b(?![\w'/])/g, `$1 ${meter}`);
+    // \p{L} statt \b: Umlaute sind Buchstaben (Fund 24.12.: „Runde 5 läuft“ wurde „Runde 5 Literäuft“)
+    .replace(/(\d)\s?l(?![\p{L}\d_])/giu, `$1 ${liter}`)
+    .replace(/(\d)\s?s(?![\p{L}\d_'])/gu, `$1 ${sekunden}`)
+    .replace(/(\d)\s?m(?![\p{L}\d_'/])/gu, `$1 ${meter}`);
   if (code === "de" || code === "en") {
     const de = code === "de";
     t = t.replace(/(^|[\s(])\+(?=\d)/g, "$1plus ").replace(/(^|[\s(])[-−](?=\d)/g, "$1minus ").replace(/±\s?(?=\d)/g, de ? "plus minus " : "plus or minus ")
@@ -675,5 +714,10 @@ export function zumSprechen(text: string, code: string): string {
   // Kommazahlen in der Schreibweise der Sprache – die KI schreibt im Deutschen manchmal „4.99“
   if (s.punkt) t = t.replace(/(\d),(\d)/g, "$1.$2");
   else t = t.replace(/(\d)\.(\d{1,2})\b(?!\.?\d)/g, "$1,$2");
+  if (code === "de") {
+    t = t.replace(/(?<![\d,.:])(\d{1,3}),(\d{1,3}) Sekunden?\b(?=( über deiner| hinter deiner| schneller als vorher)?)/g,
+      (_, g: string, k: string, grob: string | undefined) => zeitAmFunk(Number(`${g}.${k}`), Boolean(grob)))
+      .replace(/\b(mit|von|nach|in|bei|aus)( etwa| rund| nur| knapp| gut)? 1 Sekunde\b/gi, "$1$2 einer Sekunde");
+  }
   return t;
 }

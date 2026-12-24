@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from packen import VORLAGE, packen, vorlage
-from pruefen import abstand, anfang_stimmt, melodie, mit_nachsatz, natuerlich, pausen_vor_nachsatz, raender, richtig, tempo, tonhoehe, verstanden, woerter
+from pruefen import abstand, anfang_stimmt, endet_richtig, melodie, mit_nachsatz, natuerlich, ohne_rand, pausen_vor_nachsatz, raender, richtig, tempo, tempo_passt, tonhoehe, verstanden, woerter
 
 HIER = Path(__file__).resolve().parent
 PLAN = json.loads((HIER / "stimmen.json").read_text(encoding="utf-8"))
@@ -16,6 +16,11 @@ PLAN = json.loads((HIER / "stimmen.json").read_text(encoding="utf-8"))
 def stimme(hz: float, rate: int = 24000, s: float = 1.0) -> list[float]:
     """Künstlicher Sprechton: Grundton mit Obertönen"""
     return [0.2 * sum(math.sin(2 * math.pi * hz * n * i / rate) / n for n in (1, 2, 3, 4)) for i in range(int(rate * s))]
+
+
+def abschnitte(*teile: tuple[int, float]) -> list[float]:
+    """Ton aus Abschnitten (Millisekunden, Lautstärke) – wie im Test der App (aufnahmen.ts)"""
+    return [math.sin(i * 0.06) * laut for ms, laut in teile for i in range(ms * 24)]
 
 
 class Pruefen(unittest.TestCase):
@@ -49,6 +54,10 @@ class Pruefen(unittest.TestCase):
         # vier Silben in einer Sekunde Ton, die Stille danach zählt nicht
         self.assertAlmostEqual(tempo(stimme(180) + [0.0] * 24000, 24000, "Eine Runde."), 4, delta=0.2)
         self.assertEqual(tempo([], 24000, "Neue Runde."), 0)
+        # ein einzelnes Wort darf je Silbe länger dauern, ein ganzer Satz nicht
+        self.assertTrue(tempo_passt(stimme(180, s=0.7), 24000, "feucht."))
+        self.assertFalse(tempo_passt(stimme(180, s=4), 24000, "Die Runde zählt nicht."))
+        self.assertFalse(tempo_passt(stimme(180, s=0.3), 24000, "Die Runde zählt nicht."))
 
     def test_nachsatz(self):
         self.assertEqual(mit_nachsatz("Stark!"), "Stark! Ja.")
@@ -70,14 +79,68 @@ class Pruefen(unittest.TestCase):
         self.assertAlmostEqual(len(ton) / 24000, 0.1 + 1.5 + 0.1, delta=0.1)  # Stille weg, das Ausklingen bleibt
         self.assertEqual(ton[-1], 0)
         self.assertLessEqual(max(map(abs, ton)), 0.951)
-        self.assertAlmostEqual(math.sqrt(sum(v * v for v in ton) / len(ton)), 0.1, delta=0.01)
+        # gleich laut, egal wie viel Stille dabei war (vorher zählte sie mit)
+        for still in (0, 200, 1400):
+            ton = raender(abschnitte((still, 0), (900, 0.05)), 24000)[-24 * 900 : -24 * 400]
+            self.assertAlmostEqual(math.sqrt(sum(v * v for v in ton) / len(ton)), 0.1, delta=0.005)
         # hört der Ton mitten im Laut auf, wird er wenigstens ausgeblendet (kein Knacken)
         self.assertLess(max(map(abs, raender(stimme(180), 24000)[-24:])), 0.01)
         for leer in ([], [0.0] * 24000):
             self.assertRaises(ValueError, raender, leer, 24000)
 
+    def test_reste_am_rand(self):
+        laenge = lambda satz, *teile: len(raender(abschnitte(*teile), 24000, satz)) / 24000
+        nur_satz = 0.1 + 0.9 + 0.21  # Luft, Satz, Ausklingen
+        for teile in [
+            [(130, 0.05), (600, 0), (900, 0.3), (400, 0)],  # Rest der Stimmprobe am Anfang
+            [(100, 0), (900, 0.3), (300, 0), (120, 0.04), (100, 0)],
+            [(10, 0.01), (70, 0), (170, 0.02), (230, 0), (900, 0.3), (300, 0)],
+            [(100, 0), (900, 0.2), (370, 0), (210, 0.3), (200, 0)],  # ein ganzes, lautes „Ja“
+        ]:
+            self.assertAlmostEqual(laenge("", *teile), nur_satz, delta=0.04, msg=str(teile))
+        # das gehört zum Satz
+        for soll, *teile in [
+            (1.77, (400, 0.2), (570, 0), (490, 0.3), (300, 0)),
+            (1.92, (100, 0), (210, 0.035), (100, 0), (1300, 0.3), (300, 0)),
+            (1.96, (900, 0.3), (400, 0), (350, 0.3), (300, 0)),
+        ]:
+            self.assertAlmostEqual(laenge("", *teile), soll, delta=0.12, msg=str(teile))
+        # leiser Rest nach kurzer Pause: fällt vorn weg, aber nicht das „Sch“ in „Stark“
+        kurz = [(100, 0.045), (80, 0), (900, 0.3), (300, 0)]
+        self.assertAlmostEqual(laenge("Neue Bestzeit:", *kurz), nur_satz, delta=0.04)
+        for satz in ("Stark gemacht.", "Sprit reicht.", ""):
+            self.assertGreater(laenge(satz, *kurz), 1.28, satz)
+
+    def test_stueck_am_rand(self):
+        # Kandidaten für „stimmt der Satz auch ohne dieses Stück?“ – entschieden wird nach dem Text
+        ton = abschnitte((300, 0.3), (200, 0), (900, 0.3), (200, 0), (300, 0.3))
+        self.assertAlmostEqual(len(ohne_rand(ton, 24000, False)) / 24000, 1.6, delta=0.05)
+        self.assertAlmostEqual(len(ohne_rand(ton, 24000, True)) / 24000, 1.6, delta=0.05)
+        for ganz in (abschnitte((900, 0.3)), abschnitte((1200, 0.3), (200, 0), (1200, 0.3)), abschnitte((300, 0.3), (100, 0), (900, 0.3)), []):
+            self.assertIsNone(ohne_rand(ganz, 24000, False))
+            self.assertIsNone(ohne_rand(ganz, 24000, True))
+
+    def test_im_zusammenhang(self):
+        davor = "Mach einfach so weiter."
+        self.assertTrue(endet_richtig(davor, "Du liegst auf Platz zehn.", "Also, die Runde war gut. Mach einfach so weiter. Du liegst auf Platz 10."))
+        self.assertTrue(endet_richtig(davor, "Platz drei:", "Mach einfach so weiter Platz 3"))
+        for falsch in ("Mach einfach so weiter. Ja, Platz 3.", "Mach einfach so weiter. Platz 13.", "Mach einfach so weiter. Platz 3. Ja.", "Platz 3.", ""):
+            self.assertFalse(endet_richtig(davor, "Platz drei:", falsch), falsch)
+
     def test_richtig(self):
         for soll, ist in [
+            ("Du liegst auf Platz zehn.", "Du liegst Platz 10."),
+            ("etwa beim Hundertfünfziger-Schild.", "etwa beim 150er Schild"),
+            ("rund einhundertzwanzig Meter vor der Kurve.", "Rund 120 m vor der Kurve."),
+            ("Bremse weich lösen, acht Kilometer pro Stunde mehr mitnehmen.", "Bremse weich lösen, 8 km/h mehr mitnehmen."),
+            ("Dafür gab's zwei X.", "Dafür gab’s 2x."),
+            ("Dafür gab's ein X.", "Dafür gabs 1 Ex."),
+            ("drei Zehntel über deiner Bestzeit.", "3/10 über deiner Bestzeit."),
+            ("einer passt:", "Einer passt."),
+            ("Hier ist Marco.", "Hier ist Marko."),
+            ("Hier ist Hannah.", "Hier ist Hanna"),
+            ("Was du in den Zweikämpfen besser machen kannst.", "Was du in den 2 Kämpfen besser machen kannst."),
+            ("Die dreiundzwanzigste Runde zählt nicht.", "Die 23. Runde zählt nicht."),
             ("eins siebenundzwanzig Komma eins.", "127,1."),
             ("eins null fünf Komma drei.", "105,3"),
             ("Die dritte Runde zählt nicht.", "Die 3. Runde zählt nicht."),
@@ -97,6 +160,10 @@ class Pruefen(unittest.TestCase):
             ("Tanken und Reifen.", "Tanken und Reife."),
             ("Box, diese Runde.", "Box, die Runde."),
             ("Letzte Runde.", "Letzte Rund."),
+            ("Kurve vier:", "Kurve 4, ja."),
+            ("zwei passen:", "3 passen."),
+            ("zu früh.", "zu spät."),
+            ("rund dreißig Meter vor der Kurve.", "Rund 30 vor der Kurve."),
         ]:
             self.assertFalse(richtig(soll, ist), f"{soll} | {ist}")
 
@@ -104,7 +171,7 @@ class Pruefen(unittest.TestCase):
         wahl = json.loads((HIER / "gewaehlt.json").read_text(encoding="utf-8"))
         ablauf = (HIER.parents[1] / ".github/workflows/stimmen-paket.yml").read_text(encoding="utf-8")
         teile = re.search(r"teil: \[([\d, ]+)\]", ablauf).group(1).split(",")
-        self.assertIn(f"${{{{ matrix.teil }}}} {len(teile)} werkzeuge/stimmen/ansagen.json", ablauf, "Anzahl der Teile")
+        self.assertIn(f"${{{{ matrix.teil }}}} {len(teile)} werkzeuge/stimmen/ansagen.json ansagen vorrat", ablauf, "Anzahl der Teile, frühere Aufnahmen")
         for zeile in re.findall(r"stimme: \[([^\]]+)\]", ablauf):
             self.assertEqual([x.strip() for x in zeile.split(",")], list(wahl), "Ablauf und Auswahl müssen dieselben Stimmen nennen")
         for name in wahl:

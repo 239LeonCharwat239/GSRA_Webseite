@@ -4,20 +4,24 @@
 #
 # Jeder Satz wird mit einem kurzen Nachsatz gesprochen und in der Pause davor geschnitten, damit er natürlich ausklingt
 # (pruefen.py). Die Spracherkennung schreibt mit: Was nicht stimmt, wird neu aufgenommen und sonst weggelassen – dann
-# spricht die App den Satz wie bisher. Klingt ein ganzer Satz eintönig, gibt es einen zweiten Versuch; der lebendigere gewinnt.
+# spricht den Satz in der App das kleine Modell. Klingt ein ganzer Satz eintönig, gibt es einen zweiten Versuch; der lebendigere
+# gewinnt. Aufnahmen aus einem früheren Lauf mit derselben Stimme werden geputzt, geprüft und übernommen: Neu gesprochen wird
+# nur, was dazugekommen oder misslungen ist.
 #
-# Aufruf: python aufnehmen.py <Stimme> <Teil ab 1> <Anzahl Teile> <ansagen.json> <Zielordner>
+# Aufruf: python aufnehmen.py <Stimme> <Teil ab 1> <Anzahl Teile> <ansagen.json> <Zielordner> [<Ordner früherer Aufnahmen>]
+import hashlib
 import json
 import re
 import sys
 import time
 from pathlib import Path
 
+import numpy as np
 import soundfile as sf
 
 from entwerfen import HIER, modell_laden
-from funk import BASE, erkenner, nur_der_satz
-from pruefen import melodie, mit_nachsatz, tempo
+from funk import BASE, erkenner, nur_der_satz, sauber
+from pruefen import melodie, mit_nachsatz, tempo_passt
 
 VERSUCHE = 4
 GRUPPE = 4  # so viele Sätze gleichzeitig: nutzt den Rechner besser aus als einer nach dem anderen
@@ -25,18 +29,51 @@ LEBENDIG = 3.0  # Halbtöne, siehe pruefen.py
 ZEITGRENZE = 5 * 3600  # GitHub bricht nach 6 Stunden ab; vorher aufhören und sichern, was fertig ist
 
 
+STAND = "stand.json"  # liegt bei den Aufnahmen: womit sie gesprochen sind und welcher Satz in welcher Datei steckt
+
+
+def fruehere(ordner: Path, liste: list[dict], kennung: str) -> dict[str, Path]:
+    """Aufnahmen aus einem früheren Lauf: Schlüssel des Satzes → Datei. Nichts, wenn Stimmprobe oder Modell andere waren"""
+    if (ordner / STAND).is_file():
+        stand = json.loads((ordner / STAND).read_text(encoding="utf-8"))
+        if stand["kennung"] != kennung:
+            return {}
+        saetze = stand["saetze"]
+    else:  # bis zum 23.12. nur die Nummer; die Liste wächst seitdem ausschließlich hinten
+        saetze = {f"{nr:04d}": e["k"] for nr, e in enumerate(liste)}
+    return {k: ordner / f"{nr}.wav" for nr, k in saetze.items() if re.fullmatch(r"\d{4}", nr) and (ordner / f"{nr}.wav").is_file()}
+
+
 def main() -> None:
     name, teil, teile, ziel = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), Path(sys.argv[5])
     liste = json.loads(Path(sys.argv[4]).read_text(encoding="utf-8"))
     vorlage = json.loads((HIER / "gewaehlt.json").read_text(encoding="utf-8"))[name]
     ziel.mkdir(parents=True, exist_ok=True)
-    ref, rate = sf.read(HIER / "gewaehlt" / f"{name}.wav", dtype="float32")
+    datei = HIER / "gewaehlt" / f"{name}.wav"
+    kennung = hashlib.sha256(datei.read_bytes() + BASE[1].encode()).hexdigest()
+    ref, rate = sf.read(datei, dtype="float32")
+    probe = (ref, vorlage["text"])
     asr = erkenner()
-    torch, modell = modell_laden(BASE)
-    stimme = modell.create_voice_clone_prompt(ref_audio=(ref, rate), ref_text=vorlage["text"])
     start, lauf, pannen = time.time(), 0, 0
-    offen = [(nr, 1) for nr in range(teil - 1, len(liste), teile)]  # Nummer des Satzes, wievielter Versuch
+    nummern = range(teil - 1, len(liste), teile)
     beste: dict[int, float] = {}  # fertige Sätze und wie lebendig sie klingen
+    vorhanden = fruehere(Path(sys.argv[6]), liste, kennung) if len(sys.argv) > 6 else {}
+    for nr in nummern:
+        satz, frueher = liste[nr]["t"], vorhanden.get(liste[nr]["k"])
+        if not frueher:
+            continue
+        ton, r = sf.read(frueher, dtype="float32")
+        ton = sauber(asr, ton, r, satz, probe)
+        if ton is not None and tempo_passt(ton.tolist(), r, satz):
+            sf.write(ziel / f"{nr:04d}.wav", ton, r, subtype="PCM_16")
+            beste[nr] = LEBENDIG
+    print(f"{len(beste)} von {len(vorhanden)} früheren Aufnahmen übernommen, {(time.time() - start) / 60:.0f} min", flush=True)
+    offen = [(nr, 1) for nr in nummern if nr not in beste]  # Nummer des Satzes, wievielter Versuch
+    if offen:
+        torch, modell = modell_laden(BASE)
+        # Die Stimmprobe endet mit einer halben Sekunde Stille: Sonst rutscht ihr letzter Laut an den Anfang der Aufnahmen
+        still = np.concatenate([ref, np.zeros(rate // 2, dtype=np.float32)])
+        stimme = modell.create_voice_clone_prompt(ref_audio=(still, rate), ref_text=vorlage["text"])
     while offen and time.time() - start < ZEITGRENZE:
         gruppe, offen = offen[:GRUPPE], offen[GRUPPE:]
         saetze = [liste[nr]["t"] for nr, _ in gruppe]
@@ -57,9 +94,8 @@ def main() -> None:
             toene, r = [None] * len(gruppe), rate
         nochmal = []
         for (nr, versuch), satz, roh in zip(gruppe, saetze, toene):
-            ton = None if roh is None else nur_der_satz(asr, roh, r, satz)
-            # zu langsam oder zu schnell = Aussetzer oder verschluckte Silben
-            if ton is not None and 2 <= tempo(ton.tolist(), r, satz) <= 11:
+            ton = None if roh is None else nur_der_satz(asr, roh, r, satz, probe)
+            if ton is not None and tempo_passt(ton.tolist(), r, satz):
                 lebendig = melodie(ton.tolist(), r)
                 if lebendig > beste.get(nr, -1):
                     beste[nr] = lebendig
@@ -72,6 +108,8 @@ def main() -> None:
         offen[GRUPPE:GRUPPE] = nochmal  # bald noch einmal, zusammen mit ähnlich langen Sätzen
         if lauf % 10 == 0:
             print(f"{len(beste)} fertig, {len(offen)} offen, {(time.time() - start) / 60:.0f} min", flush=True)
+    stand = {"kennung": kennung, "saetze": {f"{nr:04d}": liste[nr]["k"] for nr in sorted(beste)}}
+    (ziel / STAND).write_text(json.dumps(stand, ensure_ascii=False), encoding="utf-8")
     print(f"{name}, Teil {teil}: {len(beste)} fertig, {len(offen)} offen geblieben, {(time.time() - start) / 60:.0f} min")
     if len(beste) < 10:
         raise SystemExit("Kaum etwas gelungen – da stimmt etwas nicht.")
