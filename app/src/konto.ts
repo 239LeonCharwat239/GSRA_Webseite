@@ -122,12 +122,6 @@ export async function codeBestaetigen(code: string): Promise<void> {
   if (fehler) throw new Error("Der Code stimmt nicht. Bitte versuche es noch einmal.");
 }
 
-/** Neues im Messenger? (ungelesene Nachrichten, Freundschaftsanfragen, Verwarnungen – nur ja/nein, SQL 058) */
-export async function messengerHinweis(): Promise<boolean> {
-  const { data, error } = await sb().rpc("messenger_hinweis");
-  return !error && data === true;
-}
-
 // ---------------------------------------------------------------- Renningenieur einstellen (wie auf der Webseite)
 export type ReThema = "sprit" | "abstaende" | "flaggen" | "reifen" | "coaching" | "wetter";
 export type ReEinstellungen = {

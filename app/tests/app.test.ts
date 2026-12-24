@@ -1441,13 +1441,19 @@ test("Abwechslung: feste Sätze in mehreren Fassungen, nie zweimal hintereinande
 });
 
 test("Online-Status (Fund 02.12.): nur bei Bedienung oder laufender Simulation, Spiel automatisch; weiße Flagge", async () => {
-  const { lebenszeichenNoetig, spielName } = await import("../src/praesenz.ts");
+  const { lebenszeichenNoetig, pulsArt, spielName } = await import("../src/praesenz.ts");
   {
     const jetzt = 10_000_000;
     assert.equal(lebenszeichenNoetig(jetzt, jetzt - 60_000, false, null), true, "gerade benutzt");
     assert.equal(lebenszeichenNoetig(jetzt, jetzt - 6 * 60_000, false, null), false, "6 Minuten nichts angefasst: nicht mehr online");
     assert.equal(lebenszeichenNoetig(jetzt, jetzt - 60_000, true, null), false, "Fenster versteckt");
     assert.equal(lebenszeichenNoetig(jetzt, jetzt - 3 * 3600_000, true, "iRacing"), true, "Simulation läuft: online, auch ohne Bedienung");
+    // Eine Anfrage je Minute, wenn jemand da ist; unbenutzt, aber offen: alle 5 Minuten; versteckt: gar nicht
+    assert.equal(pulsArt(jetzt, jetzt - 60_000, false, null, jetzt - 60_000), "aktiv");
+    assert.equal(pulsArt(jetzt, jetzt - 9 * 60_000, false, null, jetzt - 60_000), null);
+    assert.equal(pulsArt(jetzt, jetzt - 9 * 60_000, false, null, jetzt - 5 * 60_000), "ruhig");
+    assert.equal(pulsArt(jetzt, jetzt - 9 * 60_000, true, null, 0), null);
+    assert.equal(pulsArt(jetzt, jetzt - 3 * 3600_000, true, "iRacing", jetzt), "aktiv");
     assert.equal(spielName("  iRacing "), "iRacing");
     assert.equal(spielName(""), null);
     assert.equal(spielName("x".repeat(60))?.length, 40);
@@ -4465,10 +4471,14 @@ test("Spiegel hängen am Auto (Meldung 23.12.): außen auf der Karosserie, innen
     const arm = alle.filter((a) => a.mat === 11 && weit(a.p, mitte) < 0.3 && a.p[2] < mitte[2] + 0.02).sort((a, b) => weit(a.p, mitte) - weit(b.p, mitte));
     assert.ok(arm.length > 12 && weit(arm[0].p, mitte) < 0.1, `${form}: Arm beginnt am Spiegel`);
     // vom Spiegel aus in Schritten von höchstens 6 cm weiter: Wo kommt der Arm an?
-    const erreicht = [arm[0]];
-    for (const a of arm) if (erreicht.some((r) => weit(r.p, a.p) < 0.06)) erreicht.push(a);
+    // (jede Stelle einmal; Punkte, die schon auf einer Achse zu weit weg sind, können nichts mehr ändern – sonst dauert das 30 s)
+    const stellen = [...new Map(arm.map((a) => [a.p.join(), a])).values()], erreicht = [stellen[0]];
+    for (const a of stellen.slice(1)) if (erreicht.some((r) => Math.abs(r.p[0] - a.p[0]) < 0.06 && Math.abs(r.p[1] - a.p[1]) < 0.06 && weit(r.p, a.p) < 0.06)) erreicht.push(a);
     const haut = alle.filter((a) => a.mat !== 11 && !a.glas && a.p[2] < mitte[2] - 0.03 && weit(a.p, mitte) > 0.08);
-    const spalt = Math.min(...erreicht.map((a) => Math.min(...haut.map((h) => weit(h.p, a.p)))));
+    let spalt = 9;
+    for (const a of erreicht) for (const h of haut) {
+      if (Math.abs(h.p[0] - a.p[0]) < spalt && Math.abs(h.p[1] - a.p[1]) < spalt && Math.abs(h.p[2] - a.p[2]) < spalt) spalt = Math.min(spalt, weit(h.p, a.p));
+    }
     assert.ok(spalt < 0.03, `${form}: Spiegel hängt ${(spalt * 100).toFixed(1)} cm neben der Karosserie`);
     // aus dem Cockpit wird nur ein Teil der Karosserie gezeichnet – auch dort muss der Fuß auf sichtbarer Haut stehen
     const m = (await autoDateiLesen(form)).m!, P = (i: number): P => [e[i * 10], e[i * 10 + 1], e[i * 10 + 2]];
@@ -4477,7 +4487,9 @@ test("Spiegel hängen am Auto (Meldung 23.12.): außen auf der Karosserie, innen
       const [i, j, l] = [m.folge[k], m.folge[k + 1], m.folge[k + 2]];
       if (Math.floor(e[i * 10 + 9]) === 11 || Math.abs(e[i * 10 + 6] - 0.62) < 0.01) continue;
       const A = P(i), B = P(j), C = P(l), M = [0, 1, 2].map((q) => (A[q] + B[q] + C[q]) / 3) as P;
-      if (A[0] > 0.1 && weit(M, mitte) > 0.13 && weit(M, mitte) < 0.6) for (const a of erreicht) nah = Math.min(nah, zumDreieck(a.p, A, B, C));
+      if (!(A[0] > 0.1 && weit(M, mitte) > 0.13 && weit(M, mitte) < 0.6)) continue;
+      const von = [0, 1, 2].map((q) => Math.min(A[q], B[q], C[q])), bis = [0, 1, 2].map((q) => Math.max(A[q], B[q], C[q]));
+      for (const a of erreicht) if (a.p.every((v, q) => v > von[q] - nah && v < bis[q] + nah)) nah = Math.min(nah, zumDreieck(a.p, A, B, C));
     }
     assert.ok(nah < 0.012, `${form}: aus dem Cockpit hängt der Spiegel ${(nah * 100).toFixed(1)} cm neben der Tür`);
   }

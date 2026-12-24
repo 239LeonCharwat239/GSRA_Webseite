@@ -50,15 +50,21 @@ async function loadSocialState() {
     updateGlobalUnreadState();
 }
 
+const profilFehlt = new Set(); // gibt es nicht (mehr) – nicht bei jeder Meldung erneut suchen
 async function fetchProfiles(ids) {
     const supabase = socialDb();
-    const missing = [...new Set(ids)].filter(id => id && !profileCache[id]);
+    const missing = [...new Set(ids)].filter(id => id && !profileCache[id] && !profilFehlt.has(id));
     if (!supabase || missing.length === 0) return;
-    const { data } = await supabase.from("profiles").select("*").in("id", missing);
-    (data || []).forEach(p => {
-        profileCache[p.id] = p;
-        userNamesCache[p.id] = p.username || p.full_name || "Fahrer";
-    });
+    const bloecke = Array.from({ length: Math.ceil(missing.length / 100) }, (_, i) => missing.slice(i * 100, i * 100 + 100));
+    await Promise.all(bloecke.map(async (block) => {
+        const { data, error } = await supabase.from("profiles").select("*").in("id", block);
+        if (error) return;
+        (data || []).forEach(p => {
+            profileCache[p.id] = p;
+            userNamesCache[p.id] = p.username || p.full_name || "Fahrer";
+        });
+        block.forEach(id => { if (!profileCache[id]) profilFehlt.add(id); });
+    }));
 }
 
 function friendshipWith(userId) {
@@ -95,10 +101,11 @@ function initSocialFeatures() {
     document.getElementById("tileNewGroup")?.addEventListener("click", () => createNewGroup());
     document.getElementById("tileFindForums")?.addEventListener("click", openForumDirectory);
 
-    // Zurück im Tab: neue Freundschaftsanfragen und Verwarnungen holen (höchstens alle 30 Sekunden)
+    // Neue Freundschaftsanfragen und Verwarnungen meldet das Lebenszeichen (messenger.js, „gsra:puls“). Zurück im Tab zusätzlich
+    // nach Änderungen von einem anderen Gerät sehen (Blockierungen, „Für mich gelöscht“) – höchstens alle 10 Minuten
     let lastRefresh = Date.now();
     window.addEventListener("focus", async () => {
-        if (Date.now() - lastRefresh < 30000) return;
+        if (Date.now() - lastRefresh < 10 * 60000) return;
         lastRefresh = Date.now();
         await loadSocialState();
         renderChatsList();
@@ -1218,9 +1225,8 @@ async function toggleGroupPublic(chat) {
     const sysMsg = makePublic
         ? `${currentUsername} hat das Forum öffentlich gemacht. Jedes GSRA-Mitglied kann es jetzt finden, beitreten und alle bisherigen Nachrichten lesen.`
         : `${currentUsername} hat das Forum wieder privat gemacht. Neue Mitglieder können nur noch Gruppenadmins hinzufügen.`;
-    await socialDb().from("messages").insert([{ chat_id: chat.id, sender_id: currentUser.id, text: sysMsg }]);
-    await socialDb().from("chats").update({ last_message: sysMsg }).eq("id", chat.id);
-    loadUserChats();
+    const { data } = await socialDb().from("messages").insert([{ chat_id: chat.id, sender_id: currentUser.id, text: sysMsg }]).select("*");
+    eigeneNachricht("INSERT", data?.[0]);
 }
 
 /* ---------- Löschen: für mich / für alle (Gruppenadmins) ---------- */

@@ -166,6 +166,46 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       zuverlaessigkeit: { anfragen: 14, beantwortet: 13, minuten: 48, gut: 3, schlecht: 0 }, setups: { anzahl: 0 }, setup_stimmen: { setups: 0, likes: 0, dislikes: 0 }, coaching: { angebote: 0 },
     }),
   });
+  // Sparsamer Messenger (SQL 076): eine Abfrage für die ganze Chatliste, ein gemeinsames Lebenszeichen. ?alt=1: SQL 076 fehlt noch, ?alt=0: wieder da
+  if (new URLSearchParams(location.search).get("alt")) sessionStorage.setItem("attrappe-alt", new URLSearchParams(location.search).get("alt"));
+  tabellen.chat_reads = [[101, 1, 500], [103, 1, 15], [102, 2, 30], [103, 2, 5], [103, 3, 9]].map(([c, u, m]) => ({ chat_id: ID(c), user_id: ID(u), last_read_at: vor(m), last_delivered_at: vor(m) }));
+  tabellen.user_presence = [[1, 0, null], [2, 0, "iRacing"], [3, 4000, null]].map(([u, m, spiel]) => ({ user_id: ID(u), last_seen_at: vor(m), offline_at: null, current_game: spiel, updated_at: vor(m) }));
+  const meineChats = () => tabellen.chats.filter((c) => c.id === ID(101) || [c.user1_id, c.user2_id].includes(ICH) || tabellen.chat_members.some((m) => m.chat_id === c.id && m.user_id === ICH));
+  const verlauf = (chat) => tabellen.messages.filter((m) => m.chat_id === chat).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  const neueste = (chat, feld) => verlauf(chat).filter((m) => m[feld]).sort((a, b) => (a[feld] < b[feld] ? 1 : -1)).slice(0, 5);
+  const fremd = (chat) => verlauf(chat).find((m) => m.sender_id !== ICH)?.created_at ?? null, stand = (chat) => tabellen.chat_reads.find((g) => g.chat_id === chat && g.user_id === ICH);
+  const lesen = (chat) => {
+    let z = stand(chat);
+    if (!z) tabellen.chat_reads.push((z = { chat_id: chat, user_id: ICH }));
+    z.last_read_at = z.last_delivered_at = new Date().toISOString();
+    melden("chat_reads", "UPDATE", z);
+  };
+  const ungelesen = () => meineChats().some((c) => (fremd(c.id) ?? "") > (stand(c.id)?.last_read_at ?? ""));
+  const neu076 = {
+    chat_uebersicht: () => structuredClone(meineChats().map((chat) => ({ chat, letzte: verlauf(chat.id)[0] ?? null, reaktionen: neueste(chat.id, "last_reaction_at"), bearbeitet: neueste(chat.id, "edited_at"), fremd_am: fremd(chat.id), gelesen_am: stand(chat.id)?.last_read_at ?? null }))
+      .sort((a, b) => ((a.letzte?.created_at ?? "") < (b.letzte?.created_at ?? "") ? 1 : -1))),
+    gsra_puls: () => ({ ungelesen: ungelesen(), freunde: tabellen.friendships.filter((f) => f.user_id === ICH && f.status === "accepted").length, chats: meineChats().length }),
+    freunde_online: () => structuredClone(tabellen.user_presence.filter((p) => p.user_id === ICH || tabellen.friendships.some((f) => f.status === "accepted" && [f.user_id, f.friend_id].includes(p.user_id)))),
+    mark_chats_read: (w) => { w._chats.forEach(lesen); },
+    chat_datei_regeln: () => (rpc.plan_of() === "free" ? { mb: 10, tage: 30, tage_abo: 365 } : { mb: 50, tage: 365, tage_abo: 365 }),
+    kosten_uebersicht: () => (als !== "admin" ? { __fehler: "Nur für Admins mit Zwei-Faktor-Anmeldung." } : { konten: 12480, aktiv: 3150, pole: 96, alliance: 7, personen: 41, proben: 58, proben_ende: 212, ki_frei_usd: 9.42, ki_usd: 31.8, ki_heute: 0.41, topf_heute: 3.24,
+      dateien: { chat_attachments: 6.4182, avatars: 0.8, setups: 0.31, liveries: 1.02, aufzeichnungen: 0.2, konto_runden: 2.75 }, datenbank_gb: 0.6134 }),
+  };
+  const fehlt = (n) => () => ({ __fehler: `Could not find the function public.${n} in the schema cache` });
+  Object.assign(rpc, { presence_ping: () => null, messenger_hinweis: ungelesen, mark_chats_delivered: () => null, mark_chat_read: (w) => { lesen(w._chat_id); } },
+    sessionStorage.getItem("attrappe-alt") === "1" ? Object.fromEntries(Object.keys(neu076).map((n) => [n, fehlt(n)])) : neu076);
+
+  // Live-Verbindungen: Änderungen kommen bei den Kanälen an wie in der echten Datenbank, auch die eigenen
+  const kanaele = new Set();
+  const passt = (filter, z) => { const t = /^(\w+)=(eq|in)\.(.*)$/.exec(filter ?? ""); return !t || (t[2] === "eq" ? String(z[t[1]]) === t[3] : t[3].slice(1, -1).split(",").includes(String(z[t[1]]))); };
+  function melden(tabelle, eventType, zeile) {
+    const neu = structuredClone(zeile);
+    setTimeout(() => kanaele.forEach((k) => k.hoert.forEach(([art, o, f]) => {
+      if (art === "postgres_changes" && o.table === tabelle && ["*", eventType].includes(o.event) && passt(o.filter, neu)) f({ eventType, schema: "public", table: tabelle, new: structuredClone(neu), old: {} });
+    })), DAUER);
+  }
+  // Chat-Dateien bleiben im Speicher des Tabs: Pfad → Blob
+  const dateien = new Map();
   const aufrufe = [];
   const wert = (z, feld) => feld.split("->").reduce((o, f) => o?.[f.replace(/^>/, "")], z);
   const PRUEFEN = {
@@ -185,10 +225,11 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       if (art === "insert" || art === "upsert") {
         const neu = [daten].flat().map((z) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...z }));
         alle.push(...neu);
+        neu.forEach((z) => melden(tabelle, "INSERT", z));
         return { data: einzeln ? neu[0] : neu, error: null, count: neu.length, status: 201 };
       }
       let z = alle.filter((r) => filter.every((f) => f(r)));
-      if (art === "update") z.forEach((r) => Object.assign(r, daten));
+      if (art === "update") z.forEach((r) => { Object.assign(r, daten); melden(tabelle, "UPDATE", r); });
       if (art === "delete") tabellen[tabelle] = alle.filter((r) => !z.includes(r));
       const count = zaehlen ? z.length : null;
       if (ordnen) z = [...z].sort((a, b) => ((a[ordnen.f] > b[ordnen.f] ? 1 : a[ordnen.f] < b[ordnen.f] ? -1 : 0) * (ordnen.auf ? 1 : -1)));
@@ -232,16 +273,25 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     return p;
   };
   const kanal = (name) => {
-    const k = { topic: name, state: "closed", on: () => k, subscribe: (f) => { k.state = "joined"; setTimeout(() => f?.("SUBSCRIBED"), 10); return k; }, unsubscribe: async () => "ok",
+    const k = { topic: name, state: "closed", hoert: [], on: (...a) => { k.hoert.push(a); return k; }, subscribe: (f) => { k.state = "joined"; kanaele.add(k); setTimeout(() => f?.("SUBSCRIBED"), 10); return k; }, unsubscribe: async () => { kanaele.delete(k); return "ok"; },
       send: async () => "ok", track: async () => "ok", untrack: async () => "ok", presenceState: () => ({}) };
     return k;
   };
   const nichts = async () => ({ data: null, error: { message: "In der Attrappe nicht möglich" } });
+  const chatDateien = {
+    getPublicUrl: (p) => ({ data: { publicUrl: `https://attrappe.test/storage/v1/object/public/chat_attachments/${p}` } }),
+    createSignedUrls: async (pfade) => {
+      aufrufe.push(`speicher ${pfade.length} Links`);
+      return { error: null, data: pfade.map((path) => (dateien.has(path) ? { path, signedUrl: URL.createObjectURL(dateien.get(path)), error: null } : { path, signedUrl: null, error: "Either the object does not exist or you do not have access to it" })) };
+    },
+    upload: async (pfad, datei) => { aufrufe.push("speicher hochladen"); dateien.set(pfad, datei); return { data: { path: pfad }, error: null }; },
+    createSignedUrl: nichts, download: nichts, remove: nichts, list: async () => ({ data: [], error: null }),
+  };
   const client = {
-    from: abfrage, rpc: rpcRufen, channel: kanal, removeChannel: async () => "ok", removeAllChannels: async () => [], getChannels: () => [],
+    from: abfrage, rpc: rpcRufen, channel: kanal, removeChannel: async (k) => { kanaele.delete(k); return "ok"; }, removeAllChannels: async () => [], getChannels: () => [],
     realtime: { setAuth: () => {}, connect: () => {}, disconnect: () => {}, isConnected: () => true },
     functions: { invoke: nichts },
-    storage: { from: () => ({ getPublicUrl: (p) => ({ data: { publicUrl: `/GSRA_Logo_ohne Hintergrund.png?${encodeURIComponent(p)}` } }), createSignedUrl: nichts, createSignedUrls: async () => ({ data: [], error: null }),
+    storage: { from: (bereich) => (bereich === "chat_attachments" ? chatDateien : { getPublicUrl: (p) => ({ data: { publicUrl: `/GSRA_Logo_ohne Hintergrund.png?${encodeURIComponent(p)}` } }), createSignedUrl: nichts, createSignedUrls: async () => ({ data: [], error: null }),
       upload: nichts, download: nichts, remove: nichts, list: async () => ({ data: [], error: null }) }) },
     auth: {
       getSession: async () => ({ data: { session: sitzung }, error: null }), getUser: async () => ({ data: { user: sitzung?.user ?? null }, error: null }),
@@ -251,6 +301,6 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: als === "admin" ? { currentLevel: "aal2", nextLevel: "aal2" } : { currentLevel: "aal1", nextLevel: "aal1" }, error: null }), listFactors: async () => ({ data: { all: [], totp: [] }, error: null }), enroll: nichts, challenge: nichts, verify: nichts, unenroll: nichts },
     },
   };
-  window.__attrappe = { als, tabellen, rpc, aufrufe, client, BOESE, ID };
+  window.__attrappe = { als, tabellen, rpc, aufrufe, client, dateien, kanaele, BOESE, ID };
   window.supabase = { createClient: () => client };
 })();

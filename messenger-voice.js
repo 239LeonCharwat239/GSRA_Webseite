@@ -275,10 +275,11 @@ async function sendVoiceRecording() {
         const fileName = window.gsraChatMedia ? window.gsraChatMedia.uploadPath(rec.chatId, currentUser.id, baseName) : baseName;
         const { error: uploadErr } = await supabase.storage.from("chat_attachments").upload(fileName, result.blob, { contentType: result.type });
         if (uploadErr) throw uploadErr;
+        window.gsraChatMedia?.behalten(fileName, result.blob);
         const { data: pubData } = supabase.storage.from("chat_attachments").getPublicUrl(fileName);
 
         const text = `🎤 Sprachnachricht (${formatDuration(result.duration)})`;
-        const { error } = await supabase.from("messages").insert([{
+        const { data: gesendet, error } = await supabase.from("messages").insert([{
             chat_id: rec.chatId,
             sender_id: currentUser.id,
             text,
@@ -287,13 +288,12 @@ async function sendVoiceRecording() {
             voice_waveform: result.waveform,
             transcript: result.transcript,
             reply_to: antwortFuer(rec.chatId)
-        }]);
+        }]).select("*");
         if (error) throw error;
-        await supabase.from("chats").update({ last_message: text }).eq("id", rec.chatId);
 
         eingabeErledigt(rec.chatId, true);
         markChatAsRead(rec.chatId);
-        loadUserChats();
+        eigeneNachricht("INSERT", gesendet?.[0]);
     } catch (err) {
         console.error("Sprachnachricht konnte nicht gesendet werden:", err);
         const grund = await window.gsraSendeGrund?.(err);
@@ -363,19 +363,13 @@ function getVoicePlayer(msg) {
     if (player && player.url === msg.audio_url) return player;
     const audio = new Audio();
     audio.preload = "none";
-    // Privater Speicher (SQL 032): kurzlebiger Link; ist er abgelaufen, einmal neu holen und weiterspielen
-    const media = window.gsraChatMedia;
-    audio.src = media ? media.url(msg.audio_url) : msg.audio_url;
-    let renewed = false;
-    audio.addEventListener("error", async () => {
-        if (renewed || !media?.pathOf(msg.audio_url)) return;
-        renewed = true;
-        const wasPlaying = !audio.paused;
-        audio.src = await media.signOne(msg.audio_url);
-        if (wasPlaying) audio.play().catch(() => {});
-    });
-    audio.addEventListener("loadedmetadata", () => { renewed = false; }); // nach erfolgreichem Laden darf später erneut erneuert werden
-    player = { audio, url: msg.audio_url, duration: Number(msg.voice_duration) || 0, rate: 1, ui: null };
+    player = { audio, url: msg.audio_url, duration: Number(msg.voice_duration) || 0, rate: 1, ui: null, laedt: null };
+    // Erst beim Abspielen laden und dann auf dem Gerät behalten (chat-medien.js) – einen Chat zu öffnen lädt keinen Ton
+    player.bereit = () => (player.laedt ??= (async () => {
+        const { url, quelle } = window.gsraChatMedia ? await window.gsraChatMedia.oeffnen(msg.audio_url) : { url: msg.audio_url, quelle: "" };
+        if (!url) { player.laedt = null; throw new Error(quelle); }
+        audio.src = url;
+    })());
     const refresh = () => player.ui?.();
     audio.addEventListener("timeupdate", refresh);
     audio.addEventListener("play", refresh);
@@ -440,8 +434,12 @@ function renderVoiceMessage(bubble, msg) {
         }
         // Immer nur eine Sprachnachricht gleichzeitig
         voicePlayers.forEach(other => { if (other !== player) other.audio.pause(); });
-        audio.playbackRate = player.rate;
-        audio.play().catch(() => showToast("Die Sprachnachricht kann in diesem Browser nicht abgespielt werden.", "error"));
+        player.bereit().then(() => {
+            audio.playbackRate = player.rate;
+            return audio.play();
+        }).catch((err) => showToast(err?.message === "weg" ? "Diese Sprachnachricht ist nicht mehr verfügbar."
+            : err?.message === "fehler" ? "Die Sprachnachricht konnte gerade nicht geladen werden. Bitte versuche es noch einmal."
+            : "Die Sprachnachricht kann in diesem Browser nicht abgespielt werden.", "error"));
     });
 
     box.querySelector(".voice-wave").addEventListener("click", (e) => {
@@ -451,8 +449,7 @@ function renderVoiceMessage(bubble, msg) {
         const fraction = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
         const duration = player.duration || (isFinite(player.audio.duration) ? player.audio.duration : 0);
         if (!duration) return;
-        player.audio.currentTime = fraction * duration;
-        player.ui();
+        player.bereit().then(() => { player.audio.currentTime = fraction * duration; player.ui(); }, () => {});
     });
 
     speedBtn.addEventListener("click", (e) => {

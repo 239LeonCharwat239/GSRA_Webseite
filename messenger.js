@@ -8,12 +8,15 @@ window.gsraMessengerUserId = () => currentUser?.id || null;
 // Für die TypeScript-Module (src/chat-anhang.ts): geöffneter Chat und „nach dem Senden“
 window.gsraMessenger = {
     context: () => ({ chatId: activeChatId, userId: currentUser?.id || null, canPost: Boolean(activeChatId && messageInput && !messageInput.disabled) }),
-    afterSend: () => { if (activeChatId) markChatAsRead(activeChatId); loadUserChats(); }
+    afterSend: (zeile) => { if (activeChatId) markChatAsRead(activeChatId); eigeneNachricht("INSERT", zeile); }
 };
 let currentUsername = "";
 let activeChatId = null;
-let messageSubscription = null;
-let globalListenerChannel = null;
+let messageSubscription = null;   // Live im geöffneten offiziellen Forum: Reaktionen und Änderungen
+let globalListenerChannel = null; // Live in allen eigenen Chats: neue und geänderte Nachrichten
+let neueChatsKanal = null;        // Live: neue Chats und Gruppen (SQL 076)
+let gehoerteChats = "";           // für diese Chats gilt der Kanal gerade
+const alteKanaele = new Set();    // enden, sobald die neue Verbindung steht
 let allChatsCache = [];
 let currentFilter = 'all';
 let userFavorites = new Set();
@@ -62,6 +65,7 @@ let openWarnings = [];
 let profileCache = {};
 let publicGroupResults = [];
 const ADMIN_DELETED_TEXT = "Diese Nachricht wurde von einem Gruppenadmin gelöscht";
+const OFFIZIELLES_FORUM = "GSRA Official / Community Forum";
 const DELETED_TEXTS = ["Du hast diese Nachricht gelöscht", "Diese Nachricht wurde gelöscht", ADMIN_DELETED_TEXT];
 
 // Emoji-Auswahl auf Deutsch (Suche, Kategorien)
@@ -121,9 +125,10 @@ function formatDuration(seconds) {
 }
 
 // Das offizielle Forum darf nie umbenannt oder gelöscht werden – auch nicht, falls es doppelt (mit anderer ID) existiert
+const istOffiziellesForum = (chat) => chat.title === OFFIZIELLES_FORUM && chat.user1_id === chat.user2_id;
 function isOfficialForum(chatId) {
     const chat = allChatsCache.find(c => c.id === chatId);
-    return chatId === officialForumChatId || Boolean(chat && chat.title === "GSRA Official / Community Forum");
+    return chatId === officialForumChatId || Boolean(chat && istOffiziellesForum(chat));
 }
 
 // Symbol eines Chats ohne Bild: offizielles Forum = rotes Megafon, öffentliches Forum = gelbes Megafon, Gruppe = drei Personen
@@ -280,14 +285,12 @@ if (!multiDeleteBar && chatForm) {
                 };
                 // Sprachnachrichten: Audiodatei und Transkript ebenfalls entfernen
                 if (messagesCacheMap.get(msgId)?.audio_url) Object.assign(changes, { audio_url: null, transcript: null, voice_duration: null, voice_waveform: null });
-                const { data: geleert, error } = await supabase.from("messages").update(changes).eq("id", msgId).select("id");
-                if (error || !geleert?.length) nichtGeloescht++;
+                const { data: geleert, error } = await supabase.from("messages").update(changes).eq("id", msgId).select("*");
+                if (error || !geleert?.length) nichtGeloescht++; else eigeneNachricht("UPDATE", geleert[0]);
             }
             if (nichtGeloescht) showToast(nichtGeloescht === 1 ? "Eine Nachricht konnte nicht gelöscht werden." : `${nichtGeloescht} Nachrichten konnten nicht gelöscht werden.`, "error");
 
             exitMultiSelectMode();
-            await loadChatMessages(activeChatId);
-            await loadUserChats();
         }
     });
 }
@@ -324,13 +327,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         return;
     }
 
-    currentUsername = await fetchUserName(currentUser.id);
     allChatsCache = [];
     activeChatId = null;
-
-    await checkUserAdminStatus();
-    await loadFavorites();
-    if (typeof loadSocialState === "function") await loadSocialState();
+    // Was nicht voneinander abhängt, lädt gleichzeitig
+    [currentUsername] = await Promise.all([fetchUserName(currentUser.id), loadFavorites(), typeof loadSocialState === "function" ? loadSocialState() : null]);
+    isAdminUser = profileCache[currentUser.id]?.role === "admin";
     await loadUserChats();
     await checkUrlParameters();
     if (typeof initSocialFeatures === "function") initSocialFeatures();
@@ -405,7 +406,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (action === "new-group") createNewGroup();
             else if (action === "favorites") document.querySelector('.wa-pill[data-filter="favorites"]')?.click();
             else if (action === "read-all") {
-                allChatsCache.forEach(c => markChatAsRead(c.id));
+                const offen = allChatsCache.filter(c => c.unread).map(c => c.id);
+                offen.forEach(id => markChatAsRead(id));
+                if (offen.length) chatsGelesenMelden(offen);
                 renderChatsList();
                 showToast("Alle Chats wurden als gelesen markiert.", "success");
             }
@@ -648,8 +651,6 @@ function showViewerItem(index) {
     if (index < 0 || index >= viewerItems.length) return;
     viewerIndex = index;
     const item = viewerItems[index];
-    const url = item.url;
-    const isVideo = item.video ?? isVideoUrl(url);
 
     // Absender und Zeitpunkt der Nachricht, zu der das aktuelle Medium gehört
     if (viewerSenderName) viewerSenderName.innerText = item.sender;
@@ -658,45 +659,9 @@ function showViewerItem(index) {
         const timeStr = item.date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         viewerSenderTime.innerText = `${dateStr} um ${timeStr}`;
     }
-    const inPictureInPicture = modalVideoFull && document.pictureInPictureElement === modalVideoFull;
-
-    if (modalVideoFull) {
-        if (inPictureInPicture && (!isVideo || modalVideoFull.src === url)) {
-            // Bild-im-Bild läuft weiter: Fotos werden normal angezeigt, dasselbe Video kehrt in den Betrachter zurück
-            if (isVideo) document.exitPictureInPicture().catch(() => {});
-            modalVideoFull.style.display = isVideo ? "block" : "none";
-        } else {
-            if (inPictureInPicture) document.exitPictureInPicture().catch(() => {});
-            modalVideoFull.pause();
-            if (isVideo) {
-                modalVideoFull.src = url;
-                modalVideoFull.style.display = "block";
-                modalVideoFull.play().catch(() => {});
-            } else {
-                modalVideoFull.removeAttribute("src");
-                modalVideoFull.load();
-                modalVideoFull.style.display = "none";
-            }
-        }
-    }
-    if (modalImageFull) {
-        if (isVideo) {
-            modalImageFull.style.display = "none";
-        } else {
-            modalImageFull.src = url;
-            modalImageFull.style.display = "block";
-        }
-    }
-
     if (viewerCounter) viewerCounter.innerText = item.albumSize > 1 ? `${item.albumIndex + 1} von ${item.albumSize}` : "";
     if (viewerPrevBtn) viewerPrevBtn.style.visibility = index > 0 ? "visible" : "hidden";
     if (viewerNextBtn) viewerNextBtn.style.visibility = index < viewerItems.length - 1 ? "visible" : "hidden";
-
-    if (viewerDownloadBtn) {
-        const isWebUrl = /^https?:\/\//i.test(url);
-        viewerDownloadBtn.style.display = isWebUrl ? "flex" : "none";
-        viewerDownloadBtn.href = isWebUrl ? `${url}${url.includes("?") ? "&" : "?"}download=` : "#";
-    }
 
     if (viewerThumbs) {
         Array.from(viewerThumbs.children).forEach((thumb, i) => {
@@ -708,12 +673,116 @@ function showViewerItem(index) {
             viewerThumbs.scrollLeft = activeThumb.offsetLeft - (viewerThumbs.clientWidth - activeThumb.offsetWidth) / 2;
         }
     }
+    viewerOriginal(item, item.video ?? isVideoUrl(item.url));
+}
+
+// Original zeigen: vom eigenen Gerät, sonst einmal laden und behalten (chat-medien.js). Bis es da ist, steht die unscharfe
+// Vorschau mit Fortschritt da; große Videos laufen als Stream.
+/** @type {AbortController | null} */
+let viewerLaedt = null;
+async function viewerOriginal(item, isVideo) {
+    const media = window.gsraChatMedia, adresse = item.adresse || item.url, abbruch = new AbortController();
+    viewerLaedt?.abort();
+    viewerLaedt = abbruch;
+    viewerStatus();
+    viewerHerunterladen(null);
+    const nebenbei = modalVideoFull && document.pictureInPictureElement === modalVideoFull;
+    if (nebenbei && isVideo && modalVideoFull.dataset.adresse === adresse) {
+        // Bild-im-Bild: Dasselbe Video kehrt in den Betrachter zurück
+        document.exitPictureInPicture().catch(() => {});
+        if (modalImageFull) modalImageFull.style.display = "none";
+        modalVideoFull.style.display = "block";
+        viewerHerunterladen(modalVideoFull.src, item, true);
+        return;
+    }
+    if (nebenbei && !isVideo) modalVideoFull.style.display = "none"; // ein Foto ansehen, das kleine Fenster läuft weiter
+    else if (modalVideoFull) {
+        if (nebenbei) document.exitPictureInPicture().catch(() => {});
+        stopViewerVideo();
+    }
+    if (modalImageFull) {
+        modalImageFull.classList.add("laedt");
+        if (item.thumb) modalImageFull.src = item.thumb;
+        modalImageFull.style.display = item.thumb ? "block" : "none";
+    }
+    const ring = setTimeout(() => viewerStatus("ring"), 120); // vom Gerät geht es schneller, dann erscheint er gar nicht
+    const { url, quelle } = item.adresse && media?.oeffnen
+        ? await media.oeffnen(item.adresse, (anteil) => { if (viewerLaedt === abbruch) viewerStatus("ring", anteil); }, abbruch.signal)
+        : { url: item.url, quelle: "netz" };
+    clearTimeout(ring);
+    if (viewerLaedt !== abbruch) return; // weitergeblättert oder geschlossen
+    if (!url) {
+        const { tage, tage_abo: tageAbo } = quelle === "weg" ? await media.regeln() : {};
+        if (viewerLaedt === abbruch) viewerStatus(quelle, 0, { was: isVideo ? "Dieses Video" : "Dieses Foto", tage, tageAbo, nochmal: () => viewerOriginal(item, isVideo) });
+        return;
+    }
+    if (isVideo) {
+        if (modalImageFull) modalImageFull.style.display = "none";
+        modalVideoFull.dataset.adresse = adresse;
+        modalVideoFull.poster = item.thumb || "";
+        modalVideoFull.src = url;
+        modalVideoFull.style.display = "block";
+        modalVideoFull.play().catch(() => {});
+    } else if (modalImageFull) {
+        // Erst tauschen, wenn das Original fertig gelesen ist – so flackert nichts
+        const bild = new Image();
+        bild.src = url;
+        await bild.decode().catch(() => {});
+        if (viewerLaedt !== abbruch) return;
+        modalImageFull.src = url;
+        modalImageFull.classList.remove("laedt");
+        modalImageFull.style.display = "block";
+    }
+    viewerStatus();
+    viewerHerunterladen(url, item, isVideo);
+}
+
+/** Fortschritt oder Hinweis über dem Medium; ohne Angabe: ausblenden */
+function viewerStatus(art = "", anteil = 0, hinweis = null) {
+    const box = document.getElementById("viewerStatus");
+    if (!box) return;
+    box.hidden = !art;
+    if (!art) { box.replaceChildren(); return; }
+    if (art === "ring") {
+        let ring = /** @type {HTMLElement} */ (box.querySelector(".wa-viewer-ring"));
+        if (!ring) {
+            box.innerHTML = '<span class="wa-viewer-ring" role="progressbar" aria-label="Wird geladen"></span>';
+            ring = /** @type {HTMLElement} */ (box.firstElementChild);
+        }
+        ring.classList.toggle("unbestimmt", !anteil);
+        if (anteil) ring.style.setProperty("--anteil", String(Math.round(anteil * 100)));
+        return;
+    }
+    const weg = art === "weg", lange = (tage) => (tage === 365 ? "ein Jahr" : `${tage} Tage`);
+    // Wer kostenlos dabei ist, bekommt die genauen Zeiten; sonst reicht der allgemeine Satz
+    const frist = hinweis.tage && hinweis.tageAbo && hinweis.tage < hinweis.tageAbo
+        ? `Große Dateien sind ${lange(hinweis.tage)} lang abrufbar, von Mitgliedern mit Pole oder Alliance ${lange(hinweis.tageAbo)}.`
+        : "Große Dateien sind nur begrenzte Zeit abrufbar.";
+    box.innerHTML = `<div class="wa-viewer-hinweis"><i class="fa-solid ${weg ? "fa-clock-rotate-left" : "fa-triangle-exclamation"}"></i><p></p>${weg ? "" : '<button type="button" class="gsra-dialog-btn primary">Erneut versuchen</button>'}</div>`;
+    box.querySelector("p").textContent = weg
+        ? `${hinweis.was} liegt nicht mehr auf dem Server. ${frist} Was du dir ansiehst, bleibt auf deinem Gerät.`
+        : `${hinweis.was} konnte gerade nicht geladen werden.`;
+    box.querySelector("button")?.addEventListener("click", hinweis.nochmal);
+}
+
+function viewerHerunterladen(url, item = null, isVideo = false) {
+    if (!viewerDownloadBtn) return;
+    const knopf = /** @type {HTMLAnchorElement} */ (viewerDownloadBtn), lokal = /^blob:/i.test(url || ""), imNetz = /^https?:\/\//i.test(url || "");
+    knopf.style.display = lokal || imNetz ? "flex" : "none";
+    knopf.href = lokal ? url : imNetz ? `${url}${url.includes("?") ? "&" : "?"}download=` : "#";
+    if (!lokal) { knopf.removeAttribute("download"); return; }
+    // Vom Gerät: sprechender Dateiname, z. B. „GSRA-Video 2026-12-24.mp4“
+    const endung = /\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(item?.adresse || "")?.[1]?.toLowerCase() || (isVideo ? "mp4" : "jpg");
+    knopf.download = `GSRA-${isVideo ? "Video" : "Foto"} ${item.date.toLocaleDateString("sv-SE")}.${endung}`;
 }
 
 function closeMediaViewer() {
     if (!imageModal) return;
     imageModal.style.display = "none";
     document.body.style.overflow = "";
+    viewerLaedt?.abort();
+    viewerLaedt = null;
+    viewerStatus();
     // Läuft das Video im Bild-im-Bild-Fenster, spielt es nach dem Schließen weiter (man kann nebenbei chatten)
     if (modalVideoFull && document.pictureInPictureElement !== modalVideoFull) stopViewerVideo();
     if (modalImageFull) modalImageFull.style.display = "none";
@@ -941,21 +1010,6 @@ window.addEventListener("scroll", () => {
     });
 });
 
-async function checkUserAdminStatus() {
-    const supabase = window.supabaseClient || window.supabase;
-    if (!supabase || !currentUser?.id) return;
-    try {
-        const { data } = await supabase
-            .from("profiles")
-            .select("role")
-            .eq("id", currentUser.id)
-            .maybeSingle();
-        isAdminUser = data?.role === 'admin';
-    } catch (e) {
-        isAdminUser = false;
-    }
-}
-
 async function loadFavorites() {
     const supabase = window.supabaseClient || window.supabase;
     if (!supabase || !currentUser?.id) return;
@@ -1031,7 +1085,7 @@ document.addEventListener("gsra-markt-bereit", () => { if (marktChat) window.gsr
 function openChatById(chatId) {
     const chat = allChatsCache.find(c => String(c.id) === String(chatId));
     if (!chat) return false;
-    const isOfficial = chat.id === officialForumChatId || Boolean(chat.title && chat.title.includes("Official"));
+    const isOfficial = chat.id === officialForumChatId;
     const isForumOrGroup = isOfficial || (chat.title !== null && chat.user1_id === chat.user2_id);
     const otherUserId = chat.user1_id === currentUser.id ? chat.user2_id : chat.user1_id;
     activeChatId = chat.id;
@@ -1042,6 +1096,23 @@ function openChatById(chatId) {
     else openChat(chat.id, userNamesCache[otherUserId] || "Fahrer", chat.title);
     renderChatsList();
     return true;
+}
+
+// Einen vielleicht gerade erst angelegten Direktchat öffnen: erst in die Liste aufnehmen, dann wie ein Klick darauf
+async function direktchatOeffnen(chatId, name, titel = null) {
+    if (!allChatsCache.some(c => c.id === chatId)) await loadUserChats();
+    if (openChatById(chatId)) return;
+    if (waWelcomeScreen) waWelcomeScreen.style.display = "none";
+    if (waChatActivePane) waChatActivePane.style.display = "flex";
+    openChat(chatId, name, titel);
+}
+
+// Geöffneten Chat schließen und die Startseite des Messengers zeigen
+function chatSchliessen() {
+    activeChatId = null;
+    closeChatInfo();
+    if (waWelcomeScreen) waWelcomeScreen.style.display = "flex";
+    if (waChatActivePane) waChatActivePane.style.display = "none";
 }
 
 // Aus der globalen Suche: Chat öffnen und zur Nachricht springen bzw. die Vorschau eines öffentlichen Forums
@@ -1151,23 +1222,25 @@ async function checkUrlParameters() {
         }
 
         if (existingChat) {
-            activeChatId = existingChat.id;
-            markChatAsRead(activeChatId);
-            if (waWelcomeScreen) waWelcomeScreen.style.display = "none";
-            if (waChatActivePane) waChatActivePane.style.display = "flex";
-            openChat(existingChat.id, sellerName, existingChat.title);
             window.history.replaceState({}, document.title, window.location.pathname);
-            await loadUserChats(); // neuer Chat erscheint sofort in der Liste (und zählt in der Suche als Kontakt)
+            await direktchatOeffnen(existingChat.id, sellerName, existingChat.title);
         }
     }
 }
+
+// ---------- Live und Chatliste (24.12., SQL 076) ----------
+// Vorher hörte jeder offene Messenger auf JEDE Nachricht der ganzen Plattform, und die Chatliste stellte für jeden Chat
+// vier Abfragen – bei jeder gesendeten oder unbekannten Nachricht von vorn. Jetzt kommt die Liste mit einer Abfrage, und
+// eine einzige Live-Verbindung zu den eigenen Chats hält Liste und geöffneten Chat aktuell.
+const zeitwert = (zeit) => (zeit ? new Date(zeit).getTime() || 0 : 0);
 
 // Echtzeit im Hintergrund pausieren (supabase-client.js): nach 3 Minuten im versteckten Tab trennen,
 // beim Zurückkommen neu verbinden und Chatliste sowie offenen Chat frisch laden – es geht nichts verloren
 if (window.gsraHintergrund) window.gsraHintergrund(() => {
     const supabase = window.supabaseClient || window.supabase;
-    if (globalListenerChannel) { supabase.removeChannel(globalListenerChannel); globalListenerChannel = null; }
-    if (messageSubscription) { supabase.removeChannel(messageSubscription); messageSubscription = null; }
+    [globalListenerChannel, neueChatsKanal, messageSubscription, ...alteKanaele].forEach(kanal => { if (kanal) supabase.removeChannel(kanal); });
+    globalListenerChannel = neueChatsKanal = messageSubscription = null;
+    alteKanaele.clear();
 }, () => {
     if (!currentUser?.id) return;
     setupGlobalMessageListener();
@@ -1175,277 +1248,248 @@ if (window.gsraHintergrund) window.gsraHintergrund(() => {
     if (activeChatId) loadChatMessages(activeChatId);
 });
 
+const CHATS_JE_FILTER = 100; // mehr nimmt ein Live-Filter nicht an
 function setupGlobalMessageListener() {
     const supabase = window.supabaseClient || window.supabase;
     if (!supabase || !currentUser?.id) return;
+    const ids = allChatsCache.map(c => String(c.id)).filter(id => id !== officialForumChatId).sort();
+    const schluessel = [officialForumChatId, ...ids].join();
+    if ((globalListenerChannel && schluessel === gehoerteChats) || (!ids.length && !officialForumChatId)) return;
+    const bekannt = new Set(gehoerteChats.split(",")), neueDabei = Boolean(globalListenerChannel) && ids.some(id => !bekannt.has(id));
+    gehoerteChats = schluessel;
+    if (globalListenerChannel) alteKanaele.add(globalListenerChannel);
 
-    if (globalListenerChannel) {
-        supabase.removeChannel(globalListenerChannel);
-        globalListenerChannel = null;
+    let kanal = supabase.channel(`gsra_chats_${Math.random().toString(36).slice(2)}`);
+    const hoeren = (event, filter) => { kanal = kanal.on("postgres_changes", { event, schema: "public", table: "messages", filter }, nachrichtLive); };
+    for (let i = 0; i < ids.length; i += CHATS_JE_FILTER) {
+        const filter = `chat_id=in.(${ids.slice(i, i + CHATS_JE_FILTER).join(",")})`;
+        hoeren("INSERT", filter);
+        hoeren("UPDATE", filter);
     }
+    if (officialForumChatId) hoeren("INSERT", `chat_id=eq.${officialForumChatId}`); // Reaktionen dort nur, solange es offen ist
+    globalListenerChannel = kanal;
+    let verbunden = false;
+    kanal.subscribe((status) => {
+        if (status !== "SUBSCRIBED" || kanal !== globalListenerChannel) return;
+        // Die alte Verbindung endet erst, wenn die neue steht – dazwischen geht keine Nachricht verloren
+        alteKanaele.forEach(alt => supabase.removeChannel(alt));
+        alteKanaele.clear();
+        // Neuer Chat dabei oder die Verbindung war weg: einmal nachholen, was in der Zwischenzeit kam
+        if (verbunden || neueDabei) loadUserChats();
+        if (activeChatId) loadChatMessages(activeChatId);
+        verbunden = true;
+    });
 
-    globalListenerChannel = supabase
-        .channel(`global_messages_channel_${Math.random()}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, async (payload) => {
-            const eventType = payload.eventType; 
-            const msg = payload.new || payload.old;
-            if (!msg || !msg.chat_id) return;
-
-            const targetChat = allChatsCache.find(c => c.id === msg.chat_id);
-            if (targetChat) {
-                // Neue Nachricht (häufigster Fall): Sie ist automatisch das Neueste im Chat – die Vorschau kommt direkt
-                // aus der Echtzeit-Verbindung, ohne Abfrage. Reaktionen, Bearbeitungen und Löschungen (selten) fragen nach.
-                if (eventType === 'INSERT' && payload.new?.created_at) {
-                    targetChat.last_msg_time = payload.new.created_at;
-                    targetChat.last_message = payload.new.text || "[Medien]";
-                } else {
-                    await updateChatLastMessageInfo(targetChat, supabase);
-                }
-
-                if (eventType === 'INSERT' && msg.sender_id !== currentUser.id) {
-                    if (targetChat.id !== activeChatId || document.hidden) {
-                        targetChat.unread = true;
-                    }
-                }
-
-                if (eventType === 'INSERT') {
-                    allChatsCache.sort((a, b) => new Date(b.last_msg_time || b.created_at || 0).getTime() - new Date(a.last_msg_time || a.created_at || 0).getTime());
-                }
-
-                updateGlobalUnreadState();
-                renderChatsList();
-            } else {
-                loadUserChats();
-            }
-        })
+    // Neue Chats und Gruppen melden sich live erst mit SQL 076 – ohne bemerkt sie das Lebenszeichen
+    if (neueChatsKanal || !uebersichtNeu) return;
+    const ich = currentUser.id, neu = (table, filter) => ["postgres_changes", { event: "INSERT", schema: "public", table, filter }, () => { loadUserChats(); }];
+    neueChatsKanal = supabase.channel(`gsra_neue_chats_${Math.random().toString(36).slice(2)}`)
+        .on(...neu("chats", `user1_id=eq.${ich}`)).on(...neu("chats", `user2_id=eq.${ich}`)).on(...neu("chat_members", `user_id=eq.${ich}`))
         .subscribe();
 }
 
-async function updateChatLastMessageInfo(chat, supabase) {
-    const { data: recentMsgs } = await supabase
-        .from("messages")
-        .select("created_at, sender_id, text")
-        .eq("chat_id", chat.id)
-        .order("created_at", { ascending: false })
-        .limit(1);
-
-    // Persönliche Willkommensnachricht im offiziellen Forum (Zeitpunkt der Registrierung)
-    const welcomeTime = (chat.id === officialForumChatId && currentUser?.created_at) ? new Date(currentUser.created_at).getTime() : 0;
-
-    if (!recentMsgs || recentMsgs.length === 0) {
-        chat.last_msg_time = welcomeTime ? currentUser.created_at : chat.created_at;
-        chat.last_message = welcomeTime ? WELCOME_PREVIEW_TEXT : "Keine Nachrichten";
-        return;
-    }
-
-    const latestMsg = recentMsgs[0];
-    chat.last_msg_time = latestMsg.created_at;
-    chat.last_message = latestMsg.text || "[Medien]";
-
-    // Neueste Reaktion im Chat ermitteln (auch auf ältere Nachrichten) - unabhängig von der Position der Nachricht
-    const { data: reactedMsgs } = await supabase
-        .from("messages")
-        .select("reactions, last_reaction_user, last_reaction_emoji, last_reaction_at")
-        .eq("chat_id", chat.id)
-        .not("last_reaction_at", "is", null)
-        .order("last_reaction_at", { ascending: false })
-        .limit(5);
-
-    // Nur gültige Reaktionen berücksichtigen (Reaktion existiert noch, Nachricht nicht gelöscht)
-    const latestReaction = (reactedMsgs || []).find(r =>
-        r.last_reaction_user &&
-        r.last_reaction_emoji &&
-        r.reactions &&
-        String(r.reactions[r.last_reaction_user]) === String(r.last_reaction_emoji)
-    );
-
-    // Neueste Bearbeitung einer Nachricht (nur Vorschau in der Sidebar, nicht im Chat)
-    const { data: editedMsgs } = await supabase
-        .from("messages")
-        .select("sender_id, text, is_edited, edited_at, edit_count")
-        .eq("chat_id", chat.id)
-        .not("edited_at", "is", null)
-        .order("edited_at", { ascending: false })
-        .limit(5);
-
-    const latestEdit = (editedMsgs || []).find(m =>
-        m.is_edited === true &&
-        !DELETED_TEXTS.includes(m.text)
-    );
-
-    const msgTime = new Date(latestMsg.created_at).getTime();
-    const reactionTime = latestReaction ? new Date(latestReaction.last_reaction_at).getTime() : 0;
-    const editTime = latestEdit ? new Date(latestEdit.edited_at).getTime() : 0;
-
-    // Das jüngste Ereignis (Nachricht, Reaktion oder Bearbeitung) bestimmt die Vorschau
-    if (editTime > msgTime && editTime >= reactionTime) {
-        const isSelf = String(latestEdit.sender_id) === String(currentUser.id);
-        const editorName = isSelf ? "Du" : await fetchUserName(latestEdit.sender_id);
-        const verb = isSelf ? "hast" : "hat";
-        chat.last_message = (Number(latestEdit.edit_count) > 1)
-            ? `${editorName} ${verb} die Nachricht erneut bearbeitet`
-            : `${editorName} ${verb} eine Nachricht bearbeitet`;
-    } else if (reactionTime > msgTime) {
-        const isSelf = String(latestReaction.last_reaction_user) === String(currentUser.id);
-        const reactorName = isSelf ? "Du" : await fetchUserName(latestReaction.last_reaction_user);
-        const verb = isSelf ? "hast" : "hat";
-        chat.last_message = `${reactorName} ${verb} mit ${latestReaction.last_reaction_emoji} reagiert`;
-    }
-
-    if (welcomeTime > Math.max(msgTime, reactionTime, editTime)) {
-        chat.last_msg_time = currentUser.created_at;
-        chat.last_message = WELCOME_PREVIEW_TEXT;
-    }
+// Reaktionen und Änderungen im offiziellen Forum (alle Mitglieder lesen es): live nur, solange es geöffnet ist
+function forumLiveHoeren(chatId) {
+    const supabase = window.supabaseClient || window.supabase, offen = chatId === officialForumChatId;
+    if (offen && messageSubscription) return;
+    if (messageSubscription) supabase.removeChannel(messageSubscription);
+    messageSubscription = !offen ? null : supabase.channel(`gsra_forum_${Math.random().toString(36).slice(2)}`)
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: `chat_id=eq.${chatId}` }, nachrichtLive)
+        .subscribe();
 }
+
+/** Neue oder geänderte Nachricht: hält Chatliste und geöffneten Chat ohne weitere Abfrage aktuell */
+function nachrichtLive(meldung) {
+    const msg = meldung?.new;
+    if (!msg?.id || !msg.chat_id) return;
+    const chat = allChatsCache.find(c => c.id === msg.chat_id);
+    if (chat) {
+        chatEreignis(chat, meldung.eventType, msg);
+        listeBaldZeigen();
+    } else if (meldung.eventType === "INSERT") loadUserChats(); // ein Chat, den die Liste noch nicht kennt
+    offenenChatLive(meldung);
+}
+
+/** Selbst gesendet, bearbeitet, gelöscht oder reagiert: Die Datenbank hat die fertige Zeile schon zurückgegeben */
+function eigeneNachricht(art, zeile) {
+    if (zeile?.id) nachrichtLive({ eventType: art, new: zeile });
+    else loadUserChats();
+}
+
+// Ein Ereignis in den Stand eines Chats einarbeiten: letzte Nachricht, die fünf neuesten Reaktionen und Bearbeitungen
+function chatEreignis(chat, art, msg) {
+    const e = (chat.ereignisse ??= { letzte: null, reaktionen: [], bearbeitet: [] });
+    if (e.letzte?.id === msg.id) e.letzte = { ...e.letzte, ...msg };
+    else if (art === "INSERT" && zeitwert(msg.created_at) >= zeitwert(e.letzte?.created_at)) e.letzte = msg;
+    const einsortieren = (liste, feld) => [...(msg[feld] ? [{ ...liste.find(x => x.id === msg.id), ...msg }] : []), ...liste.filter(x => x.id !== msg.id)]
+        .sort((a, b) => zeitwert(b[feld]) - zeitwert(a[feld])).slice(0, 5);
+    e.reaktionen = einsortieren(e.reaktionen, "last_reaction_at");
+    e.bearbeitet = einsortieren(e.bearbeitet, "edited_at");
+    if (art !== "INSERT" || String(msg.sender_id) === String(currentUser.id)) return;
+    chat.fremdAm = Math.max(chat.fremdAm || 0, zeitwert(msg.created_at));
+    if (chat.id === activeChatId && !document.hidden) markChatAsRead(chat.id);
+    else chat.unread = istUngelesen(chat);
+}
+
+let listeUhr = null;
+function listeBaldZeigen() { // viele Meldungen auf einmal: einmal zeichnen
+    listeUhr ??= setTimeout(() => { listeUhr = null; chatlisteZeigen(); }, 80);
+}
+
+// Vorschauzeile eines Chats: Das jüngste Ereignis zählt – Nachricht, Reaktion (auch auf ältere) oder Bearbeitung
+function chatVorschau(chat) {
+    const { letzte, reaktionen, bearbeitet } = chat.ereignisse || {};
+    // Nur gültige Reaktionen (sie besteht noch, die Nachricht ist nicht gelöscht)
+    const reaktion = (reaktionen || []).find(r => r.last_reaction_user && r.last_reaction_emoji && r.reactions
+        && String(r.reactions[r.last_reaction_user]) === String(r.last_reaction_emoji));
+    const bearbeitung = (bearbeitet || []).find(m => m.is_edited === true && !DELETED_TEXTS.includes(m.text));
+    const nachrichtAm = zeitwert(letzte?.created_at), reaktionAm = zeitwert(reaktion?.last_reaction_at), bearbeitetAm = zeitwert(bearbeitung?.edited_at);
+    // Persönliche Willkommensnachricht im offiziellen Forum (Zeitpunkt der Registrierung)
+    if (chat.id === officialForumChatId && zeitwert(currentUser?.created_at) > Math.max(nachrichtAm, reaktionAm, bearbeitetAm)) return { zeit: currentUser.created_at, text: WELCOME_PREVIEW_TEXT };
+    if (!letzte) return { zeit: chat.created_at, text: "Keine Nachrichten" };
+    const ergebnis = { zeit: letzte.created_at, text: letzte.text || "[Medien]", person: null };
+    const wer = (id) => { ergebnis.person = id; return String(id) === String(currentUser.id) ? "Du hast" : `${displayName(id)} hat`; };
+    if (bearbeitetAm > nachrichtAm && bearbeitetAm >= reaktionAm) ergebnis.text = `${wer(bearbeitung.sender_id)} ${Number(bearbeitung.edit_count) > 1 ? "die Nachricht erneut" : "eine Nachricht"} bearbeitet`;
+    else if (reaktionAm > nachrichtAm) ergebnis.text = `${wer(reaktion.last_reaction_user)} mit ${reaktion.last_reaction_emoji} reagiert`;
+    return ergebnis;
+}
+
+async function chatlisteZeigen() {
+    const ich = currentUser?.id;
+    if (!ich) return;
+    // Fehlende Namen und Bilder in einer Abfrage holen: Gesprächspartner und wer in der Vorschau genannt wird
+    await fetchProfiles(allChatsCache.flatMap(c => [c.user1_id === c.user2_id ? null : c.user1_id === ich ? c.user2_id : c.user1_id, chatVorschau(c).person]));
+    for (const chat of allChatsCache) {
+        const { zeit, text } = chatVorschau(chat);
+        chat.last_msg_time = zeit;
+        chat.last_message = text;
+    }
+    allChatsCache.sort((a, b) => zeitwert(b.last_msg_time || b.created_at) - zeitwert(a.last_msg_time || a.created_at));
+    updateGlobalUnreadState();
+    renderChatsList();
+}
+
+const hatUngelesenes = () => allChatsCache.some(c => c.unread === true) || openWarnings.length > 0
+    || friendshipRows.some(f => f.status === "pending" && f.friend_id === currentUser?.id);
 
 function updateGlobalUnreadState() {
     // Leuchtet auch bei offenen Freundschaftsanfragen und unbestätigten Verwarnungen
-    const hasUnread = allChatsCache.some(c => c.unread === true) || openWarnings.length > 0
-        || friendshipRows.some(f => f.status === "pending" && f.friend_id === currentUser?.id);
-    localStorage.setItem('gsra_has_unread', hasUnread ? 'true' : 'false');
-
-    const navBtn = document.getElementById("messengerNavBtn") || document.querySelector('a[href="messenger.html"]');
-    if (navBtn) {
-        if (hasUnread) {
-            navBtn.classList.add("nav-unread-glow");
-        } else {
-            navBtn.classList.remove("nav-unread-glow");
-        }
-    }
+    const ungelesen = hatUngelesenes();
+    (document.getElementById("messengerNavBtn") || document.querySelector('a[href="messenger.html"]'))?.classList.toggle("nav-unread-glow", ungelesen);
+    // Für die anderen Seiten und Tabs (auth-nav.js) – erst wenn die Chats bekannt sind
+    if (currentUser?.id && allChatsCache.length) window.gsraPuls?.ungelesenSetzen(currentUser.id, ungelesen);
 }
+
+// Lebenszeichen (auth-nav.js, höchstens jede Minute): Kam ein Chat dazu oder fehlt einer? Meldet die Datenbank etwas Neues,
+// das hier noch nicht zu sehen ist (Freundschaftsanfrage, Verwarnung)? Dann einmal nachsehen.
+let chatZahl = null, nachgesehenAm = 0;
+document.addEventListener("gsra:puls", async (e) => {
+    const { ungelesen, chats } = e.detail || {};
+    if (!currentUser?.id || !allChatsCache.length) return;
+    const andereZahl = typeof chats === "number" && chatZahl !== null && chats !== chatZahl;
+    if (typeof chats === "number") chatZahl = chats;
+    if (!andereZahl && !(ungelesen === true && !hatUngelesenes() && Date.now() - nachgesehenAm > 10 * 60000)) return;
+    nachgesehenAm = Date.now();
+    const offen = activeChatId, warInListe = allChatsCache.some(c => c.id === offen);
+    await refreshSocialState({ reloadChats: true });
+    renderWarningBar();
+    if (offen && warInListe && activeChatId === offen && !allChatsCache.some(c => c.id === offen)) {
+        chatSchliessen();
+        showToast("Dieser Chat ist nicht mehr verfügbar.", "info");
+    }
+});
 
 function getLastReadTime(chatId) {
     if (!currentUser?.id) return 0;
-    const val = localStorage.getItem(`gsra_last_read_${currentUser.id}_${chatId}`);
-    return val ? new Date(val).getTime() : 0;
+    return zeitwert(localStorage.getItem(`gsra_last_read_${currentUser.id}_${chatId}`));
 }
+
+// Neuestes von anderen; im offiziellen Forum zählt auch die Willkommensnachricht (Zeitpunkt der Registrierung)
+const neuestesFremdes = (chat) => Math.max(chat.fremdAm || 0, chat.id === officialForumChatId ? zeitwert(currentUser?.created_at) : 0);
+// Gelesen gilt auf allen Geräten: Es zählt der spätere Stand aus diesem Browser und aus der Datenbank
+const istUngelesen = (chat) => Boolean(window.gsraMarkiert?.liste(currentUser.id).includes(String(chat.id))) || neuestesFremdes(chat) > Math.max(getLastReadTime(chat.id), chat.gelesenAm || 0);
 
 function markChatAsRead(chatId) {
     if (!currentUser?.id || !chatId) return;
-    localStorage.setItem(`gsra_last_read_${currentUser.id}_${chatId}`, new Date().toISOString());
-    const chatObj = allChatsCache.find(c => c.id === chatId);
-    if (chatObj) {
-        chatObj.unread = false;
-    }
+    const chat = allChatsCache.find(c => c.id === chatId);
+    // Gemerkt wird die Zeit der neuesten Nachricht, nicht die Uhr dieses Geräts – die kann vor- oder nachgehen
+    const bis = chat ? Math.max(neuestesFremdes(chat), getLastReadTime(chatId)) : Date.now();
+    if (bis) localStorage.setItem(`gsra_last_read_${currentUser.id}_${chatId}`, new Date(bis).toISOString());
+    window.gsraMarkiert?.setzen(currentUser.id, chatId, false);
+    if (chat) chat.unread = false;
     updateGlobalUnreadState();
 }
 
-async function loadUserChats() {
+/** Mehrere Chats auf einmal als gelesen melden („Alle als gelesen markieren“, Lesestände aus diesem Browser) */
+async function chatsGelesenMelden(ids) {
+    const supabase = window.supabaseClient || window.supabase;
+    const { error } = await supabase.rpc("mark_chats_read", { _chats: ids });
+    if (error && isMissingFunction(error)) for (const id of ids.slice(0, 10)) await supabase.rpc("mark_chat_read", { _chat_id: id });
+}
+
+let uebersichtNeu = true; // false: Datenbank noch ohne SQL 076
+async function chatlisteHolen(supabase) {
+    if (uebersichtNeu) {
+        const { data, error } = await supabase.rpc("chat_uebersicht");
+        if (!error) return (data || []).map(z => ({ ...z.chat, ereignisse: { letzte: z.letzte, reaktionen: z.reaktionen || [], bearbeitet: z.bearbeitet || [] }, fremdAm: zeitwert(z.fremd_am), gelesenAm: zeitwert(z.gelesen_am) }));
+        if (!isMissingFunction(error)) return null;
+        uebersichtNeu = false;
+    }
+    // Ohne SQL 076: dasselbe aus Einzelabfragen
+    const ich = currentUser.id, chats = () => supabase.from("chats").select("*");
+    const [einer, anderer, gruppen, gelesen] = await Promise.all([chats().eq("user1_id", ich), chats().eq("user2_id", ich), chats().not("title", "is", null), supabase.from("chat_reads").select("chat_id, last_read_at").eq("user_id", ich)]);
+    if (einer.error || anderer.error || gruppen.error) return null;
+    const liste = [...new Map([...einer.data, ...anderer.data, ...gruppen.data.filter(c => c.user1_id === c.user2_id)].map(c => [c.id, c])).values()];
+    for (let i = 0; i < liste.length; i += 6) await Promise.all(liste.slice(i, i + 6).map(async (chat) => {
+        const neueste = (feld, zahl, filter = (q) => q.not(feld, "is", null)) => filter(supabase.from("messages").select("*").eq("chat_id", chat.id)).order(feld, { ascending: false }).limit(zahl).then(a => a.data || []);
+        const [letzte, reaktionen, bearbeitet, fremd] = await Promise.all([neueste("created_at", 1), neueste("last_reaction_at", 5), neueste("edited_at", 5), neueste("created_at", 1, q => q.neq("sender_id", ich))]);
+        Object.assign(chat, { ereignisse: { letzte: letzte[0] || null, reaktionen, bearbeitet }, fremdAm: zeitwert(fremd[0]?.created_at), gelesenAm: zeitwert(gelesen.data?.find(g => g.chat_id === chat.id)?.last_read_at) });
+    }));
+    return liste;
+}
+
+// Mehrere Aufrufe kurz hintereinander: Läuft schon eine Abfrage, folgt danach genau eine weitere
+let listeLaedt = null, listeDanach = null;
+function loadUserChats() {
+    if (listeLaedt) return (listeDanach ??= listeLaedt.then(() => { listeDanach = null; return loadUserChats(); }));
+    return (listeLaedt = chatlisteLaden().catch(err => console.error("Fehler beim Laden der Chats:", err)).finally(() => { listeLaedt = null; }));
+}
+
+async function chatlisteLaden() {
     const supabase = window.supabaseClient || window.supabase;
     if (!chatsList || !currentUser?.id || !supabase) return;
-
-    let rawChats = [];
-    try {
-        const { data: chatsAsUser1 } = await supabase.from("chats").select("*").eq("user1_id", currentUser.id);
-        const { data: chatsAsUser2 } = await supabase.from("chats").select("*").eq("user2_id", currentUser.id);
-        const { data: groupChats } = await supabase.from("chats").select("*").not("title", "is", null);
-
-        const combined = [...(chatsAsUser1 || []), ...(chatsAsUser2 || []), ...(groupChats || []).filter(c => c.user1_id === c.user2_id)];
-        const map = new Map();
-        combined.forEach(c => map.set(c.id, c));
-        rawChats = Array.from(map.values());
-    } catch (err) {
-        console.error("Fehler beim Laden der Chats:", err);
+    let chats = await chatlisteHolen(supabase);
+    if (chats && !chats.some(istOffiziellesForum)) {
+        // Offizielles Forum fehlt (z. B. nach dem Leeren der Tabelle): Die Datenbank legt es an oder nennt das vorhandene
+        const { data: forumId } = await supabase.rpc("ensure_official_forum");
+        if (forumId) chats = await chatlisteHolen(supabase) || chats;
     }
-
-    // Offizielles Forum eindeutig bestimmen: Gibt es (versehentlich) mehrere, gilt immer das älteste – für alle Mitglieder gleich
-    const officialCandidates = rawChats
-        .filter(c => c.title === 'GSRA Official / Community Forum')
-        .sort((a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime());
-    let forumChat = officialCandidates[0] || rawChats.find(c => c.title && c.title.includes('Official'));
-
-    if (!forumChat) {
-        const { data: globalForums, error: forumLookupError } = await supabase
-            .from("chats")
-            .select("*")
-            .eq("title", 'GSRA Official / Community Forum')
-            .order("created_at", { ascending: true })
-            .limit(1);
-        if (globalForums && globalForums.length > 0) {
-            forumChat = globalForums[0];
-            rawChats.unshift(forumChat);
-        } else if (!forumLookupError) {
-            // Nur anlegen, wenn sicher keins existiert – nicht bei einem Ladefehler (sonst entstehen doppelte Foren).
-            // Die Datenbank-Funktion legt es für jedes Mitglied neu an (z. B. nach dem Leeren der Tabelle);
-            // ohne diese Funktion kann es wie bisher nur ein Admin anlegen.
-            const { data: forumId, error: rpcError } = await supabase.rpc("ensure_official_forum");
-            if (!rpcError && forumId) {
-                const { data: createdForum } = await supabase.from("chats").select("*").eq("id", forumId).maybeSingle();
-                if (createdForum) {
-                    forumChat = createdForum;
-                    rawChats.unshift(createdForum);
-                }
-            } else if (isAdminUser) {
-                const { data: createdForum, err: forumErr } = await supabase.from("chats").insert([{
-                    user1_id: currentUser.id,
-                    user2_id: currentUser.id,
-                    title: 'GSRA Official / Community Forum',
-                    last_message: 'Willkommen im offiziellen Community-Forum!'
-                }]).select().single();
-
-                if (!forumErr && createdForum) {
-                    forumChat = createdForum;
-                    rawChats.unshift(createdForum);
-                }
-            }
-        }
+    if (!chats) {
+        // Ladefehler (z. B. kurz kein Netz): Eine schon gezeigte Liste bleibt stehen
+        if (allChatsCache.length) return;
+        chatsList.innerHTML = '<p style="padding: 15px; font-size: 13px; color: var(--text-muted);">Deine Chats konnten gerade nicht geladen werden. <button type="button" class="chat-list-retry">Erneut versuchen</button></p>';
+        chatsList.querySelector("button").addEventListener("click", () => loadUserChats());
+        return;
     }
-
-    if (forumChat) officialForumChatId = forumChat.id;
-
-    let accessibleChats = [];
-    for (const chat of rawChats) {
-        // Doppelte offizielle Foren ausblenden – angezeigt wird nur das eine offizielle Forum
-        if (chat.title === 'GSRA Official / Community Forum' && officialForumChatId && chat.id !== officialForumChatId) continue;
-        const isOfficial = (chat.id === officialForumChatId || (chat.title && chat.title.includes('Official')));
-        const isDirect = (chat.user1_id !== chat.user2_id);
-        const isGroup = (chat.title !== null && chat.user1_id === chat.user2_id); // Forum/Gruppe = Titel gesetzt UND user1_id === user2_id; umbenannte Direktchats bleiben Chats
+    // Gibt es das offizielle Forum (versehentlich) mehrfach, gilt immer das älteste – für alle Mitglieder gleich
+    officialForumChatId = chats.filter(istOffiziellesForum).sort((a, b) => zeitwert(a.created_at) - zeitwert(b.created_at))[0]?.id || officialForumChatId;
+    allChatsCache = chats.filter(chat => {
+        if (istOffiziellesForum(chat)) return chat.id === officialForumChatId;
+        // Forum/Gruppe = Titel gesetzt UND user1_id === user2_id; umbenannte Direktchats bleiben Chats
+        if (chat.user1_id === chat.user2_id) return chat.title !== null;
         // Direktchats mit blockierten Personen sind für dich ausgeblendet
-        if (isDirect && blockedUserIds.has(chat.user1_id === currentUser.id ? chat.user2_id : chat.user1_id)) continue;
-        if (isOfficial || isDirect || isGroup) accessibleChats.push(chat);
-    }
+        return !blockedUserIds.has(chat.user1_id === currentUser.id ? chat.user2_id : chat.user1_id);
+    });
 
-    let uniqueMap = new Map();
-    for (const chat of accessibleChats) {
-        if (!uniqueMap.has(chat.id)) uniqueMap.set(chat.id, chat);
-    }
-
-    allChatsCache = Array.from(uniqueMap.values());
-
+    const nachmelden = [];
     for (const chat of allChatsCache) {
-        if (chat.user1_id !== chat.user2_id) {
-            const otherUserId = chat.user1_id === currentUser.id ? chat.user2_id : chat.user1_id;
-            await fetchUserName(otherUserId);
-        }
-
-        await updateChatLastMessageInfo(chat, supabase);
-
-        if (chat.id === activeChatId) {
-            chat.unread = false;
-        } else {
-            const lastRead = getLastReadTime(chat.id);
-            const lastReadIso = lastRead === 0 ? '1970-01-01T00:00:00.000Z' : new Date(lastRead).toISOString();
-            const { data: unreadMsgs } = await supabase
-                .from("messages")
-                .select("id")
-                .eq("chat_id", chat.id)
-                .neq("sender_id", currentUser.id)
-                .gt("created_at", lastReadIso)
-                .limit(1);
-
-            chat.unread = Boolean(unreadMsgs && unreadMsgs.length > 0);
-
-            // Willkommensnachricht gilt als ungelesen, bis das offizielle Forum nach der Registrierung geöffnet wurde
-            if (chat.id === officialForumChatId && currentUser.created_at && lastRead < new Date(currentUser.created_at).getTime()) {
-                chat.unread = true;
-            }
-        }
+        chat.unread = chat.id !== activeChatId && istUngelesen(chat);
+        // Hier gelesen, aber die Datenbank weiß es noch nicht (Stände von früher lagen nur im Browser): einmal nachmelden,
+        // damit der rote Punkt auf allen Seiten und Geräten stimmt
+        if (!chat.unread && chat.id !== activeChatId && neuestesFremdes(chat) > (chat.gelesenAm || 0)) nachmelden.push(chat.id);
     }
-
-    allChatsCache.sort((a, b) => new Date(b.last_msg_time || b.created_at || 0).getTime() - new Date(a.last_msg_time || a.created_at || 0).getTime());
-
-    updateGlobalUnreadState();
-    renderChatsList();
+    if (nachmelden.length) chatsGelesenMelden(nachmelden);
+    await chatlisteZeigen();
     setupGlobalMessageListener();
 }
 
@@ -1457,7 +1501,7 @@ async function renderChatsList() {
     const searchTerm = chatSearchInput ? chatSearchInput.value.toLowerCase() : "";
 
     let filtered = allChatsCache.filter(chat => {
-        const isOfficial = (chat.id === officialForumChatId || (chat.title && chat.title.includes('Official')));
+        const isOfficial = chat.id === officialForumChatId;
         const isGroup = (chat.title !== null && chat.user1_id === chat.user2_id && !isOfficial);
         const otherUserId = (chat.user1_id !== chat.user2_id) ? (chat.user1_id === currentUser.id ? chat.user2_id : chat.user1_id) : null;
         const otherUserName = otherUserId ? (userNamesCache[otherUserId] || "Fahrer") : "";
@@ -1491,7 +1535,7 @@ async function renderChatsList() {
     if (requestsRow) fragment.appendChild(requestsRow);
 
     for (const chat of filtered) {
-        const isOfficial = (chat.id === officialForumChatId || (chat.title && chat.title.includes('Official')));
+        const isOfficial = chat.id === officialForumChatId;
         const isGroup = (chat.title !== null && chat.user1_id === chat.user2_id && !isOfficial);
         const isForumOrGroup = isOfficial || isGroup;
 
@@ -1793,12 +1837,7 @@ async function openDirectChatWith(person) {
         showToast("Der Chat konnte nicht gestartet werden.", "error");
         return;
     }
-    activeChatId = existingChat.id;
-    markChatAsRead(activeChatId);
-    if (waWelcomeScreen) waWelcomeScreen.style.display = "none";
-    if (waChatActivePane) waChatActivePane.style.display = "flex";
-    openChat(existingChat.id, person.username, existingChat.title);
-    await loadUserChats();
+    await direktchatOeffnen(existingChat.id, person.username, existingChat.title);
 }
 
 // Neue Gruppe / neues Forum: Namen eingeben – danach öffnet sie sich und du kannst gleich Mitglieder hinzufügen
@@ -2458,10 +2497,7 @@ async function leaveGroup(chat) {
         showToast(`Du konntest die Gruppe nicht verlassen: ${memberErrorText(error)}`, "error");
         return;
     }
-    closeChatInfo();
-    activeChatId = null;
-    if (waWelcomeScreen) waWelcomeScreen.style.display = "flex";
-    if (waChatActivePane) waChatActivePane.style.display = "none";
+    chatSchliessen();
     await loadUserChats();
     showToast(`Du hast „${chat.title}“ verlassen.`, "success");
 }
@@ -2469,7 +2505,7 @@ async function leaveGroup(chat) {
 // Lange Chats seitenweise laden (Sicherheitsbericht Nr. 16, Teil 2):
 //  * Beim Öffnen die neuesten 100 Nachrichten. Wer nach oben scrollt und nur noch etwa 20 Nachrichten vom Anfang
 //    entfernt ist, bekommt automatisch die nächsten 100 – ohne Knopf, die Leseposition bleibt stehen.
-//  * Neue, geänderte und gelöschte Nachrichten kommen direkt aus der Echtzeit-Verbindung. Der Verlauf wird dafür
+//  * Neue und geänderte Nachrichten kommen direkt aus der Live-Verbindung (nachrichtLive). Der Verlauf wird dafür
 //    nicht neu abgefragt – bei vielen Lesern in einem Forum spart das sehr viele Datenbank-Abfragen.
 const MESSAGE_PAGE = 100;
 const PRELOAD_DISTANCE = 20;
@@ -2478,38 +2514,46 @@ let olderObserver = null;
 
 const byCreatedAt = (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 
+// null = inzwischen ist ein anderer Chat offen. Fund 24.12.: Eine späte Antwort zeigte sonst den Verlauf des vorigen Chats an.
 async function fetchMessageWindow(supabase, chatId) {
     const base = () => supabase.from("messages").select("*").eq("chat_id", chatId);
     const oldest = messageWindow.chatId === chatId && messageWindow.messages.length ? messageWindow.messages[0].created_at : null;
-    if (oldest) {
-        // Derselbe Chat: den schon geladenen Ausschnitt auffrischen (ältere Seiten bleiben erhalten)
-        const { data } = await base().gte("created_at", oldest).order("created_at", { ascending: true });
-        return data || messageWindow.messages;
-    }
-    // Erstes Öffnen: die neueste Seite
-    const { data } = await base().order("created_at", { ascending: false }).limit(MESSAGE_PAGE + 1);
+    // Derselbe Chat: den schon geladenen Ausschnitt auffrischen (ältere Seiten bleiben erhalten); erstes Öffnen: die neueste Seite
+    const { data } = oldest
+        ? await base().gte("created_at", oldest).order("created_at", { ascending: true })
+        : await base().order("created_at", { ascending: false }).limit(MESSAGE_PAGE + 1);
+    if (chatId !== activeChatId) return null;
+    if (oldest) return data || messageWindow.messages;
     const rows = data || [];
     messageWindow = { chatId, hasOlder: rows.length > MESSAGE_PAGE, messages: [], loadingOlder: false, failed: false };
     return rows.slice(0, MESSAGE_PAGE).reverse();
 }
 
-// Echtzeit: nur die eine geänderte Nachricht einarbeiten. Fehlen Daten, wird wie bisher neu geladen.
-function applyRealtimeChange(payload) {
-    const type = payload?.eventType;
-    const list = messageWindow.messages;
-    if ((type === "INSERT" || type === "UPDATE") && payload.new?.id) {
-        const i = list.findIndex(m => m.id === payload.new.id);
-        if (i >= 0) list[i] = payload.new;
-        else if (type === "INSERT") list.push(payload.new);
-        else return false; // Änderung an einer älteren, noch nicht geladenen Nachricht: nichts zu tun
-        list.sort(byCreatedAt);
-        return true;
-    }
-    if (type === "DELETE" && payload.old?.id) {
-        messageWindow.messages = list.filter(m => m.id !== payload.old.id);
-        return true;
-    }
-    return null;
+// Live: nur die eine Nachricht einarbeiten. false = nichts zu tun (schon bekannt oder älter als der geladene Ausschnitt)
+function applyRealtimeChange(meldung) {
+    const list = messageWindow.messages, i = list.findIndex(m => m.id === meldung.new.id);
+    if (i >= 0) {
+        // Sehr lange, unveränderte Texte fehlen in Änderungsmeldungen – deshalb ergänzen statt ersetzen
+        const zeile = { ...list[i], ...meldung.new };
+        if (JSON.stringify(zeile) === JSON.stringify(list[i])) return false;
+        list[i] = zeile;
+    } else if (meldung.eventType === "INSERT") list.push(meldung.new);
+    else return false;
+    list.sort(byCreatedAt);
+    return true;
+}
+
+// Meldung für den geöffneten Chat. Kommt sie, während der Verlauf noch lädt, wird sie danach noch einmal eingearbeitet.
+let verlaufLaedt = 0, liveWartend = [];
+async function offenenChatLive(meldung) {
+    const chatId = meldung.new.chat_id;
+    if (chatId !== activeChatId) return;
+    if (verlaufLaedt) liveWartend.push(meldung);
+    if (messageWindow.chatId !== chatId || !applyRealtimeChange(meldung)) return;
+    const eigene = String(meldung.new.sender_id) === String(currentUser?.id), neu = meldung.eventType === "INSERT";
+    await showMessageWindow(window.supabaseClient || window.supabase, chatId, messageWindow.messages, eigene && neu ? "bottom" : "live");
+    if (neu) window.gsraMarkt?.leisteAuffrischen(chatId); // „Bewerten ab …“, „Verkauft“
+    if (neu && !eigene && typeof scheduleMarkRead === "function") scheduleMarkRead();
 }
 
 // Zitierte Nachrichten, die weiter oben im Verlauf liegen, gezielt nachladen (nur für die Zitat-Anzeige).
@@ -2544,31 +2588,19 @@ async function loadChatMessages(chatId) {
     if (!supabase || !chatId) return;
     eingabeWechseln(chatId);
     if (typeof onChatOpened === "function") onChatOpened(chatId); // Häkchen & „gelesen“
-
-    if (messageSubscription) {
-        supabase.removeChannel(messageSubscription);
-        messageSubscription = null;
-    }
+    forumLiveHoeren(chatId);
 
     // Anderer Chat: wieder mit der neuesten Seite beginnen; derselbe Chat behält bereits geladene ältere Nachrichten
     const sameChat = messageWindow.chatId === chatId;
     if (!sameChat) messageWindow = { chatId: null, hasOlder: false, messages: [], loadingOlder: false, failed: false };
-    const messages = await fetchMessageWindow(supabase, chatId);
-    await showMessageWindow(supabase, chatId, messages, sameChat ? "live" : "bottom");
-
-    const channelName = `chat_${chatId}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    messageSubscription = supabase
-        .channel(channelName)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `chat_id=eq.${chatId}` }, async (payload) => {
-            if (messageWindow.chatId !== chatId) return;
-            const applied = applyRealtimeChange(payload);
-            if (applied === false) return;
-            const messages = applied ? messageWindow.messages : await fetchMessageWindow(supabase, chatId);
-            await showMessageWindow(supabase, chatId, messages, "live");
-            if (payload.eventType === "INSERT") window.gsraMarkt?.leisteAuffrischen(chatId); // „Bewerten ab …“, „Verkauft“
-            if (chatId === activeChatId && typeof scheduleMarkRead === "function") scheduleMarkRead();
-        })
-        .subscribe();
+    verlaufLaedt++;
+    const messages = await fetchMessageWindow(supabase, chatId).finally(() => { verlaufLaedt--; });
+    if (messages) {
+        messageWindow.messages = messages;
+        liveWartend.forEach(m => { if (m.new.chat_id === chatId) applyRealtimeChange(m); });
+        await showMessageWindow(supabase, chatId, messageWindow.messages, sameChat ? "live" : "bottom");
+    }
+    if (!verlaufLaedt) liveWartend = [];
 }
 
 // Ältere Nachrichten: die nächste Seite davor holen und vorne anfügen, Leseposition beibehalten
@@ -2694,9 +2726,9 @@ async function renderMessages(messages, chatId = activeChatId) {
     if (!chatMessages) return false;
     const generation = ++renderGeneration;
     const stale = () => generation !== renderGeneration;
-    // Kurzlebige Links für alle Anhänge auf einmal holen (privater Speicher, SQL 032)
+    // Kurzlebige Links für alle Vorschaubilder auf einmal holen (privater Speicher, SQL 032)
     if (window.gsraChatMedia) {
-        await window.gsraChatMedia.sign(messages.flatMap(m => [...String(m.image_url || "").split(","), m.audio_url || ""]).map(u => u.trim()).filter(Boolean));
+        await window.gsraChatMedia.sign(messages.flatMap(m => String(m.image_url || "").split(",")).map(u => u.trim()).filter(Boolean));
         if (stale()) return false;
     }
     chatMediaItems = [];
@@ -2838,20 +2870,18 @@ async function toggleReaction(msg, emoji) {
         payload.last_reaction_at = null;
     }
 
-    let { data: updated, error } = await supabase.from("messages").update(payload).eq("id", msg.id).select("id");
+    let { data: updated, error } = await supabase.from("messages").update(payload).eq("id", msg.id).select("*");
     if (error) {
         // Fallback, falls die Zusatzspalten (reactions_setup.sql) noch nicht existieren
-        ({ data: updated, error } = await supabase.from("messages").update({ reactions: currentReactions }).eq("id", msg.id).select("id"));
+        ({ data: updated, error } = await supabase.from("messages").update({ reactions: currentReactions }).eq("id", msg.id).select("*"));
     }
 
     if (error || !updated || updated.length === 0) {
         console.error("Reaktion konnte nicht gespeichert werden:", error);
-        showToast("Die Reaktion konnte nicht gespeichert werden (fehlende Berechtigung). Bitte die Policies aus reactions_setup.sql in Supabase ausführen.", "error");
+        showToast("Die Reaktion konnte nicht gespeichert werden. Bitte versuche es noch einmal.", "error");
         return;
     }
-
-    await loadChatMessages(activeChatId);
-    await loadUserChats();
+    eigeneNachricht("UPDATE", updated[0]);
 }
 
 async function appendSingleMessage(msg, isSystem = false) {
@@ -3172,7 +3202,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         const albumStart = mediaList.length;
         // Video oder Foto an der gespeicherten Adresse erkennen (der kurzlebige Link hat nicht immer eine Dateiendung)
         const videoFlags = rawUrls.map((u, i) => isVideoUrl(u) || isVideoUrl(urls[i]));
-        urls.forEach((url, albumIndex) => mediaList.push({ url, thumb: thumbs[albumIndex], video: videoFlags[albumIndex], msgId: msg.id, sender: senderName, date: dateObj, albumIndex, albumSize: urls.length }));
+        urls.forEach((url, albumIndex) => mediaList.push({ url, adresse: rawUrls[albumIndex], thumb: thumbs[albumIndex], video: videoFlags[albumIndex], msgId: msg.id, sender: senderName, date: dateObj, albumIndex, albumSize: urls.length }));
 
         for (let i = 0; i < displayCount; i++) {
             const cleanUrl = urls[i];
@@ -3427,7 +3457,6 @@ if (editChatTitleBtn) {
 
             const sysMsg = `${currentUsername} hat ${articleText} in "${trimmedTitle}" umbenannt.`;
             await supabase.from("messages").insert([{ chat_id: activeChatId, sender_id: currentUser.id, text: sysMsg }]);
-            await supabase.from("chats").update({ last_message: sysMsg }).eq("id", activeChatId);
 
             if (chatObj) chatObj.title = trimmedTitle;
             if (chatTitleText) chatTitleText.innerText = trimmedTitle;
@@ -3451,10 +3480,7 @@ async function chatEntfernen(chatId) {
     }
     chatEntwuerfe.delete(chatId);
     if (eingabeChatId === chatId) { eingabeSetzen(); eingabeChatId = null; }
-    activeChatId = null;
-    closeChatInfo();
-    if (waWelcomeScreen) waWelcomeScreen.style.display = "flex";
-    if (waChatActivePane) waChatActivePane.style.display = "none";
+    chatSchliessen();
     await loadUserChats();
     return true;
 }
@@ -3549,17 +3575,17 @@ if (chatForm) {
         try {
             if (editingMessageId) {
                 // Erst wenn die Datenbank die Änderung angenommen hat, verschwindet der Text aus dem Eingabefeld
-                const { data: geaendert, error: editError } = await supabase.from("messages").update({ text: text, is_edited: true }).eq("id", editingMessageId).select("id");
+                const { data: geaendert, error: editError } = await supabase.from("messages").update({ text: text, is_edited: true }).eq("id", editingMessageId).select("*");
                 if (editError || !geaendert?.length) throw editError || new Error("Nachricht nicht geändert");
                 eingabeErledigt(zielChat);
-                if (activeChatId === zielChat) await loadChatMessages(zielChat);
-                await loadUserChats();
+                eigeneNachricht("UPDATE", geaendert[0]);
                 return;
             }
 
             let mediaUrls = [];
             const storage = supabase.storage.from("chat_attachments");
             const pathFor = (name) => window.gsraChatMedia ? window.gsraChatMedia.uploadPath(zielChat, currentUser.id, name) : name;
+            const { mb } = files.length && window.gsraChatMedia ? await window.gsraChatMedia.regeln() : { mb: 50 };
             for (const [index, original] of files.entries()) {
                 // Fotos verkleinern (höchstens 1920 px, ohne Standortdaten)
                 let file = window.gsraShrinkImage ? await window.gsraShrinkImage(original, 1920) : original;
@@ -3569,7 +3595,7 @@ if (chatForm) {
                 if (window.gsraMedienVorbereiten) {
                     const showProgress = (share) => sendeStand(`${Math.round(((index + share) / files.length) * 100)}%`);
                     if (file.type.startsWith("video/")) showToast("Das Video wird für den Versand verkleinert …", "info");
-                    const prepared = await window.gsraMedienVorbereiten(file, showProgress);
+                    const prepared = await window.gsraMedienVorbereiten(file, showProgress, mb);
                     file = prepared.datei;
                     thumb = prepared.vorschau;
                     duration = prepared.dauer;
@@ -3582,37 +3608,37 @@ if (chatForm) {
                 let prefix = "chat_";
                 if (thumb) {
                     const { error: thumbErr } = await storage.upload(pathFor(`chatv_${id}.vorschau.jpg`), thumb, { contentType: "image/jpeg" });
-                    if (!thumbErr) prefix = "chatv_";
+                    if (!thumbErr) {
+                        prefix = "chatv_";
+                        window.gsraChatMedia?.behalten(pathFor(`chatv_${id}.vorschau.jpg`), thumb);
+                    }
                 }
                 const durationPart = prefix === "chatv_" && duration ? `_${Math.min(99999, Math.round(duration))}s` : "";
                 // Privater Speicher (SQL 032): Ordner des Chats und eigener Unterordner
                 const fileName = pathFor(`${prefix}${id}${durationPart}.${fileExt}`);
                 const { error: uploadErr } = await storage.upload(fileName, file, { contentType: file.type || undefined });
                 if (uploadErr) throw uploadErr;
+                window.gsraChatMedia?.behalten(fileName, file); // Selbst Gesendetes nie wieder herunterladen
                 const { data: pubData } = storage.getPublicUrl(fileName);
                 mediaUrls.push(pubData.publicUrl);
             }
 
             const finalMediaUrl = mediaUrls.length > 0 ? mediaUrls.join(",") : null;
 
-            const { error: sendError } = await supabase.from("messages").insert([{
+            const { data: gesendet, error: sendError } = await supabase.from("messages").insert([{
                 chat_id: zielChat,
                 sender_id: currentUser.id,
                 text: text || (finalMediaUrl ? "[Medien]" : ""),
                 image_url: finalMediaUrl,
                 reply_to: antwortAuf || null
-            }]);
+            }]).select("*");
             // Abgelehnt (z. B. Spam-Limit): Text bleibt im Eingabefeld, Hinweis statt stillem Verschwinden
             if (sendError) throw sendError;
-
-            await supabase.from("chats").update({
-                last_message: text || "[Medien]"
-            }).eq("id", zielChat);
 
             eingabeErledigt(zielChat);
             if (emojiPickerWrapper && activeChatId === zielChat) emojiPickerWrapper.style.display = "none";
             markChatAsRead(zielChat);
-            loadUserChats();
+            eigeneNachricht("INSERT", gesendet?.[0]);
         } catch (err) {
             console.error("Fehler beim Senden:", err);
             const grund = await window.gsraSendeGrund?.(err);

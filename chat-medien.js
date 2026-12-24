@@ -1,9 +1,12 @@
 /* =========================================
    GSRA – Chat-Anhänge aus dem privaten Speicher (SQL 032, Sicherheitsbericht Nr. 9)
    In der Nachricht steht weiterhin die Adresse der Datei (…/object/public/chat_attachments/<Pfad>).
-   Seit 032 ist der Speicher privat: Zum Anzeigen holt die Seite kurzlebige Links (2 Stunden). Supabase stellt sie
-   nur aus, wenn die Datenbank es erlaubt – also für Mitglieder des Chats und die Moderation.
-   Vor SQL 032 gibt es keine Links (keine Berechtigung); dann bleibt die bisherige, noch öffentliche Adresse.
+   Seit 032 ist der Speicher privat: Zum Anzeigen holt die Seite kurzlebige Links (2 Stunden). Sie gibt es nur, wenn die
+   Datenbank es erlaubt – also für Mitglieder des Chats und die Moderation.
+
+   Wie bei großen Messengern (24.12., SQL 076): Der Verlauf zeigt nur kleine Vorschaubilder. Das Original lädt erst beim
+   Öffnen, bleibt dann auf dem Gerät und wird nie ein zweites Mal übertragen. Auf dem Server liegen große Dateien nur
+   begrenzte Zeit. Das hält die Kosten klein – der Abruf großer Dateien war der größte Posten je Mitglied.
 ========================================= */
 (() => {
     const BUCKET = "chat_attachments";
@@ -47,46 +50,108 @@
         return match && match[2] ? Number(match[2]) : null;
     }
 
-    // ---------- Gerätespeicher (wie bei WhatsApp): Fotos und Sprachnachrichten nur einmal pro Gerät laden ----------
-    // Anhänge ändern sich nie (jeder hat einen eigenen Namen) – einmal geladen, kommen sie danach aus dem Browser-Speicher.
-    // Das spart Ladezeit und vor allem Datenvolumen bei Supabase. Videos laufen weiter als Stream (zu groß).
+    // ---------- Gerätespeicher: jede Datei höchstens einmal pro Gerät laden ----------
+    // Anhänge ändern sich nie (jeder hat einen eigenen Namen). Wird es eng, geht zuerst, was am längsten nicht angesehen wurde.
     // Beim Abmelden wird der Speicher geleert (auth-nav.js → window.gsraChatMediaClear).
     const DEVICE_CACHE = "gsra-chat-medien-v1";
-    const INDEX_KEY = "gsra_chat_medien_index";
-    const MAX_ENTRIES = 400;
-    const MAX_BYTES = 8 * 1024 * 1024;
-    const cachable = (path) => /\.(jpe?g|png|webp|gif|heic|heif|webm|ogg|m4a|mp3|wav)$/i.test(path) && !/\.(mp4|mov|3gp)$/i.test(path);
+    const INDEX_KEY = "gsra_chat_medien_index"; // [{ p: Pfad, g: Größe, t: zuletzt angesehen }]
+    const MAX_ENTRIES = 3000;
+    const GESAMT = 600 * 1024 * 1024;           // höchstens – und nie mehr als ein Zehntel dessen, was der Browser erlaubt
+    const MAX_DATEI = 50 * 1024 * 1024;
+    const KLEIN = 8 * 1024 * 1024;              // bis hierher lädt ein Anhang ohne Vorschaubild im Hintergrund
+    const GANZ_LADEN = 16 * 1024 * 1024;        // größere Videos laufen als Stream, damit man nicht warten muss
     const hasDeviceCache = () => typeof caches !== "undefined" && window.isSecureContext;
     const cacheKey = (path) => `/__gsra_medien__/${encodeURIComponent(path)}`;
-    const readIndex = () => { try { return JSON.parse(localStorage.getItem(INDEX_KEY) || "[]"); } catch (e) { return []; } };
-    const writeIndex = (list) => { try { localStorage.setItem(INDEX_KEY, JSON.stringify(list.slice(-MAX_ENTRIES))); } catch (e) { /* egal */ } };
+    const istSprache = (path) => /(^|\/)voice_[^/]*$/.test(path);
+    const istVideo = (path) => /\.(mp4|webm|mov|3gp|mkv|ogg)$/i.test(path) && !istSprache(path);
+    // Nur echte Bild-, Video- und Tontypen: Eine als Foto getarnte Webseite darf nie unter der GSRA-Adresse laufen
+    const TYPEN = /^(image\/(jpeg|png|webp|gif|avif|heic|heif)|video\/(mp4|webm|quicktime|ogg|3gpp|x-matroska)|audio\/[a-z0-9.+-]+)$/;
+    const sichererTyp = (typ) => { const t = String(typ || "").split(";")[0].trim().toLowerCase(); return TYPEN.test(t) ? t : "application/octet-stream"; };
+
+    /** @returns {{ p: string, g: number, t: number }[] | null} */
+    function readIndex() {
+        try {
+            const liste = JSON.parse(localStorage.getItem(INDEX_KEY) || "null");
+            return Array.isArray(liste) ? liste.map(e => (typeof e === "string" ? { p: e, g: 300000, t: 0 } : e)).filter(e => e && typeof e.p === "string") : null;
+        } catch (e) { return null; }
+    }
+    const writeIndex = (liste) => { try { localStorage.setItem(INDEX_KEY, JSON.stringify(liste)); } catch (e) { /* egal */ } };
+    let ablage = Promise.resolve(); // eins nach dem anderen, damit sich die Liste nicht selbst überschreibt
+    const nacheinander = (f) => (ablage = ablage.then(f).catch(() => {}));
+    let platz = null;
+    const platzGrenze = () => (platz ??= (async () => {
+        try { return Math.min(GESAMT, ((await navigator.storage.estimate()).quota || GESAMT) / 10); } catch (e) { return GESAMT / 10; }
+    })());
+
+    let benutzt = new Set(), benutztUhr = null;
+    function alsBenutztMerken(path) {
+        benutzt.add(path);
+        benutztUhr ??= setTimeout(() => {
+            const jetzt = benutzt, t = Date.now();
+            benutzt = new Set();
+            benutztUhr = null;
+            nacheinander(async () => {
+                const liste = readIndex();
+                if (!liste) return;
+                liste.forEach(e => { if (jetzt.has(e.p)) e.t = t; });
+                writeIndex(liste);
+            });
+        }, 5000);
+    }
+
+    const grosse = []; // große Dateien: nur die letzten vier im Arbeitsspeicher halten
+    function lokalMerken(path, blob) {
+        const url = URL.createObjectURL(blob);
+        cache.set(path, { url, expires: Infinity, local: true });
+        alsBenutztMerken(path);
+        if (blob.size > KLEIN && grosse.push(path) > 4) {
+            const alt = grosse.shift(), eintrag = cache.get(alt);
+            if (alt !== path && eintrag?.local) { URL.revokeObjectURL(eintrag.url); cache.delete(alt); }
+        }
+        return url;
+    }
 
     async function fromDevice(paths) {
-        if (!hasDeviceCache()) return;
+        if (!hasDeviceCache() || !paths.length) return;
         try {
             const store = await caches.open(DEVICE_CACHE);
-            await Promise.all(paths.filter(cachable).map(async (path) => {
+            await Promise.all(paths.map(async (path) => {
                 const hit = await store.match(cacheKey(path));
-                if (hit) cache.set(path, { url: URL.createObjectURL(await hit.blob()), expires: Infinity, local: true });
+                if (hit) lokalMerken(path, await hit.blob());
             }));
         } catch (e) { /* ohne Gerätespeicher wie bisher */ }
     }
 
-    // Nach dem Anzeigen im Hintergrund ablegen (der Browser hat die Datei dann meist schon – kein zweiter Download)
+    /** Datei auf dem Gerät behalten – auch selbst Gesendetes, das wird so nie wieder heruntergeladen */
+    function behalten(path, daten) {
+        if (!path || !daten?.size) return ablage;
+        const blob = new Blob([daten], { type: sichererTyp(daten.type) });
+        if (!cache.get(path)?.local) lokalMerken(path, blob);
+        if (!hasDeviceCache() || blob.size > MAX_DATEI) return ablage;
+        return nacheinander(async () => {
+            let liste = readIndex();
+            if (!liste) { await caches.delete(DEVICE_CACHE); liste = []; } // Verzeichnis weg: Der Rest wäre nicht mehr zuzuordnen
+            const store = await caches.open(DEVICE_CACHE), grenze = await platzGrenze();
+            await store.put(cacheKey(path), new Response(blob, { headers: { "Content-Type": blob.type } }));
+            liste = liste.filter(e => e.p !== path).concat({ p: path, g: blob.size, t: Date.now() }).sort((a, b) => a.t - b.t);
+            let summe = liste.reduce((s, e) => s + (e.g || 0), 0);
+            while (liste.length > 1 && (summe > grenze || liste.length > MAX_ENTRIES)) {
+                const weg = liste.shift();
+                summe -= weg.g || 0;
+                await store.delete(cacheKey(weg.p));
+            }
+            writeIndex(liste);
+        });
+    }
+
+    // Kleines nach dem Anzeigen im Hintergrund ablegen (der Browser hat die Datei dann meist schon – kein zweiter Download)
     async function keepOnDevice(path, signedUrl) {
-        if (!hasDeviceCache() || !cachable(path)) return;
+        if (!hasDeviceCache() || istVideo(path)) return;
         try {
             const response = await fetch(signedUrl, { cache: "force-cache" });
             if (!response.ok) return;
             const blob = await response.blob();
-            if (blob.size > MAX_BYTES) return;
-            const store = await caches.open(DEVICE_CACHE);
-            await store.put(cacheKey(path), new Response(blob, { headers: { "Content-Type": blob.type || "application/octet-stream" } }));
-            const index = readIndex().filter(p => p !== path);
-            index.push(path);
-            // Älteste Einträge entfernen, damit der Speicher nicht unbegrenzt wächst
-            while (index.length > MAX_ENTRIES) await store.delete(cacheKey(index.shift()));
-            writeIndex(index);
+            if (blob.size <= KLEIN) await behalten(path, blob);
         } catch (e) { /* nicht wichtig genug für eine Meldung */ }
     }
 
@@ -96,31 +161,87 @@
         cache.clear();
     }
 
-    // Links für mehrere Anhänge auf einmal holen (nur fehlende oder bald ablaufende); zuerst im Gerätespeicher nachsehen
-    async function sign(addresses) {
-        // Zu jedem neuen Anhang gehört ein Vorschaubild – beide Links kommen in derselben Anfrage
-        const all = (addresses || []).map(pathOf).filter(Boolean).flatMap(p => [p, thumbPathOf(p)]).filter(Boolean);
+    // Links für mehrere Anhänge auf einmal holen (nur fehlende oder bald ablaufende); zuerst im Gerätespeicher nachsehen.
+    // Hat ein Anhang ein Vorschaubild, genügt dessen Link – das Original holt oeffnen(). Mit originale = true (Moderation) beide.
+    async function sign(addresses, { originale = false } = {}) {
+        const all = (addresses || []).map(pathOf).filter(Boolean).flatMap(p => { const t = thumbPathOf(p); return t ? (originale ? [p, t] : [t]) : [p]; });
         let paths = [...new Set(all)].filter(p => !fresh(cache.get(p)));
         if (!paths.length) return;
         await fromDevice(paths);
         paths = paths.filter(p => !fresh(cache.get(p)));
         if (!paths.length) return;
-        const storage = client()?.storage?.from(BUCKET);
-        if (!storage?.createSignedUrls) return;
         for (let i = 0; i < paths.length; i += 100) {
-            try {
-                const { data } = await storage.createSignedUrls(paths.slice(i, i + 100), LIFETIME);
-                (data || []).forEach(item => {
-                    const url = item?.signedUrl || item?.signedURL;
-                    if (url && item.path && !item.error) {
-                        cache.set(item.path, { url, expires: Date.now() + LIFETIME * 1000 });
-                        // Originale mit Vorschaubild nicht im Hintergrund laden – das wäre genau der Download, den die Vorschau spart
-                        if (!thumbPathOf(item.path)) setTimeout(() => keepOnDevice(item.path, url), 1500);
-                    }
-                });
-            } catch (e) { /* ohne Link bleibt die gespeicherte Adresse */ }
+            const links = await linksHolen(paths.slice(i, i + 100));
+            // Originale mit Vorschaubild nicht im Hintergrund laden – genau diesen Download spart die Vorschau
+            links?.forEach((link, path) => { if (link && !thumbPathOf(path)) setTimeout(() => keepOnDevice(path, link), 1500); });
         }
     }
+
+    /** Kurzlebige Links: Pfad → Link, null = gibt es nicht (mehr). Ergebnis null = gerade nicht erreichbar */
+    async function linksHolen(paths) {
+        try {
+            const { data, error } = await client().storage.from(BUCKET).createSignedUrls(paths, LIFETIME);
+            if (error || !data?.length) return null;
+            const links = new Map();
+            data.forEach((item, i) => {
+                const path = item.path || paths[i], url = item.error ? null : item.signedUrl || item.signedURL || null;
+                links.set(path, url);
+                if (url) cache.set(path, { url, expires: Date.now() + LIFETIME * 1000 });
+            });
+            return links;
+        } catch (e) { return null; }
+    }
+
+    /**
+     * Original ansehen oder abspielen: vom eigenen Gerät, sonst einmal laden und behalten.
+     * quelle: "geraet", "netz", "stream" (große Videos), "weg" (nicht mehr auf dem Server), "fehler" (z. B. kein Netz)
+     * @param {string} address @param {(anteil: number) => void} [fortschritt] @param {AbortSignal} [signal]
+     * @returns {Promise<{ url: string | null, quelle: string }>}
+     */
+    async function oeffnen(address, fortschritt, signal) {
+        const path = pathOf(address);
+        if (!path) return { url: String(address || ""), quelle: "netz" };
+        if (!cache.get(path)?.local) await fromDevice([path]);
+        const da = cache.get(path);
+        if (da?.local) { alsBenutztMerken(path); return { url: da.url, quelle: "geraet" }; }
+        let link = fresh(da) ? da.url : null;
+        if (!link) {
+            const links = await linksHolen([path]);
+            if (!links) return { url: null, quelle: "fehler" };
+            link = links.get(path);
+            if (!link) return { url: null, quelle: "weg" };
+        }
+        try {
+            const antwort = await fetch(link, { signal });
+            if (!antwort.ok) {
+                cache.delete(path);
+                return { url: null, quelle: [400, 404].includes(antwort.status) ? "weg" : "fehler" };
+            }
+            const groesse = Number(antwort.headers.get("content-length")) || 0;
+            if (istVideo(path) && (!groesse || groesse > GANZ_LADEN)) {
+                antwort.body?.cancel().catch(() => {});
+                return { url: link, quelle: "stream" };
+            }
+            const teile = [], leser = antwort.body.getReader();
+            for (let geladen = 0; ;) {
+                const { done, value } = await leser.read();
+                if (done) break;
+                teile.push(value);
+                geladen += value.length;
+                if (groesse) fortschritt?.(Math.min(1, geladen / groesse));
+            }
+            behalten(path, new Blob(teile, { type: antwort.headers.get("content-type") || "" }));
+            return { url: cache.get(path).url, quelle: "netz" };
+        } catch (e) { return { url: null, quelle: "fehler" }; }
+    }
+
+    // Größte Datei und Aufbewahrung für mein Konto (SQL 076), einmal je Seite gefragt
+    let regelnFrage = null;
+    const regeln = () => (regelnFrage ??= (async () => {
+        const { data, error } = await client().rpc("chat_datei_regeln");
+        if (error || !data?.mb) { regelnFrage = null; return { mb: 50, tage: null, tage_abo: null }; }
+        return data;
+    })());
 
     // Anzuzeigende Adresse: kurzlebiger Link, falls vorhanden – sonst die gespeicherte Adresse
     function url(address) {
@@ -131,12 +252,12 @@
     async function signOne(address) {
         const path = pathOf(address);
         if (path) cache.delete(path); // z. B. abgelaufen: sicher neu holen
-        await sign([address]);
+        await sign([address], { originale: true });
         return url(address);
     }
     // Speicherort neuer Anhänge: <Chat-ID>/<eigene Nutzer-ID>/<Datei>
     const uploadPath = (chatId, userId, fileName) => `${chatId}/${userId}/${fileName}`;
 
-    window.gsraChatMedia = { sign, url, signOne, uploadPath, pathOf, thumbOf, durationOf };
+    window.gsraChatMedia = { sign, url, signOne, oeffnen, behalten, regeln, uploadPath, pathOf, thumbOf, durationOf };
     window.gsraChatMediaClear = clearDevice;
 })();

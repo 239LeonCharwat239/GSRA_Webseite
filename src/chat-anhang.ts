@@ -216,15 +216,14 @@ async function setupSenden() {
     const sb = client();
     const hoch = await sb.storage.from("chat_attachments").upload(pfad, datei, { contentType: SETUP_TYP, upsert: false });
     if (hoch.error) throw hoch.error;
-    const { error } = await sb.from("messages").insert([{
+    const { data: gesendet, error } = await sb.from("messages").insert([{
       chat_id: k.chatId, sender_id: k.userId, text: `[Setup] ${datei.name}`, file_path: pfad, file_name: datei.name, file_meta: meta,
-    }]);
+    }]).select("*");
     if (error) {
       await sb.storage.from("chat_attachments").remove([pfad]); // nichts Verwaistes liegen lassen
       throw error;
     }
-    await sb.from("chats").update({ last_message: `[Setup] ${datei.name}` }).eq("id", k.chatId);
-    w.gsraMessenger?.afterSend?.();
+    w.gsraMessenger?.afterSend?.(gesendet?.[0]);
   } catch (e: any) {
     const fallback = "Das Setup konnte nicht gesendet werden.", grund = await w.gsraSendeGrund?.(e);
     toast(grund ? grund : typeof w.gsraFriendlyError === "function" ? w.gsraFriendlyError(String(e?.message || ""), fallback) : fallback, "error");

@@ -342,6 +342,88 @@ nav a.nav-unread-glow::after {
     outline: none;
 }
 
+.chat-list-retry {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--gsra-yellow);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.chat-list-retry:hover {
+    text-decoration: underline;
+}
+
+/* Original lädt noch: unscharfe Vorschau in voller Größe, darüber der Fortschritt */
+.wa-viewer-stage img.laedt {
+    width: 100%;
+    height: 100%;
+    filter: blur(10px);
+    opacity: 0.7;
+    box-shadow: none;
+}
+
+.wa-viewer-status {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px clamp(24px, 14vw, 72px);
+    pointer-events: none;
+}
+
+.wa-viewer-status[hidden] {
+    display: none;
+}
+
+.wa-viewer-ring {
+    width: 66px;
+    height: 66px;
+    border-radius: 50%;
+    background: conic-gradient(var(--gsra-yellow) calc(var(--anteil, 0) * 1%), rgba(255, 255, 255, 0.22) 0);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
+}
+
+.wa-viewer-ring.unbestimmt {
+    --anteil: 25;
+    animation: wa-viewer-drehen 0.9s linear infinite;
+}
+
+@keyframes wa-viewer-drehen {
+    to { transform: rotate(360deg); }
+}
+
+.wa-viewer-hinweis {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    max-width: 440px;
+    padding: 22px 26px;
+    border-radius: 16px;
+    border: 1px solid var(--border-subtle);
+    background: rgba(13, 14, 18, 0.92);
+    color: #fff;
+    font-size: 14px;
+    line-height: 1.55;
+    text-align: center;
+    pointer-events: auto;
+}
+
+.wa-viewer-hinweis > i {
+    font-size: 26px;
+    color: var(--gsra-yellow);
+}
+
+.wa-viewer-hinweis p {
+    margin: 0;
+}
+
 .wa-viewer-nav {
     position: absolute;
     top: 50%;

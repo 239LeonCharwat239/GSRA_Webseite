@@ -17,6 +17,11 @@ let readsReady = false;
 let readsChannel = null;
 let readsChatId = null;
 let markReadTimer = null;
+let gelesenWartet = null;              // Chat, dessen „gelesen“ gleich gemeldet wird
+let gelesenZuletzt = { chat: null, am: 0 };
+let presenceAm = 0;                    // wann der Online-Status zuletzt geholt wurde
+let freundeOnlineNeu = true;           // false: Datenbank noch ohne SQL 076
+const GROSSE_GRUPPE = 20;
 
 function statusDb() {
     return window.supabaseClient || window.supabase;
@@ -24,13 +29,19 @@ function statusDb() {
 
 /* ---------- Online-Status & Spielstatus (sichtbar für Freunde) ---------- */
 
-async function loadPresence() {
+// Holt nur die eigenen Freunde (freunde_online, SQL 076) – vorher prüfte die Datenbank dafür jede Minute jedes Mitglied.
+// Der Takt kommt vom gemeinsamen Lebenszeichen (auth-nav.js, „gsra:puls“); im versteckten Tab ruht die Anzeige.
+async function loadPresence(sofort = false) {
     const supabase = statusDb();
-    if (!supabase || !currentUser?.id) return;
-    const { data, error } = await supabase.from("user_presence").select("*");
-    presenceReady = !error;
-    if (error) return;
-    presenceByUser = new Map((data || []).map(p => [p.user_id, p]));
+    if (!supabase || !currentUser?.id || (!sofort && (document.hidden || Date.now() - presenceAm < 20000))) return;
+    presenceAm = Date.now();
+    const felder = "user_id, last_seen_at, offline_at, current_game";
+    let antwort = freundeOnlineNeu ? await supabase.rpc("freunde_online").select(felder) : null;
+    if (antwort?.error && isMissingFunction(antwort.error)) freundeOnlineNeu = false;
+    if (!freundeOnlineNeu) antwort = await supabase.from("user_presence").select(felder);
+    if (antwort.error) return; // z. B. kurz kein Netz: der letzte Stand bleibt stehen
+    presenceReady = true;
+    presenceByUser = new Map((antwort.data || []).map(p => [p.user_id, p]));
     refreshPresenceViews();
 }
 
@@ -197,7 +208,7 @@ async function setGameStatus(game) {
     }
     // Für das Lebenszeichen (auth-nav.js): Wer ein Spiel gesetzt hat, bleibt beim Fahren im Hintergrund online
     try { if (game) localStorage.setItem("gsra_eigenes_spiel", "1"); else localStorage.removeItem("gsra_eigenes_spiel"); } catch (e) { /* egal */ }
-    await loadPresence();
+    await loadPresence(true);
     if (typeof renderWelcomeInfo === "function") renderWelcomeInfo();
     showToast(game ? `Dein Spielstatus: ${game}` : "Spielstatus entfernt.", "success");
 }
@@ -211,6 +222,18 @@ function onChatOpened(chatId) {
     scheduleMarkRead();
 }
 
+async function lesestaendeHolen(chatId) {
+    const { data, error } = await statusDb().from("chat_reads").select("user_id, last_read_at, last_delivered_at").eq("chat_id", chatId);
+    if (readsChatId !== chatId) return false;
+    readsReady = !error;
+    if (error) return false;
+    chatReads = data || [];
+    updateReadTicks();
+    return true;
+}
+
+// Häkchen im offenen Chat. Im offiziellen Forum gibt es keine (es lesen alle mit). Live nur in Direktchats und kleinen Gruppen:
+// In einer Gruppe mit 500 Leuten löste sonst jede Nachricht 500 × 500 Meldungen aus – dort genügt der Stand jede Minute.
 async function subscribeChatReads(chatId) {
     const supabase = statusDb();
     if (!supabase) return;
@@ -220,12 +243,7 @@ async function subscribeChatReads(chatId) {
     }
     readsChatId = chatId;
     chatReads = [];
-    const { data, error } = await supabase.from("chat_reads").select("*").eq("chat_id", chatId);
-    if (readsChatId !== chatId) return;
-    readsReady = !error;
-    if (error) return;
-    chatReads = data || [];
-    updateReadTicks();
+    if (isOfficialForum(chatId) || !(await lesestaendeHolen(chatId)) || chatReads.length > GROSSE_GRUPPE) return;
     readsChannel = supabase
         .channel(`chat_reads_${chatId}_${Date.now()}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "chat_reads", filter: `chat_id=eq.${chatId}` }, (payload) => {
@@ -237,13 +255,24 @@ async function subscribeChatReads(chatId) {
         .subscribe();
 }
 
-// Geöffneten Chat als gelesen melden (kurz verzögert, nur wenn der Tab sichtbar ist)
+// Geöffneten Chat als gelesen melden: kurz nach dem Öffnen, danach höchstens alle 5 Sekunden (große Gruppen: 30 Sekunden) –
+// auch wenn in der Zwischenzeit viele Nachrichten kommen. Beim Chatwechsel und beim Verlassen der Seite sofort.
 function scheduleMarkRead() {
+    if (!activeChatId || document.hidden || gelesenWartet === activeChatId) return;
+    gelesenMelden();
+    gelesenWartet = activeChatId;
+    const pause = isOfficialForum(activeChatId) || chatReads.length > GROSSE_GRUPPE ? 30000 : 5000;
+    const seit = gelesenZuletzt.chat === activeChatId ? Date.now() - gelesenZuletzt.am : pause;
+    markReadTimer = setTimeout(gelesenMelden, Math.max(600, pause - seit));
+}
+
+function gelesenMelden() {
     clearTimeout(markReadTimer);
-    markReadTimer = setTimeout(() => {
-        if (!activeChatId || document.hidden) return;
-        statusDb()?.rpc("mark_chat_read", { _chat_id: activeChatId }).then(() => {}, () => {});
-    }, 600);
+    const chat = gelesenWartet;
+    gelesenWartet = null;
+    if (!chat) return;
+    gelesenZuletzt = { chat, am: Date.now() };
+    statusDb()?.rpc("mark_chat_read", { _chat_id: chat }).then(() => {}, () => {});
 }
 
 function readStateFor(createdAt, chatId) {
@@ -305,15 +334,12 @@ function isNewestForeignMessage(msg) {
 
 function markMessageUnread(msg) {
     if (!currentUser?.id || !msg?.chat_id) return;
-    localStorage.setItem(`gsra_last_read_${currentUser.id}_${msg.chat_id}`, new Date(new Date(msg.created_at).getTime() - 1).toISOString());
+    window.gsraMarkiert?.setzen(currentUser.id, msg.chat_id, true); // merkt sich dieser Browser, bis der Chat wieder geöffnet wird
     const chat = allChatsCache.find(c => c.id === msg.chat_id);
     if (chat) chat.unread = true;
     // Chat schließen – sonst wäre er sofort wieder gelesen
-    activeChatId = null;
     readsChatId = null;
-    closeChatInfo();
-    if (waWelcomeScreen) waWelcomeScreen.style.display = "flex";
-    if (waChatActivePane) waChatActivePane.style.display = "none";
+    chatSchliessen();
     updateGlobalUnreadState();
     renderChatsList();
     showToast("Der Chat ist wieder als ungelesen markiert.", "success");
@@ -371,16 +397,23 @@ function setupReadMore(msg, textDiv, footerDiv) {
 document.addEventListener("DOMContentLoaded", () => {
     // Zurück im Tab: geöffneten Chat als gelesen werten (wie bei WhatsApp)
     document.addEventListener("visibilitychange", () => {
-        if (document.hidden || !activeChatId || !currentUser?.id) return;
+        if (document.hidden) { gelesenMelden(); return; } // schon gesehen, aber noch nicht gemeldet
+        if (!currentUser?.id) return;
+        loadPresence();
+        if (!activeChatId) return;
         markChatAsRead(activeChatId);
         renderChatsList();
         scheduleMarkRead();
-        loadPresence();
     });
+    window.addEventListener("pagehide", gelesenMelden);
 });
 
 // Wird von messenger.js nach dem Laden der Chats aufgerufen
 function initStatusFeatures() {
-    loadPresence();
-    setInterval(loadPresence, 60000);
+    loadPresence(true);
+    document.addEventListener("gsra:puls", () => {
+        loadPresence();
+        // Große Gruppen: Häkchen ohne Live-Verbindung, dafür jede Minute aufgefrischt
+        if (activeChatId && readsChatId === activeChatId && chatReads.length > GROSSE_GRUPPE && !document.hidden) lesestaendeHolen(activeChatId);
+    });
 }

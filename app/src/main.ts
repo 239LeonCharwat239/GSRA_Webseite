@@ -83,7 +83,7 @@ import { ladeAnzeige } from "../../src/ladeanimation.ts";
 import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
 import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webMenueAnmelden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
 import { sprechtasteEinrichten } from "./sprechtaste.ts";
-import { angemeldeteId, messengerHinweis, webseitenSchluessel } from "./konto.ts";
+import { angemeldeteId, webseitenSchluessel } from "./konto.ts";
 import { Praesenz } from "./praesenz.ts";
 import { reEinstellungenEinrichten } from "./re-einstellungen.ts";
 import { fensterEinrichten, profilbildZeigen, sichtbarkeitStarten, sichtbarkeitStoppen } from "./kopf.ts";
@@ -994,7 +994,7 @@ function aktuellesSpiel(): string | null {
   if (status?.verbunden) return "iRacing";
   return simulation && !/Startprogramm/.test(simulation.name) ? simulation.name : null;
 }
-const praesenz = new Praesenz(() => istApp && angemeldet(), aktuellesSpiel);
+const praesenz = new Praesenz(angemeldet, aktuellesSpiel, punktSetzen);
 async function simulationPruefen() {
   if (!istApp || status?.verbunden || demo.laeuft) return;
   const { invoke } = await import("@tauri-apps/api/core");
@@ -5931,22 +5931,15 @@ window.addEventListener("keydown", (e) => {
 beiKontoWechsel(() => { if (angemeldet()) void sichtbarkeitStarten().catch(() => { /* ohne Namen weiter */ }); else sichtbarkeitStoppen(); });
 berichtKiEinrichten();
 chatEinrichten();
-// Roter Punkt am Messenger (wie auf der Webseite): alle 45 s und beim Zurückkehren in die App nachsehen
+// Roter Punkt am Messenger (wie auf der Webseite) – der Stand kommt mit dem Lebenszeichen (praesenz.ts)
 function punktSetzen(neu: boolean) {
   $("messengerPunkt").hidden = !neu;
   $("messengerPunktText").hidden = !neu;
   $("navMessenger").classList.toggle("ungelesen", neu);
 }
-async function messengerPunkt() {
-  punktSetzen(angemeldet() && !document.hidden ? await messengerHinweis().catch(() => false) : false);
-}
-setInterval(() => void messengerPunkt(), 45_000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) void messengerPunkt(); });
-beiKontoWechsel(() => void messengerPunkt());
-void messengerPunkt();
-// Online-Status und Spiel aus der App (praesenz.ts): nur bei Bedienung oder laufender Simulation
+// Online-Status, Spiel und Neues im Messenger: eine Anfrage je Minute, nur bei Bedienung oder laufender Simulation
 if (istApp) praesenz.start();
-beiKontoWechsel(() => praesenz.spielGeaendert());
+beiKontoWechsel(() => { if (istApp) praesenz.spielGeaendert(); });
 
 // Eine Anmeldung für alles (Wunsch 02.12.): Ist die App angemeldet, bekommen die Webseiten-Bereiche (Messenger,
 // Kalender …) einen einmaligen Anmelde-Schlüssel für dasselbe Konto – sobald einer eine GSRA-Seite geladen hat, einmal je

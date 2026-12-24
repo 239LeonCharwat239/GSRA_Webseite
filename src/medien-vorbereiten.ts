@@ -4,18 +4,17 @@
 // - Vorschaubild (JPEG, längste Seite 640 px) für Fotos und Videos: Der Chat zeigt zuerst nur das kleine Bild,
 //   das Original lädt erst beim Öffnen. Videos werden im Chat gar nicht mehr vorgeladen. Das spart Ladezeit auf dem
 //   Handy und Datenvolumen bei Supabase (ein Foto: etwa 50 KB statt 1–3 MB, ein Video: 0 statt einige MB).
-// - Videos über 8 MB oder mit mehr als 1280 px werden auf höchstens 1280 px (720p, H.264) umgerechnet – das ergibt
-//   meist ein Viertel der Größe. Die Umrechnung nutzt die Video-Hardware des Geräts (WebCodecs) über die Bibliothek
-//   „mediabunny“, die erst geladen wird, wenn ein Video vorbereitet wird.
+// - Videos über 8 MB oder mit mehr als 1280 px werden auf höchstens 1280 px (720p, H.264) umgerechnet. Lange Videos
+//   bekommen eine kleinere Auflösung, damit sie in die Grenze des Kontos passen (SQL 076) – niemand muss selbst rechnen.
+//   Die Umrechnung nutzt die Video-Hardware des Geräts (WebCodecs) über die Bibliothek „mediabunny“, die erst geladen
+//   wird, wenn ein Video vorbereitet wird.
 // - Metadaten (Aufnahmeort, Gerät) werden bei jedem Video entfernt – auch kleine Videos werden dafür neu verpackt.
-// - Die Speicher-Grenze von 50 MB (SQL 032) gilt weiterhin; ein Video, das auch verkleinert größer ist, wird abgelehnt.
 //
-// Der Messenger ist ein klassisches Skript und ruft window.gsraMedienVorbereiten(datei, fortschritt) auf.
+// Der Messenger ist ein klassisches Skript und ruft window.gsraMedienVorbereiten(datei, fortschritt, grenze in MB) auf.
 
 export const MAX_UPLOAD = 50 * 1024 * 1024;
 const MAX_EINGANG_VIDEO = 1024 * 1024 * 1024;
 const VORSCHAU_SEITE = 640;
-const VIDEO_SEITE = 1280;
 const VIDEO_UMRECHNEN_AB = 8 * 1024 * 1024;
 
 export type Vorbereitet = {
@@ -25,6 +24,19 @@ export type Vorbereitet = {
 };
 
 export class MedienFehler extends Error {}
+
+const TON = 96_000; // Datenrate des Tons in Bit je Sekunde
+// Längste Seite in Pixeln, übliche Datenrate dafür und die kleinste, mit der es noch gut aussieht
+const STUFEN = [[1280, 2_500_000, 1_400_000], [960, 1_400_000, 750_000], [720, 800_000, 400_000], [480, 400_000, 180_000]] as const;
+
+/** Auflösung und Datenrate, mit denen ein Video dieser Länge sicher in die Grenze passt (null = zu lang) */
+export function videoZiel(dauer: number | null, grenze: number): { seite: number; rate: number } | null {
+  const platz = dauer ? (grenze * 8 * 0.9) / dauer - TON : Infinity;
+  const stufe = STUFEN.find(([, , mindestens]) => platz >= mindestens);
+  return stufe ? { seite: stufe[0], rate: Math.round(Math.min(stufe[1], platz)) } : null;
+}
+/** So viele volle Minuten passen höchstens in die Grenze */
+export const hoechstMinuten = (grenze: number): number => Math.floor((grenze * 8 * 0.9) / (STUFEN[STUFEN.length - 1][2] + TON) / 60);
 
 const istVideo = (d: Blob) => d.type.startsWith("video/");
 // Animierte GIFs bleiben unverändert (ein Standbild würde die Animation verstecken); HEIC kann der Browser oft nicht lesen
@@ -89,14 +101,14 @@ export function videoAnalyse(datei: Blob): Promise<{ vorschau: Blob | null; daue
   });
 }
 
-// Video auf höchstens 1280 px (H.264) umrechnen – oder mit verkleinern = false nur ohne Metadaten neu verpacken.
+// Video umrechnen (H.264) – oder ohne ziel nur ohne Metadaten neu verpacken.
 // null = nicht möglich (bzw. beim Verkleinern nicht kleiner) → Original verwenden.
-export async function videoVerkleinern(datei: File, fortschritt?: (anteil: number) => void, verkleinern = true): Promise<File | null> {
-  if (verkleinern && (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined")) return null;
+export async function videoVerkleinern(datei: File, fortschritt?: (anteil: number) => void, ziel: { seite: number; rate: number } | null = null): Promise<File | null> {
+  if (ziel && (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined")) return null;
   try {
     const { umrechnen } = await import("./video-umrechnen");
-    const ergebnis = await umrechnen(datei, VIDEO_SEITE, fortschritt, verkleinern);
-    if (!ergebnis || ergebnis.byteLength === 0 || (verkleinern && ergebnis.byteLength >= datei.size)) return null;
+    const ergebnis = await umrechnen(datei, fortschritt, ziel);
+    if (!ergebnis || ergebnis.byteLength === 0 || (ziel && ergebnis.byteLength >= datei.size)) return null;
     const name = `${datei.name.replace(/\.[^.]+$/, "") || "video"}.mp4`;
     return new File([ergebnis], name, { type: "video/mp4", lastModified: Date.now() });
   } catch (err) {
@@ -105,25 +117,34 @@ export async function videoVerkleinern(datei: File, fortschritt?: (anteil: numbe
   }
 }
 
-export async function vorbereiten(original: File, fortschritt?: (anteil: number) => void): Promise<Vorbereitet> {
+export async function vorbereiten(original: File, fortschritt?: (anteil: number) => void, grenzeMb = 50): Promise<Vorbereitet> {
+  const grenze = Math.min(MAX_UPLOAD, grenzeMb * 1024 * 1024), mb = Math.round(grenze / 1024 / 1024), mitAbo = grenze < MAX_UPLOAD;
   if (istVideo(original)) {
     if (original.size > MAX_EINGANG_VIDEO) throw new MedienFehler("Das Video ist zu groß (höchstens 1 GB). Bitte kürze es vor dem Senden.");
     const { vorschau, dauer, seite } = await videoAnalyse(original);
     let datei = original;
     // Große Dateien und hohe Auflösungen (z. B. kurze 4K-Clips) umrechnen; kleine Videos bleiben unverändert.
     // seite = 0: Der Browser kann das Video nicht abspielen – die Umrechnung versucht es trotzdem (eigene Decoder).
-    if (original.size > VIDEO_UMRECHNEN_AB || seite > VIDEO_SEITE || seite === 0) {
-      datei = (await videoVerkleinern(original, fortschritt)) ?? original;
+    if (original.size > Math.min(VIDEO_UMRECHNEN_AB, grenze) || seite > STUFEN[0][0] || seite === 0) {
+      const ziel = videoZiel(dauer, grenze);
+      if (!ziel && original.size > grenze) {
+        throw new MedienFehler(`Dieses Video ist zu lang zum Senden. Bitte kürze es auf höchstens ${hoechstMinuten(grenze)} Minuten.${mitAbo ? " Längere Videos sendest du mit dem Pole-Abo." : ""}`);
+      }
+      if (ziel) {
+        datei = (await videoVerkleinern(original, fortschritt, ziel)) ?? original;
+        // Sehr unruhige Bilder brauchen manchmal mehr Platz als geplant: einmal passend nachrechnen
+        if (datei !== original && datei.size > grenze) {
+          datei = (await videoVerkleinern(original, fortschritt, { ...ziel, rate: Math.round(ziel.rate * (grenze / datei.size) * 0.85) })) ?? datei;
+        }
+      }
     }
     // Kleine Videos (und solche, die sich nicht verkleinern ließen): ohne Metadaten neu verpacken – Handys speichern
     // dort oft den Aufnahmeort. Klappt das nicht, bleibt es beim Original.
-    if (datei === original) datei = (await videoVerkleinern(original, fortschritt, false)) ?? original;
-    if (datei.size > MAX_UPLOAD) {
-      throw new MedienFehler("Das Video ist auch verkleinert noch größer als 50 MB. Bitte kürze es vor dem Senden.");
-    }
+    if (datei === original) datei = (await videoVerkleinern(original, fortschritt)) ?? original;
+    if (datei.size > grenze) throw new MedienFehler(`Das Video ist auch verkleinert größer als ${mb} MB. Bitte kürze es vor dem Senden.${mitAbo ? " Größere Videos sendest du mit dem Pole-Abo." : ""}`);
     return { datei, vorschau, dauer };
   }
-  if (original.size > MAX_UPLOAD) throw new MedienFehler("Die Datei ist größer als 50 MB und kann nicht gesendet werden.");
+  if (original.size > grenze) throw new MedienFehler(`Diese Datei ist größer als ${mb} MB${mitAbo ? ". Größere Dateien sendest du mit dem Pole-Abo." : " und kann nicht gesendet werden."}`);
   return { datei: original, vorschau: await bildVorschau(original), dauer: null };
 }
 

@@ -44,6 +44,8 @@ const gsraLadeWacht = (() => {
         const lesen = (art === "GET" || art === "HEAD") && url.includes("/rest/v1/");
         // Datenbank-Funktionen lesen und schreiben gleichermaßen per POST: nie wiederholen; ein Fehler beim Aufbau der Seite zählt als Ladefehler
         const aufbau = art === "POST" && url.includes("/rest/v1/rpc/") && !url.includes("/log_client_error") && Date.now() - seit < START_MS;
+        // „Gelesen“ kommt auch noch an, wenn man direkt danach die Seite wechselt – sonst leuchtet der Punkt dort weiter
+        if (url.includes("/rest/v1/rpc/mark_chat")) o = { ...o, keepalive: true };
         const voruebergehend = (/** @type {number} */ s) => s === 502 || s === 503 || s === 504 || s === 520 || s === 522 || s === 524;
         for (let versuch = 1; ; versuch++) {
             try {

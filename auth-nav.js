@@ -23,6 +23,48 @@ window.gsraAppDownload = (d) => {
     melden(`${warum}Gespeichert unter „Downloads“: ${datei}`, warum ? "info" : "success", 8000);
 };
 
+// ---------- Weniger Anfragen (24.12., SQL 076) ----------
+// Kleine Antworten kurz merken: Wer durch die Seiten klickt, fragt nicht auf jeder Seite dasselbe noch einmal.
+// Je Konto, höchstens für die angegebenen Minuten; „alleTabs“ gilt für alle offenen GSRA-Seiten. Beim Abmelden ist alles weg.
+const GSRA_MERKER = "gsra_merker_";
+window.gsraMerker = {
+    lesen(name, nutzer, minuten, alleTabs = false) {
+        try {
+            const m = JSON.parse((alleTabs ? localStorage : sessionStorage).getItem(GSRA_MERKER + name) || "null");
+            return m && m.u === nutzer && Math.abs(Date.now() - m.t) < minuten * 60000 ? m.w : undefined;
+        } catch (e) { return undefined; }
+    },
+    setzen(name, nutzer, wert, alleTabs = false) {
+        try { (alleTabs ? localStorage : sessionStorage).setItem(GSRA_MERKER + name, JSON.stringify({ u: nutzer, t: Date.now(), w: wert })); } catch (e) { /* ohne Speicher: wird eben neu gefragt */ }
+    },
+    weg(name) {
+        try { sessionStorage.removeItem(GSRA_MERKER + name); localStorage.removeItem(GSRA_MERKER + name); } catch (e) { /* egal */ }
+    },
+    allesWeg() {
+        try { [sessionStorage, localStorage].forEach(ort => Object.keys(ort).filter(k => k.startsWith(GSRA_MERKER)).forEach(k => ort.removeItem(k))); } catch (e) { /* egal */ }
+    }
+};
+// Von Hand als ungelesen markierte Chats (Messenger, nur in diesem Browser): Der rote Punkt leuchtet dann auf jeder Seite
+window.gsraMarkiert = {
+    liste(nutzer) {
+        try { const l = JSON.parse(localStorage.getItem(`gsra_ungelesen_${nutzer}`) || "[]"); return Array.isArray(l) ? l.map(String) : []; } catch (e) { return []; }
+    },
+    setzen(nutzer, chat, an) {
+        const vorher = window.gsraMarkiert.liste(nutzer), neu = vorher.filter(c => c !== String(chat)).concat(an ? [String(chat)] : []);
+        if (!an && neu.length === vorher.length) return;
+        try { localStorage.setItem(`gsra_ungelesen_${nutzer}`, JSON.stringify(neu)); } catch (e) { /* egal */ }
+    }
+};
+// Letztes Lebenszeichen: { am, ungelesen, freunde, chats } – gemeinsam für alle Seiten und Tabs
+window.gsraPuls = {
+    stand: (nutzer) => window.gsraMerker.lesen("puls", nutzer, 24 * 60, true) || null,
+    /** Der Messenger kennt jeden Chat genau und trägt seinen Stand hier ein, damit die nächste Seite ihn gleich zeigt */
+    ungelesenSetzen(nutzer, ungelesen) {
+        const alt = window.gsraPuls.stand(nutzer);
+        if (alt && alt.ungelesen !== ungelesen) window.gsraMerker.setzen("puls", nutzer, { ...alt, ungelesen }, true);
+    }
+};
+
 const initAuthNav = async () => {
     const client = window.supabaseClient || window.supabase;
 
@@ -69,76 +111,51 @@ const initAuthNav = async () => {
         if (Object.keys(localStorage).some(k => /^sb-.+-auth-token$/.test(k))) updateUI("vermutet");
     } catch (e) { /* ohne Speicher: wie bisher */ }
 
-    const checkLiveUnreadMessages = async (userId, registeredAt) => {
+    // Ein Lebenszeichen für alles (gsra_puls, SQL 076): online melden, „zugestellt“ setzen, roter Punkt – eine kleine Anfrage je
+    // Minute. Vorher fragte jede Seite beim Öffnen und bei JEDER neuen Nachricht auf ganz GSRA alle eigenen Chats einzeln ab
+    // und hielt dafür zwei Live-Verbindungen offen. Live hört jetzt nur noch der Messenger selbst.
+    const PULS_TAKT = 60 * 1000, PULS_RUHE = 5 * 60 * 1000, PULS_FRISCH = 20 * 1000;
+    const FUNKTION_FEHLT = /could not find the function|schema cache/i;
+    let pulsNeu = true, pulsLaeuft = false; // pulsNeu = false: Datenbank noch ohne SQL 076
+    const imMessenger = () => typeof window.gsraMessengerUserId === "function";
+    const punktZeigen = (userId, ungelesen) => {
+        if (imMessenger()) return; // dort zeigt der Messenger den Punkt selbst
+        const knopf = document.getElementById("messengerNavBtn") || document.querySelector('a[href="messenger.html"]');
+        knopf?.classList.toggle("nav-unread-glow", ungelesen || window.gsraMarkiert.liste(userId).length > 0);
+    };
+    const pulsHolen = async (aktiv) => {
+        if (pulsNeu) {
+            const { data, error } = await client.rpc("gsra_puls", { _aktiv: aktiv });
+            if (!error) return data;
+            if (!FUNKTION_FEHLT.test(error.message || "")) return null;
+            pulsNeu = false;
+        }
+        // Ohne SQL 076: dasselbe mit den bisherigen Einzelfunktionen (066, 058, 004)
+        if (aktiv) await client.rpc("presence_ping");
+        const { data, error } = await client.rpc("messenger_hinweis");
+        if (error) return null;
+        if (data === true) await client.rpc("mark_chats_delivered");
+        return { ungelesen: data === true };
+    };
+    const puls = async (userId, sofort = false) => {
         if (!userId) return;
-
-        try {
-            const { data: userChats } = await client
-                .from("chats")
-                .select("id")
-                .or(`user1_id.eq.${userId},user2_id.eq.${userId}`);
-
-            const { data: groupChats } = await client
-                .from("chats")
-                .select("id, user1_id, user2_id, title")
-                .not("title", "is", null);
-
-            // Offizielles Forum suchen – fehlt es (z. B. nach dem Leeren der Tabelle), legt die Datenbank-Funktion es neu an,
-            // damit die Willkommensnachricht auf jeder Seite sofort als ungelesen leuchtet
-            let officialForum = (groupChats || []).find(c => c.title === 'GSRA Official / Community Forum' || (c.title && c.title.includes('Official')));
-            if (!officialForum && registeredAt) {
-                const { data: forumId, error: rpcError } = await client.rpc("ensure_official_forum");
-                if (!rpcError && forumId) officialForum = { id: forumId };
-            }
-
-            const map = new Map();
-            [...(userChats || []), ...(groupChats || []).filter(c => c.user1_id === c.user2_id)].forEach(c => map.set(c.id, c));
-            const allIds = Array.from(map.keys());
-
-            if (allIds.length === 0 && !officialForum) return;
-
-            // Offene Freundschaftsanfragen und unbestätigte Verwarnungen lassen den Messenger ebenfalls leuchten
-            const [{ data: openRequests }, { data: openWarnings }] = await Promise.all([
-                client.from("friendships").select("user_id").eq("friend_id", userId).eq("status", "pending").limit(1),
-                client.from("user_warnings").select("id").eq("user_id", userId).is("acknowledged_at", null).limit(1)
-            ]);
-            let hasUnread = Boolean(openRequests?.length || openWarnings?.length);
-            for (const cId of hasUnread ? [] : allIds) {
-                const lastRead = localStorage.getItem(`gsra_last_read_${userId}_${cId}`);
-                const lastReadTime = lastRead ? new Date(lastRead).toISOString() : new Date(0).toISOString();
-
-                const { data: unreadMsgs } = await client
-                    .from("messages")
-                    .select("id")
-                    .eq("chat_id", cId)
-                    .neq("sender_id", userId)
-                    .gt("created_at", lastReadTime)
-                    .limit(1);
-
-                if (unreadMsgs && unreadMsgs.length > 0) {
-                    hasUnread = true;
-                    break;
-                }
-            }
-
-            // Persönliche Willkommensnachricht im offiziellen Forum gilt als ungelesen, bis das Forum nach der Registrierung geöffnet wurde
-            if (!hasUnread && officialForum && registeredAt) {
-                const forumLastRead = localStorage.getItem(`gsra_last_read_${userId}_${officialForum.id}`);
-                if (!forumLastRead || new Date(forumLastRead) < new Date(registeredAt)) hasUnread = true;
-            }
-
-            localStorage.setItem('gsra_has_unread', hasUnread ? 'true' : 'false');
-            
-            const messengerNavBtn = document.getElementById("messengerNavBtn") || document.querySelector('a[href="messenger.html"]');
-            if (messengerNavBtn) {
-                if (hasUnread) {
-                    messengerNavBtn.classList.add("nav-unread-glow");
-                } else {
-                    messengerNavBtn.classList.remove("nav-unread-glow");
-                }
-            }
-        } catch (e) {
-            console.error("Fehler beim Prüfen ungelesener Nachrichten:", e);
+        const letzter = window.gsraPuls.stand(userId);
+        if (letzter) punktZeigen(userId, letzter.ungelesen);
+        if (pulsLaeuft || (!sofort && letzter && Date.now() - letzter.am < PULS_FRISCH)) return;
+        pulsLaeuft = true;
+        const antwort = await pulsHolen(isActive()).catch(() => null); // ohne Netz: beim nächsten Takt wieder
+        pulsLaeuft = false;
+        if (!antwort) return;
+        const stand = { am: Date.now(), ungelesen: antwort.ungelesen === true, freunde: antwort.freunde ?? null, chats: antwort.chats ?? null };
+        window.gsraMerker.setzen("puls", userId, stand, true);
+        punktZeigen(userId, stand.ungelesen);
+        document.dispatchEvent(new CustomEvent("gsra:puls", { detail: stand })); // Messenger: neuer Chat? Freunde online?
+        // Andere Zahl an Freunden als zuletzt: Hat jemand deine Anfrage angenommen?
+        if (stand.freunde === null || stand.freunde !== bekannteFreunde(userId)?.length) checkAcceptedRequests(userId);
+        // Offizielles Forum fehlt (z. B. nach dem Leeren der Tabelle): Die Datenbank legt es neu an, höchstens einmal je Stunde
+        if (stand.chats === 0 && !window.gsraMerker.lesen("forum", userId, 60)) {
+            window.gsraMerker.setzen("forum", userId, true);
+            client.rpc("ensure_official_forum").then(() => {}, () => {});
         }
     };
 
@@ -173,7 +190,14 @@ const initAuthNav = async () => {
         link.classList.toggle("nav-unread-glow", hasNews);
     };
     const showAdminLink = async (userId) => {
-        const { data } = await client.from("profiles").select("role, username, avatar_url").eq("id", userId).maybeSingle();
+        // Rolle, Name und Bild 10 Minuten merken – im Dashboard, wo man sie ändert, immer frisch
+        const amAendern = currentPageName() === "dashboard";
+        if (amAendern) window.gsraMerker.weg("profil");
+        let data = amAendern ? null : window.gsraMerker.lesen("profil", userId, 10);
+        if (!data) {
+            ({ data } = await client.from("profiles").select("role, username, avatar_url").eq("id", userId).maybeSingle());
+            if (data && !amAendern) window.gsraMerker.setzen("profil", userId, data);
+        }
         fillAccountButton(data);
         // Admins und Moderatoren sehen den Moderationsbereich – im Profil-Menü
         const menu = document.querySelector(".gsra-account-menu") || document.querySelector("header nav");
@@ -203,11 +227,13 @@ const initAuthNav = async () => {
     // Die E-Mail kann im Spam landen – dieser Hinweis nicht. Ohne SQL 035 passiert einfach nichts.
     const showCoachDisputeNotice = async (userId) => {
         try {
+            if (window.gsraMerker.lesen("reklamation", userId, 10) === "keine") return;
             const { data, error } = await client.from("coaching_disputes")
                 .select("id, respond_until, coaching_bookings(offer_title)")
                 .eq("coach_id", userId).eq("status", "offen")
                 .order("respond_until", { ascending: true }).limit(10);
             const header = document.querySelector("header");
+            if (!error && !data?.length) window.gsraMerker.setzen("reklamation", userId, "keine");
             if (error || !data?.length || !header || document.getElementById("gsraDisputeNotice")) return;
             const first = data[0];
             const until = new Date(first.respond_until);
@@ -244,11 +270,12 @@ const initAuthNav = async () => {
 
     // Nach einem Coaching: „Wie war dein Coaching?“ direkt auf der Seite (SQL 038) – statt gleich eine E-Mail zu schicken.
     // „Später“ blendet die Frage bis zum nächsten Browser-Start aus, „Nicht bewerten“ dauerhaft (dann auch keine E-Mail).
-    const showReviewPrompt = async () => {
+    const showReviewPrompt = async (userId) => {
         try {
-            if (/\/(login|passwort-neu)(\.html)?$/.test(window.location.pathname)) return;
+            if (/\/(login|passwort-neu)(\.html)?$/.test(window.location.pathname) || window.gsraMerker.lesen("bewertung", userId, 30) === "keine") return;
             const { data, error } = await client.rpc("coaching_review_prompts");
             if (error || !Array.isArray(data)) return;
+            if (!data.length) window.gsraMerker.setzen("bewertung", userId, "keine");
             let later = [];
             try { later = JSON.parse(sessionStorage.getItem("gsra_bewertung_spaeter") || "[]"); } catch (e) { later = []; }
             const p = data.find(x => !later.includes(x.id));
@@ -343,15 +370,17 @@ const initAuthNav = async () => {
         // (refreshSocialState/currentUser gibt es nur auf der Messenger-Seite, daher über window)
         if (typeof window.refreshSocialState === "function" && window.gsraMessengerUserId?.()) window.refreshSocialState();
     };
+    /** Zuletzt bekannte Freunde (null = noch nie gemerkt) */
+    const bekannteFreunde = (userId) => {
+        try { const l = JSON.parse(localStorage.getItem(`gsra_known_friends_${userId}`) || "null"); return Array.isArray(l) ? l : null; } catch (e) { return null; }
+    };
     const checkAcceptedRequests = async (userId) => {
         const { data, error } = await client.from("friendships").select("friend_id").eq("user_id", userId).eq("status", "accepted");
         if (error || !data) return;
-        const key = `gsra_known_friends_${userId}`;
         const ids = data.map(f => f.friend_id);
-        let known = null;
-        try { known = JSON.parse(localStorage.getItem(key)); } catch (e) { known = null; }
-        localStorage.setItem(key, JSON.stringify(ids));
-        if (!Array.isArray(known)) return; // erster Besuch: nur merken – keine Hinweise für alte Freundschaften
+        const known = bekannteFreunde(userId);
+        localStorage.setItem(`gsra_known_friends_${userId}`, JSON.stringify(ids));
+        if (!known) return; // erster Besuch: nur merken – keine Hinweise für alte Freundschaften
         ids.filter(id => !known.includes(id)).slice(0, 3).forEach(showFriendAccepted);
     };
 
@@ -359,33 +388,22 @@ const initAuthNav = async () => {
     // nur, wenn die Seite in den letzten 5 Minuten benutzt wurde (Maus, Tastatur, Scrollen, Tippen, Zurückkommen).
     // Wer selbst ein Spiel als Status gesetzt hat (Messenger), fährt oft mit der Seite im Hintergrund – dann bleibt das
     // Lebenszeichen bis zu 2 Stunden nach der letzten Bedienung. Die App meldet das Fahren selbst (iRacing verbunden).
-    let presenceTimer = null;
     let lastActivity = Date.now();
     const ACTIVE_MS = 5 * 60 * 1000;
     const GAME_MS = 2 * 60 * 60 * 1000;
-    const noteActivity = () => { lastActivity = Date.now(); };
+    const noteActivity = () => {
+        const pause = Date.now() - lastActivity;
+        lastActivity = Date.now();
+        if (pause > ACTIVE_MS && !document.hidden) document.dispatchEvent(new Event("gsra:zurueck"));
+    };
     ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "scroll"].forEach(type => window.addEventListener(type, noteActivity, { passive: true, capture: true }));
     const gameSet = () => { try { return Boolean(localStorage.getItem("gsra_eigenes_spiel")); } catch (e) { return false; } };
     const isActive = () => {
         const idle = Date.now() - lastActivity;
         return (!document.hidden && idle < ACTIVE_MS) || (gameSet() && idle < GAME_MS);
     };
-    // Fund 04.12.: Alte, noch offene Tabs melden über touch_presence auch ohne Nutzung – das zählt seit SQL 066 nicht
-    // mehr. Diese Seite meldet nur bei Nutzung (isActive) und darum über presence_ping. Ohne 066: wie bisher.
-    let presenceFn = "presence_ping";
-    const touchPresence = () => client.rpc(presenceFn).then(({ error }) => {
-        if (!error || !/could not find the function|schema cache/i.test(error.message || "")) return;
-        if (presenceFn === "presence_ping") {
-            presenceFn = "touch_presence";
-            touchPresence();
-        } else clearInterval(presenceTimer);
-    }, () => {});
-    // Häkchen: neue Nachrichten gelten als zugestellt, sobald eine GSRA-Seite offen ist
-    let deliveredTimer = null;
-    const markDelivered = () => {
-        clearTimeout(deliveredTimer);
-        deliveredTimer = setTimeout(() => client.rpc("mark_chats_delivered").then(() => {}, () => {}), 1500);
-    };
+    // Fund 04.12.: Alte, noch offene Tabs melden über touch_presence auch ohne Nutzung – das zählt seit SQL 066 nicht mehr.
+    // Gemeldet wird über das gemeinsame Lebenszeichen (puls).
 
     addNavToggle();
     addSiteFooter();
@@ -450,63 +468,61 @@ const initAuthNav = async () => {
     if (session?.user?.id && await checkBan(session.user.id)) return;
     if (session?.user?.id) showAdminLink(session.user.id);
     if (session?.user?.id) showCoachDisputeNotice(session.user.id);
-    if (session?.user?.id) setTimeout(showReviewPrompt, 1500); // nach dem Seitenaufbau, nicht sofort aufdringlich
+    if (session?.user?.id) setTimeout(() => showReviewPrompt(session.user.id), 1500); // nach dem Seitenaufbau, nicht sofort aufdringlich
 
     if (session?.user?.id) {
         // In der App fliegen die Namen in der Kopfzeile der App – hier nicht noch einmal (Wunsch 27.11.)
         if (!document.documentElement.classList.contains("gsra-app")) startVisibilityHeader(client);
-        checkLiveUnreadMessages(session.user.id, session.user.created_at);
-        touchPresence();
-        markDelivered();
-        presenceTimer = setInterval(() => {
-            // nur bei echter Nutzung (siehe isActive); die Admin-Hinweise ruhen im versteckten Tab
-            if (isActive()) touchPresence();
-            if (!document.hidden) checkAdminNews();
-        }, 60000);
+        const ich = session.user.id;
+        puls(ich);
+        setInterval(() => {
+            if (!document.hidden) checkAdminNews(); // die Admin-Hinweise ruhen im versteckten Tab
+            // Bei echter Nutzung (isActive) jede Minute, sichtbar aber unbenutzt alle 5 Minuten, versteckt gar nicht.
+            // Sind mehrere GSRA-Tabs offen, zählt das Lebenszeichen für alle.
+            const alter = Date.now() - (window.gsraPuls.stand(ich)?.am || 0);
+            if (isActive() ? alter > PULS_TAKT - 5000 : !document.hidden && alter > PULS_RUHE - 5000) puls(ich, true);
+        }, PULS_TAKT);
         document.addEventListener("visibilitychange", () => {
             if (document.hidden) return;
             noteActivity();
-            touchPresence();
+            puls(ich);
+        });
+        document.addEventListener("gsra:zurueck", () => puls(ich)); // nach einer Pause wieder am Platz
+        window.addEventListener("storage", (e) => {
+            const stand = window.gsraPuls.stand(ich);
+            if (e.key === `${GSRA_MERKER}puls` || e.key === `gsra_ungelesen_${ich}`) punktZeigen(ich, stand?.ungelesen === true);
+            // Ein anderer Tab hat gefragt: Der Messenger hier bekommt dieselbe Antwort
+            let vorher = 0;
+            try { vorher = JSON.parse(e.oldValue || "null")?.w?.am || 0; } catch (f) { /* egal */ }
+            if (e.key === `${GSRA_MERKER}puls` && stand && stand.am !== vorher) document.dispatchEvent(new CustomEvent("gsra:puls", { detail: stand }));
         });
 
-        // Live-Verbindungen der Navigation; im Hintergrund-Tab nach 3 Minuten getrennt (supabase-client.js)
-        let navChannels = [];
-        const startNavChannels = () => {
-            navChannels = [
-                client
-                    .channel('global_nav_unread_channel')
-                    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
-                        if (payload.new && payload.new.sender_id !== session.user.id) {
-                            checkLiveUnreadMessages(session.user.id, session.user.created_at);
-                            markDelivered();
-                        }
-                    })
-                    .subscribe(),
-                client
+        // Neue Freundschaft live nur im Messenger; auf allen anderen Seiten bemerkt sie das Lebenszeichen
+        if (imMessenger()) {
+            let freundeKanal = null;
+            const freundeHoeren = () => {
+                freundeKanal = client
                     .channel("gsra_friendships_channel")
-                    .on("postgres_changes", { event: "*", schema: "public", table: "friendships", filter: `user_id=eq.${session.user.id}` }, (payload) => {
-                        if (payload.new?.status === "accepted") checkAcceptedRequests(session.user.id);
+                    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "friendships", filter: `user_id=eq.${ich}` }, (payload) => {
+                        if (payload.new?.status === "accepted") checkAcceptedRequests(ich);
                     })
-                    .subscribe()
-            ];
-        };
-        startNavChannels();
-        checkAcceptedRequests(session.user.id);
-        if (window.gsraHintergrund) window.gsraHintergrund(() => {
-            navChannels.forEach(ch => client.removeChannel(ch));
-            navChannels = [];
-        }, () => {
-            startNavChannels();
-            checkLiveUnreadMessages(session.user.id, session.user.created_at);
-            checkAcceptedRequests(session.user.id);
-        });
+                    .subscribe();
+            };
+            freundeHoeren();
+            // im Hintergrund-Tab nach 3 Minuten getrennt (supabase-client.js)
+            if (window.gsraHintergrund) window.gsraHintergrund(() => {
+                if (freundeKanal) client.removeChannel(freundeKanal);
+                freundeKanal = null;
+            }, () => {
+                freundeHoeren();
+                checkAcceptedRequests(ich);
+            });
+        }
     }
 
     client.auth.onAuthStateChange((_event, session) => {
         updateUI(session);
-        if (session?.user?.id) {
-            checkLiveUnreadMessages(session.user.id, session.user.created_at);
-        }
+        if (session?.user?.id) puls(session.user.id);
     });
 
     if (logoutBtn) {
@@ -521,11 +537,12 @@ const initAuthNav = async () => {
     }
 };
 
-// Auf dem Gerät gespeicherte Chat-Fotos und Sprachnachrichten (chat-medien.js) beim Abmelden entfernen –
+// Auf dem Gerät gespeicherte Chat-Fotos, Videos und Sprachnachrichten (chat-medien.js) beim Abmelden entfernen –
 // wichtig auf geteilten Rechnern. Wird auch nach dem Löschen des Kontos und „Auf allen Geräten abmelden“ genutzt.
 async function clearDeviceMedia() {
     try { if (window.caches) await caches.delete("gsra-chat-medien-v1"); } catch (e) { /* egal */ }
     try { localStorage.removeItem("gsra_chat_medien_index"); } catch (e) { /* egal */ }
+    window.gsraMerker.allesWeg();
 }
 window.gsraClearDeviceMedia = clearDeviceMedia;
 
@@ -536,8 +553,15 @@ async function startVisibilityHeader(client) {
     const header = document.querySelector("header");
     if (!header || header.querySelector(".gsra-visibility")) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const { data, error } = await client.rpc("visibility_names");
-    if (error || !Array.isArray(data) || !data.length) return;
+    // Die Namen gelten für alle gleich und werden 10 Minuten gemerkt – nicht auf jeder Seite neu geholt
+    let data = window.gsraMerker.lesen("namen", "alle", 10, true);
+    if (!data) {
+        const antwort = await client.rpc("visibility_names");
+        if (antwort.error || !Array.isArray(antwort.data)) return;
+        data = antwort.data;
+        window.gsraMerker.setzen("namen", "alle", data, true);
+    }
+    if (!data.length) return;
     const layer = document.createElement("div");
     layer.className = "gsra-visibility";
     layer.setAttribute("aria-hidden", "true");

@@ -32,7 +32,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const links = [...list.querySelectorAll("a[data-chat-media]:not([data-signed])")];
             if (!links.length) return;
             links.forEach(a => { a.dataset.signed = String(Date.now()); });
-            await media.sign(links.map(a => a.dataset.chatMedia));
+            await media.sign(links.map(a => a.dataset.chatMedia), { originale: true });
             links.forEach(a => { a.href = media.url(a.dataset.chatMedia); });
         };
         new MutationObserver(signLinks).observe(list, { childList: true, subtree: true });

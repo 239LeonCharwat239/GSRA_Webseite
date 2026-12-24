@@ -59,6 +59,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     showToast("Die Einstellung konnte nicht gespeichert werden.", "error");
                     return;
                 }
+                window.gsraMerker?.weg("namen");
                 showToast(showInHeader.checked ? "Dein Name schwebt jetzt im Visibility-Header mit (mit Pole oder Alliance)." : "Dein Name erscheint nicht mehr im Visibility-Header.", "success");
             });
         }

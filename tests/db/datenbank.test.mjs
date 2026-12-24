@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL] =
-    Array.from({ length: 75 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 75);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL] =
+    Array.from({ length: 76 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 76);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -5803,6 +5803,233 @@ if (ABO2_SQL && GRUPPEN_SQL) {
       delete from auth.users where id in ('${[V, K, F, Z, MOD, B, NEU, VIEL, WEG].join("','")}')`);
 }
 
+// --- 076: Kosten je kostenlosem Konto, eine Abfrage statt vieler, Pole zum Ausprobieren (Wunsch 24.12.) ---
+{
+    const id = (n) => `76000000-0000-0000-0000-0000000076${String(n).padStart(2, "0")}`;
+    const FREI = id(1), POLE = id(2), CHEF = id(3), MIT = id(4), ADMIN = id(5), SPERRE = id(6), Z = id(7), FREUND = id(8), FREMD = id(9), BLOCK = id(10), LEISE = id(11);
+    const alle = [FREI, POLE, CHEF, MIT, ADMIN, SPERRE, Z, FREUND, FREMD, BLOCK, LEISE];
+    const GR = id(90), DIREKT = id(91), ANDERER = id(92), BCHAT = id(93), TEAMID = id(94);
+    await db.exec(`insert into auth.users (id, created_at) select x::uuid, now() - interval '90 days' from unnest(array['${alle.join("','")}']) x;
+      insert into public.profiles (id, username) values ${alle.map((x, i) => `('${x}', 'V76 Person${i + 1}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      update public.profiles set role = 'admin' where id = '${ADMIN}';
+      update public.profiles set show_in_header = false where id = '${LEISE}';
+      insert into auth.mfa_factors (user_id, status) values ('${Z}', 'verified'), ('${ADMIN}', 'verified');
+      insert into public.user_plans (user_id, status, current_period_end) values ('${POLE}', 'active', now() + interval '20 days'), ('${LEISE}', 'active', now() + interval '20 days');
+      insert into public.teams (id, owner_id, status, current_period_end) values ('${TEAMID}', '${CHEF}', 'active', now() + interval '20 days');
+      insert into public.team_members (team_id, user_id) values ('${TEAMID}', '${CHEF}'), ('${TEAMID}', '${MIT}') on conflict do nothing;
+      insert into public.friendships (user_id, friend_id, status) values ('${FREI}', '${FREUND}', 'accepted'), ('${BLOCK}', '${FREI}', 'accepted'), ('${POLE}', '${MIT}', 'accepted'), ('${FREMD}', '${POLE}', 'pending');
+      insert into public.chats (id, user1_id, user2_id, title) values ('${GR}', '${CHEF}', '${CHEF}', 'V76 Gruppe'), ('${DIREKT}', '${FREI}', '${FREUND}', null), ('${ANDERER}', '${POLE}', '${MIT}', null), ('${BCHAT}', '${BLOCK}', '${FREI}', null);
+      insert into public.chat_members (chat_id, user_id) values ('${GR}', '${FREI}'), ('${GR}', '${POLE}'), ('${GR}', '${ADMIN}') on conflict do nothing;
+      insert into public.user_bans (user_id, reason) values ('${SPERRE}', 'Test');`);
+    const turn = async (uid, art) => { const r = await as(uid, () => q(`select public.race_engineer_turn('${art}') as r`)); return r.error ? { fehler: r.error } : r.rows[0]?.r; };
+    const setzen = (uid, usd) => db.exec(`delete from public.race_engineer_usage where user_id = '${uid}'; delete from public.race_engineer_costs where user_id = '${uid}'; insert into public.race_engineer_costs (user_id, tag, usd) values ('${uid}', (now() at time zone 'utc')::date, ${usd})`);
+    const heute = (usd) => db.exec(`insert into public.race_engineer_daily (tag, frei_usd) values ((now() at time zone 'utc')::date, ${usd}) on conflict (tag) do update set frei_usd = excluded.frei_usd, gross = 0, anzahl = 0`);
+    const lege = async (mb, uid, tage = 0) => { const n = `${GR}/${uid}/v${Math.random().toString(36).slice(2)}.mp4`; await db.exec(`insert into storage.objects (bucket_id, name, owner, metadata, created_at) values ('chat_attachments', '${n}', '${uid}', '{"size": ${Math.round(mb * 1048576)}}', now() - interval '${tage} days')`); return n; };
+    const hoch = (uid) => as(uid, () => q(`insert into storage.objects (bucket_id, name) values ('chat_attachments', '${GR}/${uid}/n${Math.random().toString(36).slice(2)}.jpg') returning name`));
+    const grund = async (uid) => (await as(uid, () => q("select public.chat_upload_block() as g"))).rows[0]?.g;
+    const schick = (uid, pfad, feld = "image_url") => as(uid, () => q(`insert into public.messages (chat_id, sender_id, text, ${feld}) values ('${GR}', '${uid}', '', 'https://x.supabase.co/storage/v1/object/public/chat_attachments/${pfad}') returning id`));
+    const leer = () => db.exec(`delete from storage.objects where name like '${GR}/%'`);
+    const sagt = (uid, chat, text, vor = "0 seconds") => db.exec(`insert into public.messages (chat_id, sender_id, text, created_at) values ('${chat}', '${uid}', '${text}', now() - interval '${vor}')`);
+
+    // Vorher: So teuer durfte ein kostenloses Konto werden
+    await heute(0); await setzen(FREI, 0.49);
+    check("Vor 076: kostenloses Konto darf 0,49 $ KI in 30 Tagen verbrauchen (nachgewiesen)", (await turn(FREI, "funk"))?.erlaubt === true);
+    await lege(900, FREI, 5);
+    const altGross = await lege(40, FREI);
+    check("Vor 076: kostenloses Konto lädt über 900 MB hoch und verschickt eine 40-MB-Datei (nachgewiesen)", await grund(FREI) === null && (await hoch(FREI)).rows.length === 1 && (await schick(FREI, altGross)).rows.length === 1);
+    await leer();
+
+    if (KOSTEN_SQL) {
+        await db.exec(readFileSync(KOSTEN_SQL, "utf8"));
+        const betraege = () => one(`select (select usd from public.race_engineer_limits where name = 'paddock')::float as ki, (select gross_usd from public.race_engineer_limits where name = 'paddock')::float as ki_gross,
+          (select usd from public.race_engineer_limits where name = 'paddock_tag')::float as topf, (select usd from public.race_engineer_limits where name = 'pole')::float as pole,
+          (select concat_ws('/', datei_mb, tag_mb, monat_mb, tage) from public.chat_file_limits where name = 'paddock') as dateien, (select concat_ws('/', datei_mb, tag_mb, monat_mb, tage) from public.chat_file_limits where name = 'pole') as dateien_pole`);
+        const b0 = await betraege();
+        check("076: kostenlos 0,03 $ KI, 10/30/60 MB Dateien; Pole unverändert", b0.ki === 0.03 && b0.ki_gross === 0.01 && b0.topf === 2 && b0.pole === 1 && b0.dateien === "10/30/60/30" && b0.dateien_pole === "50/1000/3000/365", JSON.stringify(b0));
+        await db.exec("update public.race_engineer_limits set usd = 0.04 where name = 'paddock'; update public.chat_file_limits set monat_mb = 61 where name = 'paddock'; update public.gsra_werte set zahl = 7 where name = 'probe_tage'");
+        const ctl = await db.exec(readFileSync(KOSTEN_SQL, "utf8")), rows = ctl[ctl.length - 1].rows; // zweiter Lauf
+        console.log("Kontrolle 076:\n  " + rows.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 076: bereit, nichts direkt lesbar", rows.map(r => r.ergebnis).join(",") === "bereit,ja,ja", rows.map(r => r.ergebnis).join(", "));
+        const b1 = await betraege(), tage = Number((await one("select zahl from public.gsra_werte where name = 'probe_tage'")).zahl);
+        check("076: geänderte Beträge überstehen einen zweiten Lauf", b1.ki === 0.04 && b1.dateien === "10/30/61/30" && tage === 7, JSON.stringify([b1, tage]));
+        await db.exec("update public.race_engineer_limits set usd = 0.03 where name = 'paddock'; update public.chat_file_limits set monat_mb = 60 where name = 'paddock'; update public.gsra_werte set zahl = 14 where name = 'probe_tage'");
+
+        // KI: erst das große Modell, dann das günstige, dann der eingebaute Renningenieur
+        await setzen(FREI, 0); const k1 = await turn(FREI, "analyse");
+        await setzen(FREI, 0.016); const k2 = await turn(FREI, "analyse"), k3 = await turn(FREI, "frage");
+        await setzen(FREI, 0.03); const k4 = await turn(FREI, "funk");
+        check("076: kostenlos – eine große Auswertung, danach das günstige Modell, dann der eingebaute Renningenieur",
+            k1?.gross === true && k2?.erlaubt === true && k2.gross === false && k3?.erlaubt === true && k4?.erlaubt === false && k4.grund === "monat", JSON.stringify([k1?.gross, k2?.gross, k3?.erlaubt, k4]));
+        // Topf aller kostenlosen Konten: 2 $ und 1 Cent je laufendem Abo
+        const abos = Number((await one(`select (select count(*) from public.user_plans where status in ('active', 'past_due') and (current_period_end is null or current_period_end > now() - interval '3 days'))
+          + 4 * (select count(*) from public.teams where status in ('active', 'past_due') and (current_period_end is null or current_period_end > now() - interval '3 days')) as n`)).n);
+        const topf = async () => { await db.exec("update public.race_engineer_daily set abos = null"); return one("select usd::float, gross_usd::float from public.race_engineer_pot((now() at time zone 'utc')::date)"); };
+        const t0 = await topf();
+        check("076: der Topf wächst mit den Abos (Team zählt wie vier)", abos >= 6 && Math.abs(t0.usd - (2 + abos * 0.01)) < 1e-9 && Math.abs(t0.gross_usd - (1 + abos * 0.005)) < 1e-9, JSON.stringify([abos, t0]));
+        await setzen(FREI, 0); await heute(t0.usd - 0.001); const h1 = await turn(FREI, "funk");
+        await heute(t0.usd); const h2 = await turn(FREI, "funk"), h3 = await turn(POLE, "analyse");
+        await setzen(FREI, 0); await heute(t0.gross_usd); const h4 = await turn(FREI, "analyse");
+        check("076: ist der Topf leer, ruht die KI nur für kostenlose Konten", h1?.erlaubt === true && h2?.erlaubt === false && h2.grund === "gesamt" && h3?.gross === true && h4?.erlaubt === true && h4.gross === false, JSON.stringify([h1, h2, h3?.gross, h4]));
+        await heute(0); await db.exec("update public.race_engineer_limits set usd = 0, gross_usd = 0 where name = 'paddock_tag'");
+        const aus = await turn(FREI, "funk"), ausPole = await turn(POLE, "funk");
+        check("076: Notbremse – KI für kostenlose Konten ganz aus, Abos laufen weiter", aus?.erlaubt === false && aus.grund === "gesamt" && ausPole?.erlaubt === true, JSON.stringify([aus, ausPole]));
+        await db.exec("update public.race_engineer_limits set usd = 2, gross_usd = 1 where name = 'paddock_tag'");
+
+        // Dateien
+        const regeln = async (uid) => { const r = (await as(uid, () => q("select public.chat_datei_regeln() as g"))).rows[0]?.g; return r ? `${r.mb}/${r.tage}/${r.tage_abo}` : "nichts"; };
+        const rg = [await regeln(FREI), await regeln(POLE), await regeln(MIT), await regeln(ADMIN)].join();
+        check("076: Dateien nach Abo – kostenlos 10 MB und 30 Tage, Pole, Team und Admin 50 MB und ein Jahr", rg === "10/30/365,50/365/365,50/365/365,50/365/365", rg);
+        const zuGross = await lege(10.5, FREI), passt = await lege(9.9, FREI), pole = await lege(45, POLE), admin = await lege(45, ADMIN);
+        const s1 = await schick(FREI, zuGross), s2 = await schick(FREI, passt), s3 = await schick(POLE, pole), s4 = await schick(FREI, zuGross, "audio_url");
+        const s5 = await mitAnspruch(ADMIN, { aal: "aal2" }, () => q(`insert into public.messages (chat_id, sender_id, text, image_url) values ('${GR}', '${ADMIN}', '', 'https://x.supabase.co/storage/v1/object/public/chat_attachments/${admin}') returning id`));
+        check("076: 10,5 MB kostenlos abgelehnt (auch als Sprachnachricht), 9,9 MB und 45 MB mit Pole gehen", /größer als 10 MB/.test(s1.error || "") && s2.rows.length === 1 && s3.rows.length === 1 && s4.error !== null && s5.rows.length === 1, JSON.stringify([s1.error, s2.error, s3.error, s4.error, s5.error]));
+        const mehrere = await as(FREI, () => q(`insert into public.messages (chat_id, sender_id, text, image_url) values ('${GR}', '${FREI}', '', 'https://x.supabase.co/storage/v1/object/public/chat_attachments/${passt}, https://x.supabase.co/storage/v1/object/public/chat_attachments/${zuGross}')`));
+        check("076 verboten: zu große Datei als zweites Bild derselben Nachricht", mehrere.error !== null, mehrere.error || "durchgelassen!");
+        const danach = await as(FREI, () => q(`update public.messages set image_url = 'https://x.supabase.co/storage/v1/object/public/chat_attachments/${zuGross}' where id = '${s2.rows[0]?.id}' returning id`));
+        check("076 verboten: zu große Datei nachträglich in eine eigene Nachricht setzen", danach.error !== null || danach.rows.length === 0, danach.error || "durchgelassen!");
+
+        // Große Dateien nur begrenzt auf dem Server (Vorbild WhatsApp)
+        const frist = async (pfad) => { const r = await one(`select round(extract(epoch from due_at - now()) / 86400)::int as tage, reason from public.storage_cleanup_queue where path = '${pfad}' and done_at is null`); return r ? r.tage : null; };
+        const foto = await lege(0.4, FREI), ton = await lege(0.9, FREI); await schick(FREI, foto); await schick(FREI, ton, "audio_url");
+        check("076: Video bleibt kostenlos 30 Tage, mit Pole ein Jahr; Fotos und Sprachnachrichten immer", await frist(passt) === 30 && await frist(pole) === 365 && await frist(foto) === null && await frist(ton) === null, JSON.stringify([await frist(passt), await frist(pole), await frist(foto)]));
+        const mitBild = `${GR}/${FREI}/chatv_1766500000000_abc12_9s.mp4`, bildchen = `${GR}/${FREI}/chatv_1766500000000_abc12.vorschau.jpg`;
+        await db.exec(`insert into storage.objects (bucket_id, name, owner, metadata) values ('chat_attachments', '${mitBild}', '${FREI}', '{"size": 6000000}'), ('chat_attachments', '${bildchen}', '${FREI}', '{"size": 1500000}')`);
+        await schick(FREI, mitBild);
+        check("076: das Vorschaubild bleibt", await frist(mitBild) === 30 && await frist(bildchen) === null);
+        const fremd = await lege(8, POLE);
+        await schick(FREI, fremd); // Adresse einer fremden Datei in der eigenen Nachricht
+        check("076 verboten: fremde Dateien zum Löschen vormerken", await frist(fremd) === null, String(await frist(fremd)));
+        const faellig = async () => { await db.exec("update public.storage_cleanup_queue set due_at = now() - interval '1 minute', attempts = 0 where done_at is null and reason = 'Aufbewahrung'"); return (await db.query("select path from public.storage_cleanup_take()")).rows.map((r) => r.path); };
+        const f1 = await faellig();
+        check("076: solange die Frist läuft, wird nichts gelöscht – auch wenn die Liste es anders sagt", !f1.includes(passt) && !f1.includes(pole) && await frist(passt) === 30 && await frist(pole) === 365, JSON.stringify(f1));
+        await db.exec(`update storage.objects set created_at = now() - interval '31 days' where name in ('${passt}', '${pole}', '${mitBild}')`);
+        await db.exec(`insert into public.reports (id, reporter_id, reported_id, chat_id, window_chat_id, reason) values ('${id(80)}', '${POLE}', '${FREI}', '${GR}', '${GR}', 'Test')`);
+        const f2 = await faellig();
+        await db.exec(`delete from public.reports where id = '${id(80)}'`);
+        check("076: bei offener Meldung bleibt alles liegen", !f2.includes(passt) && await frist(passt) === 7, JSON.stringify([f2, await frist(passt)]));
+        await as(FREI, () => q(`update public.messages set text = 'Diese Nachricht wurde gelöscht', image_url = null where image_url like '%${mitBild}'`));
+        const f3 = await faellig();
+        check("076: nach 31 Tagen ist das kostenlose Video fällig, das mit Pole nicht, gesicherte Kopien auch nicht", f3.includes(passt) && !f3.includes(pole) && !f3.includes(mitBild) && await frist(mitBild) === 7, JSON.stringify(f3));
+        await db.exec(`delete from public.message_history where image_url like '%${mitBild}'`);
+        const f4 = (await db.query("select path from public.storage_cleanup_take()")).rows.map((r) => r.path);
+        check("076: gelöschte Nachricht – nach der Beweissicherung geht die Datei samt Vorschau", f4.includes(mitBild) && f4.includes(bildchen), JSON.stringify(f4));
+        await db.exec(`update public.storage_cleanup_queue set done_at = null where path = '${passt}'; insert into public.user_plans (user_id, status, current_period_end) values ('${FREI}', 'active', now() + interval '20 days')`);
+        const f5 = await faellig();
+        await db.exec(`delete from public.user_plans where user_id = '${FREI}'`);
+        check("076: wer inzwischen Pole hat, behält auch ältere Dateien ein Jahr", !f5.includes(passt) && await frist(passt) === 334, JSON.stringify([f5, await frist(passt)]));
+        check("076: noch benutzte Anhänge erkannt (nur im Chat der Datei gesucht)", (await one(`select public.chat_attachment_in_use('${pole}') as j, public.chat_attachment_in_use('${mitBild}') as n`)).j === true
+            && (await one(`select public.chat_attachment_in_use('${mitBild}') as n`)).n === false);
+        await db.exec(`delete from public.storage_cleanup_queue where path like '${GR}/%'`);
+        await leer(); await lege(29, FREI); const g1 = await grund(FREI); await lege(2, FREI); const g2 = await grund(FREI);
+        check("076: kostenlos 30 MB am Tag", g1 === null && g2 === "tag" && (await hoch(FREI)).error !== null, JSON.stringify([g1, g2]));
+        await leer(); await lege(59, FREI, 4); const g3 = await grund(FREI); await lege(2, FREI, 4); const g4 = await grund(FREI);
+        check("076: kostenlos 60 MB in 30 Tagen", g3 === null && g4 === "monat", JSON.stringify([g3, g4]));
+        await lege(150, ADMIN); check("076: Admins senden wie mit Pole", await grund(ADMIN) === null);
+        await leer(); await db.exec(`delete from public.messages where chat_id = '${GR}'`);
+
+        // Chatliste, Punkt und Lebenszeichen
+        const forum = (await as(FREI, () => q("select public.offizielles_forum_id() as f"))).rows[0]?.f;
+        const ids = async (uid, f = "") => (await as(uid, () => q(`select public.eigene_chat_ids(${f}) as i`))).rows.map((r) => r.i).sort().join();
+        check("076: eigene Chats – Direktchats, Gruppen und das Forum, sonst nichts", forum === FORUM && await ids(FREI) === [GR, DIREKT, BCHAT, FORUM].sort().join() && await ids(FREI, "false") === [GR, DIREKT, BCHAT].sort().join() && await ids(FREMD) === FORUM, await ids(FREI));
+        await db.exec(`insert into public.chat_reads (chat_id, user_id, last_read_at) select c, u, now() - interval '1 hour' from unnest(array['${[GR, DIREKT, BCHAT, FORUM, ANDERER].join("','")}']::uuid[]) c, unnest(array['${[FREI, FREUND].join("','")}']::uuid[]) u on conflict (chat_id, user_id) do update set last_read_at = excluded.last_read_at;
+          update public.messages set created_at = now() - interval '40 days' where chat_id = '${FORUM}' and created_at > now() - interval '30 days'`);
+        const hinweis = async (uid) => (await as(uid, () => q("select public.messenger_hinweis() as h"))).rows[0]?.h;
+        check("076: alles gelesen → kein Punkt", await hinweis(FREI) === false);
+        await sagt(FREI, DIREKT, "Von mir selbst"); await sagt(POLE, ANDERER, "Geht FREI nichts an");
+        check("076: eigene Nachricht und fremde Chats → kein Punkt", await hinweis(FREI) === false);
+        await sagt(FREUND, DIREKT, "Hallo!", "10 minutes");
+        check("076: neue Nachricht → Punkt, nach dem Lesen nicht mehr", await hinweis(FREI) === true && (await as(FREI, () => q(`select public.mark_chat_read('${DIREKT}')`))).error === null && await hinweis(FREI) === false);
+        await sagt(BLOCK, BCHAT, "Von jemandem, den ich gleich blockiere", "5 minutes");
+        const vorBlock = await hinweis(FREI);
+        await db.exec(`insert into public.user_blocks (blocker_id, blocked_id) values ('${FREI}', '${BLOCK}') on conflict do nothing`);
+        check("076: Blockierte lösen keinen Punkt aus", vorBlock === true && await hinweis(FREI) === false);
+        check("076: Freundschaftsanfrage → Punkt", await hinweis(POLE) === true);
+        await db.exec(`delete from public.chat_reads where user_id = '${FREI}' and chat_id = '${FORUM}'`);
+        check("076: Forum noch nie geöffnet → Punkt (Willkommensnachricht)", await hinweis(FREI) === true);
+        await as(FREI, () => q(`select public.mark_chat_read('${FORUM}')`));
+
+        await sagt(CHEF, GR, "x".repeat(900), "3 minutes");
+        await db.exec(`update public.messages set reactions = '{"${CHEF}": "👍"}', last_reaction_user = '${CHEF}', last_reaction_emoji = '👍', last_reaction_at = now() where chat_id = '${DIREKT}' and sender_id = '${FREI}'`);
+        const ueb = await as(FREI, () => q("select chat ->> 'id' as id, letzte, reaktionen, bearbeitet, fremd_am, gelesen_am from public.chat_uebersicht()"));
+        const zeile = (c) => ueb.rows.find((r) => r.id === c);
+        check("076: Chatliste in einer Abfrage – nur eigene Chats", ueb.error === null && ueb.rows.map((r) => r.id).sort().join() === [GR, DIREKT, BCHAT, FORUM].sort().join(), ueb.error || JSON.stringify(ueb.rows.map((r) => r.id)));
+        check("076: mit letzter Nachricht (gekürzt), Reaktion und Lesestand", zeile(DIREKT)?.letzte?.text === "Von mir selbst" && zeile(DIREKT).reaktionen?.[0]?.last_reaction_emoji === "👍" && zeile(DIREKT).gelesen_am !== null && zeile(GR)?.letzte?.text.length === 300 && zeile(GR).fremd_am !== null, JSON.stringify(zeile(DIREKT)));
+        check("076: Nachrichten von Blockierten erscheinen nicht in der Vorschau", zeile(BCHAT)?.letzte === null && zeile(BCHAT).fremd_am === null, JSON.stringify(zeile(BCHAT)));
+
+        const puls = async (uid, aktiv = true) => (await as(uid, () => q(`select public.gsra_puls(${aktiv}) as p`))).rows[0]?.p;
+        const da = async (uid) => (await one(`select count(*)::int as n from public.user_presence where user_id = '${uid}'`)).n;
+        const p1 = await puls(FREI, false), da1 = await da(FREI), p2 = await puls(FREI), da2 = await da(FREI);
+        check("076: ein Lebenszeichen für alles – online nur bei Nutzung", da1 === 0 && da2 === 1 && p1?.ungelesen === true && p2?.freunde === 1 && p2.chats === 4, JSON.stringify([p1, p2, da1, da2]));
+        const zugestellt = async (c, u) => (await one(`select last_delivered_at from public.chat_reads where chat_id = '${c}' and user_id = '${u}'`))?.last_delivered_at ?? null;
+        check("076: Neues gilt als zugestellt, das Forum und Gelesenes nicht", await zugestellt(GR, FREI) !== null && await zugestellt(FORUM, POLE) === null);
+        await db.exec(`update public.chat_reads set last_read_at = now() - interval '1 day' where user_id = '${FREI}'`);
+        const alleGelesen = await as(FREI, () => q(`select public.mark_chats_read(array['${GR}', '${DIREKT}', '${ANDERER}']::uuid[])`));
+        const staende = (await db.query(`select chat_id, last_read_at > now() - interval '1 minute' as neu from public.chat_reads where user_id = '${FREI}'`)).rows;
+        check("076: mehrere Chats auf einmal gelesen – nur die genannten und nur eigene", alleGelesen.error === null && staende.filter((r) => r.neu).map((r) => r.chat_id).sort().join() === [GR, DIREKT].sort().join(), alleGelesen.error || JSON.stringify(staende));
+        await as(FREI, () => q(`update public.chats set last_message = 'Text einer alten Seite' where id = '${DIREKT}'`));
+        check("076: keine Textkopie der letzten Nachricht am Chat, auch nicht durch eine alte offene Seite", (await one("select count(*)::int as n from public.chats where coalesce(last_message, '') <> ''")).n === 0);
+        await db.exec(`insert into public.messages (id, chat_id, sender_id, text) values ('${id(90)}', '${DIREKT}', '${FREI}', 'Verschwindet gleich');
+          alter table public.messages disable trigger gsra_messages_set_expiry;
+          update public.messages set expires_at = now() - interval '1 minute' where id = '${id(90)}';
+          alter table public.messages enable trigger gsra_messages_set_expiry;`);
+        const abgelaufen = (await one("select public.chat_expire_run() as n")).n;
+        check("076: Abgelaufenes verschwindet weiterhin, ohne Text am Chat zu hinterlassen", abgelaufen >= 1 && (await one(`select count(*)::int as n from public.messages where id = '${id(90)}'`)).n === 0 && !(await one(`select last_message as l from public.chats where id = '${DIREKT}'`)).l);
+        for (const [text, sql] of [["Chats gelesen melden", `select public.mark_chats_read(array['${GR}']::uuid[])`], ["Chatliste", "select * from public.chat_uebersicht()"], ["Chat-Nummern", "select public.eigene_chat_ids()"], ["Lebenszeichen", "select public.gsra_puls()"], ["Freunde online", "select * from public.freunde_online()"], ["Dateiregeln", "select public.chat_datei_regeln()"], ["Namen der Kopfzeile", "select * from public.visibility_names()"]]) {
+            const r = await as(null, () => q(sql)); check(`076 verboten: Gast – ${text}`, r.error !== null, r.error || "durchgelassen!");
+        }
+
+        // Online: nur Freunde
+        for (const u of [FREUND, POLE, BLOCK, FREMD]) await puls(u);
+        const online = async (uid) => (await as(uid, () => q("select user_id from public.freunde_online()"))).rows.map((r) => r.user_id).sort().join();
+        check("076: Online-Status nur von bestätigten Freunden und mir", await online(FREI) === [FREI, FREUND, BLOCK].sort().join() && await online(FREMD) === FREMD, await online(FREI));
+
+        // Namen in der Kopfzeile
+        const namen = async () => (await as(FREMD, () => q("select username, plan from public.visibility_names()"))).rows.filter((r) => /^V76/.test(r.username)).map((r) => `${r.username.slice(4)} ${r.plan}`).sort().join();
+        const n1 = await namen();
+        check("076: Kopfzeile zeigt Pole und Alliance, nicht Kostenlose und nicht, wer es abgeschaltet hat", n1 === "Person2 pole,Person3 alliance,Person4 alliance", n1);
+        await as(MIT, () => q(`update public.profiles set show_in_header = false where id = '${MIT}'`));
+        const n2 = await namen();
+        check("076: wer sich ausblendet, ist sofort weg", n2 === "Person2 pole,Person3 alliance", n2);
+        await db.exec(`update public.user_plans set status = 'canceled' where user_id = '${POLE}'`);
+        const n3 = await namen(); await db.exec("update public.header_namen set stand = now() - interval '11 minutes'"); const n4 = await namen();
+        check("076: neu gemischt wird alle 10 Minuten", n3 === n2 && n4 === "Person3 alliance", JSON.stringify([n3, n4]));
+        await db.exec(`update public.user_plans set status = 'active' where user_id = '${POLE}'`);
+
+        // Pole einmal ausprobieren
+        const zugang = async (uid) => (await as(uid, () => q("select public.app_zugang() as z"))).rows[0]?.z;
+        const start = (uid) => as(uid, () => q("select public.app_probe_starten() as z"));
+        const z1 = await zugang(FREI), zP = await zugang(POLE), zT = await zugang(MIT), zA = await zugang(ADMIN);
+        check("076: Zugang – kostenlos mit Probe, mit Abo ohne, Admin erkannt", z1?.plan === "paddock" && z1.probe_tage === 14 && z1.probe_bis === null && zP?.plan === "pole" && zP.probe_tage === 0 && zT?.plan === "alliance" && zA?.admin === true && z1.admin === false, JSON.stringify([z1, zP, zT, zA]));
+        const g = await start(FREI), rest = (new Date(g.rows[0]?.z?.probe_bis).getTime() - Date.now()) / 86400000;
+        check("076: Probezeit startet mit einem Klick und läuft 14 Tage", g.error === null && rest > 13.9 && rest < 14.1 && g.rows[0].z.probe_tage === 0, g.error || String(rest));
+        const planJetzt = (await one(`select public.plan_of('${FREI}') as p, public.race_engineer_plan('${FREI}') as k, public.chat_datei_plan('${FREI}') as d`));
+        check("076: die Probe kostet uns nichts – Abo, KI-Rahmen und Dateigrenze bleiben kostenlos", [planJetzt.p, planJetzt.k, planJetzt.d].join() === "paddock,paddock,paddock", JSON.stringify(planJetzt));
+        const e2 = await start(FREI), eP = await start(POLE), eS = await start(SPERRE), eG = await start(null), eZ = await mitAnspruch(Z, { aal: "aal1" }, () => q("select public.app_probe_starten()"));
+        check("076 verboten: zweite Probe, mit Abo, gesperrt, Gast, ohne Zwei-Faktor-Code", /schon genutzt/.test(e2.error || "") && /schon ein Abo/.test(eP.error || "") && eS.error !== null && eG.error !== null && /Zwei-Faktor/.test(eZ.error || ""), JSON.stringify([e2.error, eP.error, eS.error, eG.error, eZ.error]));
+        await db.exec(`update public.app_proben set ende = now() - interval '1 minute' where user_id = '${FREI}'`);
+        const vorbei = await zugang(FREI);
+        check("076: endet von selbst und ist nicht wieder startbar", vorbei?.probe_bis === null && vorbei.probe_tage === 0 && (await start(FREI)).error !== null, JSON.stringify(vorbei));
+        await db.exec("update public.gsra_werte set zahl = 0 where name = 'probe_tage'");
+        check("076: Probezeit abschaltbar", (await zugang(FREUND))?.probe_tage === 0 && /keine Probezeit/.test((await start(FREUND)).error || ""));
+        await db.exec("update public.gsra_werte set zahl = 14 where name = 'probe_tage'");
+        for (const [text, sql] of [["Probezeit selbst eintragen", `insert into public.app_proben (user_id, ende) values ('${MIT}', now() + interval '99 years')`], ["Probezeit verlängern", "update public.app_proben set ende = now() + interval '99 years' returning user_id"], ["Beträge lesen", "select * from public.gsra_werte"],
+            ["Beträge ändern", "update public.gsra_werte set zahl = 9999 returning zahl"], ["Topf abfragen", "select * from public.race_engineer_pot(now()::date)"], ["Abo anderer über die Dateigrenze", `select public.chat_datei_plan('${POLE}')`], ["Dateien zum Löschen holen", "select * from public.storage_cleanup_take()"], ["Dateien zum Löschen vormerken", "select public.storage_cleanup_enqueue('chat_attachments', 'a/b/c', 'x')"], ["Namen fälschen", "update public.header_namen set namen = '[]' returning eins"]]) {
+            const r = await as(MIT, () => q(sql)); check(`076 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || "durchgelassen!");
+        }
+
+        // Kosten in echten Zahlen
+        const kosten = (uid, stufe) => mitAnspruch(uid, { aal: stufe }, () => q("select public.kosten_uebersicht() as k"));
+        const kA = await kosten(ADMIN, "aal2"), k = kA.rows[0]?.k;
+        check("076: Kostenübersicht für Admins", kA.error === null && k.konten > 5 && k.pole >= 2 && k.alliance >= 1 && Number(k.topf_heute) >= 2 && Number(k.datenbank_gb) > 0 && typeof k.dateien === "object", kA.error || JSON.stringify(k));
+        const nein = [await kosten(ADMIN, "aal1"), await kosten(MIT, "aal2"), await as(null, () => q("select public.kosten_uebersicht()"))];
+        check("076 verboten: Kostenübersicht ohne Code, als Mitglied, als Gast", nein.every((r) => r.error !== null), JSON.stringify(nein.map((r) => r.error)));
+    } else {
+        check("076 fehlt im Ordner supabase/migrations", false);
+    }
+    await db.exec(`delete from storage.objects where name like '${GR}/%'; delete from public.chats where id in ('${[GR, DIREKT, ANDERER, BCHAT].join("','")}'); delete from auth.mfa_factors where user_id in ('${Z}', '${ADMIN}'); delete from auth.users where id in ('${alle.join("','")}')`);
+    if (KOSTEN_SQL) check("076: Probezeit verschwindet mit dem Konto", Number((await one("select count(*) as n from public.app_proben")).n) === 0);
+}
+
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---
 // Vergleicht alle Funktionen, Prüfregeln, Zugriffsregeln (RLS) und Rechte vorher und nachher.
 if (UNTERSTUETZER_SQL && RE_MERKEN_SQL) {
@@ -5847,7 +6074,10 @@ check("Stimmen gelöschter Konten verschwinden", lenaVotes === 0, String(lenaVot
     if (process.env.PRUEFUNG_SCHREIBEN === "1" && !ALT_SETUPS) {
         mkdirSync(dirname(ziel), { recursive: true });
         writeFileSync(ziel, sql);
+        if (process.env.PRUEFUNG_FERTIG) writeFileSync(process.env.PRUEFUNG_FERTIG, "1");
     }
+    // Laufen beide Ausgangslagen gleichzeitig, wartet die alte auf die frisch geschriebene Datei der neuen (höchstens 60 s)
+    if (ALT_SETUPS && process.env.PRUEFUNG_FERTIG) for (let i = 0; i < 300 && !existsSync(process.env.PRUEFUNG_FERTIG); i++) await new Promise((weiter) => setTimeout(weiter, 200));
     const datei = existsSync(ziel) ? readFileSync(ziel, "utf8").replace(/\r/g, "") : null;
     if (!ALT_SETUPS) check("Prüf-SQL für die Live-Datenbank ist auf dem Stand aller Skripte", datei === sql,
         datei ? (datei === sql ? JSON.stringify(umfang) : "veraltet – mit PRUEFUNG_SCHREIBEN=1 neu erzeugen") : "fehlt");
@@ -5892,5 +6122,7 @@ check("Stimmen gelöschter Konten verschwinden", lenaVotes === 0, String(lenaVot
     }
 }
 
+// Fertige Datenbank ablegen (für Messungen mit vielen Mitgliedern, ohne alle Prüfungen noch einmal zu fahren)
+if (process.env.DB_ABLAGE) writeFileSync(process.env.DB_ABLAGE, Buffer.from(await (await db.dumpDataDir("none")).arrayBuffer()));
 console.log(failures === 0 ? "\nALLE PRÜFUNGEN BESTANDEN" : `\n${failures} PRÜFUNG(EN) FEHLGESCHLAGEN`);
 process.exit(failures === 0 ? 0 : 1);
