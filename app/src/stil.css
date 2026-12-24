@@ -1849,9 +1849,51 @@ polyline.fs-typisch { stroke: var(--blau-hell); }
 .fs-punkt::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
 .fs-punkt:hover { transform: scale(1.5); z-index: 1; }
 .fs-datum { position: absolute; top: calc(100% + 10px); transform: translateX(-50%); font-size: 11.5px; color: var(--leise); white-space: nowrap; }
-.fs-naechste { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 14px; font-size: 13px; }
-.fs-klein { color: var(--leise); }
-.fs-bald { padding: 4px 11px; border-radius: 999px; background: var(--gewaehlt); color: var(--text-stark); }
+.er-titel { margin: 20px 0 10px; font-size: 14.5px; font-weight: 800; color: var(--text-stark); }
+.fs-gruppen { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-bottom: 4px; }
+.fs-gruppen button { display: inline-flex; align-items: baseline; gap: 6px; }
+.fs-gruppen small { font-size: 11px; font-weight: 600; opacity: 0.75; font-variant-numeric: tabular-nums; }
+#fsErfolge > .erfolge:first-child, #fsErfolge > .pole-kasten { margin-top: 14px; }
+#fsErfolge > .pole-kasten { margin-bottom: 14px; }
+.fs-rang { display: flex; align-items: center; gap: 12px; }
+.fs-rang .medaille { width: 46px; height: 46px; }
+.fs-rang > div { display: grid; gap: 3px; min-width: 240px; }
+.fs-rang strong { font-size: 16px; line-height: 1.15; }
+.fs-rang small { font-size: 12px; color: var(--leise); }
+/* Streckenziele: Medaille links, vier Ziele rechts */
+.sz { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.sz > .pole-kasten, .sz > p { grid-column: 1 / -1; }
+.sz-medaille { display: grid; justify-items: center; align-content: center; gap: 10px; padding: 18px 16px; border: 1px solid var(--rand); border-radius: 14px; background: radial-gradient(120% 90% at 50% 0%, rgb(from var(--blau) r g b / 0.13), transparent 70%); text-align: center; }
+.sz-medaille .medaille { width: 112px; height: 112px; }
+.sz-medaille strong { font-size: 19px; }
+.sz-medaille p { margin: 3px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.sz-ziele { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.sz-ziele li { display: grid; grid-template-rows: auto 1fr auto auto; gap: 7px; padding: 13px 15px; border: 1px solid var(--rand); border-radius: 12px; background: rgb(var(--hell) / 0.025); }
+.sz-ziele li.fehlt { border-color: rgb(from var(--gelb-d) r g b / 0.45); }
+.sz-kopf { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 700; color: var(--leise); }
+.sz-stufe { font-variant-numeric: tabular-nums; }
+.sz-ziele li.fehlt .sz-stufe { color: var(--gelb-schrift); }
+.sz-ziele strong { font-size: 15px; line-height: 1.3; }
+.sz-ziele .sz-zeit strong { font-size: 18px; }
+.sz-ziele small { font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sz-balken { display: block; height: 6px; border-radius: 3px; background: rgb(var(--hell) / 0.09); overflow: hidden; }
+.sz-balken i { display: block; height: 100%; border-radius: 3px; background: var(--gelb-d); transition: width 0.5s var(--kurve); }
+.sz-leiste { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 8px; margin-top: 12px; padding-bottom: 6px; overflow-x: auto; }
+.sz-klein { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border: 1px solid var(--rand); border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sz-klein:hover { background: var(--an-flaeche); }
+.sz-klein[aria-pressed="true"] { border-color: var(--blau-hell); background: var(--gewaehlt); }
+.sz-klein .medaille { width: 40px; height: 40px; }
+.sz-klein span { display: grid; min-width: 0; }
+.sz-klein strong, .sz-klein small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sz-klein strong { font-size: 13.5px; }
+.sz-klein small { font-size: 11.5px; color: var(--leise); }
+.ziel-leiste { display: grid; grid-template-columns: auto auto minmax(80px, 1fr) auto; align-items: center; gap: 14px; margin-bottom: 12px; padding: 10px 18px; border: 1px solid var(--rand); border-left: 3px solid var(--gelb-d); border-radius: 12px; background: var(--flaeche-2); }
+.ziel-leiste[hidden] { display: none; }
+.ziel-leiste .titel { font-size: 11px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; color: var(--leise); }
+.ziel-leiste strong { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ziel-leiste small { font-size: 13px; color: var(--text-2); }
+@media (max-width: 1000px) { .sz { grid-template-columns: minmax(0, 1fr); } .sz-medaille { grid-template-columns: auto minmax(0, 1fr); justify-items: start; text-align: left; align-items: center; } .sz-medaille .medaille { width: 76px; height: 76px; } }
+@media (max-width: 700px) { .sz-ziele { grid-template-columns: minmax(0, 1fr); } .ziel-leiste { grid-template-columns: 1fr auto; } .ziel-leiste .sz-balken { grid-column: 1 / -1; } .fs-rang > div { min-width: 0; } }
 .erfolge { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 10px; }
 .erfolge li { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--rand); background: rgb(var(--hell) / 0.025); }
 .er-text { display: grid; gap: 1px; min-width: 0; }

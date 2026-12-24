@@ -5,6 +5,7 @@
 //  * gespeichert werden die Messpunkte als 32-Bit-Zahlen, daraus entstehen Vergleich, Diagramme und Streckenkarte genau
 //    wie bei Runden der laufenden Sitzung. Seit 05.12. (Wunsch: Hundertstel) alle 60 Messungen je Sekunde bis 200 s
 //    Rundenzeit (höchstens 12.000 Punkte, etwa 380 KB je Runde) – vorher nur 2.000 Punkte, also etwa 15 je Sekunde.
+import { hoechstTempo } from "./fahrtenbuch.ts";
 import { bedingungenPruefen, type Bedingungen, type Flaeche, type Punkt, type Runde } from "./runden.ts";
 import type { Streckenprofil } from "./profil.ts";
 import { RASTER } from "./analyse.ts";
@@ -39,6 +40,8 @@ export type ArchivRunde = {
   /** Lackierung und Startnummer des eigenen Autos in dieser Runde (seit 07.12., geprüft) – fehlt = unbekannt */
   lack?: string;
   nummer?: string;
+  /** Höchsttempo (km/h) – nur in der leichten Fassung ohne Messdaten, sonst steht es in den Daten */
+  vmax?: number;
 };
 export type StreckenKarte = { strecke: string; runden: number; beste: number | null; besteAuto: string | null; zuletzt: string; autos: string[] };
 
@@ -136,7 +139,7 @@ export async function alleRundenLeicht(): Promise<ArchivRunde[]> {
   const db = await oeffnen(), s = db.transaction(SPEICHER).objectStore(SPEICHER), alle: ArchivRunde[] = [];
   for (let ab: IDBKeyRange | undefined; ;) {
     const teil = await anfrage(s.getAll(ab, 20) as IDBRequest<ArchivRunde[]>);
-    for (const { bewegung: _b, linie: _l, quer: _q, flaechen: _f, ...r } of teil) alle.push({ ...r, daten: new Float32Array(0) });
+    for (const { bewegung: _b, linie: _l, quer: _q, flaechen: _f, ...r } of teil) alle.push({ ...r, vmax: hoechstTempo(r.daten), daten: new Float32Array(0) });
     if (teil.length < 20) return alle;
     ab = IDBKeyRange.lowerBound(teil[teil.length - 1].id, true);
   }

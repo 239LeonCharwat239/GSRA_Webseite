@@ -305,6 +305,9 @@
         </div>
       </div>
 
+      <!-- Streckenziel (Pole-Abo, 24.12.): das nächste Zeitziel für diese Strecke und dieses Auto -->
+      <div class="ziel-leiste" id="lZiel" hidden><span class="titel">Streckenziel</span><strong id="lZielZeit"></strong><span class="sz-balken"><i id="lZielBalken"></i></span><small id="lZielInfo"></small></div>
+
       <!-- Werte-Reihe -->
       <div class="werte-reihe">
         <div class="wert"><span class="titel">Runde</span><strong id="lRunde">–</strong><small id="lRundenzeit">&nbsp;</small></div>
@@ -402,17 +405,23 @@
       </div>
       <div class="karte">
         <div class="fs-kopf">
-          <h2>Von Woche zu Woche <small>gültige Runden auf trockener Strecke</small></h2>
+          <h2>Deine Strecke <small>Ziele aus deinen eigenen Runden</small></h2>
           <select id="fsPaar" aria-label="Strecke und Auto" hidden></select>
         </div>
+        <div class="sz" id="fsZiele"></div>
+        <div class="sz-leiste" id="fsMedaillen" hidden></div>
+        <h3 class="er-titel">Von Woche zu Woche</h3>
         <p class="fs-satz" id="fsSatz"></p>
         <p class="fs-legende" id="fsLegende" hidden><i class="fs-beste"></i>Bestzeit der Woche <i class="fs-typisch"></i>Normale Runde (Mittelwert) <span>oben = schneller</span></p>
         <div id="fsVerlauf"></div>
       </div>
       <div class="karte">
-        <h2>Erfolge <small id="fsZahl"></small></h2>
-        <p class="fs-naechste" id="fsNaechste" hidden></p>
-        <ul class="erfolge" id="fsErfolge"></ul>
+        <div class="fs-kopf">
+          <h2>Erfolge</h2>
+          <div class="fs-rang" id="fsRang"></div>
+        </div>
+        <div class="segment fs-gruppen" role="group" aria-label="Erfolge nach Bereich" id="fsGruppen"></div>
+        <div id="fsErfolge"></div>
       </div>
     </section>
 

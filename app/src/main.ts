@@ -27,6 +27,7 @@ import { FAHRBAHN_NAME, fahrbahnVon, gemischt, gruppe, istRegenreifen, nassStufe
 import "./farbwelt.ts"; // Hell/Dunkel und Farbwelt sofort anwenden
 import { anzeigeEinrichten } from "./anzeige-einstellungen.ts";
 import { fortschrittEinrichten } from "./fortschritt-ansicht.ts";
+import { kurzeZeit } from "./streckenziele.ts";
 import { leisteEinrichten } from "./leiste.ts";
 import { beiFarbsehen, messfarben, sehen } from "./farbsehen.ts";
 import { farbsehenEinrichten } from "./farbsehen-dialog.ts";
@@ -1322,6 +1323,7 @@ function statusSetzen(s: Status) {
     void referenzenAktualisieren();
   }
   statusZeigen();
+  zielLeisteZeigen();
 }
 
 // ---------------------------------------------------------------- Messpunkte
@@ -1853,8 +1855,11 @@ function zielflagge() {
   if (satz) chat?.melden(satz, "nachbesprechung", true);
   const platz = platzJetzt();
   if (!demo.laeuft && !ausWiedergabe && platz && sitzung?.strecke && sitzung.fahrzeug) {
-    fortschritt.rennen({ d: Date.now(), strecke: sitzung.strecke, auto: sitzung.fahrzeug, platz, start: beobachter.startPlatz ?? null,
-      feld: iratingLage(sitzung.fahrer ?? [], letztesFeld?.ich ?? null).klasse.length || null });
+    const lage = iratingLage(sitzung.fahrer ?? [], letztesFeld?.ich ?? null), x = meineX(), minuten = zaehler.runden.reduce((s, r) => s + r.zeit, 0) / 60;
+    const besteRennrunde = zaehler.runden.filter((r) => r.gueltig).reduce((s, r) => Math.min(s, r.zeit), Infinity);
+    fortschritt.rennen({ d: Date.now(), strecke: sitzung.strecke, auto: sitzung.fahrzeug, platz, start: beobachter.startPlatz ?? null, feld: lage.klasse.length || null,
+      ...(x != null ? { x } : {}), ...(lage.sof ? { sof: lage.sof } : {}), ...(lage.ich?.irating ? { irating: lage.ich.irating } : {}), ...(minuten >= 1 ? { minuten: Math.round(minuten) } : {}),
+      ...(Number.isFinite(besteRennrunde) && ichBinSchnellster(besteRennrunde, letztesFeld, sitzung.fahrer ?? [], true) ? { schnellste: true as const } : {}) });
   }
   // Nachbesprechung nach der Auslaufrunde (oder spätestens, wenn du die Sitzung verlässt)
   window.setTimeout(() => void nachbesprechung(true), 25_000);
@@ -2708,6 +2713,7 @@ $("kontoProbe").addEventListener("click", () => { $("kontoMenue").hidden = true;
 stufeZeigen();
 beiAboAenderung(() => {
   stufeZeigen();
+  fortschritt.neu(); // Streckenziele auf oder zu
   if (aktiverReiter !== "web") reiterZeigen(aktiverReiter);
   tipps.neuZeigen();
 });
@@ -2979,7 +2985,19 @@ const fortschritt = fortschrittEinrichten({
   imRennen: () => Boolean(status?.verbunden) && !demo.laeuft && imRennen() && !zielFlaggeGesehen,
   ton: () => { if (extras().erfolgston && funkE.lautstaerke > 0) erfolgston(funkE); },
   melden: () => extras().erfolge,
+  pole: hatPole, poleKasten: (text) => poleKasten(text, aboOeffnen),
+  uebungen: () => abzeichenLesen(speicherLesen(ABZEICHEN)).map((a) => Date.parse(a.datum)).filter(Number.isFinite),
+  geaendert: () => zielLeisteZeigen(),
 });
+/** Leiste auf der Live-Seite: nächstes Zeitziel für diese Strecke (Pole-Abo) */
+function zielLeisteZeigen() {
+  const z = status?.verbunden && !demo.laeuft && sitzung?.strecke && sitzung.fahrzeug ? fortschritt.ziel(sitzung.strecke, sitzung.fahrzeug, jetztGruppe()) : null;
+  $("lZiel").hidden = !z;
+  if (!z) return;
+  $("lZielZeit").textContent = kurzeZeit(z.zeit, zeitText);
+  $("lZielBalken").style.width = `${Math.round(Math.max(0.04, 1 - Math.min(1, z.fehlt / (z.zeit * 0.004))) * 100)}%`;
+  $("lZielInfo").textContent = `noch ${sek(z.fehlt)}${z.medaille ? ` · ${z.medaille}` : ""}`;
+}
 
 /** Kärtchen je gespeicherter Strecke; Klick lädt ihre Runden in die Auswahl */
 async function streckenZeigen() {
@@ -4139,15 +4157,16 @@ function trainingZeigen(v: Vergleich, x: Runde) {
   } else if (!plan) {
     p.append(neu("p", "t-text", "Ab drei gültigen Runden mit diesem Auto stellt dir die App drei Aufgaben zusammen – mit Abzeichen, sobald du sie schaffst."));
   } else {
-    const fortschritt = planPruefen(plan, d.runden);
-    const neue = neueAbzeichen(plan, fortschritt, d.runden, new Set(alleAbzeichen.map((a) => a.id)), d.strecke, new Date());
+    const planStand = planPruefen(plan, d.runden);
+    const neue = neueAbzeichen(plan, planStand, d.runden, new Set(alleAbzeichen.map((a) => a.id)), d.strecke, new Date());
     if (neue.length) {
       alleAbzeichen.push(...neue);
       speicherSchreiben(ABZEICHEN, alleAbzeichen.slice(-200));
       hinweis(`Abzeichen verdient: ${neue.map((a) => a.titel).join(", ")} – ${d.strecke}`, "ok");
+      fortschritt.neu(); // zählt auch bei den Erfolgen (Training)
     }
     const ul = neu("ul", "t-aufgaben");
-    for (const fs of fortschritt) {
+    for (const fs of planStand) {
       const li = neu("li", fs.erledigt ? "erledigt" : "");
       const balken = neu("span", "t-balken");
       const i = neu("i");
@@ -4157,7 +4176,7 @@ function trainingZeigen(v: Vergleich, x: Runde) {
       ul.append(li);
     }
     p.append(ul);
-    const fertig = fortschritt.every((x) => x.erledigt);
+    const fertig = planStand.every((x) => x.erledigt);
     const neuPlan = neu("button", fertig ? "knopf" : "link-knopf", fertig ? "Nächster Plan" : "Neuer Plan");
     neuPlan.type = "button";
     neuPlan.title = "Neue Aufgaben – zählen ab jetzt";

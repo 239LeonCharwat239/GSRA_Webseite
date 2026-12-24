@@ -1,5 +1,7 @@
 import { ausArchiv, buchLesen, buchPacken, leeresBuch, MAX_RUNDEN, paare, rennenEintragen, rundenEintragen, streckeAusBuch, wochenFortschritt, wochenSerie, wochenStart, type BuchRunde } from "../src/fahrtenbuch.ts";
-import { erfolge, geschafft, naechste, neueErfolge, type ErfolgId } from "../src/erfolge.ts";
+import { ARTEN, erfolge, festhalten, geschafft, GRUPPEN, naechste, neueErfolge, rang, REIHE, type ErfolgId } from "../src/erfolge.ts";
+import { BILD } from "../src/erfolge-bilder.ts";
+import { bisMedaille, konstanzZiel, streckenziele, zeitZiel, zielSatz } from "../src/streckenziele.ts";
 import { verlaufSatz } from "../src/fortschritt-ansicht.ts";
 import { farbenPruefen, hexPruefen, kontrast, lesbar, modusAufloesen, schriftAuf, seitenVariablen, WELTEN, weltFarben, weltVariablen } from "../src/farbwelt.ts";
 import { istRennen, liveNachbarn, livePlatz, liveReihenfolge } from "../src/feld-live.ts";
@@ -4811,6 +4813,58 @@ test("Fortschritt über Wochen: Montag, Serie, Bestzeit und normale Runde", () =
   assert.match(verlaufSatz([w[2]!, w[0]!]), /steht deine Bestzeit\. Eine normale Runde war zuletzt 2,45 s langsamer/);
 });
 
+test("Erfolge: über 80 Arten, jede mit Symbol, Gruppe und sauber geordneten Stufen", () => {
+  assert.ok(REIHE.length >= 78, `${REIHE.length} Arten`);
+  const gruppen = new Set(GRUPPEN.map(([id]) => id));
+  for (const id of REIHE) {
+    const a: { stufen: readonly number[]; kleiner?: true; gruppe: (typeof GRUPPEN)[number][0]; ziel: (n: number) => string; einheit: (n: number) => string } = ARTEN[id];
+    assert.ok(gruppen.has(a.gruppe), id);
+    assert.match(BILD[id], /^M[\d.]/, id);
+    assert.ok(a.stufen.every((s, i) => i === 0 || (a.kleiner ? s < a.stufen[i - 1]! : s > a.stufen[i - 1]!)), `${id}: Reihenfolge`);
+    for (const s of a.stufen) assert.ok(a.ziel(s).length > 8 && !/NaN|undefined/.test(a.ziel(s) + a.einheit(s)), id);
+  }
+  assert.equal(new Set(REIHE.map((id) => ARTEN[id].name)).size, REIHE.length, "kein Name doppelt");
+  assert.equal(new Set(Object.values(BILD)).size, REIHE.length, "kein Symbol doppelt");
+  assert.deepEqual([rang(erfolge(leeresBuch())).name, rang(erfolge(leeresBuch())).stufen], ["Neuling", 0]);
+});
+
+test("Erfolge: einmal Geschafftes bleibt, auch wenn die Runden dazu weg sind", () => {
+  const b = leeresBuch();
+  rundenEintragen(b, Array.from({ length: 12 }, (_, i) => buchRunde(MONTAG + i * 141_000, i + 1, 140)));
+  const vorher = stufe(b, "sauber");
+  assert.equal(vorher.stufe, 2);
+  festhalten(b, erfolge(b));
+  b.runden = [];
+  const spaeter = stufe(buchLesen(JSON.parse(JSON.stringify(buchPacken(b)))), "sauber");
+  assert.deepEqual([spaeter.stufe, spaeter.wert, spaeter.datum], [vorher.stufe, vorher.wert, vorher.datum]);
+});
+
+test("Streckenziele: aus den eigenen ersten Runden, vier Ziele, Medaille = kleinste Stufe", () => {
+  const b = leeresBuch(), zeitText = (s: number) => `${s.toFixed(3).replace(".", ",")}`;
+  const fahren = (ab: number, zeiten: number[], mehr: Partial<BuchRunde> = {}) => rundenEintragen(b, zeiten.map((z, i) => buchRunde(MONTAG + (ab + i) * 101_000, ab + i, z, mehr)));
+  fahren(1, [101, 100.6, 100.4, 100.2]);
+  let s = streckenziele(b).staende[0]!;
+  assert.deepEqual([s.anfang, s.medaille, s.ziele.zeit.ziel], [null, 0, null], "vor fünf gültigen Runden noch kein Ziel");
+  assert.equal(zielSatz(s, "zeit", zeitText).stand, "noch eine Runde");
+  fahren(5, [100]);
+  s = streckenziele(b).staende[0]!;
+  assert.deepEqual([s.anfang, s.ziele.zeit.ziel, s.ziele.zeit.stufe], [100, 99.8, 0], "rund zwei Zehntel schneller");
+  assert.equal(zielSatz(s, "zeit", zeitText).stand, "noch 0,20 s");
+  // eine ungültige schnelle Runde zählt nicht, eine gültige schon
+  fahren(6, [98], { gueltig: false });
+  assert.equal(streckenziele(b).staende[0]!.ziele.zeit.stufe, 0);
+  fahren(7, [99.79, 99.9, 99.85, 99.8, 99.95, 99.9]);
+  s = streckenziele(b).staende[0]!;
+  assert.deepEqual([s.ziele.zeit.stufe, s.ziele.zeit.ziel, s.runden], [1, 99.6, 11]);
+  assert.equal(s.medaille, Math.min(...Object.values(s.ziele).map((z) => z.stufe)));
+  assert.equal(s.medaille, 1, "Bronze: alle vier Ziele auf Stufe 1");
+  assert.ok(bisMedaille(s)!.fehlt.length > 0 && bisMedaille(s)!.name === "Silber");
+  // Nässe und anderes Auto haben eigene Ziele; Ziele werden immer strenger
+  fahren(20, [115], { naesse: "nass" });
+  assert.equal(streckenziele(b).staende.length, 2);
+  for (let n = 2; n <= 6; n++) assert.ok(zeitZiel(100, n) < zeitZiel(100, n - 1) && konstanzZiel(100, n) < konstanzZiel(100, n - 1));
+});
+
 test("Erfolge: nur echte Leistungen, Stufen und Daten stimmen", () => {
   const b = leeresBuch();
   assert.ok(erfolge(b).every((e) => e.stufe === 0 && e.wert == null && e.anteil === 0));
@@ -4828,7 +4882,7 @@ test("Erfolge: nur echte Leistungen, Stufen und Daten stimmen", () => {
   // andere Fahrt am nächsten Tag: Serie fängt neu an, auch wenn die Rundennummer passt
   rundenEintragen(b, [buchRunde(MONTAG + TAG, 13, 141)]);
   assert.equal(stufe(b, "sauber").wert, 9);
-  assert.deepEqual(neueErfolge(vorher, erfolge(b)).map((e) => e.id), ["kilometer"]);
+  assert.deepEqual(neueErfolge(vorher, erfolge(b)).map((e) => e.id), ["kilometer", "tagesserie", "tagesrunden", "aufanhieb", "zwillinge", "drillinge"]);
   assert.equal(geschafft({ id: "kilometer", stufe: 1 }), "50 km in gültigen Runden");
   // Nässe hat eigene Bestzeiten: die erste nasse Runde ist keine verbesserte Bestzeit
   rundenEintragen(b, [buchRunde(MONTAG + 2 * TAG, 1, 155, { naesse: "nass" })]);
