@@ -63,6 +63,51 @@ export function weltVariablen(beruehrt: string, aktion: string): Record<string, 
     "--gelb-d": lesbar(aktion, "#23262e", 4.6),
     "--gelb-h": lesbar(aktion, "#e4e8ef", 4.6),
     "--blau-h": lesbar(beruehrt, "#e4e8ef", 4.6),
+    "--slogan-blau": gsra ? beruehrt : lesbar(beruehrt, "#0b0c10", 3.3),
+  };
+}
+
+/** Farben der Welt für gezeichnete Bilder (Diagramm, 3D-Anzeige, Lenkrad): auf dunklem Grund lesbar, Schrift passend dazu */
+export type BildFarben = { beruehrt: string; aktion: string; aufAktion: string };
+export const bildFarbenAus = (beruehrt: string, aktion: string): BildFarben => {
+  const a = lesbar(aktion, "#0b0c10", 4.6);
+  return { beruehrt: lesbar(beruehrt, "#0b0c10", 3), aktion: a, aufAktion: schriftAuf(a) };
+};
+/** „rgba(…)“ aus #rrggbb und Deckkraft */
+export const hexMitAlpha = (hex: string, a: number): string => `rgba(${teile(hex).join(",")},${a})`;
+
+/** Dieselbe Farbwelt für die GSRA-Seiten in der App (Messenger, Marktplatz, Setups …; Wunsch 24.12.: „dann soll schon die ganze
+ *  App so sein“): alle Blau- und Gelbtöne aus style.css. GSRA auf dunklem Grund braucht nichts, dort stehen genau diese Werte. */
+export function seitenVariablen(beruehrt: string, aktion: string, hell: boolean): Record<string, string> {
+  const gsra = beruehrt === WELTEN.gsra.beruehrt && aktion === WELTEN.gsra.aktion;
+  if (gsra && !hell) return {};
+  const rgb = (hex: string) => teile(hex).join(", ");
+  const blauH = lesbar(beruehrt, "#e4e8ef", 5.6), gelbH = lesbar(aktion, "#e4e8ef", 5.2); // mit Reserve für getönte Flächen
+  const linie = hell ? blauH : lesbar(beruehrt, "#23262e", 4.6), blauHell = hell ? blauH : lesbar(beruehrt, "#23262e", 5.6), gelbSchrift = hell ? gelbH : lesbar(aktion, "#23262e", 4.6);
+  return {
+    "--gsra-blue": beruehrt,
+    "--gsra-blue-rgb": rgb(beruehrt),
+    "--gsra-blue-light": linie,
+    "--gsra-blue-light-rgb": rgb(linie),
+    "--blau-kraft": mischen(beruehrt, "#ffffff", 0.16),
+    "--blau-tief": mischen(beruehrt, "#000000", 0.25),
+    "--blau-nacht": hell ? mischen(beruehrt, "#ffffff", 0.86) : mischen(beruehrt, "#0b0c10", 0.72),
+    "--blau-hell": blauHell,
+    "--blau-zart": hell ? blauH : mischen(blauHell, "#ffffff", 0.38),
+    "--blau-hauch": hell ? blauH : mischen(blauHell, "#ffffff", 0.72),
+    "--blau-schrift": hell ? blauH : lesbar(beruehrt, "#0b0c10", 3.3),
+    "--blau-auf-gelb": lesbar(beruehrt, mischen(aktion, "#000000", 0.06), 6.5),
+    "--auf-blau": schriftAuf(beruehrt),
+    "--gsra-yellow": aktion,
+    "--gsra-yellow-rgb": rgb(aktion),
+    "--gelb-schrift": gelbSchrift,
+    "--gelb-licht": lesbar(aktion, "#0b0c10", 5),
+    "--gelb-hell": mischen(aktion, "#ffffff", 0.25),
+    "--gelb-tief": mischen(aktion, "#000000", 0.06),
+    "--gelb-zart": hell ? gelbH : mischen(gelbSchrift, "#ffffff", 0.6),
+    "--gelb-nacht": lesbar(mischen(aktion, "#000000", 0.7), aktion, 4.6),
+    "--auf-gelb": schriftAuf(aktion),
+    "--flaeche-ton": hell ? "#f7f9fc" : mischen("#15161a", beruehrt, 0.1),
   };
 }
 
@@ -87,12 +132,29 @@ const speicher = (): Storage | null => { try { return typeof localStorage !== "u
 const windowsHell = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: light)") : null;
 let stand: Farbwahl = (() => { try { return farbenPruefen(JSON.parse(speicher()?.getItem(SCHLUESSEL) ?? "null")); } catch { return { ...STANDARD }; } })();
 
+/** Farben für die eingebetteten GSRA-Seiten: Modus und die Töne aus seitenVariablen() */
+export type SeitenFarben = { modus: Exclude<Modus, "windows">; werte: Record<string, string> };
+const seitenFarben = (): SeitenFarben => {
+  const modus = modusAufloesen(stand.modus, windowsHell?.matches ?? false), f = weltFarben(stand);
+  return { modus, werte: seitenVariablen(f.beruehrt, f.aktion, modus === "hell") };
+};
+let bild: BildFarben = bildFarbenAus(weltFarben(stand).beruehrt, weltFarben(stand).aktion);
+export const bildFarben = (): BildFarben => bild;
+let anSeiten: ((f: SeitenFarben) => void) | null = null;
+/** meldet die Farben sofort und bei jeder Änderung (webbereich.ts gibt sie an die Seiten weiter) */
+export function beiSeitenFarben(f: (farben: SeitenFarben) => void): void {
+  anSeiten = f;
+  f(seitenFarben());
+}
+
 function anwenden(): void {
   if (typeof document === "undefined") return;
   const html = document.documentElement;
   html.dataset.modus = modusAufloesen(stand.modus, windowsHell?.matches ?? false);
   const f = weltFarben(stand);
   for (const [name, wert] of Object.entries(weltVariablen(f.beruehrt, f.aktion))) html.style.setProperty(name, wert);
+  bild = bildFarbenAus(f.beruehrt, f.aktion);
+  anSeiten?.(seitenFarben());
 }
 windowsHell?.addEventListener?.("change", () => { if (stand.modus === "windows") anwenden(); });
 anwenden();

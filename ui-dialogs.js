@@ -199,8 +199,8 @@ function showToast(message, type = "info", dauerMs = 0) {
     toast.className = `toast toast-${type}`;
 
     let icon = '<i class="fa-solid fa-circle-info text-blue"></i>';
-    if (type === "success") icon = '<i class="fa-solid fa-circle-check" style="color: #00ff88;"></i>';
-    if (type === "error") icon = '<i class="fa-solid fa-circle-exclamation" style="color: #ff4d4d;"></i>';
+    if (type === "success") icon = '<i class="fa-solid fa-circle-check" style="color: var(--h-gruen, #00ff88);"></i>';
+    if (type === "error") icon = '<i class="fa-solid fa-circle-exclamation" style="color: var(--h-rot, #ff4d4d);"></i>';
 
     toast.innerHTML = `${icon} <span></span>`;
     toast.querySelector("span").textContent = message;

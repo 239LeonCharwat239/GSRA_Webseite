@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL] =
-    Array.from({ length: 74 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 74);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL] =
+    Array.from({ length: 75 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 75);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -5569,6 +5569,238 @@ if (ABO2_SQL && GRUPPEN_SQL) {
     }
     await db.exec(`delete from public.events where title = '6 Stunden V74'; delete from auth.mfa_factors where user_id in ('${Z}', '${MOD}');
       delete from auth.users where id in ('${K}', '${C}', '${F}', '${Z}', '${MOD}')`);
+}
+
+// --- 075: Ehrliche Verkäufer-Bewertungen – Kontakt je Inserat, Kauf bestätigt, Antwort des Verkäufers (Wunsch 24.12.) ---
+{
+    const id = (n) => `75000000-0000-0000-0000-0000000007${String(n).padStart(2, "0")}`;
+    const V = id(1), K = id(2), F = id(3), Z = id(4), MOD = id(5), B = id(6), NEU = id(7), VIEL = id(8), WEG = id(9);
+    await db.exec(`insert into auth.users (id, created_at) select x::uuid, now() - interval '200 days' from unnest(array['${[V, K, F, Z, MOD, B, NEU, VIEL, WEG].join("','")}']) x on conflict do nothing;
+      insert into public.profiles (id, username) values ('${V}', 'V75 Verkäufer'), ('${K}', 'V75 Käufer'), ('${F}', 'V75 Freund'), ('${Z}', 'V75 Zweifaktor'),
+        ('${MOD}', 'V75 Moderator'), ('${B}', 'V75 Blockiert'), ('${NEU}', 'V75 Neu'), ('${VIEL}', 'V75 Vielschreiber') on conflict do nothing;
+      update public.profiles set role = 'moderator' where id = '${MOD}';
+      insert into auth.mfa_factors (user_id, status) values ('${Z}', 'verified'), ('${MOD}', 'verified');
+      insert into public.friendships (user_id, friend_id, status) values ('${F}', '${V}', 'accepted');`);
+    const inserat = async (titel, wer = V) => (await one(`insert into public.marketplace (user_id, title, price) values ('${wer}', '${titel}', 100) returning id::text as id`)).id;
+    const L1 = await inserat("V75 Lenkrad"), L2 = await inserat("V75 Pedale"), L3 = await inserat("V75 Sitz"), L4 = await inserat("V75 Handbremse");
+    const chat = async (a, b) => (await one(`insert into public.chats (user1_id, user2_id) values ('${a}', '${b}') returning id`)).id;
+    const sagt = (wer, c, text) => as(wer, () => q(`insert into public.messages (chat_id, sender_id, text) values ('${c}', '${wer}', '${text}')`));
+    const bewertet = (wer, l, note, gruende = [], text = null) => as(wer, () => q(`select public.rate_seller('${l}', ${note}, array[${gruende.map((g) => `'${g}'`).join(",")}]::text[], ${text ? `'${text}'` : "null"})`));
+    const zahl = async (wo) => Number((await one(`select count(*) as n from public.seller_ratings where ${wo}`)).n);
+
+    // Vorher: F und V haben sich nur über ein Rennen unterhalten – trotzdem drei schlechte Bewertungen zu Inseraten, nach denen F nie gefragt hat
+    const cF = await chat(F, V);
+    await sagt(F, cF, "Fährst du am Sonntag mit?");
+    await sagt(V, cF, "Ja klar!");
+    const alt = [await bewertet(F, L1, -2, [], "Finger weg!"), await bewertet(F, L2, -2), await bewertet(F, L3, -2)];
+    check("075 Vorher (Lücke): drei schlechte Bewertungen ohne eine einzige Anfrage", alt.every((r) => r.error === null) && await zahl(`rater_id = '${F}'`) === 3, JSON.stringify(alt.map((r) => r.error)));
+    const liestAlt = await as(NEU, () => q(`select rater_id from public.seller_ratings where seller_id = '${V}'`));
+    check("075 Vorher (Lücke): jeder sieht, wer bewertet hat", liestAlt.rows.length === 3 && liestAlt.rows[0].rater_id === F, liestAlt.error || "");
+    // Konto löschen (Supabase-Dashboard), das Bewertungen geschrieben hat
+    await db.exec(`insert into public.seller_ratings (listing_id, seller_id, rater_id, rating) values ('weg', '${V}', '${WEG}', 1); insert into public.setup_reviews (setup_id, user_id, verdict) values ('weg', '${WEG}', 'ideal')`);
+    const wegAlt = await q(`delete from auth.users where id = '${WEG}'`);
+    check("075 Vorher (Fehler): Konto mit geschriebenen Bewertungen lässt sich nicht löschen", /moderation_log/.test(wegAlt.error || ""), wegAlt.error || "ging durch");
+    // eine laufende Anfrage von vorher (alter Weg: „Anfrage zu: …“)
+    const cN = await chat(NEU, V);
+    await sagt(NEU, cN, "Anfrage zu: V75 Sitz");
+    await sagt(NEU, cN, "Ist der Sitz noch da?");
+    await sagt(V, cN, "Ja, ist er.");
+
+    if (EHRLICH_SQL) {
+        await db.exec(readFileSync(EHRLICH_SQL, "utf8"));
+        const ctl = await db.exec(readFileSync(EHRLICH_SQL, "utf8")); // zweiter Lauf
+        const rows = ctl[ctl.length - 1].rows;
+        console.log("Kontrolle 075:\n  " + rows.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+        check("Kontrolle 075: bereit, nur über geprüfte Funktionen", rows.map(r => r.ergebnis).join(",") === "bereit,ja", rows.map(r => r.ergebnis).join(", "));
+
+        const stand = async (wer, l) => (await as(wer, () => q(`select public.markt_stand('${l}') as r`))).rows[0]?.r;
+        const ruf = async (wer) => (await as(K, () => q(`select public.profile_reputation('${wer}') as r`))).rows[0]?.r;
+        const kontakt = (wer, l) => as(wer, () => q(`select public.markt_kontakt('${l}') as c`));
+        const zeit = (l, wer, werte) => db.exec(`update public.marktplatz_kontakte set ${Object.entries(werte).map(([k, v]) => `${k} = ${v === null ? "null" : `now() - interval '${v}'`}`).join(", ")} where listing_id = '${l}' and buyer_id = '${wer}'`);
+
+        const wegNeu = await q(`delete from auth.users where id = '${WEG}'`);
+        check("075: Konto mit geschriebenen Bewertungen lässt sich löschen, die Bewertungen gehen mit", wegNeu.error === null && await zahl(`rater_id = '${WEG}'`) === 0
+            && Number((await one(`select count(*) as n from public.setup_reviews where user_id = '${WEG}'`)).n) === 0, wegNeu.error || "");
+
+        // Altbestand
+        const altRuf = await ruf(V);
+        check("075: alte Bewertungen zählen nicht mehr als Kauf", altRuf?.marktplatz?.anzahl === 0 && await zahl(`rater_id = '${F}' and art = 'kontakt'`) === 3, JSON.stringify(altRuf?.marktplatz));
+        const liest = await as(NEU, () => q(`select rater_id from public.seller_ratings where seller_id = '${V}'`));
+        check("075 verboten: Fremde sehen, wer bewertet hat", liest.rows.length === 0, JSON.stringify(liest.rows));
+        const uebernommen = await one(`select listing_id, buyer_first_at is not null as k, seller_first_at is not null as v, chat_id from public.marktplatz_kontakte where buyer_id = '${NEU}'`);
+        check("075: laufende Anfrage von vorher übernommen", uebernommen?.listing_id === L3 && uebernommen.k && uebernommen.v && uebernommen.chat_id === cN, JSON.stringify(uebernommen));
+
+        // Ohne Kontakt zu genau diesem Inserat
+        const ohne = await bewertet(F, L4, -2, ["unfreundlich"]);
+        check("075 verboten: Freund ohne Anfrage zu diesem Inserat bewertet", /geschrieben hast/.test(ohne.error || ""), ohne.error || "durchgelassen!");
+        const auch = await bewertet(F, L1, -2, ["unfreundlich"], "Finger weg!");
+        check("075 verboten: auch die alte Bewertung lässt sich so nicht mehr verschärfen", /geschrieben hast/.test(auch.error || ""), auch.error || "durchgelassen!");
+
+        // Kontakt aufnehmen
+        const k1 = await kontakt(K, L1), c1 = k1.rows[0]?.c;
+        const zeile = await one(`select count(*) as n from public.messages where chat_id = '${c1}' and text = 'Anfrage zu: V75 Lenkrad'`);
+        check("075: „Verkäufer kontaktieren“ öffnet den Chat und nennt das Inserat", k1.error === null && Number(zeile.n) === 1, k1.error || JSON.stringify(zeile));
+        const nochmal = await kontakt(K, L1);
+        check("075: erneutes Öffnen legt nichts doppelt an", nochmal.rows[0]?.c === c1 && Number((await one(`select count(*) as n from public.messages where chat_id = '${c1}'`)).n) === 1
+            && Number((await one(`select count(*) as n from public.marktplatz_kontakte where buyer_id = '${K}'`)).n) === 1, nochmal.error || "");
+        const k2 = await kontakt(K, L2);
+        check("075: zweites Inserat im selben Chat steht als eigene Anfrage da", k2.rows[0]?.c === c1 && Number((await one(`select count(*) as n from public.messages where chat_id = '${c1}'`)).n) === 2, k2.error || "");
+        check("075: nur anklicken reicht nicht", (await stand(K, L1))?.stand === "kein_kontakt", JSON.stringify(await stand(K, L1)));
+        await sagt(K, c1, "Hallo, ist das Lenkrad noch da?");
+        const s1 = await stand(K, L1);
+        check("075: nach der ersten Nachricht heißt es warten (3 Tage Zeit zu antworten)", s1?.stand === "warten" && s1.grund === "antwort", JSON.stringify(s1));
+        const frueh = await bewertet(K, L1, -2, ["unfreundlich"]);
+        check("075 verboten: sofort schlecht bewerten", /Stunden/.test(frueh.error || ""), frueh.error || "durchgelassen!");
+
+        // Verkäufer antwortet gar nicht
+        await zeit(L1, K, { started_at: "4 days", buyer_first_at: "4 days", buyer_last_at: "4 days" });
+        const s2 = await stand(K, L1), lob = await bewertet(K, L1, 1, ["schnelle_antwort"]);
+        check("075: nach 3 Tagen ohne Antwort nur „antwortet nicht“ möglich", s2?.stand === "keine_antwort" && /nicht antwortet/.test(lob.error || ""), lob.error || JSON.stringify(s2));
+        const stumm = await bewertet(K, L1, -1, ["unfreundlich", "absprache_gebrochen"], "Meldet sich nie");
+        const zeileS = await one(`select art, tags, comment from public.seller_ratings where rater_id = '${K}' and listing_id = '${L1}'`);
+        check("075: „antwortet nicht“ gespeichert – ohne andere Gründe, ohne Kommentar", stumm.error === null && zeileS?.art === "kontakt" && zeileS.tags.join() === "keine_antwort" && zeileS.comment === null, stumm.error || JSON.stringify(zeileS));
+        const logVorher = Number((await one("select count(*) as n from public.moderation_log where action = 'bewertung_geloescht'")).n);
+        await sagt(V, c1, "Entschuldige, war im Urlaub!");
+        check("075: Verkäufer antwortet doch – „antwortet nicht“ verschwindet von selbst, ohne Moderations-Eintrag", await zahl(`rater_id = '${K}'`) === 0
+            && Number((await one("select count(*) as n from public.moderation_log where action = 'bewertung_geloescht'")).n) === logVorher);
+
+        // Gespräch: erst nach 24 Stunden, nur Zuverlässigkeit, schlecht nur mit Grund
+        const s3 = await stand(K, L1);
+        check("075: 24 Stunden nach der ersten Antwort", s3?.stand === "warten" && s3.grund === "gespraech", JSON.stringify(s3));
+        await zeit(L1, K, { buyer_last_at: "3 hours", seller_first_at: "2 days", seller_last_at: "2 hours" });
+        const s4 = await stand(K, L1);
+        check("075: danach bewertbar als Kontakt", s4?.stand === "kontakt" && s4.still === false, JSON.stringify(s4));
+        const grundlos = await bewertet(K, L1, -2), falsch = await bewertet(K, L1, -2, ["meldet_sich_nicht"]), nurKauf = await bewertet(K, L1, -2, ["nicht_geliefert"]);
+        check("075 verboten: schlecht ohne Grund, mit widerlegtem Grund oder mit Kauf-Grund ohne Kauf", [grundlos, falsch, nurKauf].every((r) => /Grund/.test(r.error || "")), JSON.stringify([grundlos.error, falsch.error, nurKauf.error]));
+        const ok1 = await bewertet(K, L1, 1, ["freundlich", "wie_beschrieben", "unfreundlich", "quatsch"], "Netter Kontakt");
+        const z1 = await one(`select art, tags, comment from public.seller_ratings where rater_id = '${K}'`);
+        check("075: Kontakt-Bewertung speichert nur passende Merkmale, keinen Kommentar", ok1.error === null && z1?.tags.join() === "freundlich" && z1.comment === null && z1.art === "kontakt", ok1.error || JSON.stringify(z1));
+        const r1 = await ruf(V);
+        check("075: zählt nicht in der Zufriedenheit, aber bei der Zuverlässigkeit", r1?.marktplatz?.anzahl === 0 && r1?.zuverlaessigkeit?.gut === 1, JSON.stringify([r1?.marktplatz, r1?.zuverlaessigkeit]));
+        // je Verkäufer nur eine Kontakt-Bewertung
+        await zeit(L2, K, { started_at: "4 days", buyer_first_at: "4 days", buyer_last_at: "4 days", seller_first_at: "3 days 12 hours", seller_last_at: "3 days 12 hours" });
+        const zweite = await bewertet(K, L2, -1, ["absprache_gebrochen"]);
+        check("075: ohne Kauf höchstens eine Stimme je Verkäufer (die neueste)", zweite.error === null && await zahl(`rater_id = '${K}'`) === 1 && await zahl(`rater_id = '${K}' and listing_id = '${L2}'`) === 1, zweite.error || "");
+        // „meldet sich nicht mehr“: erst nach 3 Tagen Stille, und weg, sobald er sich meldet
+        await zeit(L2, K, { buyer_last_at: "3 days 2 hours", seller_last_at: "3 days 12 hours" });
+        const still = await bewertet(K, L2, -1, ["meldet_sich_nicht"]);
+        check("075: „meldet sich nicht mehr“ nach 3 Tagen Stille", still.error === null && (await stand(K, L2))?.still === true, still.error || "");
+        await sagt(V, c1, "So, bin wieder da.");
+        check("075: meldet er sich wieder, ist auch das hinfällig", await zahl(`rater_id = '${K}'`) === 0);
+
+        // Kauf
+        const zuFrueh = await as(F, () => q(`select public.markt_gekauft('${L1}')`));
+        check("075 verboten: „gekauft“ ohne Gespräch", /geschrieben/.test(zuFrueh.error || ""), zuFrueh.error || "durchgelassen!");
+        const gek = await as(K, () => q(`select public.markt_gekauft('${L1}')`));
+        const inter = await as(V, () => q(`select * from public.markt_interessenten('${L1}')`)), interF = await as(F, () => q(`select * from public.markt_interessenten('${L1}')`));
+        check("075: Käufer sagt „gekauft“, der Verkäufer sieht ihn oben in der Liste", gek.error === null && inter.rows[0]?.user_id === K && inter.rows[0].gekauft === true && inter.rows[0].username === "V75 Käufer", gek.error || inter.error || JSON.stringify(inter.rows));
+        check("075 verboten: Fremde sehen die Interessenten", interF.rows.length === 0, JSON.stringify(interF.rows));
+        const fremdV = await as(F, () => q(`select public.markt_verkauft('${L1}', '${K}')`)), ohneKontakt = await as(V, () => q(`select public.markt_verkauft('${L4}', '${F}')`));
+        check("075 verboten: fremdes Inserat bestätigen; Käufer ohne Anfrage", fremdV.error !== null && /nicht geschrieben/.test(ohneKontakt.error || ""), JSON.stringify([fremdV.error, ohneKontakt.error]));
+        await zeit(L1, K, { buyer_last_at: "3 hours", seller_first_at: "2 days", seller_last_at: "2 hours" });
+        const vorKauf = await bewertet(K, L1, -1, ["absprache_gebrochen"], "Hat nie bestätigt");
+        check("075: Verkäufer bestätigt nicht – Kommentar bleibt für ihn und das Team, nicht öffentlich", vorKauf.error === null
+            && (await one(`select comment, art from public.seller_ratings where rater_id = '${K}'`)).comment === "Hat nie bestätigt"
+            && (await as(F, () => q(`select * from public.seller_reviews('${V}')`))).rows.length === 0, vorKauf.error || "");
+        const vk = await as(V, () => q(`select public.markt_verkauft('${L1}', '${K}')`));
+        const nachricht = await one(`select text, sender_id from public.messages where chat_id = '${c1}' order by created_at desc, id limit 1`);
+        check("075: Verkäufer bestätigt den Verkauf – Status, Hinweis im Chat, Bewertung gilt als Kauf", vk.error === null && (await one(`select status from public.marketplace where id::text = '${L1}'`)).status === "verkauft"
+            && await zahl(`rater_id = '${K}' and art = 'kauf'`) === 1 && Number((await one(`select count(*) as n from public.messages where chat_id = '${c1}' and text like 'Verkauft: V75 Lenkrad%'`)).n) === 1, vk.error || JSON.stringify(nachricht));
+        const zurueck = await as(V, () => q(`select public.markt_nicht_verkauft('${L1}', '${K}')`));
+        check("075 verboten: bestätigten Kauf zurücknehmen, um die Bewertung loszuwerden", /nichts zu bestätigen/.test(zurueck.error || ""), zurueck.error || "durchgelassen!");
+        const kauf = await bewertet(K, L1, -2, ["nicht_geliefert", "meldet_sich_nicht"], "Kam nie an. <img src=x onerror=alert(1)>");
+        const r2 = await ruf(V);
+        check("075: Kauf-Bewertung zählt, mit Kauf-Gründen und Kommentar", kauf.error === null && r2?.marktplatz?.anzahl === 1 && r2.marktplatz.schlecht === 1, kauf.error || JSON.stringify(r2?.marktplatz));
+
+        // Öffentliche Liste, Antwort, Melden
+        const offen = await as(F, () => q(`select * from public.seller_reviews('${V}')`)), eigen = await as(V, () => q(`select * from public.seller_reviews('${V}')`));
+        check("075: öffentlich nur Käufe, ohne Namen, ohne Inserat, nur der Monat", offen.rows.length === 1 && offen.rows[0].id === null && offen.rows[0].von === null && offen.rows[0].inserat === null && /Kam nie an/.test(offen.rows[0].comment), JSON.stringify(offen.rows));
+        const meine = eigen.rows.find((r) => r.art === "kauf");
+        check("075: Verkäufer sieht auch Kontakt-Bewertungen und wer bewertet hat", eigen.rows.length === 4 && meine?.von === "V75 Käufer" && meine.reply_offen === true, JSON.stringify(eigen.rows.map((r) => [r.art, r.von])));
+        const antwort = (wer, i, t) => as(wer, () => q(`select public.markt_antwort('${i}', '${t}')`));
+        const a1 = await antwort(V, meine.id, "Paket ging am 3.12. raus,\n Beleg liegt vor."), a2 = await antwort(V, meine.id, "Und noch etwas"), a3 = await antwort(F, meine.id, "Stimmt gar nicht");
+        check("075: Verkäufer antwortet genau einmal öffentlich", a1.error === null && a2.error !== null && a3.error !== null && (await as(F, () => q(`select reply from public.seller_reviews('${V}')`))).rows[0]?.reply === "Paket ging am 3.12. raus, Beleg liegt vor.", JSON.stringify([a1.error, a2.error, a3.error]));
+        await db.exec(`update public.seller_ratings set reply_at = now() - interval '1 hour' where id = '${meine.id}'`);
+        await bewertet(K, L1, -1, ["nicht_geliefert"], "Kam nach 5 Wochen an.");
+        const a4 = await antwort(V, meine.id, "Danke für die Korrektur.");
+        check("075: ändert der Käufer die Bewertung, darf der Verkäufer neu antworten", a4.error === null, a4.error || "");
+        const melde = (wer, i) => as(wer, () => q(`select public.markt_bewertung_melden('${i}', 'Beleidigend', 'Stimmt nicht') as r`));
+        const m0 = await melde(F, meine.id), m1 = await melde(V, meine.id), m2 = await melde(V, meine.id);
+        check("075: nur der Verkäufer meldet seine Bewertung, einmal", m0.error !== null && m1.error === null && /bereits gemeldet/.test(m2.error || ""), JSON.stringify([m0.error, m1.error, m2.error]));
+        const weg = (wer, stufe) => mitAnspruch(wer, { aal: stufe }, () => q(`select public.markt_bewertung_entfernen('${m1.rows[0]?.r}')`));
+        const w1 = await weg(K, "aal1"), w2 = await weg(MOD, "aal1"), w3 = await weg(MOD, "aal2"), w4 = await weg(MOD, "aal2");
+        check("075: nur das Moderationsteam (mit Code) entfernt sie, Meldung ist erledigt, steht im Protokoll", w1.error !== null && w2.error !== null && w3.error === null && w4.error !== null
+            && await zahl(`id = '${meine.id}'`) === 0 && (await one(`select status from public.reports where id = '${m1.rows[0]?.r}'`)).status === "entfernt"
+            && Number((await one("select count(*) as n from public.moderation_log where action = 'bewertung_geloescht'")).n) === logVorher + 1, JSON.stringify([w1.error, w2.error, w3.error, w4.error]));
+
+        // Fristen
+        await zeit(L1, K, { verkauft_at: "61 days" });
+        const spaet = await bewertet(K, L1, 1);
+        check("075 verboten: 60 Tage nach dem Kauf ist Schluss", /abgelaufen/.test(spaet.error || ""), spaet.error || "durchgelassen!");
+        await zeit(L2, K, { buyer_first_at: "50 days", buyer_last_at: "40 days", seller_first_at: "49 days", seller_last_at: "31 days" });
+        const spaet2 = await bewertet(K, L2, 1);
+        check("075 verboten: 30 Tage nach der letzten Nachricht ist Schluss", /abgelaufen/.test(spaet2.error || ""), spaet2.error || "durchgelassen!");
+
+        // Gelöschtes Inserat: der bestätigte Kauf bleibt bewertbar, der Titel bleibt stehen
+        await kontakt(K, L4);
+        await sagt(K, c1, "Und die Handbremse?");
+        await sagt(V, c1, "Kannst du haben.");
+        await as(V, () => q(`select public.markt_verkauft('${L4}', '${K}')`));
+        await db.exec(`delete from public.marketplace where id::text = '${L4}'`);
+        const geloescht = await bewertet(K, L4, 1, ["wie_beschrieben"], "Alles gut");
+        check("075: Inserat gelöscht – der Kauf bleibt bewertbar", geloescht.error === null && (await one(`select listing_title from public.seller_ratings where listing_id = '${L4}'`))?.listing_title === "V75 Handbremse", geloescht.error || "");
+
+        // Leiste im Chat
+        const lK = (await as(K, () => q(`select public.markt_chat('${c1}') as r`))).rows[0]?.r, lV = (await as(V, () => q(`select public.markt_chat('${c1}') as r`))).rows[0]?.r;
+        const lF = (await as(F, () => q(`select public.markt_chat('${c1}') as r`))).rows[0]?.r;
+        check("075: Leiste im Chat zeigt beiden die Inserate, Käufer mit Bewertungsstand", lK?.length === 3 && lV?.length === 3 && lK[0].rolle === "kaeufer" && "stand" in lK[0] && lV[0].rolle === "verkaeufer" && !("stand" in lV[0]), JSON.stringify([lK, lV]));
+        check("075 verboten: Fremde lesen die Leiste", Array.isArray(lF) && lF.length === 0, JSON.stringify(lF));
+
+        // Zuverlässigkeit wird gemessen: 1 von 2 Anfragen beantwortet
+        await db.exec(`delete from public.marktplatz_kontakte where seller_id = '${V}';
+          insert into public.marktplatz_kontakte (listing_id, seller_id, buyer_id, started_at, buyer_first_at, buyer_last_at, seller_first_at, seller_last_at) values
+            ('x1', '${V}', '${K}', now() - interval '5 days', now() - interval '5 days', now() - interval '5 days', now() - interval '5 days' + interval '30 minutes', now() - interval '4 days'),
+            ('x2', '${V}', '${F}', now() - interval '5 days', now() - interval '5 days', now() - interval '5 days', null, null),
+            ('x3', '${V}', '${NEU}', now() - interval '1 hour', now() - interval '1 hour', now() - interval '1 hour', null, null)`);
+        const mess = (await ruf(V))?.zuverlaessigkeit;
+        check("075: gemessen werden Antwortquote und Antwortzeit; ganz neue Anfragen zählen noch nicht", mess?.anfragen === 2 && mess.beantwortet === 1 && Number(mess.minuten) === 30, JSON.stringify(mess));
+
+        // Verbotenes rundherum
+        const eigenes = await kontakt(V, L2), gibtsNicht = await kontakt(K, "7f0e8c1e-1111-4a4a-9b9b-123456789abc");
+        await db.exec(`insert into public.user_blocks (blocker_id, blocked_id) values ('${V}', '${B}') on conflict do nothing`);
+        const block = await kontakt(B, L2);
+        await db.exec(`update public.marketplace set status = 'verkauft' where id::text = '${L3}'`);
+        const verkauft = await kontakt(K, L3);
+        check("075 verboten: eigenes, fehlendes und verkauftes Inserat, blockierte Person", /eigenes/.test(eigenes.error || "") && /nicht mehr/.test(gibtsNicht.error || "") && /nicht möglich/.test(block.error || "") && /verkauft/.test(verkauft.error || ""),
+            JSON.stringify([eigenes.error, gibtsNicht.error, block.error, verkauft.error]));
+        let grenze = null;
+        await db.exec(`insert into public.marktplatz_kontakte (listing_id, seller_id, buyer_id) select 'voll' || g, '${V}', '${VIEL}' from generate_series(1, 40) g`);
+        grenze = (await kontakt(VIEL, L2)).error;
+        check("075 gegen Spam: höchstens 40 neue Anfragen am Tag", /Zu viele Anfragen/.test(grenze || ""), grenze || "durchgelassen!");
+        const aufrufe = [`markt_kontakt('${L2}')`, `rate_seller('${L2}', 1)`, `markt_gekauft('${L2}')`, `markt_verkauft('${L2}')`, `markt_nicht_verkauft('${L2}', '${K}')`, `markt_antwort('${K}', 'Hallo')`, `markt_bewertung_melden('${K}', 'x')`];
+        for (const [text, tun] of [["Gast", (sql) => as(null, () => q(sql))], ["Gesperrter", (sql) => as(U.seller, () => q(sql))], ["ohne bestätigten Zwei-Faktor-Code", (sql) => mitAnspruch(Z, { aal: "aal1" }, () => q(sql))]]) {
+            const e = [];
+            for (const a of aufrufe) e.push((await tun(`select public.${a}`)).error);
+            check(`075 verboten: ${text} – alle schreibenden Funktionen`, e.every((x) => x !== null), JSON.stringify(e));
+            const lesen = [];
+            for (const a of [`markt_interessenten('${L2}')`, `seller_reviews('${V}')`]) { const r = await tun(`select * from public.${a}`); lesen.push(r.error !== null || r.rows.length === 0); }
+            check(`075 verboten: ${text} liest Bewertungen oder Interessenten`, lesen.every(Boolean), JSON.stringify(lesen));
+        }
+        for (const sql of ["select * from public.marktplatz_kontakte", `insert into public.marktplatz_kontakte (listing_id, seller_id, buyer_id) values ('${L2}', '${V}', '${F}')`, "update public.marktplatz_kontakte set verkauft_at = now()",
+            "select public.markt_zuverlaessigkeit(null)", `insert into public.seller_ratings (listing_id, seller_id, rater_id, rating) values ('${L2}', '${V}', '${F}', -2)`, "update public.seller_ratings set reply = 'x'"]) {
+            const r = await as(F, () => q(sql));
+            check(`075 verboten: direkt „${sql.slice(0, 44)}…“`, r.error !== null, r.error || "durchgelassen!");
+        }
+        // Coach-Lizenz: nur bestätigte Käufe, je Käufer eine
+        await db.exec(`delete from public.seller_ratings where seller_id = '${V}'; insert into public.seller_ratings (listing_id, seller_id, rater_id, rating, art) values
+          ('c1', '${V}', '${K}', 1, 'kauf'), ('c2', '${V}', '${K}', 1, 'kauf'), ('c3', '${V}', '${F}', 1, 'kontakt')`);
+        const fort = (await one(`select public.coach_license_progress('${V}') as r`)).r;
+        check("075: Coach-Lizenz zählt nur bestätigte Käufe, je Käufer eine Bewertung", fort?.bewertungen === 1, JSON.stringify(fort));
+    } else {
+        check("075 fehlt im Ordner supabase/migrations", false);
+    }
+    await db.exec(`delete from public.reports where reporter_id = '${V}'; delete from public.marketplace where user_id = '${V}'; delete from auth.mfa_factors where user_id in ('${Z}', '${MOD}');
+      delete from auth.users where id in ('${[V, K, F, Z, MOD, B, NEU, VIEL, WEG].join("','")}')`);
 }
 
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---

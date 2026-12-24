@@ -4,15 +4,20 @@
 // Supabase-Skript gegen eine Attrappe aus (attrappe-supabase.js): Alles läuft im Speicher des Browsers, die echte
 // Datenbank wird nie berührt. Nur auf diesem Rechner erreichbar.
 //   ?als=gast | mitglied | admin   (merkt sich der Browser-Tab; Standard: mitglied)
+//   /farbwelten.js                 (Farbwelten der App für tests/web/hover-pruefung.js)
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import { seitenVariablen, WELTEN } from "../../app/src/farbwelt.ts";
 
 const HIER = import.meta.dirname, WURZEL = resolve(HIER, "../.."), PORT = Number(process.argv[2] ?? process.env.PORT ?? 8765);
 const ART = { ".html": "text/html", ".js": "text/javascript", ".ts": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".woff2": "font/woff2" };
 // nichts ausliefern, was nicht zur Webseite gehört (auch nicht auf dem eigenen Rechner)
 const GESPERRT = /(^|[\\/])(\.|(node_modules|supabase|tests|app|dist)[\\/]|privat)/;
+
+/** Farbwelten der App für hover-pruefung.js: window.FARBWELTEN["rennrot-hell"] = { modus, werte } */
+const farbwelten = () => Object.fromEntries(Object.entries(WELTEN).flatMap(([n, w]) => ["dunkel", "hell", "schwarz"].map((modus) => [`${n}-${modus}`, { modus, werte: seitenVariablen(w.beruehrt, w.aktion, modus === "hell") }])));
 
 const server = http.createServer(async (anfrage, antwort) => {
   const pfad = decodeURIComponent(new URL(anfrage.url ?? "/", "http://x").pathname);
@@ -21,6 +26,7 @@ const server = http.createServer(async (anfrage, antwort) => {
     antwort.end(inhalt);
   };
   try {
+    if (pfad === "/farbwelten.js") return senden(200, "text/javascript", `window.FARBWELTEN = ${JSON.stringify(farbwelten())};`);
     if (pfad === "/attrappe-supabase.js" || /^\/[a-z]+-pruefung\.js$/.test(pfad)) return senden(200, "text/javascript", await readFile(join(HIER, pfad.slice(1))));
     let name = normalize(pfad === "/" ? "index.html" : pfad.slice(1));
     if (!extname(name)) name += /^src[\\/]/.test(name) ? ".ts" : ".html"; // Module ohne Endung (macht sonst Vite)

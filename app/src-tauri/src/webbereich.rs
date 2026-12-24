@@ -148,6 +148,52 @@ pub struct Bereiche {
     aktiv: Mutex<Option<String>>,
     /// Bereiche, deren erste Seite fertig geladen ist – vorher bleiben sie versteckt (kein weißer Bildschirm)
     geladen: Mutex<std::collections::HashSet<String>>,
+    /// Farben der App für die Seiten: fertiges, geprüftes Skript und ob der helle Modus gilt
+    farben: Mutex<Option<(String, bool)>>,
+}
+
+/// Farbwelt und Modus der App (Wunsch 24.12.: „wenn ich Rot wähle, soll die ganze App so sein“)
+#[derive(serde::Deserialize)]
+pub struct Farben {
+    modus: String,
+    werte: std::collections::BTreeMap<String, String>,
+}
+
+/// Nur Farbnamen („--gsra-blue“) und reine Farbwerte („#c8102e“ oder „200, 16, 46“) – sonst gelangt nichts in die Seite
+fn farbwert_ok(w: &str) -> bool {
+    let hex = w.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    let rgb = {
+        let t: Vec<&str> = w.split(", ").collect();
+        t.len() == 3 && t.iter().all(|z| !z.is_empty() && z.len() <= 3 && z.bytes().all(|b| b.is_ascii_digit()) && z.parse::<u16>().is_ok_and(|n| n <= 255))
+    };
+    hex || rgb
+}
+
+/// Skript, das die Farben setzt, sobald die Seite entsteht – nur auf der GSRA-Webseite, nie beim Zahlungsdienstleister
+fn farben_skript(f: &Farben) -> Option<String> {
+    let name_ok = |n: &str| n.len() <= 32 && n.strip_prefix("--").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'));
+    if !matches!(f.modus.as_str(), "dunkel" | "hell" | "schwarz") || f.werte.len() > 40 || !f.werte.iter().all(|(n, w)| name_ok(n) && farbwert_ok(w)) {
+        return None;
+    }
+    let werte = serde_json::to_string(&f.werte).ok()?;
+    Some(format!(
+        "(()=>{{if(location.origin!=='{WEBSEITE}')return;const w={werte};const an=()=>{{const h=document.documentElement;if(!h)return false;\
+         for(const k of window.gsraFarbNamen||[])if(!(k in w))h.style.removeProperty(k);for(const k in w)h.style.setProperty(k,w[k]);\
+         window.gsraFarbNamen=Object.keys(w);h.dataset.modus='{}';return true;}};\
+         if(!an())new MutationObserver((_,o)=>{{if(an())o.disconnect();}}).observe(document,{{childList:true}});}})()",
+        f.modus
+    ))
+}
+
+/// Die App meldet ihre Farben: gilt sofort in allen offenen Bereichen und für jede Seite, die danach geladen wird
+#[tauri::command]
+pub async fn bereiche_farben(app: AppHandle, bereiche: State<'_, Bereiche>, farben: Farben) -> Result<(), String> {
+    let skript = farben_skript(&farben).ok_or_else(|| "Ungültige Farben.".to_string())?;
+    *bereiche.farben.lock().map_err(|_| "Interner Fehler.".to_string())? = Some((skript.clone(), farben.modus == "hell"));
+    for w in web_ansichten(&app).into_iter().filter(zeigt_gsra) {
+        let _ = w.eval(&skript);
+    }
+    Ok(())
 }
 
 /// Erst zeigen, wenn die Seite fertig ist UND der Bereich noch gewünscht ist
@@ -212,9 +258,12 @@ pub async fn bereich_zeigen(
         let a_down = app.clone();
         let l_neu = label.clone();
         let s_laden = seite.clone();
+        let (farb_skript, hell) = bereiche.farben.lock().ok().and_then(|f| f.clone()).unwrap_or_default();
         let bauplan = WebviewBuilder::new(&label, WebviewUrl::External(url))
             // sagt den GSRA-Seiten, was diese App-Fassung kann (Beschriftung „In iRacing laden“); keine Rechte, keine Daten
             .initialization_script("window.gsraAppKann = Object.freeze(['setups']);")
+            // Farbwelt der App, noch bevor die Seite gezeichnet wird (kein blaues Aufblitzen)
+            .initialization_script(farb_skript)
             .on_navigation(move |ziel_url| match ziel(ziel_url) {
                 Ziel::Innen => match vergleich_kennung(ziel_url) {
                     Some(k) => {
@@ -267,6 +316,12 @@ pub async fn bereich_zeigen(
                     gsra: u.scheme() == "https" && u.host_str() == Some(gsra_host()),
                     laedt: !fertig,
                 };
+                // Farben, die seit dem Anlegen dieses Bereichs geändert wurden
+                if ort.gsra {
+                    if let Some((skript, _)) = a_laden.state::<Bereiche>().farben.lock().ok().and_then(|f| f.clone()) {
+                        let _ = w.eval(&skript);
+                    }
+                }
                 // nur an die App selbst, nie an eingebettete Seiten
                 let _ = a_laden.emit_to("main", "gsra://web", ort);
                 if fertig {
@@ -276,8 +331,8 @@ pub async fn bereich_zeigen(
                     zeigen_wenn_bereit(&a_laden, w.label());
                 }
             })
-            // Grund in GSRA-Schwarz statt Weiß, solange noch nichts gezeichnet ist
-            .background_color(tauri::window::Color(11, 12, 16, 255));
+            // Grund in der Farbe der App statt Weiß, solange noch nichts gezeichnet ist
+            .background_color(if hell { tauri::window::Color(238, 241, 246, 255) } else { tauri::window::Color(11, 12, 16, 255) });
         let neu = fenster
             .add_child(bauplan, flaeche.position, flaeche.size)
             .map_err(|_| "Die Seite konnte nicht geöffnet werden.".to_string())?;
@@ -593,6 +648,27 @@ mod tests {
         assert_eq!(ziel(&u("data:text/html,<script>alert(1)</script>")), Ziel::Gesperrt);
         assert_eq!(ziel(&u("blob:https://boese.example/1234")), Ziel::Gesperrt);
         assert_eq!(ziel(&u("ms-settings:privacy")), Ziel::Gesperrt);
+    }
+
+    #[test]
+    fn farben_nur_geprueft_in_die_seite() {
+        let f = |modus: &str, n: &str, w: &str| Farben { modus: modus.into(), werte: [(n.to_string(), w.to_string())].into() };
+        let gut = farben_skript(&f("hell", "--gsra-blue", "#c8102e")).unwrap();
+        assert!(gut.contains("https://gsra-webseite.vercel.app") && gut.contains("\"--gsra-blue\":\"#c8102e\"") && gut.contains("dataset.modus='hell'"));
+        assert!(farben_skript(&f("dunkel", "--gsra-blue-rgb", "200, 16, 46")).is_some());
+        assert!(farben_skript(&Farben { modus: "schwarz".into(), werte: Default::default() }).is_some(), "GSRA-Farben: nichts zu setzen");
+        for (m, n, w) in [
+            ("bunt", "--gsra-blue", "#c8102e"),
+            ("hell", "gsra-blue", "#c8102e"),
+            ("hell", "--x\"]);alert(1);//", "#c8102e"),
+            ("hell", "--gsra-blue", "red"),
+            ("hell", "--gsra-blue", "url(https://boese.example)"),
+            ("hell", "--gsra-blue", "#c8102e;color:red"),
+            ("hell", "--gsra-blue-rgb", "300, 0, 0"),
+            ("hell", "--gsra-blue-rgb", "1, 2"),
+        ] {
+            assert!(farben_skript(&f(m, n, w)).is_none(), "{m} {n} {w}");
+        }
     }
 
     #[test]

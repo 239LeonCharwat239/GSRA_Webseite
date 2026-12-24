@@ -20,6 +20,7 @@ import { feinVon, kurveKurz, type Kurve, type Spur } from "./analyse.ts";
 import { stelleBeiZeit } from "./abspielen.ts";
 import { einheitenKennung, tempoFaktor, tempoName } from "./einheiten.ts";
 import { farbwort, messfarbe, messfarben, mitDeckkraft, sehen } from "./farbsehen.ts";
+import { bildFarben, hexMitAlpha } from "./farbwelt.ts";
 import { balance, type LenkModell } from "./fahrverhalten.ts";
 import type { Punkt } from "./runden.ts";
 
@@ -1001,7 +1002,7 @@ export class SpurLeiste {
     c.textAlign = "left";
     c.font = `700 9px ${SCHRIFT}`;
     if (this.ausschnitt) {
-      c.fillStyle = "rgba(255,204,0,0.95)";
+      c.fillStyle = hexMitAlpha(bildFarben().aktion, 0.95);
       c.fillText(`ZOOM ${Math.round(((d.sr.t.length - 1) / (bis - von)) * 10) / 10}×`.replace(".", ","), 10, yAchse);
     } else {
       c.fillStyle = "rgba(200,208,220,0.6)";
@@ -1064,11 +1065,11 @@ export class SpurLeiste {
     this.letzte = { plaetze, W, H };
     this.namenSetzen(plaetze, W);
     const zeiger = this.zeiger && this.zeiger.i >= von && this.zeiger.i <= bis ? this.zeiger : null;
-    // Zeile unter der Maus (im Diagramm oder auf dem Namen): Rand in GSRA-Gelb
+    // Zeile unter der Maus (im Diagramm oder auf dem Namen): Rand in der Aktionsfarbe
     const unterMaus = this.hervor ? plaetze.find((q) => q.z.id === this.hervor)
       : this.zeiger ? plaetze.find((q) => this.zeiger!.y >= q.y && this.zeiger!.y < q.y + q.h) : undefined;
     if (unterMaus) {
-      c.strokeStyle = "rgba(255,204,0,0.55)";
+      c.strokeStyle = hexMitAlpha(bildFarben().aktion, 0.55);
       c.lineWidth = 1;
       c.beginPath();
       c.roundRect(0.5, unterMaus.y + 0.5, W - 1, unterMaus.h - 1, 8);
@@ -1079,7 +1080,7 @@ export class SpurLeiste {
       const x = snapX(xVon(stelle));
       c.fillStyle = "rgba(255,255,255,0.92)";
       c.fillRect(x - 0.75, OBEN, 1.5, unten - OBEN);
-      c.fillStyle = "#ffcc00";
+      c.fillStyle = bildFarben().aktion;
       c.beginPath();
       c.moveTo(x - 5, OBEN - 4);
       c.lineTo(x + 5, OBEN - 4);
@@ -1104,11 +1105,11 @@ export class SpurLeiste {
       c.font = `700 10px ${SCHRIFT}`;
       const w = c.measureText(text).width + 12;
       const bx = Math.max(links, Math.min(W - 4 - w, x - w / 2));
-      c.fillStyle = "#ffcc00";
+      c.fillStyle = bildFarben().aktion;
       c.beginPath();
       c.roundRect(bx, H - ACHSE, w, ACHSE - 1, 6.5);
       c.fill();
-      c.fillStyle = "#000";
+      c.fillStyle = bildFarben().aufAktion;
       c.textAlign = "center";
       c.fillText(text, bx + w / 2, H - 3.5);
     }

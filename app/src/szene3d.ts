@@ -35,6 +35,7 @@ import type { Karte } from "./strecke.ts";
 import type { AutoLack } from "./lackierung.ts";
 import { FS_AUTO, FS_BODEN, FS_HIMMEL, FS_REGEN, FS_TIEFE, LICHT_GLSL, VS, VS_HIMMEL, VS_REGEN, VS_TIEFE } from "./szene-shader.ts";
 import { messfarben, sehen } from "./farbsehen.ts";
+import { bildFarben } from "./farbwelt.ts";
 import { Himmel } from "./himmel.ts";
 import { Nachbild, type NachBereich } from "./nachbild.ts";
 import { asphaltTextur, fleckenTextur, gummiBild, gummiHochladen, rasenTextur, type GummiSpur } from "./oberflaechen.ts";
@@ -1898,11 +1899,11 @@ export class Szene3d {
     c.beginPath();
     c.roundRect(r.x, r.y, r.w, r.h, 7);
     c.fill();
-    c.fillStyle = "#ffcc00";
+    c.fillStyle = bildFarben().aktion;
     c.beginPath();
     c.roundRect(r.x, r.y, 30, r.h, 7);
     c.fill();
-    c.fillStyle = "#0a0e14";
+    c.fillStyle = bildFarben().aufAktion;
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.font = "800 18px system-ui, sans-serif";
@@ -2006,7 +2007,7 @@ export class Szene3d {
     c.stroke(k.pfad);
     // Start/Ziel
     const sx = k.x(s.x[0]), sy = k.y(s.y[0]), rx = Math.cos(s.h[0]) * 6, ry = Math.sin(s.h[0]) * 6;
-    c.strokeStyle = "#ffcc00";
+    c.strokeStyle = bildFarben().aktion;
     c.lineWidth = 2;
     c.beginPath();
     c.moveTo(sx - rx, sy - ry);

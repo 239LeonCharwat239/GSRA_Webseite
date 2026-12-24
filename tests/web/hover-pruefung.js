@@ -10,6 +10,10 @@
 //   verdeckt  Ausgewähltes, dessen Kennzeichen unter der Maus verschwindet (Wunsch 23.12.: „klicke an, kurz gelb, dann wieder
 //             blau“). Jede Element-Art wird dafür künstlich ausgewählt (ZUSTAENDE) – so fallen auch Zustände auf, die die
 //             Seite gerade nicht zeigt. „weg“ = sieht aus wie nicht ausgewählt; „Farbe“ = Kennzeichen wechselt den Farbton.
+//   kasten    eine eckige Fläche ohne Luft um ein Zeichen – sieht aus wie markierter Text (Wunsch 24.12., Schließen-Kreuze)
+//   reste     Blau, das in einer anderen Farbwelt stehen geblieben ist (nur mit { farben }, z. B. Rennrot)
+// Farbwelten:  await hoverPruefung(seiten, { farben: { modus: "hell", werte: { "--gsra-blue": "#c8102e", … } } })
+// Die Werte liefert seitenVariablen() aus app/src/farbwelt.ts.
 "use strict";
 
 const WAHL = "a[href], button, summary, select, [role=button], [role=tab], [role=option], label:has(input[type=checkbox]), .mk-card, .co-card, .sh-card, .home-event, .wa-chat-item, .wa-quick-tile";
@@ -32,7 +36,7 @@ function hoverRegelnKopieren(dok) {
   dok.head.append(stil);
 }
 
-const farbe = (w) => { const m = w.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0]; return { r: m[0], g: m[1], b: m[2], a: m[3] ?? 1 }; };
+const farbe = (w) => { const m = w.replace("srgb", "").match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0], k = w.startsWith("color(") ? 255 : 1; return { r: m[0] * k, g: m[1] * k, b: m[2] * k, a: m[3] ?? 1 }; };
 const ueber = (o, u) => ({ r: o.r * o.a + u.r * (1 - o.a), g: o.g * o.a + u.g * (1 - o.a), b: o.b * o.a + u.b * (1 - o.a), a: 1 });
 const hell = (f) => { const k = [f.r, f.g, f.b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2]; };
 const kontrast = (a, b) => { const [x, y] = [hell(a), hell(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
@@ -104,8 +108,7 @@ function kennzeichen(el, sicht) {
 function ton(wert) {
   let best = null, kraft = 0.25;
   for (const m of String(wert).match(/rgba?\([^)]+\)|color\(srgb [^)]+\)/g) ?? []) {
-    let { r, g, b, a } = farbe(m.replace("srgb", ""));
-    if (m.startsWith("color(")) { r *= 255; g *= 255; b *= 255; }
+    const { r, g, b, a } = farbe(m);
     const max = Math.max(r, g, b), min = Math.min(r, g, b), k = ((max - min) / 255) * Math.min(1, a * 1.5);
     if (k <= kraft) continue;
     kraft = k;
@@ -196,14 +199,72 @@ function auswahlVergleichen(dok, sicht) {
   return Object.fromEntries(aus);
 }
 
-async function seitePruefen(rahmen, adresse, warten) {
-  rahmen.src = adresse;
-  await new Promise((r) => (rahmen.onload = r));
-  await new Promise((r) => setTimeout(r, warten));
-  return dokumentPruefen(rahmen.contentWindow, rahmen.contentDocument);
+function farbenSetzen(dok, farben) {
+  for (const [n, w] of Object.entries(farben?.werte ?? {})) dok.documentElement.style.setProperty(n, w);
+  if (farben?.modus) dok.documentElement.dataset.modus = farben.modus;
 }
 
-function dokumentPruefen(sicht, dok) {
+async function seitePruefen(rahmen, adresse, warten, farben) {
+  rahmen.src = adresse;
+  await new Promise((r) => (rahmen.onload = r));
+  farbenSetzen(rahmen.contentDocument, farben);
+  await new Promise((r) => setTimeout(r, warten));
+  return dokumentPruefen(rahmen.contentWindow, rahmen.contentDocument, farben);
+}
+
+/** Hover-Fläche, die eng und eckig um ein Zeichen liegt (Regeln aus den Stilvorlagen als Testelemente, dazu alles Sichtbare) */
+function kastenPruefen(dok, sicht) {
+  const aus = new Map(), kasten = dok.createElement("div");
+  kasten.style.cssText = "position:fixed;left:0;top:0;width:900px;height:600px;overflow:auto;z-index:99998";
+  const klassen = new Set();
+  const gehen = (g) => { for (const r of g.cssRules) { if (r.selectorText !== undefined) { if (r.selectorText.includes(":hover")) for (const m of r.selectorText.matchAll(/(?:^|[\s,>])((?:button|a|span|div)?(?:\.[\w-]+)+)(?::not\([^)]*\))*:hover/g)) klassen.add(m[1]); } else if (r.cssRules?.length) gehen(r); } };
+  for (const s of dok.styleSheets) { try { gehen(s); } catch { /* fremd */ } }
+  for (const k of klassen) {
+    const e = dok.createElement(/^[a-z]+/.exec(k)?.[0] ?? "button");
+    for (const m of k.matchAll(/\.([\w-]+)/g)) e.classList.add(m[1]);
+    e.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+    e.dataset.kasten = k;
+    kasten.append(e);
+  }
+  dok.body.append(kasten);
+  for (const e of [...kasten.children, ...[...dok.querySelectorAll(WAHL)].filter((x) => x.checkVisibility?.() && !x.closest("#hoverProben"))]) {
+    const s = sicht.getComputedStyle(e), eng = parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) < 8 && s.borderTopLeftRadius === "0px" && s.clipPath === "none";
+    if (!eng) continue;
+    const vorher = farbe(s.backgroundColor).a, breite = e.getBoundingClientRect().width, inhalt = parseFloat(s.fontSize);
+    if (breite > inhalt * 2.2 && e.dataset.kasten === undefined) continue; // breite Zeilen und Kacheln sind gewollt
+    if (s.height !== "auto" && breite >= 34 && parseFloat(s.height) >= 34) continue; // feste Knopffläche in einer Leiste, das Zeichen hat Luft
+    e.setAttribute("data-hov-an", "");
+    const nachher = farbe(sicht.getComputedStyle(e).backgroundColor).a;
+    e.removeAttribute("data-hov-an");
+    if (nachher > vorher + 0.04) aus.set(e.dataset.kasten ?? `${e.tagName.toLowerCase()}#${e.id}.${[...e.classList].join(".")}`, "eckige Fläche ohne Rand");
+  }
+  kasten.remove();
+  return Object.fromEntries(aus);
+}
+
+/** Blautöne, die trotz anderer Farbwelt zu sehen sind – auch unter der Maus */
+function restePruefen(dok, sicht) {
+  const aus = new Map();
+  const blau = (w) => { const t = ton(w); return t !== null && t > 203 && t < 252; };
+  const EIG = ["color", "backgroundColor", "backgroundImage", "borderTopColor", "borderLeftColor", "borderBottomColor", "boxShadow", "outlineColor"];
+  const alle = [...dok.body.querySelectorAll("*")].filter((e) => !e.closest(".gsra-lade, svg, img, [data-marke], .icon-discord, .logo-link") && e.checkVisibility?.());
+  const sehen = (e, wann) => {
+    for (const wo of ["", "::before", "::after"]) {
+      const s = sicht.getComputedStyle(e, wo || undefined);
+      if (wo && s.content === "none") continue;
+      for (const x of EIG) {
+        if (/border/.test(x) && s[x.replace("Color", "Width")] === "0px") continue;
+        if (x === "outlineColor" && s.outlineStyle === "none") continue;
+        if (blau(s[x])) aus.set(`${e.tagName.toLowerCase()}.${[...e.classList].join(".")}${wo} ${x}${wann}`, String(s[x]).slice(0, 60));
+      }
+    }
+  };
+  for (const e of alle) sehen(e, "");
+  for (const e of alle.filter((x) => x.matches(WAHL))) { e.setAttribute("data-hov-an", ""); sehen(e, " (Maus)"); e.removeAttribute("data-hov-an"); }
+  return Object.fromEntries(aus);
+}
+
+function dokumentPruefen(sicht, dok, farben) {
   if (!dok.hoverKopiert) { hoverRegelnKopieren(dok); dok.hoverKopiert = true; }
   const schlecht = new Map(), starr = new Map(), ruhe = ruhePruefen(dok, sicht);
   let zahl = 0;
@@ -222,19 +283,19 @@ function dokumentPruefen(sicht, dok) {
     if (bild(el, sicht) === vorher && kinder.map((k) => bild(k, sicht)).join() === kv) starr.set(art, el.textContent.trim().slice(0, 24));
     an.forEach((e) => e.removeAttribute("data-hov-an"));
   }
-  return { geprueft: zahl, uebersprungen: dok.hoverUebersprungen ?? [], verdeckt: auswahlPruefen(dok, sicht), ruhe, schlecht: Object.fromEntries(schlecht), starr: Object.fromEntries(starr) };
+  return { geprueft: zahl, uebersprungen: dok.hoverUebersprungen ?? [], verdeckt: auswahlPruefen(dok, sicht), kasten: kastenPruefen(dok, sicht), reste: farben?.werte?.["--gsra-blue"] ? restePruefen(dok, sicht) : {}, ruhe, schlecht: Object.fromEntries(schlecht), starr: Object.fromEntries(starr) };
 }
 
 /** Die offene Ansicht prüfen, ohne neu zu laden (App) */
-window.hoverPruefungHier = () => dokumentPruefen(window, document);
+window.hoverPruefungHier = (farben) => dokumentPruefen(window, document, farben);
 
 /** Seiten nacheinander in einem Rahmen öffnen und prüfen */
-window.hoverPruefung = async function (seiten, { breite = 1400, warten = 1500 } = {}) {
+window.hoverPruefung = async function (seiten, { breite = 1400, warten = 1500, farben = null } = {}) {
   const rahmen = document.createElement("iframe");
   rahmen.style.cssText = `position:fixed;left:0;top:0;width:${breite}px;height:900px;z-index:99999;background:#000`;
   document.body.append(rahmen);
   const aus = {};
-  for (const s of seiten) { try { aus[s] = await seitePruefen(rahmen, s, warten); } catch (e) { aus[s] = String(e); } }
+  for (const s of seiten) { try { aus[s] = await seitePruefen(rahmen, s, warten, farben); } catch (e) { aus[s] = String(e); } }
   rahmen.remove();
   return aus;
 };

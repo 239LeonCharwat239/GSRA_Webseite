@@ -5,6 +5,7 @@
 // Das GSRA-Emblem darunter ist kein Bild mehr, sondern ein eigener Körper (emblem.ts).
 import { tempoName, tempoWert } from "./einheiten.ts";
 import { messfarbe } from "./farbsehen.ts";
+import { bildFarben } from "./farbwelt.ts";
 
 /** Maße der Bildtafel */
 const B = 512, H = 320;
@@ -70,14 +71,14 @@ function malen(g: CanvasRenderingContext2D, i: ReturnType<typeof anzeigeInhalt>)
   g.fillStyle = "#fff";
   g.fillRect(253, 8, 6, 28);
   // Gang: groß in der Mitte
-  kasten(172, 52, 168, 196, 22, "#0055ff");
+  kasten(172, 52, 168, 196, 22, bildFarben().beruehrt);
   kasten(178, 58, 156, 184, 17, "#071021");
-  text(i.gang, 256, 157, 196, i.gang === "R" ? "#ff5a4d" : i.gang === "N" ? "#ffcc00" : "#ffffff", 140, "center", 800);
+  text(i.gang, 256, 157, 196, i.gang === "R" ? "#ff5a4d" : i.gang === "N" ? bildFarben().aktion : "#ffffff", 140, "center", 800);
   // Tempo links, Zeit und Abstand rechts
   text(i.tempo, 87, 128, 92, "#ffffff", 156, "center", 800);
   text(i.einheit, 87, 196, 38, "#93a5c4", 150);
   text(i.abstand, 426, 128, 66, i.lage > 0 ? messfarbe("verlust", "#ff6a5e") : i.lage < 0 ? messfarbe("gewinn", "#38e07f") : "#ffffff", 160, "center", 800);
-  text(i.zeit, 426, 196, 46, "#ffcc00", 158);
+  text(i.zeit, 426, 196, 46, bildFarben().aktion, 158);
   // unten: Bremse nach links, Gas nach rechts
   kasten(16, 268, 234, 34, 8, "#1a2436");
   kasten(262, 268, 234, 34, 8, "#1a2436");
@@ -93,7 +94,7 @@ export class LenkradAnzeige {
   private stand = "";
   /** Textur mit dem aktuellen Inhalt (null, wenn das Gerät keine 2D-Leinwand hergibt) */
   holen(gl: WebGL2RenderingContext, w: AnzeigeWerte): WebGLTexture | null {
-    const i = anzeigeInhalt(w), schl = Object.values(i).join("|");
+    const i = anzeigeInhalt(w), schl = [...Object.values(i), bildFarben().beruehrt, bildFarben().aktion].join("|");
     if (this.textur && schl === this.stand) return this.textur;
     if (!this.stift) {
       this.leinwand = document.createElement("canvas");

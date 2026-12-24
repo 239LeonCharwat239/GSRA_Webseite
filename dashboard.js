@@ -722,13 +722,13 @@ document.addEventListener("DOMContentLoaded", async () => {
             const div = document.createElement("div");
             div.style.cssText = "display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 12px;";
             
-            let statusText = f.status === 'accepted' ? '<span style="color: #00ff88;">Freund</span>' : (isSender ? '<span style="color: var(--gsra-yellow);">Ausgehend</span>' : '<span style="color: var(--gsra-blue);">Erhalten</span>');
+            let statusText = f.status === 'accepted' ? '<span style="color: var(--h-gruen, #00ff88);">Freund</span>' : (isSender ? '<span style="color: var(--gelb-schrift);">Ausgehend</span>' : '<span style="color: var(--gsra-blue-light);">Erhalten</span>');
 
             div.innerHTML = `
                 <span>ID: ${shortId}... (${statusText})</span>
                 <div style="display: flex; gap: 5px;">
                     ${f.status === 'pending' && !isSender ? `<button class="accept-btn" style="background:#00ff88; color:#000; border:none; padding:2px 6px; border-radius:3px; cursor:pointer;">Annehmen</button>` : ''}
-                    <button class="chat-friend-btn" style="background:var(--gsra-blue); color:#fff; border:none; padding:2px 6px; border-radius:3px; cursor:pointer;"><i class="fa-solid fa-comments"></i></button>
+                    <button class="chat-friend-btn" style="background:var(--gsra-blue); color:var(--auf-blau); border:none; padding:2px 6px; border-radius:3px; cursor:pointer;"><i class="fa-solid fa-comments"></i></button>
                 </div>
             `;
 

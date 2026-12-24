@@ -4,6 +4,7 @@
 // In der Browser-Vorschau erscheint an dieser Stelle nur ein Hinweis mit Link.
 
 import { ladeLogo } from "../../src/ladeanimation.ts";
+import { beiSeitenFarben } from "./farbwelt.ts";
 
 const WEBSEITE = "https://gsra-webseite.vercel.app";
 
@@ -187,6 +188,9 @@ export async function webEinrichten(app: boolean): Promise<void> {
     if (aktiv && istApp) void aufrufen("bereich_aktion", { seite: aktiv, aktion: "anfang" }).catch(() => {});
   });
   if (!istApp) return;
+
+  // Farbwelt und Hell/Dunkel gelten auch in den Seiten (geprüft in webbereich.rs)
+  beiSeitenFarben((farben) => void aufrufen("bereiche_farben", { farben }).catch(() => {}));
 
   // Fenstergröße geändert → Seite wandert mit
   let geplant = false;

@@ -209,10 +209,10 @@ if (!editPreviewBanner && chatForm) {
     editPreviewBanner.style.cssText = "display: none; background: #202c33; border-left: 4px solid var(--gsra-blue); padding: 8px 14px; align-items: center; justify-content: space-between; font-size: 13px; color: #fff; margin-bottom: 8px; border-radius: 4px; width: 100%; box-sizing: border-box;";
     editPreviewBanner.innerHTML = `
         <div style="display: flex; flex-direction: column; overflow: hidden; max-width: calc(100% - 30px);">
-            <span style="font-weight: bold; color: var(--gsra-blue); font-size: 11px; text-transform: uppercase;">Nachricht bearbeiten</span>
+            <span style="font-weight: bold; color: var(--gsra-blue-light); font-size: 11px; text-transform: uppercase;">Nachricht bearbeiten</span>
             <span id="editBannerText" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: 12px;"></span>
         </div>
-        <button type="button" id="cancelEditBtn" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 16px; padding: 4px; flex-shrink: 0;" title="Bearbeiten abbrechen"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" id="cancelEditBtn" class="gsra-kreuz" title="Bearbeiten abbrechen"><i class="fa-solid fa-xmark"></i></button>
     `;
     chatForm.parentNode.insertBefore(editPreviewBanner, chatForm);
 
@@ -233,10 +233,10 @@ if (!multiDeleteBar && chatForm) {
     multiDeleteBar.id = "multiDeleteBar";
     multiDeleteBar.style.cssText = "display: none; background: #202c33; border-top: 1px solid var(--border-subtle); padding: 12px 20px; align-items: center; justify-content: space-between; font-size: 14px; color: #fff; flex-shrink: 0;";
     multiDeleteBar.innerHTML = `
-        <span id="multiDeleteCount" style="font-weight: bold; color: var(--gsra-yellow);">0 ausgewählt</span>
+        <span id="multiDeleteCount" style="font-weight: bold; color: var(--gelb-schrift);">0 ausgewählt</span>
         <div style="display: flex; gap: 12px; align-items: center;">
             <button type="button" id="executeMultiDeleteBtn" class="btn-delete" style="padding: 6px 14px;"><i class="fa-solid fa-trash"></i> Ausgewählte löschen</button>
-            <button type="button" id="cancelMultiDeleteBtn" class="msg-action-btn" style="font-size: 18px;" title="Abbrechen"><i class="fa-solid fa-xmark"></i></button>
+            <button type="button" id="cancelMultiDeleteBtn" class="gsra-kreuz" title="Abbrechen"><i class="fa-solid fa-xmark"></i></button>
         </div>
     `;
     chatForm.parentNode.insertBefore(multiDeleteBar, chatForm);
@@ -2051,10 +2051,14 @@ async function refreshGroupMembers(chat) {
 }
 
 // Namen über den Nachrichten in der Farbe der höchsten Rolle
+// Farbe über eine Variable: design.css dunkelt sie im hellen Modus so weit ab, dass der Name lesbar bleibt
+function rollenFarbe(name, farbe) {
+    if (farbe) name.style.setProperty("--rolle", farbe); else name.style.removeProperty("--rolle");
+}
 function rollenFarbenZeigen() {
     document.querySelectorAll(".msg-author[data-sender]").forEach(name => {
         const farbe = window.gsraGruppen?.gueltig(activeChatId) ? window.gsraGruppen.farbeVon(name.dataset.sender) : "";
-        name.style.color = farbe;
+        rollenFarbe(name, farbe);
     });
 }
 
@@ -2240,7 +2244,7 @@ function createMemberRow(chat, member, iAmAdmin) {
     row.classList.add("wa-member-row");
     if (window.gsraGruppen?.gueltig(chat.id)) {
         const farbe = window.gsraGruppen.farbeVon(member.user_id), schilder = window.gsraGruppen.schilder(member.user_id);
-        if (farbe) row.querySelector(".wa-chat-name").style.color = farbe;
+        if (farbe) rollenFarbe(row.querySelector(".wa-chat-name"), farbe);
         if (schilder) row.querySelector(".wa-chat-info").appendChild(schilder);
     }
     if (isMe) {
@@ -3092,7 +3096,7 @@ async function appendSingleMessage(msg, isSystem = false) {
     authorDiv.innerText = senderName;
     if (msg.sender_id && window.gsraGruppen) {
         authorDiv.dataset.sender = msg.sender_id;
-        if (window.gsraGruppen.gueltig(activeChatId)) authorDiv.style.color = window.gsraGruppen.farbeVon(msg.sender_id);
+        if (window.gsraGruppen.gueltig(activeChatId)) rollenFarbe(authorDiv, window.gsraGruppen.farbeVon(msg.sender_id));
     }
     // Klick auf den Namen öffnet das Profil (Freundschaftsanfrage, Melden, Blockieren …)
     if (!isOwn && !isSystem && msg.sender_id) {

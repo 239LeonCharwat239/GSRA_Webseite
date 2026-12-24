@@ -929,12 +929,12 @@ function bindUpload() {
         }
 
         submit.disabled = true;
-        statusText.style.color = '#ffcc00';
+        statusText.style.color = 'var(--gelb-schrift)';
         statusText.textContent = 'Upload läuft …';
         const bucket = isPro ? 'setups-pro' : 'setups';
         const base = `${currentUser.id}/${storageName(simKey)}_${storageName(car)}_${storageName(track)}_${Date.now()}`;
         const fail = (message) => {
-            statusText.style.color = '#ff4d4d';
+            statusText.style.color = 'var(--h-rot, #ff4d4d)';
             statusText.textContent = message;
             submit.disabled = false;
         };
@@ -968,7 +968,7 @@ function bindUpload() {
                 }]);
                 if (contentError) return fail('Setup gespeichert, aber die Inhalte fehlen: ' + contentError.message);
             }
-            statusText.style.color = '#00ff88';
+            statusText.style.color = 'var(--h-gruen, #00ff88)';
             statusText.textContent = isPro ? 'Pro Setup veröffentlicht!' : 'Setup erfolgreich hochgeladen!';
             showToast(isPro ? 'Pro Setup veröffentlicht.' : 'Setup veröffentlicht – danke fürs Teilen!', 'success');
             form.reset();

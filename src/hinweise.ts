@@ -12,13 +12,13 @@ import { lichtpunktStarten } from "./lichtpunkt.ts";
 
 export interface HinweisTeile { kopf: string; mehr: string; taste: string }
 
-const TASTE = /\s*\((?:Taste\s+)?((?:Strg|Umschalt|Shift|Alt)\+[^()\s]{1,8}|F\d{1,2}|Esc|Enter|[A-Z]|[←→↑↓])\)\s*$/;
+const TASTE = /\s*\((?:Taste\s+)?((?:Strg|Umschalt|Shift|Alt) ?\+ ?[^()\s]{1,8}|F\d{1,2}|Esc|Enter|[A-Z]|[←→↑↓])\)\s*$/;
 
 /** Text in kräftige Zeile, ruhige Zeile und Taste zerlegen */
 export function hinweisTeile(text: string): HinweisTeile {
   let t = text.trim().replace(/[ \t]+/g, " "), taste = "";
   const k = TASTE.exec(t);
-  if (k && k.index > 0) { taste = k[1]; t = t.slice(0, k.index); }
+  if (k && k.index > 0) { taste = k[1].replace(/\s/g, ""); t = t.slice(0, k.index); }
   const strich = t.indexOf(" – ");
   if (strich > 1 && strich <= 48) {
     const mehr = t.slice(strich + 3).trim();
@@ -29,16 +29,42 @@ export function hinweisTeile(text: string): HinweisTeile {
 
 export interface Kasten { left: number; top: number; right: number; bottom: number }
 
-/** Platz des Kärtchens: über dem Element, sonst darunter; bei großen Flächen an der Maus. Immer ganz im Fenster */
-export function hinweisPlatz(ziel: Kasten, breite: number, hoehe: number, fensterB: number, fensterH: number, maus?: { x: number; y: number }): { x: number; y: number; unten: boolean; spitze: number } {
-  const rand = 8, luft = 9, gross = ziel.right - ziel.left > 340 || ziel.bottom - ziel.top > 110;
+export type Lage = "oben" | "unten" | "rechts" | "links";
+
+/** Platz des Kärtchens: mittig über dem Element, sonst darunter; bei großen Flächen an der Maus; in senkrechten Leisten
+ *  (data-hinweis-neben) mittig daneben. Immer ganz im Fenster. „spitze“ = Abstand der Spitze von links (daneben: von oben) */
+export function hinweisPlatz(ziel: Kasten, breite: number, hoehe: number, fensterB: number, fensterH: number, maus?: { x: number; y: number }, neben = false): { x: number; y: number; lage: Lage; spitze: number } {
+  const rand = 8, luft = 10, gross = ziel.right - ziel.left > 340 || ziel.bottom - ziel.top > 110;
   const z = gross && maus ? { left: maus.x, right: maus.x, top: maus.y - 6, bottom: maus.y + 16 } : ziel;
-  const mitte = (z.left + z.right) / 2;
+  const mitte = (z.left + z.right) / 2, hoch = (z.top + z.bottom) / 2;
+  if (neben) {
+    const rechts = z.right + luft + breite <= fensterB - rand;
+    if (rechts || z.left - luft - breite >= rand) {
+      const y = Math.max(rand, Math.min(fensterH - hoehe - rand, hoch - hoehe / 2));
+      return { x: rechts ? z.right + luft : z.left - luft - breite, y, lage: rechts ? "rechts" : "links", spitze: Math.max(10, Math.min(hoehe - 10, hoch - y)) };
+    }
+  }
   const x = Math.max(rand, Math.min(fensterB - breite - rand, mitte - breite / 2));
   const oben = z.top - luft - hoehe;
   const unten = oben < rand;
   const y = unten ? Math.max(rand, Math.min(fensterH - hoehe - rand, z.bottom + luft)) : oben;
-  return { x, y, unten, spitze: Math.max(12, Math.min(breite - 12, mitte - x)) };
+  return { x, y, lage: unten ? "unten" : "oben", spitze: Math.max(14, Math.min(breite - 14, mitte - x)) };
+}
+
+/** Was man vom Element wirklich sieht: Knöpfe mit Fläche oder Rand ganz, sonst nur ihr Inhalt. Sonst säße der Hinweis bei breiten,
+ *  leeren Kästen irgendwo neben dem Wort (Fund 24.12.: „der Text ist nicht ganz zentriert“). Umbrochene Links: die Zeile unter der Maus. */
+function sichtKasten(e: Element, maus?: { x: number; y: number }): Kasten {
+  const ganz = e.getBoundingClientRect(), zeilen = [...e.getClientRects()];
+  if (zeilen.length > 1 && maus) {
+    const z = zeilen.find((k) => maus.x >= k.left - 2 && maus.x <= k.right + 2 && maus.y >= k.top - 2 && maus.y <= k.bottom + 2);
+    if (z) return z;
+  }
+  const s = getComputedStyle(e), farbig = (f: string) => !/^transparent$|, 0\)$|\/ 0\)$/.test(f);
+  if (farbig(s.backgroundColor) || s.backgroundImage !== "none" || (parseFloat(s.borderBottomWidth) > 0 && farbig(s.borderBottomColor)) || e.matches("canvas, img, svg, video, input, select, textarea")) return ganz;
+  const inhalt = document.createRange();
+  inhalt.selectNodeContents(e);
+  const c = inhalt.getBoundingClientRect();
+  return !c.width || !c.height || c.width >= ganz.width - 8 ? ganz : { left: c.left, right: c.right, top: ganz.top, bottom: ganz.bottom };
 }
 
 const WARTEN = 420, WARTEN_WEITER = 90, NACHLAUF = 450;
@@ -101,14 +127,15 @@ function starten() {
     if (e.textContent?.trim() === text && e.scrollWidth <= e.clientWidth + 1) return;
     kiste ??= bauen();
     if (!kiste.isConnected) document.body.append(kiste);
-    const t = hinweisTeile(text), kopf = document.createElement("span");
+    const t = hinweisTeile(text), kopf = document.createElement("span"), frisch = kiste.hidden && performance.now() - zuletzt > NACHLAUF;
     kopf.className = "gsra-hinweis-kopf";
     kopf.textContent = t.kopf;
     kiste.replaceChildren(kopf);
-    if (t.taste) {
+    // „Strg+K“ als zwei Tasten
+    for (const [i, k] of (t.taste ? t.taste.split(/\+(?=.)/) : []).entries()) {
       const taste = document.createElement("kbd");
-      taste.textContent = t.taste;
-      kopf.append(" ", taste);
+      taste.textContent = k;
+      kopf.append(i ? "" : " ", taste);
     }
     if (t.mehr) {
       const mehr = document.createElement("span");
@@ -118,13 +145,23 @@ function starten() {
     }
     kiste.hidden = false;
     try { if (!kiste.matches(":popover-open")) kiste.showPopover(); } catch { /* ältere Browser: fester Platz mit z-index */ }
-    kiste.style.left = "0px";
-    kiste.style.top = "0px";
-    const r = e.getBoundingClientRect(), p = hinweisPlatz(r, kiste.offsetWidth, kiste.offsetHeight, document.documentElement.clientWidth, window.innerHeight, maus);
-    kiste.style.left = `${Math.round(p.x)}px`;
-    kiste.style.top = `${Math.round(p.y)}px`;
-    kiste.style.setProperty("--spitze", `${Math.round(p.spitze)}px`);
-    kiste.classList.toggle("unten", p.unten);
+    kiste.classList.remove("auf");
+    kiste.style.left = kiste.style.top = "0px";
+    kiste.style.width = "";
+    // Umbrochener Text ließe rechts Luft und stünde dadurch schief: das Kärtchen wird genau so breit wie seine längste Zeile
+    const zeile = document.createRange();
+    let breit = 0;
+    for (const teil of kiste.children) { zeile.selectNodeContents(teil); breit = Math.max(breit, zeile.getBoundingClientRect().width); }
+    const s = getComputedStyle(kiste), innen = parseFloat(s.paddingLeft) + parseFloat(s.paddingRight);
+    if (breit > 0) kiste.style.width = `${Math.ceil(breit + innen) + 1}px`;
+    const p = hinweisPlatz(sichtKasten(e, maus), kiste.offsetWidth, kiste.offsetHeight, document.documentElement.clientWidth, window.innerHeight, maus, Boolean(e.closest("[data-hinweis-neben]")));
+    const punkt = window.devicePixelRatio || 1, genau = (n: number) => Math.round(n * punkt) / punkt;
+    kiste.style.left = `${genau(p.x)}px`;
+    kiste.style.top = `${genau(p.y)}px`;
+    kiste.style.setProperty("--spitze", `${genau(p.spitze)}px`);
+    kiste.dataset.lage = p.lage;
+    // von Knopf zu Knopf gewandert: ohne neuen Auftritt, das wirkt ruhiger
+    if (frisch) { void kiste.offsetWidth; kiste.classList.add("auf"); }
     window.clearInterval(wache);
     // Element weg oder verdeckt (Ansicht gewechselt, Dialog zu): Hinweis nicht stehen lassen
     wache = window.setInterval(() => { if (!e.isConnected || !e.getClientRects().length) verlassen(); }, 300);

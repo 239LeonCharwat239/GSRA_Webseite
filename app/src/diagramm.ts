@@ -2,6 +2,7 @@
 // Gezeichnet wird auf <canvas>; Werte unter der Maus stehen als Text (textContent) über jedem Diagramm.
 
 import { messfarben, mitDeckkraft } from "./farbsehen.ts";
+import { bildFarben, hexMitAlpha } from "./farbwelt.ts";
 
 export type Reihe = { name: string; werte: ArrayLike<number>; farbe: string; einheit: string; stellen: number; faktor?: number };
 export type Plot = { titel: string; reihen: Reihe[]; hoehe: number; min?: number; max?: number; nulllinie?: boolean; deltaFlaeche?: boolean; stufen?: boolean };
@@ -227,7 +228,7 @@ export class Diagramme {
 
     // Auswahl beim Ziehen
     if (this.ziehenAb != null && this.ziehenBis != null) {
-      c.fillStyle = "rgba(0,85,255,0.18)";
+      c.fillStyle = hexMitAlpha(bildFarben().beruehrt, 0.24);
       const a = x(Math.min(this.ziehenAb, this.ziehenBis));
       const b = x(Math.max(this.ziehenAb, this.ziehenBis));
       c.fillRect(a, oben, b - a, unten - oben);

@@ -1197,7 +1197,7 @@ function renderExistingImages() {
         wrap.className = "existing-img-wrapper";
         wrap.innerHTML = `
             <img src="${escapeHtml(url)}" alt="Vorschau">
-            <button type="button" class="existing-img-remove" title="Bild entfernen">&times;</button>
+            <button type="button" class="existing-img-remove" title="Bild entfernen"><i class="fa-solid fa-xmark"></i></button>
         `;
         wrap.querySelector("button").addEventListener("click", () => {
             existingImagesUrls.splice(idx, 1);

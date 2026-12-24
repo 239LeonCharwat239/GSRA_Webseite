@@ -12,9 +12,8 @@
 ===================================================================================================================== */
 
 :root {
-    --gsra-blue-light: #4d8dff;                /* GSRA-Blau für Schrift und Linien auf Schwarz (gut lesbar, wie in der App) */
-    --an-kante: rgba(77, 141, 255, 0.85);      /* Kante beim Überfahren */
-    --an-flaeche: rgba(0, 85, 255, 0.18);      /* Fläche beim Überfahren */
+    --an-kante: rgba(var(--gsra-blue-light-rgb), 0.85);      /* Kante beim Überfahren */
+    --an-flaeche: rgba(var(--gsra-blue-rgb), 0.18);      /* Fläche beim Überfahren */
     --gefahr: #ff4d4d;
     --gefahr-hell: #ff9a9a;
     --gefahr-flaeche: rgba(255, 77, 77, 0.16);
@@ -22,6 +21,35 @@
     --zeit: 0.22s;
     --schraege: 11px;                          /* Neigung der Knöpfe – wie im Logo */
 }
+
+/* Hell und Schwarz (24.12.): Die App gibt ihren Modus an die Seiten weiter (webbereich.rs setzt data-modus). Jede feste Farbe
+   steht im Stil als Ersatzwert – var(--h-text, #fff) –, darum ist ohne Modus alles wie immer. Neue Regeln genauso schreiben. */
+:root[data-modus="hell"] {
+    --bg-main: #eef1f6; --bg-card: #ffffff; --text-light: #10151f; --text-muted: #545d6e; --border-subtle: rgba(15, 23, 42, 0.13);
+    --h-tief: #f3f5f9; --h-mulde: #f3f5f9; --h-karte: #ffffff; --h-hoch: #ffffff; --h-stark: #dfe4ec; --h-leiste: #c3cad6;
+    --h-schleier: 15, 23, 42; --h-schatten: 71, 85, 105; --h-vertieft: 203, 211, 224; --h-schwebe: 255, 255, 255;
+    --h-text: #10151f; --h-text2: #273043; --h-leise: #545d6e;
+    --h-rot: #c81e1e; --h-gruen: #126b34; --h-orange: #9a5200; --h-gelb: #7a6000; --h-blau: #0048d9; --h-violett: #6d28d9;
+    --gefahr-hell: #c81e1e; --gefahr-flaeche: rgba(217, 38, 38, 0.1); --gefahr-voll: #b91c1c;
+    color-scheme: light;
+}
+:root[data-modus="hell"] .co-tab-pro { color: var(--gelb-schrift); }
+:root[data-modus="hell"] .gsra-account-avatar { background: linear-gradient(135deg, var(--gsra-blue), var(--blau-tief)); }
+:root[data-modus="schwarz"] {
+    --bg-main: #000000; --bg-card: #08090b; --border-subtle: rgba(255, 255, 255, 0.11);
+    --h-tief: #000000; --h-mulde: #050608; --h-karte: #08090b; --h-hoch: #0f1014; --h-stark: #1b1d23;
+}
+/* Inseln: Bilder, Vollbild und farbige Flächen behalten auch im hellen Modus helle Schrift auf dunklem Grund */
+:root[data-modus="hell"] :is(header, .wa-viewer, .gsra-lightbox, .message-own, .wa-media-item, .mk-card-media, .gsra-crop-stage, .lv-buehne, .vd-bild, .lv-card-bild, .gsra-login-required) {
+    --text-light: #ffffff; --text-muted: #a0a5b1; --border-subtle: rgba(255, 255, 255, 0.12);
+    --h-tief: initial; --h-mulde: initial; --h-karte: initial; --h-hoch: initial; --h-stark: initial; --h-schleier: initial; --h-schatten: initial;
+    --h-vertieft: initial; --h-schwebe: initial; --h-text: initial; --h-text2: initial; --h-leise: initial; --h-rot: initial; --h-gruen: initial;
+    --h-orange: initial; --h-gelb: initial; --h-blau: initial; --h-violett: initial;
+}
+
+/* Rollenfarben in Gruppen */
+[style*="--rolle"] { color: var(--rolle) !important; }
+:root[data-modus="hell"] [style*="--rolle"] { color: color-mix(in srgb, var(--rolle) 48%, #10151f) !important; }
 
 /* Lichtpunkt der Karten: als echte Farbe angemeldet, damit er weich auf- und abblendet */
 @property --licht { syntax: "<color>"; inherits: false; initial-value: rgba(0, 0, 0, 0); }
@@ -46,7 +74,7 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
     border: 0;
     border-radius: 0;
     background: var(--rand, var(--gsra-yellow));
-    color: var(--schrift, #0b0c10);
+    color: var(--schrift, var(--auf-gelb));
     font-weight: 800;
     text-decoration: none;
     clip-path: polygon(var(--schraege) 0, 100% 0, calc(100% - var(--schraege)) 100%, 0 100%);
@@ -70,28 +98,28 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
 /* Nebenknopf (dunkel): Innenfläche immer offen, Rand dezent */
 .gsra-dialog-btn.secondary, .gsra-setup-btn:not(.primary), .sp-btn:not(.primaer), .ut-btn:not(.primaer),
 .co-btn:not(.primary), .abo-plan-btn.ghost, .abo-plan-btn.current, .sh-btn.locked, .mk-more-btn, .dash-delete-btn, .wa-warning-ack {
-    --rand: rgba(255, 255, 255, 0.24);
-    --innen: #14161b;
-    --schrift: #fff;
+    --rand: rgba(var(--h-schleier, 255, 255, 255), 0.24);
+    --innen: var(--h-karte, #14161b);
+    --schrift: var(--h-text, #fff);
     --strich: 1.5px;
     --innen-form: polygon(calc(var(--schraege) - 0.8px) 0, 100% 0, calc(100% - var(--schraege) + 0.8px) 100%, 0 100%);
     font-weight: 700;
 }
 .co-btn:not(.primary):not(.ghost):not(.danger), .mk-more-btn { --rand: var(--gsra-blue); }
-.sh-btn.locked { --rand: rgba(255, 204, 0, 0.65); --schrift: var(--gsra-yellow); }
+.sh-btn.locked { --rand: rgba(var(--gsra-yellow-rgb), 0.65); --schrift: var(--gelb-schrift); }
 .abo-plan-btn.current { --rand: var(--plan-color, #00c26e); --schrift: var(--plan-color, #00c26e); }
 
 /* Gefährliche Aktionen */
 .co-btn.danger, .sp-btn.gefahr, .dash-delete-btn, .wa-warning-ack, .abo-plan-btn.ghost.cancel {
     --rand: rgba(255, 77, 77, 0.75);
-    --innen: #1c1013;
+    --innen: var(--h-karte, #1c1013);
     --schrift: var(--gefahr-hell);
 }
-.dash-safe-card .dash-delete-btn { --rand: var(--gsra-blue); --innen: #14161b; --schrift: #fff; }
-.gsra-dialog.danger .gsra-dialog-btn.primary, .gsra-dialog-btn.danger-choice { --rand: var(--gefahr); --schrift: #fff; --innen: #1c1013; }
+.dash-safe-card .dash-delete-btn { --rand: var(--gsra-blue); --innen: var(--h-karte, #14161b); --schrift: var(--h-text, #fff); }
+.gsra-dialog.danger .gsra-dialog-btn.primary, .gsra-dialog-btn.danger-choice { --rand: var(--gefahr); --schrift: var(--h-text, #fff); --innen: var(--h-karte, #1c1013); }
 
 /* Maße: durch die Schräge braucht jeder Knopf seitlich etwas mehr Luft */
-.login-btn:not(#logoutBtn) { padding: 10px 24px !important; border: 0 !important; border-radius: 0 !important; color: #0b0c10 !important; background-color: var(--gsra-yellow) !important; transition: color 0.14s ease, transform 0.12s ease !important; }
+.login-btn:not(#logoutBtn) { padding: 10px 24px !important; border: 0 !important; border-radius: 0 !important; color: var(--auf-gelb)!important; background-color: var(--gsra-yellow) !important; transition: color 0.14s ease, transform 0.12s ease !important; }
 .gsra-dialog-btn { padding: 12px 20px; }
 .gsra-dialog-btn.secondary { border: 0; background: var(--rand); }
 .gsra-setup-btn { padding: 8px 18px; }
@@ -105,7 +133,28 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
 .dash-delete-btn { padding: 11px 24px; }
 .gsra-dp-done { padding: 9px 22px; }
 .mk-more-btn { padding: 12px 28px; }
-.composer .voice-rec-send { --innen: #0b0c10; }
+.composer .voice-rec-send { --innen: var(--h-mulde, #0b0c10); }
+
+/* Schließen-Kreuze (Wunsch 24.12.: „sieht aus, als hätte ich das Kreuz markiert“): überall derselbe runde Knopf, unter der
+   Maus rot. Neue Kreuze bekommen die Klasse gsra-dialog-close (oben rechts im Dialog) oder gsra-kreuz (irgendwo im Text). */
+.gsra-dialog-close, .modal-close, .gsra-search-close, .gsra-notify-close, .gsra-lightbox-close, .gsra-app-banner-zu, .lade-hinweis-zu, .gsra-kreuz {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color var(--zeit) ease, border-color var(--zeit) ease, color var(--zeit) ease;
+}
+.gsra-dialog-close, .modal-close { top: 10px; right: 10px; z-index: 2; }
+.gsra-lightbox-close { width: 44px; height: 44px; border-color: rgba(255, 255, 255, 0.24); background: rgba(0, 0, 0, 0.45); color: #fff; }
 
 /* ================================================================================================ 2. Filter und Reiter
    Eine Form für alle Filter: abgerundet, Symbol gelb. Gewählt = blaue Kante, nie eine gelbe Fläche. */
@@ -115,25 +164,25 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
     gap: 7px;
     flex: 0 0 auto;
     padding: 8px 14px;
-    background: rgba(255, 255, 255, 0.045);
-    border: 1px solid rgba(255, 255, 255, 0.13);
+    background: rgba(var(--h-schleier, 255, 255, 255), 0.045);
+    border: 1px solid rgba(var(--h-schleier, 255, 255, 255), 0.13);
     border-radius: 999px;
     clip-path: none;
-    color: #d6dae3;
+    color: var(--h-text2, #d6dae3);
     font-size: 13px;
     font-weight: 600;
     line-height: 1.3;
     white-space: nowrap;
     transition: background-color var(--zeit) ease, border-color var(--zeit) ease, color var(--zeit) ease;
 }
-.mk-chip i, .co-chip i, .sh-chip i, .wissen-chip i { color: var(--gsra-yellow); font-size: 12px; }
+.mk-chip i, .co-chip i, .sh-chip i, .wissen-chip i { color: var(--gelb-schrift); font-size: 12px; }
 .mk-chip.active, .co-chip.active, .sh-chip.active, .wissen-chip.active {
-    background: rgba(0, 85, 255, 0.28);
+    background: rgba(var(--gsra-blue-rgb), 0.28);
     border-color: var(--gsra-blue);
-    color: #fff;
+    color: var(--h-text, #fff);
     box-shadow: inset 0 0 0 1px var(--gsra-blue);
 }
-.mk-chip.active i, .co-chip.active i, .sh-chip.active i, .wissen-chip.active i { color: var(--gsra-yellow); }
+.mk-chip.active i, .co-chip.active i, .sh-chip.active i, .wissen-chip.active i { color: var(--gelb-schrift); }
 
 /* Waagerecht scrollende Filterreihen: keine Scroll-Leiste, dafür läuft der Rand weich aus */
 .mk-chips, .sh-chips { scrollbar-width: none; padding-bottom: 6px; }
@@ -157,15 +206,15 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
    Anklickbare Karten: Kante blau, 3 px anheben, und ein sanftes Licht folgt der Maus (src/lichtpunkt.ts setzt --mx/--my). */
 .mk-card, .co-card, .sh-card, .home-event, .kal-event, .marketplace-card-clickable, .dash-own-item, .co-pro-teaser,
 .sh-teaser, .wa-quick-tile, .gsra-attach-tile, #modalSellerBox, .mk-create-boost, .wissen-eintrag, .home-bereich {
-    --licht-farbe: rgba(0, 85, 255, 0.2);
+    --licht-farbe: rgba(var(--gsra-blue-rgb), 0.2);
     background-image: radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), var(--licht), transparent 72%), var(--karten-bild, none);
     transition: transform var(--zeit) var(--kurve), border-color var(--zeit) ease, box-shadow var(--zeit) ease, --licht 0.3s ease;
 }
-.sh-card.pro { --karten-bild: linear-gradient(180deg, rgba(255, 204, 0, 0.07), transparent 45%); --licht-farbe: rgba(255, 204, 0, 0.12); }
-.sh-teaser { --karten-bild: linear-gradient(135deg, rgba(255, 204, 0, 0.16), rgba(255, 204, 0, 0) 70%); background-color: #121318; --licht-farbe: rgba(255, 204, 0, 0.14); }
-.co-pro-teaser { --karten-bild: linear-gradient(100deg, rgba(255, 204, 0, 0.16) 0%, rgba(255, 204, 0, 0.04) 60%); background-color: #121318; --licht-farbe: rgba(255, 204, 0, 0.14); }
-.wa-quick-tile { background-color: #15171c; }
-.co-card.pro { --licht-farbe: rgba(255, 204, 0, 0.12); }
+.sh-card.pro { --karten-bild: linear-gradient(180deg, rgba(var(--gsra-yellow-rgb), 0.07), transparent 45%); --licht-farbe: rgba(var(--gsra-yellow-rgb), 0.12); }
+.sh-teaser { --karten-bild: linear-gradient(135deg, rgba(var(--gsra-yellow-rgb), 0.16), rgba(var(--gsra-yellow-rgb), 0) 70%); background-color: var(--h-karte, #121318); --licht-farbe: rgba(var(--gsra-yellow-rgb), 0.14); }
+.co-pro-teaser { --karten-bild: linear-gradient(100deg, rgba(var(--gsra-yellow-rgb), 0.16) 0%, rgba(var(--gsra-yellow-rgb), 0.04) 60%); background-color: var(--h-karte, #121318); --licht-farbe: rgba(var(--gsra-yellow-rgb), 0.14); }
+.wa-quick-tile { background-color: var(--h-karte, #15171c); }
+.co-card.pro { --licht-farbe: rgba(var(--gsra-yellow-rgb), 0.12); }
 .mk-card img, .co-card img, .marketplace-card-clickable img { transition: transform 0.45s var(--kurve); }
 
 
@@ -174,13 +223,13 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
    Auswählbares immer mit :not(.active) usw. schreiben – tests/web/hover-pruefung.js meldet Verstöße unter „verdeckt“. */
 @media (hover: hover) {
     /* 4.1 Hauptknöpfe: Gelb kippt nach Schwarz mit gelbem Rand */
-    .login-btn:not(#logoutBtn):hover:not(:disabled) { color: var(--gsra-yellow) !important; }
+    .login-btn:not(#logoutBtn):hover:not(:disabled) { color: var(--gelb-licht) !important; }
     .gsra-dialog-btn.primary:hover:not(:disabled), .gsra-setup-btn.primary:hover:not(:disabled), .sp-btn.primaer:hover:not(:disabled),
     .ut-btn.primaer:hover:not(:disabled), .home-events-btn:hover, .sh-btn:hover:not(:disabled):not(.disabled):not(.locked),
     .mk-create-btn:hover:not(:disabled), .mk-contact-btn:hover:not(:disabled), .mk-boost-buy:hover:not(:disabled),
     .co-primary-btn:hover:not(:disabled), .kal-create-btn:hover:not(:disabled), .co-btn.primary:hover:not(:disabled),
     .composer-send:hover:not(:disabled), .composer .voice-rec-send:hover, .abo-plan-btn:hover:not(:disabled):not(.ghost):not(.current),
-    .gsra-app-banner-knopf:hover, .gsra-dp-done:hover { color: var(--rand, var(--gsra-yellow)); }
+    .gsra-app-banner-knopf:hover, .gsra-dp-done:hover { color: var(--rand, var(--gelb-licht)); }
     .login-btn:not(#logoutBtn):hover:not(:disabled), .gsra-dialog-btn.primary:hover:not(:disabled), .gsra-setup-btn.primary:hover:not(:disabled),
     .sp-btn.primaer:hover:not(:disabled), .ut-btn.primaer:hover:not(:disabled), .home-events-btn:hover,
     .sh-btn:hover:not(:disabled):not(.disabled):not(.locked), .mk-create-btn:hover:not(:disabled), .mk-contact-btn:hover:not(:disabled),
@@ -198,11 +247,11 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
     .ut-btn:not(.primaer):hover:not(:disabled), .co-btn:not(.primary):not(.danger):hover:not(:disabled), .abo-plan-btn.ghost:not(.cancel):hover:not(:disabled),
     .mk-more-btn:hover:not(:disabled), .dash-safe-card .dash-delete-btn:hover:not(:disabled) {
         --rand: var(--gsra-blue-light);
-        --innen: #0e1f4d;
-        color: #fff;
+        --innen: var(--blau-nacht);
+        color: var(--h-text, #fff);
     }
     .co-btn.danger:hover:not(:disabled), .sp-btn.gefahr:hover:not(:disabled), .dash-delete-btn:hover:not(:disabled), .wa-warning-ack:hover,
-    .abo-plan-btn.ghost.cancel:hover:not(:disabled) { --rand: var(--gefahr); --innen: #4a1519; color: #fff; }
+    .abo-plan-btn.ghost.cancel:hover:not(:disabled) { --rand: var(--gefahr); --innen: var(--gefahr-voll, #4a1519); color: #fff; }
 
     /* 4.3 Kleine Knöpfe, Auswahl- und Ablageflächen mit Rahmen */
     .mk-locate-btn:hover, .mk-detail-link:not(.danger):hover, .dash-add-link:hover, .gsra-presence-change:hover, .career-knopf:not(.gefahr):hover,
@@ -215,36 +264,42 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
     .market-status-btn.reserviert:hover, .abo-friend-add:hover:not(:disabled), .kal-password:hover {
         background-color: var(--an-flaeche);
         border-color: var(--an-kante);
-        color: #fff;
+        color: var(--h-text, #fff);
     }
     .sp-umschalter label:not(:has(input:checked)):hover, .ut-umschalter label:not(:has(input:checked)):hover, .re-optionen label:hover input:not(:checked, :disabled) + span,
     .mk-chip:not(.active):hover, .co-chip:not(.active):hover, .sh-chip:not(.active):hover, .wissen-chip:not(.active):hover {
         background-color: var(--an-flaeche);
         border-color: var(--an-kante);
-        color: #fff;
+        color: var(--h-text, #fff);
     }
-    .gsra-id-chip:hover i, .wa-stat-chip:hover strong, .dash-lang-chip:not(.active):hover i { color: #fff; }
+    .gsra-id-chip:hover i, .wa-stat-chip:hover strong, .dash-lang-chip:not(.active):hover i { color: var(--h-text, #fff); }
     .vote-btn:not(:disabled):not(.sh-dl-count):where(:not(.voted)):hover { background: var(--an-flaeche); border-color: var(--an-kante); }
-    .vote-btn.like-btn:not(:disabled, .voted):hover, .market-status-btn.verkauft:hover, .wa-mini-btn.accept:hover { background: rgba(0, 194, 110, 0.16); border-color: #00c26e; color: #7ff0ba; }
+    .vote-btn.like-btn:not(:disabled, .voted):hover, .market-status-btn.verkauft:hover, .wa-mini-btn.accept:hover { background: rgba(0, 194, 110, 0.16); border-color: #00c26e; color: var(--h-gruen, #7ff0ba); }
     select:hover, .gsra-dp-trigger:hover, .kal-field textarea:hover,
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(:focus):not(:disabled):hover,
-    textarea:not(:focus):not(:disabled):hover { border-color: rgba(77, 141, 255, 0.6); }
+    textarea:not(:focus):not(:disabled):hover { border-color: rgba(var(--gsra-blue-light-rgb), 0.6); }
     input[type="date"]::-webkit-calendar-picker-indicator:hover, input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
 
-    /* 4.4 Runde Symbol-Knöpfe */
-    .wa-icon-btn:not(.active):hover, .msg-action-btn:not(.delete-btn):hover, .wa-viewer-btn:hover, .wa-viewer-nav:hover, .gsra-notify-close:hover, .gsra-lightbox-close:hover,
-    .gsra-dialog-close:hover, .modal-close:hover, .gsra-search-close:hover, .gsra-app-banner-zu:hover, .composer-tool:hover, .composer-mic:hover,
+    /* 4.4 Kreuze und runde Symbol-Knöpfe */
+    .gsra-dialog-close:hover, .modal-close:hover, .gsra-search-close:hover, .gsra-notify-close:hover, .gsra-lightbox-close:hover, .gsra-app-banner-zu:hover,
+    .lade-hinweis-zu:hover, .gsra-kreuz:hover {
+        background-color: var(--gefahr-flaeche);
+        border-color: var(--gefahr);
+        color: var(--gefahr-hell);
+    }
+    .wa-icon-btn:not(.active):hover, .msg-action-btn:not(.delete-btn):hover, .wa-viewer-btn:hover, .wa-viewer-nav:hover,
+    .composer-tool:hover, .composer-mic:hover,
     .chat-header-btn:not(.btn-danger):hover, .voice-rec-btn:not(.voice-rec-delete):not(.voice-rec-send):hover, .voice-speed:hover, .mk-top-nav:hover,
     .wa-quick-reaction-bar span:hover {
         background-color: var(--an-flaeche);
         border-color: var(--an-kante);
-        color: #fff;
+        color: var(--h-text, #fff);
     }
     header .gsra-search-btn:hover, .gsra-nav-icon:not(.nav-unread-glow):hover, .gsra-account-btn:hover {
         background-color: var(--an-flaeche);
         border-color: var(--an-kante);
         color: #fff;
-        box-shadow: 0 0 0 4px rgba(0, 85, 255, 0.16);
+        box-shadow: 0 0 0 4px rgba(var(--gsra-blue-rgb), 0.16);
     }
     .chat-mic-btn:hover, .chat-send-btn:hover:not(:disabled), .voice-play:hover { filter: brightness(1.18); }
 
@@ -252,14 +307,14 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
     .wa-menu button:not(.danger):hover, .msg-context-list button:not(.danger):hover, .wa-msg-dropdown button:not(.danger):hover, .gsra-action-menu button:not(.danger):hover,
     .gsra-account-menu a:not(.active):hover, a.gsra-nav-item:not(.active):hover, .autocomplete-item:hover, .combo-option:hover, .gsra-combo-option:hover, .gsra-search-item:hover,
     .gsra-select-option:not(.active):hover, .wa-info-row:not(.danger):hover, .gsra-profile-link:not(.danger):hover, .gsra-social-link:hover, .gsra-report-msg:hover {
-        background: linear-gradient(90deg, rgba(0, 85, 255, 0.3), rgba(0, 85, 255, 0.1));
+        background: linear-gradient(90deg, rgba(var(--gsra-blue-rgb), 0.3), rgba(var(--gsra-blue-rgb), 0.1));
         box-shadow: inset 3px 0 0 var(--gsra-blue);
-        color: #fff;
+        color: var(--h-text, #fff);
     }
-    .wa-menu button:not(.danger):hover i, .msg-context-list button:not(.danger):hover i, .wa-info-row:not(.danger):not(.favorited):hover i { color: #fff; }
-    .wa-chat-item:not(.active):not(.wa-person-added):hover { background: linear-gradient(90deg, rgba(0, 85, 255, 0.2), rgba(0, 85, 255, 0.06)); }
-    .chat-header-info:hover, .message-quoted:hover { background-color: rgba(255, 255, 255, 0.07); }
-    .gsra-search-item:hover .gsra-search-go { color: #fff; transform: translateX(3px); }
+    .wa-menu button:not(.danger):hover i, .msg-context-list button:not(.danger):hover i, .wa-info-row:not(.danger):not(.favorited):hover i { color: var(--h-text, #fff); }
+    .wa-chat-item:not(.active):not(.wa-person-added):hover { background: linear-gradient(90deg, rgba(var(--gsra-blue-rgb), 0.2), rgba(var(--gsra-blue-rgb), 0.06)); }
+    .chat-header-info:hover, .message-quoted:hover { background-color: rgba(var(--h-schleier, 255, 255, 255), 0.07); }
+    .gsra-search-item:hover .gsra-search-go { color: var(--h-text, #fff); transform: translateX(3px); }
 
     /* 4.6 Löschen und Sperren */
     .btn-delete:hover, .mk-detail-link.danger:hover, .career-knopf.gefahr:hover, .kal-delete:hover, .sp-icon-btn:hover, .market-report-btn:hover, .existing-img-remove:hover,
@@ -270,7 +325,7 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
         border-color: var(--gefahr);
         color: var(--gefahr-hell);
     }
-    .admin-btn.warn:hover { background: rgba(255, 159, 26, 0.16); border-color: #ff9f1a; color: #ffc277; }
+    .admin-btn.warn:hover { background: rgba(255, 159, 26, 0.16); border-color: #ff9f1a; color: var(--h-orange, #ffc277); }
     .wa-menu button.danger:hover, .msg-context-list button.danger:hover, .wa-msg-dropdown button.danger:hover, .gsra-action-menu button.danger:hover, .wa-info-row.danger:hover,
     .gsra-profile-link.danger:hover, header .gsra-account-menu #logoutBtn:hover {
         background: linear-gradient(90deg, rgba(255, 77, 77, 0.24), rgba(255, 77, 77, 0.08)) !important;
@@ -284,46 +339,46 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
         --licht: var(--licht-farbe);
         transform: translateY(-3px);
         border-color: var(--an-kante);
-        box-shadow: 0 16px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(77, 141, 255, 0.25);
+        box-shadow: 0 16px 34px rgba(var(--h-schatten, 0, 0, 0), 0.5), 0 0 0 1px rgba(var(--gsra-blue-light-rgb), 0.25);
     }
     .wissen-eintrag:not([open]):hover, .mk-create-boost:not(.checked):hover { --licht: var(--licht-farbe); border-color: var(--an-kante); }
     .sh-card.pro:hover, .co-card.pro:hover, .co-pro-teaser:hover, .sh-teaser:hover {
         border-color: var(--gsra-yellow);
-        box-shadow: 0 16px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 204, 0, 0.3);
+        box-shadow: 0 16px 34px rgba(var(--h-schatten, 0, 0, 0), 0.5), 0 0 0 1px rgba(var(--gsra-yellow-rgb), 0.3);
     }
     .mk-card.highlighted:hover { border-color: #fff; box-shadow: 0 16px 34px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(255, 255, 255, 0.35); }
     .co-card:hover::before { opacity: 1; }
     .mk-card:hover .mk-card-media img, .co-card:hover .lv-card-bild img, .co-card:hover .vd-bild img { transform: scale(1.04); }
     .co-coach:hover strong { color: var(--gsra-blue-light); }
-    .home-bereich:hover > i { background: var(--gsra-yellow); color: #0b0c10; }
-    #modalSellerBox:hover .mk-seller-open { color: #fff; }
-    .wa-quick-tile:hover .wa-tile-icon { background: rgba(255, 204, 0, 0.2); color: var(--gsra-yellow); }
+    .home-bereich:hover > i { background: var(--gsra-yellow); color: var(--auf-gelb); }
+    #modalSellerBox:hover .mk-seller-open { color: var(--h-text, #fff); }
+    .wa-quick-tile:hover .wa-tile-icon { background: rgba(var(--gsra-yellow-rgb), 0.2); color: var(--gelb-schrift); }
     .sh-teaser:hover > i:last-child, .co-pro-teaser:hover > i:last-child { transform: translateX(4px); }
-    .vd-bild:hover .vd-play { background: var(--gsra-blue); color: #fff; transform: scale(1.08); }
+    .vd-bild:hover .vd-play { background: var(--gsra-blue); color: var(--auf-blau); transform: scale(1.08); }
     .wa-media-item:hover .wa-media-play { background: var(--gsra-blue); }
     .wa-viewer-thumb:not(.active):hover, .lv-leiste button:not(.aktiv):hover, .gallery-thumbnail:not(.active):hover { opacity: 1; border-color: var(--an-kante); }
-    button.dash-avatar:hover, .wa-avatar.wa-info-avatar.clickable:hover { border-color: var(--an-kante); box-shadow: 0 0 0 4px rgba(0, 85, 255, 0.35); }
+    button.dash-avatar:hover, .wa-avatar.wa-info-avatar.clickable:hover { border-color: var(--an-kante); box-shadow: 0 0 0 4px rgba(var(--gsra-blue-rgb), 0.35); }
 
     /* 4.8 Reiter, Navigation, Textlinks */
-    nav a:hover, .gsra-nav-trigger:hover, .co-tab:hover { color: #fff; }
+    nav a:hover, .gsra-nav-trigger:hover, .co-tab:hover { color: var(--h-text, #fff); }
 .logo-link img { transition: filter var(--zeit); }
 .logo-link:hover img { filter: brightness(1.18); }
     nav a:not(.nav-unread-glow):hover::after { width: 100%; }
     .gsra-nav .gsra-nav-link:hover::after { width: calc(100% - 2 * var(--nav-pad)) !important; }
-    .co-tab:not(.active):hover { border-bottom-color: rgba(77, 141, 255, 0.6); }
-    .co-tab-pro:not(.active):hover { color: var(--gsra-yellow); }
-    .sh-kinds button:not(.active):hover { background: var(--an-flaeche); color: #fff; }
-    .sh-btn.locked:hover { --innen: #2a2408; --rand: var(--gsra-yellow); }
-    .wa-favorite-btn:not(.active):hover { color: var(--gsra-yellow); }
-    summary:hover, .wissen-eintrag summary:hover { color: #8fb6ff; }
-    .gsra-nav a.gsra-nav-link.nav-unread-glow:hover, nav a.nav-unread-glow:hover { color: #ffa3a3 !important; }
-    .terms-check:hover, label.ut-haken:hover { color: #fff; }
-    .konto-link:hover, .gsra-footer-cancel:hover, .co-link:hover { text-decoration: underline; text-underline-offset: 4px; color: #fff; }
-    .wa-filter-pills .wa-pill:not(.active):hover { color: #fff; }
+    .co-tab:not(.active):hover { border-bottom-color: rgba(var(--gsra-blue-light-rgb), 0.6); }
+    .co-tab-pro:not(.active):hover { color: var(--gelb-schrift); }
+    .sh-kinds button:not(.active):hover { background: var(--an-flaeche); color: var(--h-text, #fff); }
+    .sh-btn.locked:hover { --innen: var(--h-karte, #2a2408); --rand: var(--gsra-yellow); }
+    .wa-favorite-btn:not(.active):hover { color: var(--gelb-schrift); }
+    summary:hover, .wissen-eintrag summary:hover { color: var(--blau-zart); }
+    .gsra-nav a.gsra-nav-link.nav-unread-glow:hover, nav a.nav-unread-glow:hover { color: var(--h-rot, #ffa3a3) !important; }
+    .terms-check:hover, label.ut-haken:hover { color: var(--h-text, #fff); }
+    .konto-link:hover, .gsra-footer-cancel:hover, .co-link:hover { text-decoration: underline; text-underline-offset: 4px; color: var(--h-text, #fff); }
+    .wa-filter-pills .wa-pill:not(.active):hover { color: var(--h-text, #fff); }
     .wa-filter-pills .wa-pill:not(.active):hover::before { background: var(--an-flaeche); }
     header .logo:hover { transform: scale(1.03); }
     .mk-reset:hover, .gsra-login-back:hover, .gsra-dp-link:hover, .wa-copy-btn:hover, .gsra-review-later:hover, .gsra-review-never:hover, .abo-invite-meta button:hover,
-    .gsra-site-footer a:hover, .gsra-login-legal a:hover { color: #fff; }
+    .gsra-site-footer a:hover, .gsra-login-legal a:hover { color: var(--h-text, #fff); }
     .msg-author.clickable:hover, .message-footer .msg-read-more:hover, .voice-transcript-toggle:hover, .dash-own-link:hover, .rate-remove:hover, .gsra-search-all:hover,
     .home-events-all:hover, .wissen-link:hover, .gsra-career-link:hover, .co-link:hover, .gsra-login-back:hover, .gsra-login-legal a:hover {
         text-decoration: underline;
@@ -333,11 +388,11 @@ button, a, summary, select, label { -webkit-tap-highlight-color: transparent; }
     .home-events-all:hover i { transform: translateX(4px); }
     .gsra-notify-action:hover, a.plan-badge:hover, .gsra-dispute-notice-btn:hover { filter: brightness(1.15); }
     .icon-youtube:hover, .icon-instagram:hover, .icon-discord:hover, .icon-reddit:hover, .icon-twitch:hover { transform: scale(1.2) translateY(-4px); text-decoration: none; }
-    .icon-youtube:hover { color: #ff0000 !important; }
-    .icon-instagram:hover { color: #e1306c !important; }
-    .icon-discord:hover { color: #5865f2 !important; }
-    .icon-reddit:hover { color: #ff4500 !important; }
-    .icon-twitch:hover { color: #a970ff !important; }
+    .icon-youtube:hover { color: var(--h-rot, #ff0000) !important; }
+    .icon-instagram:hover { color: var(--h-rot, #e1306c) !important; }
+    .icon-discord:hover { color: var(--h-blau, #5865f2) !important; }
+    .icon-reddit:hover { color: var(--h-rot, #ff4500) !important; }
+    .icon-twitch:hover { color: var(--h-violett, #a970ff) !important; }
 }
 
 /* Textlinks im Fließtext: Linie zeichnet sich von links ein */
@@ -348,7 +403,7 @@ main a:not([class]), .container a:not([class]) {
 }
 main a:not([class]):is(:hover, :focus-visible), .container a:not([class]):is(:hover, :focus-visible) { background-size: 100% 1.5px; }
 .gsra-nutzerlink { transition: color 0.15s ease, border-color 0.15s ease; }
-.gsra-nutzerlink:is(:hover, :focus-visible) { color: #fff; border-bottom-color: #fff; }
+.gsra-nutzerlink:is(:hover, :focus-visible) { color: var(--h-text, #fff); border-bottom-color: #fff; }
 
 /* Antippen und Klicken: alles gibt kurz nach */
 .login-btn:not(#logoutBtn):active, .gsra-dialog-btn:active, .gsra-setup-btn:active, .sp-btn:active, .ut-btn:active, .home-events-btn:active, .sh-btn:active,
@@ -364,9 +419,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 .co-primary-btn:focus-visible, .kal-create-btn:focus-visible, .co-btn:focus-visible, .composer-send:focus-visible, .abo-plan-btn:focus-visible,
 .gsra-app-banner-knopf:focus-visible, .dash-delete-btn:focus-visible, .mk-more-btn:focus-visible {
     --innen-form: polygon(calc(var(--schraege) - 1px) 0, 100% 0, calc(100% - var(--schraege) + 1px) 100%, 0 100%);
-    --innen: #0e1f4d;
+    --innen: var(--blau-nacht);
     outline: none;
-    color: #fff !important;
+    color: var(--h-text, #fff) !important;
     text-decoration: underline;
     text-underline-offset: 4px;
 }
@@ -374,8 +429,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 
 
 /* ================================================================================================ 5. Kopf, Titel, Fußzeile */
-nav a, .gsra-nav .gsra-nav-link, .gsra-nav-trigger { color: #e3e7ef; }
-nav a.active:not(.nav-unread-glow), .gsra-nav .gsra-nav-link.active:not(.nav-unread-glow), .gsra-nav-trigger.active, .gsra-nav-group.open > .gsra-nav-trigger { color: #fff; }
+nav a, .gsra-nav .gsra-nav-link, .gsra-nav-trigger { color: var(--h-text2, #e3e7ef); }
+nav a.active:not(.nav-unread-glow), .gsra-nav .gsra-nav-link.active:not(.nav-unread-glow), .gsra-nav-trigger.active, .gsra-nav-group.open > .gsra-nav-trigger { color: var(--h-text, #fff); }
 nav a::after { background: linear-gradient(90deg, var(--gsra-blue), var(--gsra-blue-light)); transition: width var(--zeit) var(--kurve); }
 nav a.nav-unread-glow::after { background: var(--gefahr); }
 /* Aufklapp-Menüs: gleiche Linie wie bei den anderen Punkten, Pfeil bleibt sichtbar */
@@ -383,19 +438,18 @@ nav a.nav-unread-glow::after { background: var(--gefahr); }
 .gsra-nav-trigger::after { content: ""; position: absolute; left: 12px; bottom: 2px; width: 0; height: 2px; background: linear-gradient(90deg, var(--gsra-blue), var(--gsra-blue-light)); transition: width var(--zeit) var(--kurve); }
 .gsra-nav-trigger.active::after, .gsra-nav-group.open > .gsra-nav-trigger::after { width: calc(100% - 24px); }
 @media (hover: hover) and (min-width: 901px) {
-    .gsra-nav-group:hover > .gsra-nav-trigger { color: #fff; }
+    .gsra-nav-group:hover > .gsra-nav-trigger { color: var(--h-text, #fff); }
     .gsra-nav-group:hover > .gsra-nav-trigger::after { width: calc(100% - 24px); }
 }
-.gsra-nav-icon.active, .gsra-account.open .gsra-account-btn { border-color: var(--an-kante); background: var(--an-flaeche); color: #fff; }
+.gsra-nav-icon.active, .gsra-account.open .gsra-account-btn { border-color: var(--an-kante); background: var(--an-flaeche); color: var(--h-text, #fff); }
 
 /* Untertitel: ruhiges Weiß. Gelb bleibt damit der Aktion vorbehalten und der Knopf darunter fällt sofort auf */
-.hero-subtitle, .mk-subtitle, .sh-hero .hero-subtitle, .abo-hero .hero-subtitle { color: #cbd2df; font-weight: 500; }
-.hero-title .text-blue { text-shadow: 0 0 28px rgba(0, 85, 255, 0.45); }
+.hero-subtitle, .mk-subtitle, .sh-hero .hero-subtitle, .abo-hero .hero-subtitle { color: var(--h-text2, #cbd2df); font-weight: 500; }
+.hero-title .text-blue { text-shadow: 0 0 28px rgba(var(--gsra-blue-rgb), 0.45); }
 
 /* Hinweis auf die App: Knopf so breit wie sein Text */
-.gsra-app-banner { background: linear-gradient(90deg, rgba(0, 85, 255, 0.2), rgba(0, 85, 255, 0.05)); border-color: rgba(77, 141, 255, 0.4); }
+.gsra-app-banner { background: linear-gradient(90deg, rgba(var(--gsra-blue-rgb), 0.2), rgba(var(--gsra-blue-rgb), 0.05)); border-color: rgba(var(--gsra-blue-light-rgb), 0.4); }
 .gsra-app-banner-knopf { flex: 0 0 auto; padding: 10px 24px; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
-.gsra-app-banner-zu { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; }
 
 .gsra-site-footer a:where(:not(.gsra-footer-cancel)) { color: var(--text-muted); }
 
@@ -403,7 +457,7 @@ nav a.nav-unread-glow::after { background: var(--gefahr); }
 /* ================================================================================================ 6. Messenger in GSRA-Farben
    Vorher blaugrün getönt; jetzt dieselben Grautöne wie der Rest der Seite */
 .wa-chat-item.unread { background: linear-gradient(90deg, rgba(255, 77, 77, 0.16), rgba(255, 77, 77, 0.02) 70%); border-left: 0; box-shadow: inset 3px 0 0 var(--gefahr); }
-.wa-chat-item.active { background: linear-gradient(90deg, rgba(0, 85, 255, 0.34), rgba(0, 85, 255, 0.1)); }
+.wa-chat-item.active { background: linear-gradient(90deg, rgba(var(--gsra-blue-rgb), 0.34), rgba(var(--gsra-blue-rgb), 0.1)); }
 
 
 /* ================================================================================================ 7. Seitenaufbau
@@ -412,17 +466,17 @@ nav a.nav-unread-glow::after { background: var(--gefahr); }
 .co-toolbar .co-search { flex: 1 1 auto; width: auto; min-width: 0; height: 42px; }
 .home-event { text-align: left; }
 main a:not([class]) { color: var(--gsra-blue-light); }
-.mk-card.highlighted .mk-card-cat { color: #0b2f8a; }
+.mk-card.highlighted .mk-card-cat { color: var(--blau-auf-gelb); }
 
 /* Konto: Anmelden, Registrieren, neues Passwort */
-.konto-karte { max-width: 440px; margin: 34px auto; padding: 32px 30px; background: linear-gradient(180deg, rgba(0, 85, 255, 0.1), rgba(0, 85, 255, 0) 150px), var(--bg-card); border: 1px solid var(--border-subtle); border-top: 3px solid var(--gsra-blue); border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); text-align: left; }
-.konto-titel { margin: 0 0 6px; color: #fff; font-size: 26px; font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase; }
-.konto-text { max-width: none; margin: 0 0 22px; color: #cbd2df; font-size: 14px; line-height: 1.55; }
+.konto-karte { max-width: 440px; margin: 34px auto; padding: 32px 30px; background: linear-gradient(180deg, rgba(var(--gsra-blue-rgb), 0.1), rgba(var(--gsra-blue-rgb), 0) 150px), var(--bg-card); border: 1px solid var(--border-subtle); border-top: 3px solid var(--gsra-blue); border-radius: 12px; box-shadow: 0 24px 60px rgba(var(--h-schatten, 0, 0, 0), 0.45); text-align: left; }
+.konto-titel { margin: 0 0 6px; color: var(--h-text, #fff); font-size: 26px; font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase; }
+.konto-text { max-width: none; margin: 0 0 22px; color: var(--h-text2, #cbd2df); font-size: 14px; line-height: 1.55; }
 .konto-form { display: flex; flex-direction: column; gap: 16px; }
 .konto-form .konto-text { margin-bottom: 0; }
-.konto-feld label { display: block; margin-bottom: 6px; color: #fff; font-size: 13px; font-weight: 700; }
-.konto-feld input { width: 100%; height: 46px; padding: 0 14px; background: var(--bg-main); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; color: #fff; font-size: 15px; }
-.konto-feld input:focus { border-color: var(--gsra-blue-light); box-shadow: 0 0 0 3px rgba(0, 85, 255, 0.25); outline: none; }
+.konto-feld label { display: block; margin-bottom: 6px; color: var(--h-text, #fff); font-size: 13px; font-weight: 700; }
+.konto-feld input { width: 100%; height: 46px; padding: 0 14px; background: var(--bg-main); border: 1px solid rgba(var(--h-schleier, 255, 255, 255), 0.16); border-radius: 8px; color: var(--h-text, #fff); font-size: 15px; }
+.konto-feld input:focus { border-color: var(--gsra-blue-light); box-shadow: 0 0 0 3px rgba(var(--gsra-blue-rgb), 0.25); outline: none; }
 .konto-link { margin-top: 8px; padding: 0; background: none; border: 0; color: var(--gsra-blue-light); font-size: 13px; font-weight: 600; cursor: pointer; }
 .konto-knopf { width: 100%; min-height: 46px; font-size: 13px; }
 .konto-form .co-btn.primary { margin-top: 4px; }
@@ -437,17 +491,17 @@ main a:not([class]) { color: var(--gsra-blue-light); }
 .dash-daten { margin: 0; border-top: 1px solid var(--border-subtle); }
 .dash-daten > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; padding: 11px 2px; border-bottom: 1px solid var(--border-subtle); font-size: 14px; }
 .dash-daten dt { color: var(--text-muted); }
-.dash-daten dd { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; color: #fff; font-weight: 600; overflow-wrap: anywhere; }
+.dash-daten dd { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; color: var(--h-text, #fff); font-weight: 600; overflow-wrap: anywhere; }
 .dash-own-note { color: var(--text-muted); font-size: 13px; }
 .dash-own-note i { margin-right: 4px; }
 
-.abo-plan-features li.off { color: #8d94a3; }
+.abo-plan-features li.off { color: var(--h-leise, #8d94a3); }
 
 /* Startseite: alle Bereiche */
 .home-bereiche { margin: 0 0 34px; text-align: left; }
 .home-bereiche-raster { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.home-bereich { display: flex; flex-direction: column; gap: 6px; padding: 20px 18px; background-color: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 12px; color: #fff; text-decoration: none; }
-.home-bereich > i { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 6px; background: rgba(255, 204, 0, 0.12); border-radius: 10px; color: var(--gsra-yellow); font-size: 18px; transition: background-color var(--zeit) ease, color var(--zeit) ease; }
+.home-bereich { display: flex; flex-direction: column; gap: 6px; padding: 20px 18px; background-color: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 12px; color: var(--h-text, #fff); text-decoration: none; }
+.home-bereich > i { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 6px; background: rgba(var(--gsra-yellow-rgb), 0.12); border-radius: 10px; color: var(--gelb-schrift); font-size: 18px; transition: background-color var(--zeit) ease, color var(--zeit) ease; }
 .home-bereich strong { font-size: 16px; font-weight: 800; }
 .home-bereich span { color: var(--text-muted); font-size: 13.5px; line-height: 1.5; }
 .social-section { margin-top: 0; padding: 30px 20px 10px; background: none; border-radius: 0; }

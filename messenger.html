@@ -46,7 +46,7 @@
         <div class="wa-container">
             <div class="wa-sidebar">
                 <div class="wa-sidebar-header">
-                    <span style="font-weight: bold; font-size: 18px; color: #fff;">Chats</span>
+                    <span style="font-weight: bold; font-size: 18px; color: var(--h-text, #fff);">Chats</span>
                     <div class="wa-header-icons">
                         <button id="newChatPlusBtn" class="wa-icon-btn" title="Neuer Chat"><i class="fa-solid fa-plus"></i></button>
                         <button id="sidebarMenuBtn" class="wa-icon-btn" title="Menü"><i class="fa-solid fa-ellipsis-vertical"></i></button>
@@ -188,18 +188,18 @@
                     </div>
 
                     <!-- Antwort-Vorschau Banner -->
-                    <div id="replyPreviewBanner" style="display: none; padding: 8px 15px; background: #121317; border-top: 1px solid var(--border-subtle); align-items: center; justify-content: space-between; gap: 10px;">
+                    <div id="replyPreviewBanner" style="display: none; padding: 8px 15px; background: var(--h-mulde, #121317); border-top: 1px solid var(--border-subtle); align-items: center; justify-content: space-between; gap: 10px;">
                         <div style="display: flex; flex-direction: column; overflow: hidden; text-align: left;">
-                            <span style="font-size: 11px; color: var(--gsra-yellow); font-weight: bold;" id="replyBannerAuthor">Antwort an ...</span>
-                            <span style="font-size: 12px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="replyBannerText">...</span>
+                            <span style="font-size: 11px; color: var(--gelb-schrift); font-weight: bold;" id="replyBannerAuthor">Antwort an ...</span>
+                            <span style="font-size: 12px; color: var(--h-text, #fff); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="replyBannerText">...</span>
                         </div>
-                        <button type="button" id="cancelReplyBtn" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 16px;"><i class="fa-solid fa-xmark"></i></button>
+                        <button type="button" id="cancelReplyBtn" class="gsra-kreuz" title="Antwort abbrechen"><i class="fa-solid fa-xmark"></i></button>
                     </div>
 
-                    <div id="imagePreviewContainer" style="display: none; padding: 8px 15px; background: #121317; border-top: 1px solid var(--border-subtle); align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <div id="imagePreviewContainer" style="display: none; padding: 8px 15px; background: var(--h-mulde, #121317); border-top: 1px solid var(--border-subtle); align-items: center; gap: 10px; flex-wrap: wrap;">
                         <div id="previewThumbsList" style="display: flex; gap: 8px; flex-wrap: wrap;"></div>
-                        <span id="imagePreviewName" style="font-size: 12px; color: #fff; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
-                        <button type="button" id="removeImageBtn" style="background: none; border: none; color: #ff4d4d; cursor: pointer; font-size: 16px;"><i class="fa-solid fa-xmark"></i></button>
+                        <span id="imagePreviewName" style="font-size: 12px; color: var(--h-text, #fff); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
+                        <button type="button" id="removeImageBtn" class="gsra-kreuz" title="Anhang entfernen"><i class="fa-solid fa-xmark"></i></button>
                     </div>
 
                     <!-- GSRA-Eingabeleiste: Werkzeugleiste (Anhang, Emoji, Sprachnachricht) · Textfeld · Senden -->

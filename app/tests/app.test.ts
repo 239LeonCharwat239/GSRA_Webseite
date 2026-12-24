@@ -1,7 +1,7 @@
 import { ausArchiv, buchLesen, buchPacken, leeresBuch, MAX_RUNDEN, paare, rennenEintragen, rundenEintragen, streckeAusBuch, wochenFortschritt, wochenSerie, wochenStart, type BuchRunde } from "../src/fahrtenbuch.ts";
 import { erfolge, geschafft, naechste, neueErfolge, type ErfolgId } from "../src/erfolge.ts";
 import { verlaufSatz } from "../src/fortschritt-ansicht.ts";
-import { farbenPruefen, hexPruefen, kontrast, lesbar, modusAufloesen, schriftAuf, WELTEN, weltFarben, weltVariablen } from "../src/farbwelt.ts";
+import { farbenPruefen, hexPruefen, kontrast, lesbar, modusAufloesen, schriftAuf, seitenVariablen, WELTEN, weltFarben, weltVariablen } from "../src/farbwelt.ts";
 import { istRennen, liveNachbarn, livePlatz, liveReihenfolge } from "../src/feld-live.ts";
 import { fehlendeWoerter, TESTSAETZE, trefferquote, woerter } from "../src/sprachtest.ts";
 // Prüfungen der App-Logik (ohne Fenster): Runden, Sprit, Vergleich, Demo
@@ -3650,8 +3650,16 @@ test("Hover-Hinweise: kurz und klar zerlegt, immer ganz im Fenster (Wunsch 21.12
   for (const [fb, fh] of [[1440, 860], [375, 700]]) for (let x = 0; x <= fb; x += fb / 6) for (let y = 0; y <= fh; y += fh / 6) {
     const p = hinweisPlatz({ left: x - 20, right: x + 20, top: y - 15, bottom: y + 15 }, 240, 48, fb, fh);
     assert.ok(p.x >= 8 && p.x + 240 <= fb - 8 && p.y >= 8 && p.y + 48 <= fh - 8, JSON.stringify([fb, fh, x, y, p]));
-    assert.ok(p.spitze >= 12 && p.spitze <= 228);
+    assert.ok(p.spitze >= 14 && p.spitze <= 226);
+    // wo Platz ist, sitzt der Text genau mittig (Wunsch 24.12.)
+    if (x > 150 && x < fb - 150) assert.ok(Math.abs(p.x + 120 - x) < 0.01 && Math.abs(p.spitze - 120) < 0.01, JSON.stringify([x, p]));
   }
+  // senkrechte Leiste am linken und rechten Rand: mittig daneben, die Spitze auf Höhe des Knopfs
+  const l = hinweisPlatz({ left: 6, right: 58, top: 300, bottom: 340 }, 120, 34, 1440, 860, undefined, true);
+  assert.deepEqual([l.lage, l.x, l.y + 17, l.spitze], ["rechts", 68, 320, 17]);
+  assert.equal(hinweisPlatz({ left: 1390, right: 1434, top: 300, bottom: 340 }, 120, 34, 1440, 860, undefined, true).lage, "links");
+  assert.equal(hinweisPlatz({ left: 100, right: 300, top: 300, bottom: 340 }, 200, 34, 375, 700, undefined, true).lage, "oben", "schmal: wieder darüber");
+  assert.deepEqual(hinweisTeile("Leiste einklappen (Strg + B)"), { kopf: "Leiste einklappen", mehr: "", taste: "Strg+B" });
   // große Flächen: am Mauszeiger statt mitten auf der Fläche
   const g = hinweisPlatz({ left: 0, right: 1000, top: 0, bottom: 600 }, 200, 40, 1440, 860, { x: 700, y: 500 });
   assert.ok(Math.abs(g.x + 100 - 700) < 1 && g.y < 500);
@@ -4674,6 +4682,31 @@ test("Farbwelt: gespeicherte Wahl wird streng geprüft", () => {
   assert.equal(modusAufloesen("windows", true), "hell");
   assert.equal(modusAufloesen("windows", false), "dunkel");
   assert.equal(modusAufloesen("schwarz", true), "schwarz");
+});
+
+test("Farbwelt gilt auch in den Seiten: jeder Blau- und Gelbton aus style.css wird gesetzt und bleibt lesbar", async () => {
+  const { readFileSync } = await import("node:fs");
+  const stil = readFileSync(new URL("../../style.css", import.meta.url), "utf8"), design = readFileSync(new URL("../../design.css", import.meta.url), "utf8");
+  const wurzel = /:root \{([^}]*)\}/.exec(stil)![1]!;
+  const namen = [...wurzel.matchAll(/(--(?:gsra|blau|gelb|auf|flaeche)-[a-z-]+)\s*:/g)].map((m) => m[1]!).sort();
+  assert.ok(namen.length >= 22, String(namen.length));
+  assert.deepEqual(seitenVariablen("#0055ff", "#ffcc00", false), {}, "GSRA auf Dunkel: genau die Werte aus style.css");
+  const paare: Array<[string, string]> = [...Object.values(WELTEN).map((w): [string, string] => [w.beruehrt, w.aktion]), ["#101010", "#0a0a40"], ["#ffffff", "#fefefe"], ["#ff00ff", "#00ff00"]];
+  for (const [b, a] of paare) for (const hell of [false, true]) {
+    const v = seitenVariablen(b, a, hell);
+    if (!Object.keys(v).length) continue;
+    assert.deepEqual(Object.keys(v).sort(), namen, "kein Ton vergessen");
+    for (const [n, w] of Object.entries(v)) assert.match(w, n.endsWith("-rgb") ? /^\d{1,3}, \d{1,3}, \d{1,3}$/ : /^#[0-9a-f]{6}$/, n);
+    const grund = hell ? "#eef1f6" : "#15161a";
+    for (const n of ["--gsra-blue-light", "--blau-hell", "--blau-zart", "--blau-hauch", "--gelb-schrift", "--gelb-zart"]) assert.ok(kontrast(v[n]!, grund) >= 4.5, `${n} ${v[n]} auf ${grund} (${b} ${a})`);
+    assert.ok(kontrast(v["--auf-gelb"]!, a) >= 4.5 && kontrast(v["--auf-blau"]!, b) >= 4.4, `${b} ${a}`);
+    assert.ok(kontrast(v["--gelb-nacht"]!, a) >= 4.5 && kontrast(v["--blau-auf-gelb"]!, a) >= 4.5);
+  }
+  // Blau und Gelb nie fest hinschreiben – sonst bleibt es in Rennrot blau (so war es bis zum 24.12.)
+  for (const [name, t] of [["style.css", stil.replace(wurzel, "")], ["design.css", design]] as const) {
+    const fest = [...t.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/#0055ff|#ffcc00|#4d8dff|rgba?\(\s*0,\s*85,\s*255|rgba?\(\s*255,\s*204,\s*0|rgba?\(\s*77,\s*141,\s*255/gi)].map((m) => m[0]);
+    assert.deepEqual(fest, [], name);
+  }
 });
 
 test("Farbwelt: Schrift ist in jeder Welt lesbar, auch mit eigenen Farben", () => {

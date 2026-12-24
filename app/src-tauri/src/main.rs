@@ -55,6 +55,7 @@ fn main() {
             webbereich::bereich_aktion,
             webbereich::bereiche_anmelden,
             webbereich::bereiche_abmelden,
+            webbereich::bereiche_farben,
             sprache::sprache_status,
             sprache::sprache_installieren,
             sprache::sprache_vorbereiten,
