@@ -17,7 +17,7 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.app_link_approve(_challenge text, _geraet text)', 'app_link_approve', '281ea6365d361201fd2f6c54199f5e7b', true, 'search_path=public', false, true, true),
     ('public.app_link_take(_code_hash text, _challenge text)', 'app_link_take', '34cc7c9e814f92df52c5af17ef9969fa', true, 'search_path=public', false, false, true),
     ('public.app_probe_starten()', 'app_probe_starten', '4121a6af9fd7d0a18a86599400e4659a', true, 'search_path=public', false, true, true),
-    ('public.app_zugang()', 'app_zugang', 'e610e6da9610c1dd58aa8aebd06397e5', true, 'search_path=public', false, true, true),
+    ('public.app_zugang()', 'app_zugang', 'b34f3717d5cb305b63af6893043f72f0', true, 'search_path=public', true, true, true),
     ('public.aufzeichnung_erlaubt(_name text)', 'aufzeichnung_erlaubt', 'a87505675f5e05e1c7d4e059e4e48c83', true, 'search_path=public', false, true, true),
     ('public.aufzeichnung_hochladen_erlaubt(_name text)', 'aufzeichnung_hochladen_erlaubt', 'bcf1f47315c7a5c6a70e6503e8164425', true, 'search_path=public', false, true, true),
     ('public.block_user(_other uuid)', 'block_user', '6879112a15f0e211f3649f7ee45859c6', true, 'search_path=public', false, true, true),

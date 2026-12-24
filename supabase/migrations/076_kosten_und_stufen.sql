@@ -770,7 +770,7 @@ declare
   _plan text;
   _ende timestamptz;
 begin
-  if _me is null then return jsonb_build_object('plan', 'gast', 'admin', false, 'probe_bis', null, 'probe_tage', 0); end if;
+  if _me is null then return jsonb_build_object('plan', 'gast', 'admin', false, 'probe_bis', null, 'probe_tage', floor(public.gsra_wert('probe_tage', 0))::integer); end if;
   _plan := public.plan_of(_me);
   select p.ende into _ende from public.app_proben p where p.user_id = _me;
   return jsonb_build_object(
@@ -780,8 +780,8 @@ begin
     'probe_tage', case when _ende is null and _plan = 'paddock' then floor(public.gsra_wert('probe_tage', 0))::integer else 0 end);
 end;
 $$;
-revoke execute on function public.app_zugang() from public, anon;
-grant execute on function public.app_zugang() to authenticated;
+revoke execute on function public.app_zugang() from public;
+grant execute on function public.app_zugang() to anon, authenticated; -- Gäste erfahren nur, wie viele Tage die Probezeit hat
 
 create or replace function public.app_probe_starten()
 returns jsonb

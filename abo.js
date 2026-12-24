@@ -8,6 +8,7 @@
     const onDashboard = /dashboard(\.html)?$/.test(window.location.pathname);
     let aboUser = null;
     let aboMembership = null;
+    let aboProbe = { tage: 0, bis: null }; // „14 Tage in der App testen“ (SQL 076)
 
     const PLAN_NAMES = { paddock: "Paddock", pole: "Pole", alliance: "Alliance" };
     const ACTIVE_STATES = ["active", "trialing", "past_due"];
@@ -168,7 +169,47 @@
                 button.addEventListener("click", () => goToCheckout(target, button));
             }
             box.appendChild(button);
+            if (target === "pole") probeKnopf(box, plan);
         });
+    }
+
+    // Pole erst in der App ausprobieren: ein Klick, ohne Zahlungsdaten, endet von selbst
+    function probeKnopf(box, plan) {
+        if (plan && plan !== "paddock") return;
+        const zeile = document.createElement("p");
+        zeile.className = "abo-plan-probe";
+        if (aboProbe.bis) {
+            zeile.textContent = `Du testest Pole gerade in der App – bis ${formatDay(aboProbe.bis)}.`;
+        } else if (aboProbe.tage) {
+            const knopf = document.createElement(aboUser ? "button" : "a");
+            knopf.className = "abo-plan-btn ghost";
+            knopf.innerHTML = `<i class="fa-solid fa-gift"></i> ${Number(aboProbe.tage)} Tage kostenlos testen`;
+            if (aboUser) {
+                knopf.type = "button";
+                knopf.addEventListener("click", () => probeStarten(knopf));
+            } else knopf.href = loginLinkHere("registrieren=1&");
+            box.appendChild(knopf);
+            zeile.textContent = "In der GSRA-App, ohne Zahlungsdaten. Endet von selbst.";
+        } else return;
+        box.appendChild(zeile);
+    }
+
+    async function probeStarten(knopf) {
+        knopf.disabled = true;
+        const { data, error } = await aboClient.rpc("app_probe_starten");
+        if (error) {
+            showToast(error.message, "error");
+            knopf.disabled = false;
+            return;
+        }
+        aboProbe = { tage: 0, bis: data?.probe_bis || null };
+        renderPlanActions(aboMembership?.plan || "paddock");
+        showToast("Viel Spaß! In der GSRA-App ist jetzt alles aus Pole offen.", "success");
+    }
+
+    async function probeLaden() {
+        const { data, error } = await aboClient.rpc("app_zugang");
+        if (!error && data) aboProbe = { tage: Number(data.probe_tage) || 0, bis: data.probe_bis || null };
     }
 
     // Bereich „Dein Abo“ mit Status, Verwaltung und ggf. Team
@@ -490,12 +531,14 @@
     }
 
     async function loadMembership() {
+        const probe = probeLaden();
         if (!aboUser) {
+            await probe;
             renderPlanActions(null);
             renderMine();
             return null;
         }
-        const { data, error } = await aboClient.rpc("my_membership");
+        const [{ data, error }] = await Promise.all([aboClient.rpc("my_membership"), probe]);
         if (error) {
             // Zahlungs-Tabellen fehlen noch (SQL nicht ausgeführt): alle gelten als Paddock
             if (!missingFunction(error)) console.error("Abo konnte nicht geladen werden:", error);

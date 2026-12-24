@@ -442,7 +442,7 @@ async function melden(id: string): Promise<void> {
   if (mehr) await rufen("markt_bewertung_melden", { _rating_id: id, _reason: grund, _details: mehr }, "Danke! Das GSRA-Team prüft die Bewertung.");
 }
 
-if (typeof window !== "undefined") {
+if (typeof document !== "undefined") {
   w.gsraMarkt = {
     detail, verkaufen, leiste, leisteAuffrischen, leisteLeeren, bewertungen, zuverlaessigkeitVon,
     grundText: (t: string) => (GUT[t] ?? SCHLECHT[t])?.[1] ?? "", stufenText: (rating: number) => STUFEN.find((s) => s[0] === Number(rating))?.[3] ?? "",

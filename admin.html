@@ -61,7 +61,8 @@
                 <!-- Nur für Admins (blendet admin.js ein) -->
                 <button type="button" class="admin-tab" data-tab="team" hidden><i class="fa-solid fa-user-shield"></i> Team</button>
                 <button type="button" class="admin-tab" data-tab="protokoll" hidden><i class="fa-solid fa-clipboard-list"></i> Protokoll</button>
-                <button type="button" class="admin-tab" data-tab="fehler" hidden><i class="fa-solid fa-bug"></i> Fehler <span class="admin-count" id="countErrors" hidden>0</span></button>
+                <button type="button" class="admin-tab" data-tab="kosten" hidden><i class="fa-solid fa-chart-line"></i> Kosten</button>
+        <button type="button" class="admin-tab" data-tab="fehler" hidden><i class="fa-solid fa-bug"></i> Fehler <span class="admin-count" id="countErrors" hidden>0</span></button>
             </div>
             <div id="adminList" class="admin-list"></div>
         </div>
@@ -73,6 +74,7 @@
     <script src="admin.js"></script>
     <script type="module" src="src/suche.ts"></script>
     <script type="module" src="src/markt-bewertung.ts"></script>
+    <script type="module" src="src/kosten.ts"></script>
     <script type="module" src="src/hinweise.ts"></script>
 </body>
 </html>

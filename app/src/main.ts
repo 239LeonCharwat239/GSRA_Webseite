@@ -19,7 +19,7 @@ import { Diagramme, verlaufZeichnen, type Plot } from "./diagramm.ts";
 import type { Feld, Probe, Sitzung, Status } from "./typen.ts";
 import { angemeldet, anmeldeText, beiKontoWechsel, hinweis, kontoOffline, kontoStarten } from "./konto-ansicht.ts";
 import { istDemoRunde } from "./konto-runden.ts";
-import { aboLaden, beiAboAenderung, hatPole, poleKasten } from "./abo.ts";
+import { aboLaden, aboStufe, beiAboAenderung, hatPole, poleKasten, probe, probeEinrichten, probeStarten, tagText } from "./abo.ts";
 import { fairness, inAnzeige, setupVergleich, type Merkmal } from "./setup-vergleich.ts";
 import { autoBild, autoPaar, autoSaetze, autosHier, klasseVon, kurzNamen } from "./autoklasse.ts";
 import { beiEinheiten, mengeName, mengeWert, streckeText, tempoFaktor, tempoName, tempoText, tempText, wegText } from "./einheiten.ts";
@@ -130,6 +130,8 @@ function pole(): boolean {
 function aboOeffnen() {
   webBereichZeigen("abo.html");
 }
+/** „0,31 s“ – ohne Vorzeichen, für Sätze */
+const sek = (s: number) => `${Math.abs(s).toFixed(2).replace(".", ",")} s`;
 
 export const zeitText = (s: number | null | undefined) => {
   if (s == null || !Number.isFinite(s) || s <= 0) return "–";
@@ -936,6 +938,7 @@ function navMarkieren(knopf: HTMLElement | null, seite: string) {
   $("sitzungText").hidden = seite === "web";
 }
 function reiterZeigen(name: string) {
+  if (aktiverReiter === "web" && webSeite === "abo.html") void aboLaden().catch(() => undefined);
   aktiverReiter = name;
   webVerbergen();
   navMarkieren(document.querySelector<HTMLElement>(`[data-reiter="${name}"]`), name);
@@ -954,6 +957,7 @@ function reiterZeigen(name: string) {
   // Spracherkennung schon laden, wenn der Renningenieur geöffnet wird – dann geht die erste Frage ohne Ladezeit
   if (name === "chat") void sprechtaste.then((s) => s?.vorbereiten());
 }
+let webSeite = "";
 /** Eine GSRA-Seite (Messenger, Setups …) direkt in der App */
 function webBereichZeigen(seite: string, anker?: string) {
   // Web-Ansicht (/telemetrie/): GSRA-Seiten sind hier normale Seiten der Webseite – einfach hingehen
@@ -965,6 +969,7 @@ function webBereichZeigen(seite: string, anker?: string) {
   const knopf = document.querySelector<HTMLElement>(`[data-web="${CSS.escape(seite)}"], [data-webseite="${CSS.escape(seite)}"]`);
   if (!knopf) return;
   aktiverReiter = "web";
+  webSeite = seite;
   navMarkieren(knopf, "web");
   void webZeigen(seite, knopf.querySelector("span")?.textContent ?? "GSRA", anker);
 }
@@ -2690,9 +2695,20 @@ async function gemeinsamHolen(strecke: string, laengeM: number | null, neu = fal
   }
 }
 // Abo-Stufe: beim Start und bei jeder Änderung der Anmeldung neu – danach die Auswertung neu zeigen
+probeEinrichten({ sagen: hinweis, anmelden: () => $("kontoKnopf").click() });
 beiKontoWechsel(() => void aboLaden().catch(() => undefined));
+/** Konto-Menü: aktuelle Stufe und, wenn möglich, „14 Tage testen“ */
+function stufeZeigen() {
+  const { bis, tage } = probe(), name = { gast: "", paddock: "Paddock – kostenlos", pole: "Pole-Abo", alliance: "Alliance-Abo" }[aboStufe()];
+  $("kontoStufe").textContent = bis ? `Probezeit: alles aus Pole bis ${tagText(bis)}` : name;
+  $("kontoProbe").hidden = !tage;
+  $("kontoProbe").textContent = `${tage} Tage Pole testen`;
+}
+$("kontoProbe").addEventListener("click", () => { $("kontoMenue").hidden = true; void probeStarten(); });
+stufeZeigen();
 beiAboAenderung(() => {
-  if (aktiverReiter === "vergleich") vergleichZeigen();
+  stufeZeigen();
+  if (aktiverReiter !== "web") reiterZeigen(aktiverReiter);
   tipps.neuZeigen();
 });
 // Einheiten geändert (Menü „Anzeige“): alles Sichtbare neu schreiben
@@ -3672,7 +3688,8 @@ function kurvenCheckZeigen(k: Kurve | null) {
 
     // Was tun – derselbe Rat wie in „Kurz gesagt“, dazu Unter-/Übersteuern mit den Schritten dagegen (Pole-Abo)
     if (!pole()) {
-      teile.push(poleKasten("Was du in dieser Kurve anders machst – und ob das Auto schiebt oder das Heck kommt, mit den Schritten dagegen.", aboOeffnen, true));
+      teile.push(poleKasten(b && b.verlust > 0.04 ? `Hier liegen ${sek(b.verlust)}. Pole zeigt dir, woran es liegt und was du anders machst – auch ob das Auto schiebt oder das Heck kommt.`
+        : "Was du in dieser Kurve anders machst – und ob das Auto schiebt oder das Heck kommt, mit den Schritten dagegen.", aboOeffnen, true));
       box.replaceChildren(...teile);
       return;
     }
@@ -3863,7 +3880,9 @@ function verhaltenHilfe(vh: Verhalten, b: Befund | null | undefined, max = 4): H
 function verhaltenKachel(f: Lenkverhalten, alle: Befund[]) {
   const u = kachel("tVerhalten", "Unter-/Übersteuern", "deine Runde");
   if (!pole()) {
-    u.append(poleKasten("Wo dein Auto schiebt (Untersteuern) oder das Heck kommt (Übersteuern) – Kurve für Kurve, mit „Wie verhindere ich das?“.", aboOeffnen, true));
+    const n = f.kurven.length;
+    u.append(poleKasten(n ? `In ${n === 1 ? "einer Kurve" : `${n} Kurven`} schiebt dein Auto oder das Heck kommt. Pole zeigt dir, wo, und wie du es verhinderst.`
+      : "Wo dein Auto schiebt (Untersteuern) oder das Heck kommt (Übersteuern) – Kurve für Kurve, mit „Wie verhindere ich das?“.", aboOeffnen, true));
     return;
   }
   const kopf = neu("p", "t-begriffe");
@@ -5565,7 +5584,7 @@ function vergleichZeigen() {
           liste.append(k);
         }
         return liste;
-      })(), ...(misch ? [] : [poleKasten("Warum du dort Zeit verlierst und was du anders machst – Bremspunkt, Scheiteltempo, Gas, Unter- und Übersteuern.", aboOeffnen)])] : [];
+      })(), ...(misch ? [] : [poleKasten(`${v.befunde.length === 1 ? "In dieser Kurve" : `In diesen ${v.befunde.length} Kurven`} liegen zusammen ${sek(v.befunde.reduce((s, b) => s + Math.max(0, b.verlust), 0))}. Pole zeigt dir, warum, und was du anders machst: Bremspunkt, Scheiteltempo, Gas, Unter- und Übersteuern.`, aboOeffnen)])] : [];
     if (!befunde.length && v.gesamt > 0) befunde.push(neu("p", "hinweis", "Keine einzelne Kurve sticht heraus – der Unterschied verteilt sich über die Runde."));
     $("vBefunde").replaceChildren(...befunde);
     const st = $("vStaerken");

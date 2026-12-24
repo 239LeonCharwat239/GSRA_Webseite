@@ -4459,6 +4459,96 @@ textarea.gsra-dialog-input {
     text-align: left;
 }
 
+/* Reiter „Kosten“ (nur Admins) */
+.kosten-kacheln {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 14px;
+}
+
+.kosten-kachel {
+    display: grid;
+    gap: 6px;
+    padding: 18px 20px;
+    border-radius: 14px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+}
+
+.kosten-kachel small {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.kosten-kachel strong {
+    font-size: 28px;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+}
+
+.kosten-kachel p,
+.kosten-hinweis {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.kosten-titel {
+    margin: 26px 0 0;
+    font-size: 17px;
+    color: #fff;
+}
+
+.kosten-rahmen {
+    overflow-x: auto;
+    border-radius: 14px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+}
+
+.kosten-tabelle {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.kosten-tabelle th,
+.kosten-tabelle td {
+    padding: 11px 16px;
+    text-align: right;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--border-subtle);
+    color: #fff;
+}
+
+.kosten-tabelle th {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.kosten-tabelle th:first-child,
+.kosten-tabelle td:first-child {
+    text-align: left;
+}
+
+.kosten-tabelle tr:last-child td {
+    border-bottom: 0;
+}
+
+.kosten-tabelle .gut {
+    color: #00c26e;
+}
+
+.kosten-tabelle .schlecht {
+    color: #ff6b6b;
+}
+
 .admin-empty {
     padding: 40px 20px;
     border-radius: 12px;
@@ -7700,6 +7790,18 @@ button.dash-avatar {
 
 /* Schräge Knöpfe: Der Rand entsteht aus der Hintergrundfarbe des Knopfs (--edge) und einer 2 px kleineren
    Innenfläche (::before) – so bleibt er auch an den schrägen Kanten sichtbar (ein normaler Rand würde abgeschnitten). */
+.abo-plan-action .abo-plan-btn + .abo-plan-btn {
+    margin-top: 10px;
+}
+
+.abo-plan-probe {
+    margin: 8px 0 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    text-align: center;
+    color: var(--text-muted);
+}
+
 .abo-plan-btn {
     display: inline-flex;
     align-items: center;

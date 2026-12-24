@@ -34,8 +34,8 @@
   // Beispiel-Inhalte für alle Seiten (?leer=1 zeigt die Seiten ohne Inhalte)
   if (new URLSearchParams(location.search).get("leer")) sessionStorage.setItem("attrappe-leer", "1");
   if (new URLSearchParams(location.search).get("leer") === "0") sessionStorage.removeItem("attrappe-leer");
-  // ?abo=pole|alliance|paddock: Abo des Testkontos
-  if (new URLSearchParams(location.search).get("abo")) sessionStorage.setItem("attrappe-abo", new URLSearchParams(location.search).get("abo"));
+  // ?stufe=pole|alliance|paddock: Abo des Testkontos (nicht „abo“ – das benutzt die Abo-Seite selbst nach dem Bezahlen)
+  if (new URLSearchParams(location.search).get("stufe")) sessionStorage.setItem("attrappe-abo", new URLSearchParams(location.search).get("stufe"));
   // ?langsam=3000 antwortet erst nach 3 s (Ladeanzeigen ansehen), ?langsam=0 wieder schnell
 if (new URLSearchParams(location.search).get("langsam")) sessionStorage.setItem("attrappe-langsam", new URLSearchParams(location.search).get("langsam"));
 const DAUER = Number(sessionStorage.getItem("attrappe-langsam")) || 5;
@@ -77,7 +77,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     home_posts: [{ id: ID(851), titel: "Die GSRA-App ist da", text: "Live-Telemetrie, Rundenvergleich und dein Renningenieur am Funk.", bilder: [], veroeffentlicht: true, angeheftet: true, created_at: vor(1200) }],
   });
   const rpc = {
-    is_site_admin: () => als === "admin", ensure_official_forum: () => ID(101), username_available: () => true, plan_of: () => sessionStorage.getItem("attrappe-abo") || "free", coaching_fee_percent: () => 10,
+    is_site_admin: () => als === "admin", ensure_official_forum: () => ID(101), username_available: () => true, plan_of: () => sessionStorage.getItem("attrappe-abo") || "paddock", coaching_fee_percent: () => 10,
     my_membership: () => ({ plan: sessionStorage.getItem("attrappe-abo") || "paddock" }), coaching_calendar_coaches: () => (leer ? [] : [ID(3)]), coaching_away_coaches: () => [],
     search_marketplace: (w) => (tabellen.marketplace ?? []).filter((a) => !w?._top_only || a.highlighted).map((item) => ({ item, distance_km: null, total: 6 })),
     coaching_free_slots: () => ({ kalender: true, zeitzone: "Europe/Berlin", dauer: 60, slots: [600, 660, 1500, 1560, 3000].map((m) => new Date(Math.ceil((Date.now() + 864e5) / 36e5) * 36e5 + m * 6e4).toISOString()) }),
@@ -181,13 +181,16 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     melden("chat_reads", "UPDATE", z);
   };
   const ungelesen = () => meineChats().some((c) => (fremd(c.id) ?? "") > (stand(c.id)?.last_read_at ?? ""));
+  let probeBis = null;
   const neu076 = {
     chat_uebersicht: () => structuredClone(meineChats().map((chat) => ({ chat, letzte: verlauf(chat.id)[0] ?? null, reaktionen: neueste(chat.id, "last_reaction_at"), bearbeitet: neueste(chat.id, "edited_at"), fremd_am: fremd(chat.id), gelesen_am: stand(chat.id)?.last_read_at ?? null }))
       .sort((a, b) => ((a.letzte?.created_at ?? "") < (b.letzte?.created_at ?? "") ? 1 : -1))),
     gsra_puls: () => ({ ungelesen: ungelesen(), freunde: tabellen.friendships.filter((f) => f.user_id === ICH && f.status === "accepted").length, chats: meineChats().length }),
     freunde_online: () => structuredClone(tabellen.user_presence.filter((p) => p.user_id === ICH || tabellen.friendships.some((f) => f.status === "accepted" && [f.user_id, f.friend_id].includes(p.user_id)))),
     mark_chats_read: (w) => { w._chats.forEach(lesen); },
-    chat_datei_regeln: () => (rpc.plan_of() === "free" ? { mb: 10, tage: 30, tage_abo: 365 } : { mb: 50, tage: 365, tage_abo: 365 }),
+    app_zugang: () => ({ plan: als === "gast" ? "gast" : rpc.plan_of(), admin: als === "admin", probe_bis: probeBis, probe_tage: probeBis || (als !== "gast" && rpc.plan_of() !== "paddock") ? 0 : 14 }),
+    app_probe_starten: () => { probeBis = in_(14 * 1440); return neu076.app_zugang(); },
+    chat_datei_regeln: () => (rpc.plan_of() === "paddock" ? { mb: 10, tage: 30, tage_abo: 365 } : { mb: 50, tage: 365, tage_abo: 365 }),
     kosten_uebersicht: () => (als !== "admin" ? { __fehler: "Nur für Admins mit Zwei-Faktor-Anmeldung." } : { konten: 12480, aktiv: 3150, pole: 96, alliance: 7, personen: 41, proben: 58, proben_ende: 212, ki_frei_usd: 9.42, ki_usd: 31.8, ki_heute: 0.41, topf_heute: 3.24,
       dateien: { chat_attachments: 6.4182, avatars: 0.8, setups: 0.31, liveries: 1.02, aufzeichnungen: 0.2, konto_runden: 2.75 }, datenbank_gb: 0.6134 }),
   };

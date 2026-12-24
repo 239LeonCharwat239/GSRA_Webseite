@@ -6002,6 +6002,8 @@ if (ABO2_SQL && GRUPPEN_SQL) {
         check("076: Zugang – kostenlos mit Probe, mit Abo ohne, Admin erkannt", z1?.plan === "paddock" && z1.probe_tage === 14 && z1.probe_bis === null && zP?.plan === "pole" && zP.probe_tage === 0 && zT?.plan === "alliance" && zA?.admin === true && z1.admin === false, JSON.stringify([z1, zP, zT, zA]));
         const g = await start(FREI), rest = (new Date(g.rows[0]?.z?.probe_bis).getTime() - Date.now()) / 86400000;
         check("076: Probezeit startet mit einem Klick und läuft 14 Tage", g.error === null && rest > 13.9 && rest < 14.1 && g.rows[0].z.probe_tage === 0, g.error || String(rest));
+        const zG = await zugang(null);
+        check("076: Gäste sehen nur die Länge der Probezeit", zG?.plan === "gast" && zG.probe_tage === 14 && zG.probe_bis === null && zG.admin === false, JSON.stringify(zG));
         const planJetzt = (await one(`select public.plan_of('${FREI}') as p, public.race_engineer_plan('${FREI}') as k, public.chat_datei_plan('${FREI}') as d`));
         check("076: die Probe kostet uns nichts – Abo, KI-Rahmen und Dateigrenze bleiben kostenlos", [planJetzt.p, planJetzt.k, planJetzt.d].join() === "paddock,paddock,paddock", JSON.stringify(planJetzt));
         const e2 = await start(FREI), eP = await start(POLE), eS = await start(SPERRE), eG = await start(null), eZ = await mitAnspruch(Z, { aal: "aal1" }, () => q("select public.app_probe_starten()"));

@@ -60,7 +60,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     // Admins: alles; Moderatoren: Meldungen, Verwarnungen, Sperren bis 30 Tage (die Datenbank prüft das zusätzlich)
     const isAdmin = me.role === "admin";
-    if (isAdmin) document.querySelectorAll('.admin-tab[data-tab="team"], .admin-tab[data-tab="protokoll"], .admin-tab[data-tab="fehler"]').forEach(t => { t.hidden = false; });
+    if (isAdmin) document.querySelectorAll('.admin-tab[data-tab="team"], .admin-tab[data-tab="protokoll"], .admin-tab[data-tab="kosten"], .admin-tab[data-tab="fehler"]').forEach(t => { t.hidden = false; });
     // Zweiter Faktor ist Pflicht: Einrichten bzw. Code bestätigen, erst dann gibt die Datenbank Admin-Rechte frei
     if (!window.gsraMfa || !(await window.gsraMfa.requireForAdmin(client, gate))) return;
     gate.style.display = "none";
@@ -305,8 +305,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (currentTab === "team" && isAdmin) return renderTeam();
         if (currentTab === "protokoll" && isAdmin) return renderLog();
         if (currentTab === "fehler" && isAdmin) return renderErrors();
-        // Team, Protokoll und Fehler sind Admin-Bereiche – nie stattdessen die Meldungen zeigen
-        if (currentTab === "team" || currentTab === "protokoll" || currentTab === "fehler") {
+        if (currentTab === "kosten" && isAdmin && window.gsraKosten) return window.gsraKosten(list, client);
+        // Team, Protokoll, Kosten und Fehler sind Admin-Bereiche – nie stattdessen die Meldungen zeigen
+        if (["team", "protokoll", "kosten", "fehler"].includes(currentTab)) {
             list.innerHTML = '<div class="admin-empty"><i class="fa-solid fa-lock"></i> Dieser Bereich ist nur für Administratoren.</div>';
             return;
         }

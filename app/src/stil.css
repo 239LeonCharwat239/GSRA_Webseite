@@ -1575,6 +1575,9 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .pole-kasten strong::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--gelb); box-shadow: var(--glow-gelb); }
 .pole-kasten p { margin: 0; color: var(--text); font-size: 13px; line-height: 1.45; }
 .pole-kasten .knopf { height: 30px; padding: 0 12px; font-size: 12.5px; }
+.pole-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.pole-kasten small { color: var(--leise); font-size: 11.5px; }
+.konto-stufe:empty { display: none; }
 .pole-kasten.knapp { padding: 9px 11px; gap: 4px; }
 .pole-kasten.knapp p { font-size: 12.5px; color: var(--leise); }
 .verlust-reihe { align-content: flex-start; align-items: flex-start; }

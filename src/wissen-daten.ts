@@ -92,8 +92,11 @@ export const HILFE: HilfeArtikel[] = [
       "Alle Anhänge liegen in einem privaten Speicher. Abrufbar sind sie ausschließlich für die Mitglieder des jeweiligen Chats – über Links, die nach kurzer Zeit ablaufen."] },
   { id: "vorschau-videos", thema: "messenger", frage: "Warum werden Videos vor dem Senden verkleinert, und was sind Vorschaubilder?",
     antwort: ["Zu jedem Foto und Video erstellt dein Gerät vor dem Senden ein kleines Vorschaubild. Im Chat siehst du zunächst nur dieses Bild; das Original wird erst geladen, wenn du es antippst. Videos werden im Chat überhaupt nicht vorgeladen. So öffnen sich Chats schneller, und dein mobiles Datenvolumen wird geschont.",
-      "Große Videos und Aufnahmen mit sehr hoher Auflösung rechnet dein Gerät vor dem Hochladen auf 720p um. Das geschieht vollständig auf deinem Gerät, der Fortschritt erscheint im Senden-Knopf. Ein Video darf vor dem Verkleinern bis zu 1 GB groß sein, danach höchstens 50 MB – längere Aufnahmen kürzt du bitte vorher.",
-      "Funktioniert das Umrechnen in einem Browser nicht, wird das Original gesendet, sofern es die Grenze von 50 MB einhält."] },
+      "Große Videos und Aufnahmen mit sehr hoher Auflösung rechnet dein Gerät vor dem Hochladen auf 720p um. Das geschieht vollständig auf deinem Gerät, der Fortschritt erscheint im Senden-Knopf. Je länger das Video, desto stärker wird es verkleinert, damit es gesendet werden kann; sehr lange Aufnahmen kürzt du bitte vorher.",
+      "Funktioniert das Umrechnen in einem Browser nicht, wird das Original gesendet, sofern es klein genug ist."] },
+  { id: "dateien-abrufbar", thema: "messenger", frage: "Wie lange kann ich Fotos und Videos aus einem Chat ansehen?",
+    antwort: ["Was du dir einmal angesehen oder selbst gesendet hast, bleibt auf deinem Gerät und öffnet sich dort sofort – ohne erneutes Laden. Texte, Vorschaubilder und kleine Dateien bleiben dauerhaft im Chat.",
+      "Große Fotos und Videos liegen dagegen nur begrenzte Zeit auf dem Server: 30 Tage, von Mitgliedern mit Pole oder Alliance ein Jahr. Lade herunter, was du länger behalten möchtest – im Betrachter oben rechts. Wenn du dich abmeldest, wird der Speicher auf dem Gerät geleert."] },
   { id: "setup-senden", thema: "messenger", frage: "Wie sende ich ein Setup und speichere es direkt im Spielordner?",
     antwort: ["Wähle unter der Büroklammer „Setups“ und anschließend die Datei. Die GSRA erkennt die Simulation am Dateiformat, bei Assetto Corsa Competizione sogar das Fahrzeug aus dem Inhalt. Passt eine Datei zu mehreren Simulationen, wählst du die richtige aus.",
       "Unter einem empfangenen Setup stehen „Herunterladen“ und – am PC in aktuellen Chromium-basierten Browsern – „In … speichern“. Beim ersten Mal legst du einmalig deinen Setup-Ordner fest, beispielsweise Dokumente\\iRacing\\setups. Danach landet jedes Setup direkt im passenden Fahrzeugordner. Der Browser bittet pro Sitzung einmal um deine Erlaubnis.",
@@ -184,6 +187,9 @@ export const HILFE: HilfeArtikel[] = [
       "Events tragen Admins und Moderatoren ein und pflegen sie; vergangene Rennen werden automatisch ausgeblendet."] },
 
   // ---------- Abos und Zahlungen ----------
+  { id: "probezeit", thema: "abo", frage: "Kann ich Pole erst einmal ausprobieren?",
+    antwort: ["Ja. In der GSRA-App startest du mit einem Klick eine kostenlose Probezeit: unter „Konto“, an jeder Pole-Auswertung oder auf der Abo-Seite. Du brauchst dafür nur dein GSRA-Konto, keine Zahlungsdaten.",
+      "In dieser Zeit ist in der App alles aus dem Pole-Abo offen. Die Probezeit endet von selbst und verlängert sich nicht. Deine Runden, Vergleiche und Erfolge bleiben dir danach erhalten. Jedes Konto kann sie einmal nutzen."] },
   { id: "abos", thema: "abo", frage: "Welche Abos gibt es?",
     antwort: ["Paddock ist kostenlos und umfasst die GSRA-App mit Live-Telemetrie, Spotter und Rundenvergleich, dazu Messenger, Marktplatz und den Setup Hub. Pole richtet sich an ambitionierte Fahrer: Es schaltet Live-Coaching, Tipps je Kurve, den Übungsplan, Pro Setups und den Stint-Planer frei; zudem entfällt die Servicegebühr beim Coaching. Alliance bietet alle Pole-Vorteile für Teams mit bis zu sieben Personen – jede Person nutzt dabei ihr eigenes Konto.",
       "Abos werden monatlich abgerechnet und lassen sich jederzeit zum Ende des laufenden Monats kündigen."],

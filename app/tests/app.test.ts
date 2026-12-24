@@ -1440,6 +1440,20 @@ test("Abwechslung: feste Sätze in mehreren Fassungen, nie zweimal hintereinande
   assert.ok(muss.size >= 2);
 });
 
+test("Stufen und Probezeit (Auftrag 24.12.): Probe öffnet Pole, nicht das Team; abgelaufen ist wieder kostenlos; Unsinn vom Server schadet nicht", async () => {
+  const { rechte, zugangLesen } = await import("../src/abo.ts");
+  const jetzt = Date.parse("2026-12-24T12:00:00Z"), bis = (tage: number) => new Date(jetzt + tage * 864e5).toISOString();
+  const r = (d: unknown) => { const x = rechte(zugangLesen(d), jetzt); return `${x.pole ? "P" : "-"}${x.alliance ? "A" : "-"}`; };
+  assert.equal(r({ plan: "paddock", probe_tage: 14, probe_bis: null }), "--");
+  assert.equal(r({ plan: "paddock", probe_tage: 0, probe_bis: bis(3) }), "P-", "Probezeit läuft");
+  assert.equal(r({ plan: "paddock", probe_tage: 0, probe_bis: bis(-1) }), "--", "Probezeit vorbei");
+  assert.equal(r({ plan: "pole" }), "P-");
+  assert.equal(r({ plan: "alliance" }), "PA");
+  assert.equal(r({ plan: "paddock", admin: true }), "PA");
+  for (const d of [null, undefined, 7, "x", [], { plan: "chef", admin: "ja", probe_bis: "morgen", probe_tage: "viele" }]) assert.deepEqual(zugangLesen(d), { stufe: "gast", admin: false, probeBis: null, probeTage: 0 });
+  assert.equal(zugangLesen({ plan: "paddock", probe_tage: 9999 }).probeTage, 60);
+});
+
 test("Online-Status (Fund 02.12.): nur bei Bedienung oder laufender Simulation, Spiel automatisch; weiße Flagge", async () => {
   const { lebenszeichenNoetig, pulsArt, spielName } = await import("../src/praesenz.ts");
   {
