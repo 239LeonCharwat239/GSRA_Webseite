@@ -8,7 +8,9 @@
     const onDashboard = /dashboard(\.html)?$/.test(window.location.pathname);
     let aboUser = null;
     let aboMembership = null;
-    let aboProbe = { tage: 0, bis: null }; // „14 Tage in der App testen“ (SQL 076)
+    let aboProbe = { tage: 0, bis: null }; // „14 Tage in der App testen“ (SQL 076/077)
+    // Eingebettet in der GSRA-App: Dann zeigt die App den Dialog zum Testen selbst (webbereich.rs)
+    const inDerApp = Array.isArray(window.gsraAppKann) && window.gsraAppKann.includes("probe");
 
     const PLAN_NAMES = { paddock: "Paddock", pole: "Pole", alliance: "Alliance" };
     const ACTIVE_STATES = ["active", "trialing", "past_due"];
@@ -26,6 +28,7 @@
         { plan: "pole", icon: "fa-stopwatch", ribbon: "Für Ehrgeizige", for: "Für ambitionierte Fahrer", price: "8,99 €", per: "pro Monat",
           features: [["Alles aus Paddock"], ["Live-Coaching", "gesprochene Tipps, während du fährst"], ["Tipps je Kurve", "Bremspunkt, Tempo, Gas – und was du anders machst"],
                      ["Unter- und Übersteuern erkennen", "mit den Schritten dagegen"], ["Übungsplan aus deinen eigenen Runden"],
+                     ["KI-Renningenieur ohne Abstriche", "bespricht deine Runden ausführlich und merkt sich, woran du arbeitest"],
                      ["Pro Setups"], ["Stint-Planer", "mit Team, Live-Stand und Empfehlungen"],
                      ["Coachings ohne Servicegebühr"], ["Visibility-Header", "dein Name schwebt für alle sichtbar durch die Kopfzeile"],
                      ["Pole-Abzeichen im Profil"]] },
@@ -173,7 +176,7 @@
         });
     }
 
-    // Pole erst in der App ausprobieren: ein Klick, ohne Zahlungsdaten, endet von selbst
+    // Pole erst ausprobieren: Gestartet wird in der App – nur dort lässt sich erkennen, ob diese Person schon getestet hat
     function probeKnopf(box, plan) {
         if (plan && plan !== "paddock") return;
         const zeile = document.createElement("p");
@@ -181,30 +184,14 @@
         if (aboProbe.bis) {
             zeile.textContent = `Du testest Pole gerade in der App – bis ${formatDay(aboProbe.bis)}.`;
         } else if (aboProbe.tage) {
-            const knopf = document.createElement(aboUser ? "button" : "a");
+            const knopf = document.createElement("a");
             knopf.className = "abo-plan-btn ghost";
             knopf.innerHTML = `<i class="fa-solid fa-gift"></i> ${Number(aboProbe.tage)} Tage kostenlos testen`;
-            if (aboUser) {
-                knopf.type = "button";
-                knopf.addEventListener("click", () => probeStarten(knopf));
-            } else knopf.href = loginLinkHere("registrieren=1&");
+            knopf.href = inDerApp ? "/telemetrie/?probe=1" : "app.html#probezeit";
             box.appendChild(knopf);
             zeile.textContent = "In der GSRA-App, ohne Zahlungsdaten. Endet von selbst.";
         } else return;
         box.appendChild(zeile);
-    }
-
-    async function probeStarten(knopf) {
-        knopf.disabled = true;
-        const { data, error } = await aboClient.rpc("app_probe_starten");
-        if (error) {
-            showToast(error.message, "error");
-            knopf.disabled = false;
-            return;
-        }
-        aboProbe = { tage: 0, bis: data?.probe_bis || null };
-        renderPlanActions(aboMembership?.plan || "paddock");
-        showToast("Viel Spaß! In der GSRA-App ist jetzt alles aus Pole offen.", "success");
     }
 
     async function probeLaden() {

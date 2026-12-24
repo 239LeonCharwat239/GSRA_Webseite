@@ -1578,6 +1578,12 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .pole-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .pole-kasten small { color: var(--leise); font-size: 11.5px; }
 .konto-stufe:empty { display: none; }
+.dialog.probe-dialog { max-width: min(480px, 94vw); }
+.probe-liste { margin: 0 0 14px; padding: 0; list-style: none; display: grid; gap: 8px; }
+.probe-liste li { position: relative; padding-left: 26px; color: var(--text); line-height: 1.4; }
+.probe-liste li::before { content: ""; position: absolute; left: 4px; top: 0.3em; width: 11px; height: 6px; border-left: 2px solid var(--gelb-schrift); border-bottom: 2px solid var(--gelb-schrift); transform: rotate(-45deg); }
+.dialog p.probe-klein { font-size: 12.5px; line-height: 1.45; }
+.dialog.probe-dialog .fehler:empty { display: none; }
 .pole-kasten.knapp { padding: 9px 11px; gap: 4px; }
 .pole-kasten.knapp p { font-size: 12.5px; color: var(--leise); }
 .verlust-reihe { align-content: flex-start; align-items: flex-start; }

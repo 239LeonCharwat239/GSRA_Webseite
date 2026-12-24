@@ -1630,6 +1630,18 @@ test("Stufen und Probezeit (Auftrag 24.12.): Probe öffnet Pole, nicht das Team;
   assert.equal(zugangLesen({ plan: "paddock", probe_tage: 9999 }).probeTage, 60);
 });
 
+test("Probezeit nur einmal je Person (Wunsch 24.12.): Kennung wird geprüft, die Nummer landet nie in Aufzeichnungen", async () => {
+  const { kennungLesen, probeFehlt } = await import("../src/abo.ts");
+  const { readFileSync } = await import("node:fs");
+  const pc = "a1".repeat(32);
+  assert.deepEqual(kennungLesen({ geraet: pc, iracing: "123456" }), { geraet: pc, iracing: "123456" });
+  assert.deepEqual(kennungLesen({ geraet: pc, iracing: null }), { geraet: pc, iracing: null }, "iRacing lief noch nicht");
+  for (const d of [null, undefined, 7, "x", { geraet: pc.toUpperCase(), iracing: 123456 }, { geraet: pc + "0", iracing: "0123" }, { geraet: "<b>", iracing: "12a" }]) assert.deepEqual(kennungLesen(d), { geraet: null, iracing: null });
+  assert.ok(probeFehlt("Could not find the function public.app_probe_starten(_geraet, _iracing) in the schema cache") && !probeFehlt("Auf diesem PC wurde die Probezeit schon genutzt."));
+  const live = readFileSync(new URL("../src-tauri/src/live.rs", import.meta.url), "utf8"), typen = readFileSync(new URL("../src/typen.ts", import.meta.url), "utf8");
+  assert.ok(live.includes("probezeit::iracing_merken") && !/kundennummer|userid/i.test(typen), "nur gemerkt, nicht Teil der Sitzung");
+});
+
 test("Online-Status (Fund 02.12.): nur bei Bedienung oder laufender Simulation, Spiel automatisch; weiße Flagge", async () => {
   const { lebenszeichenNoetig, pulsArt, spielName } = await import("../src/praesenz.ts");
   {

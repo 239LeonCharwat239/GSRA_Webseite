@@ -140,6 +140,10 @@ export function webVerbergen(): void {
 }
 
 export const webAktiv = () => aktiv;
+/** Die gerade gezeigte Seite neu laden */
+export function webNeuLaden(): void {
+  if (aktiv && istApp) void aufrufen("bereich_aktion", { seite: aktiv, aktion: "neu" }).catch(() => {});
+}
 
 /** Ein Bereich hat eine GSRA-Seite fertig geladen (für die gemeinsame Anmeldung, main.ts) */
 const gsraGeladen = new Set<() => void>();

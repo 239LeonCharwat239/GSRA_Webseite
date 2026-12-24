@@ -1,6 +1,7 @@
 // Prüft das Kostenmodell (src/kosten-modell.ts):  node tests/ui/kosten.test.mjs
 import assert from "node:assert/strict";
-import { HOECHSTENS, hochrechnung, JE_PERSON, KURS, monatskosten, rechnerUsd } from "../../src/kosten-modell.ts";
+import { readFileSync } from "node:fs";
+import { HOECHSTENS, hochrechnung, JE_PERSON, KURS, monatskosten, PROBE, rechnerUsd, UEBRIG } from "../../src/kosten-modell.ts";
 
 let n = 0;
 const pruefe = (was, f) => { f(); n++; void was; };
@@ -21,4 +22,16 @@ pruefe("Mehr Mitglieder kosten nie weniger, die Summe stimmt, und ohne Mitgliede
   assert.equal(monatskosten(0).gesamt, 45 + rechnerUsd(0) - 10);
 });
 pruefe("Die kostenlose KI wächst nie über den Topf hinaus", () => assert.equal(monatskosten(5_000_000, 0).ki, 60));
+pruefe("Probezeiten: höchstens 13,5 Cent je Person, gedeckelt, und sie tragen sich ab etwa jeder 46.", () => {
+  assert.ok(PROBE.hoechstensUsd * KURS <= 0.135 + 1e-9 && PROBE.schnittUsd < PROBE.hoechstensUsd);
+  assert.equal(monatskosten(5_000_000, 0).probe, 90);
+  assert.ok(monatskosten(10_000, 0).probe < 90);
+  assert.equal(Math.floor(UEBRIG.pole / (PROBE.hoechstensUsd * KURS)), 46);
+});
+pruefe("Das Modell rechnet mit denselben Beträgen wie die Datenbank", () => {
+  const sql = readFileSync(new URL("../../supabase/migrations/077_probezeit_einmal_je_person.sql", import.meta.url), "utf8"), wert = (n) => Number(new RegExp(`'${n}',\\s*([\\d.]+)`).exec(sql)?.[1]);
+  assert.equal(wert("ki_probe"), PROBE.hoechstensUsd);
+  assert.equal(monatskosten(1e9, 0).probe, wert("ki_probe_tag") * 30);
+  assert.ok(Math.abs(monatskosten(1e9, 1000).probe - (wert("ki_probe_tag") + 1000 * wert("ki_probe_je_abo")) * 30) < 1e-6);
+});
 console.log(`Kosten: ${n} Prüfungen bestanden`);

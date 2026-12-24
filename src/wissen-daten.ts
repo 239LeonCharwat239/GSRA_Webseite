@@ -188,10 +188,11 @@ export const HILFE: HilfeArtikel[] = [
 
   // ---------- Abos und Zahlungen ----------
   { id: "probezeit", thema: "abo", frage: "Kann ich Pole erst einmal ausprobieren?",
-    antwort: ["Ja. In der GSRA-App startest du mit einem Klick eine kostenlose Probezeit: unter „Konto“, an jeder Pole-Auswertung oder auf der Abo-Seite. Du brauchst dafür nur dein GSRA-Konto, keine Zahlungsdaten.",
-      "In dieser Zeit ist in der App alles aus dem Pole-Abo offen. Die Probezeit endet von selbst und verlängert sich nicht. Deine Runden, Vergleiche und Erfolge bleiben dir danach erhalten. Jedes Konto kann sie einmal nutzen."] },
+    antwort: ["Ja, kostenlos und ohne Zahlungsdaten. Du startest die Probezeit in der GSRA-App auf deinem PC: oben rechts unter deinem Konto oder an jeder Pole-Auswertung.",
+      "In dieser Zeit sind die Auswertungen und das Coaching aus Pole offen, und dein Renningenieur bespricht deine Runden ausführlicher. Pro Setups und der Stint-Planer gehören nicht dazu. Die Probezeit endet von selbst; deine Runden, Vergleiche und Erfolge bleiben dir.",
+      "Jede Person kann Pole einmal testen. Damit das fair bleibt, merkt sich die GSRA 24 Monate lang Prüfsummen deiner E-Mail-Adresse, deines PCs und deiner iRacing-Nummer – nie die Angaben selbst. Teilt ihr euch zu Hause einen PC, testet jede Person mit ihrem eigenen iRacing-Konto."] },
   { id: "abos", thema: "abo", frage: "Welche Abos gibt es?",
-    antwort: ["Paddock ist kostenlos und umfasst die GSRA-App mit Live-Telemetrie, Spotter und Rundenvergleich, dazu Messenger, Marktplatz und den Setup Hub. Pole richtet sich an ambitionierte Fahrer: Es schaltet Live-Coaching, Tipps je Kurve, den Übungsplan, Pro Setups und den Stint-Planer frei; zudem entfällt die Servicegebühr beim Coaching. Alliance bietet alle Pole-Vorteile für Teams mit bis zu sieben Personen – jede Person nutzt dabei ihr eigenes Konto.",
+    antwort: ["Paddock ist kostenlos und umfasst die GSRA-App mit Live-Telemetrie, Spotter und Rundenvergleich, dazu Messenger, Marktplatz und den Setup Hub. Pole richtet sich an ambitionierte Fahrer: Es schaltet Live-Coaching, Tipps je Kurve, den Übungsplan, Pro Setups und den Stint-Planer frei, und der KI-Renningenieur bespricht deine Runden ausführlich; zudem entfällt die Servicegebühr beim Coaching. Alliance bietet alle Pole-Vorteile für Teams mit bis zu sieben Personen – jede Person nutzt dabei ihr eigenes Konto.",
       "Abos werden monatlich abgerechnet und lassen sich jederzeit zum Ende des laufenden Monats kündigen."],
     links: [{ label: "Zu den Abos", href: "abo.html" }] },
   { id: "alliance-team", thema: "abo", frage: "Wie verwalte ich ein Alliance-Team?",

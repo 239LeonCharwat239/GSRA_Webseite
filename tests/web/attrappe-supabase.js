@@ -189,9 +189,14 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     freunde_online: () => structuredClone(tabellen.user_presence.filter((p) => p.user_id === ICH || tabellen.friendships.some((f) => f.status === "accepted" && [f.user_id, f.friend_id].includes(p.user_id)))),
     mark_chats_read: (w) => { w._chats.forEach(lesen); },
     app_zugang: () => ({ plan: als === "gast" ? "gast" : rpc.plan_of(), admin: als === "admin", probe_bis: probeBis, probe_tage: probeBis || (als !== "gast" && rpc.plan_of() !== "paddock") ? 0 : 14 }),
-    app_probe_starten: () => { probeBis = in_(14 * 1440); return neu076.app_zugang(); },
+    app_probe_starten: (w) => {
+      if (!/^[0-9a-f]{64}$/.test(w?._geraet ?? "")) return { __fehler: "Die Probezeit startest du in der GSRA-App auf deinem PC." };
+      probeBis = in_(14 * 1440);
+      return neu076.app_zugang();
+    },
+    app_probe_iracing: () => neu076.app_zugang(),
     chat_datei_regeln: () => (rpc.plan_of() === "paddock" ? { mb: 10, tage: 30, tage_abo: 365 } : { mb: 50, tage: 365, tage_abo: 365 }),
-    kosten_uebersicht: () => (als !== "admin" ? { __fehler: "Nur für Admins mit Zwei-Faktor-Anmeldung." } : { konten: 12480, aktiv: 3150, pole: 96, alliance: 7, personen: 41, proben: 58, proben_ende: 212, ki_frei_usd: 9.42, ki_usd: 31.8, ki_heute: 0.41, topf_heute: 3.24,
+    kosten_uebersicht: () => (als !== "admin" ? { __fehler: "Nur für Admins mit Zwei-Faktor-Anmeldung." } : { konten: 12480, aktiv: 3150, pole: 96, alliance: 7, personen: 41, proben: 58, proben_ende: 212, proben_neu: 126, proben_abo: 9, ki_probe_usd: 7.86, probe_heute: 0.22, probe_topf_heute: 5.74, ki_frei_usd: 9.42, ki_usd: 39.66, ki_heute: 0.41, topf_heute: 3.24,
       dateien: { chat_attachments: 6.4182, avatars: 0.8, setups: 0.31, liveries: 1.02, aufzeichnungen: 0.2, konto_runden: 2.75 }, datenbank_gb: 0.6134 }),
   };
   const fehlt = (n) => () => ({ __fehler: `Could not find the function public.${n} in the schema cache` });

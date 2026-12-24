@@ -4,9 +4,10 @@
 //  • Pole zeigt dir, WARUM, und macht dich schneller: Tipps, Unter-/Übersteuern, Live-Coaching, Ansagen beim Mitfahren,
 //    Übungsplan, Streckenziele, Haftung, Fahrwerk, Reifen über den Stint, Vergleich mit den GSRA-Referenzrunden
 //  • Alliance macht das Team schneller: Vergleich mit den besten Runden der Teamkollegen
-// Wer mag, probiert Pole einmal 14 Tage aus – ein Klick, ohne Zahlungsdaten, endet von selbst (app_zugang und
-// app_probe_starten, SQL 076). Das ist eine Anzeige-Grenze: Die Rechnung läuft ohnehin auf dem eigenen Gerät. Alles, was auf
-// dem Server Geld kostet (KI, Dateien), prüft seine Rechte selbst und bleibt in der Probezeit wie kostenlos.
+// Wer mag, probiert Pole einmal 14 Tage aus – ohne Zahlungsdaten, endet von selbst (app_zugang und app_probe_starten,
+// SQL 076/077). Einmal je Person: Die Datenbank erkennt E-Mail, PC und iRacing-Konto an Prüfsummen wieder. Das hier ist eine
+// Anzeige-Grenze, die Rechnung läuft ohnehin auf dem eigenen Gerät. Alles, was auf dem Server Geld kostet, prüft seine Rechte
+// selbst: Der Renningenieur hat in der Probezeit einen eigenen kleinen Rahmen, Dateien und Pro Setups bleiben wie kostenlos.
 // Admins sehen alles (zum Prüfen), die Demo auch (zum Ausprobieren).
 import { angemeldeteId, sb, serverMeldung } from "./konto.ts";
 
@@ -53,15 +54,73 @@ export function aboDemo(an: boolean): void {
   melden();
 }
 
-const GEMERKT = "gsra.probe-bis";
+const GEMERKT = "gsra.probe-bis", GEMELDET = "gsra.probe-iracing";
 export const tagText = (ms: number) => new Date(ms).toLocaleDateString("de-DE", { day: "numeric", month: "long" });
-let sagen: (text: string, art?: "ok" | "fehler" | "info") => void = () => undefined;
-let anmelden: () => void = () => undefined;
-let wunsch = false; // „ausprobieren“ gedrückt, aber noch nicht angemeldet
+
+/** Woran die Datenbank dieselbe Person wiedererkennt (probezeit.rs): Prüfsumme des PCs, iRacing-Nummer sobald iRacing läuft */
+export type Kennung = { geraet: string | null; iracing: string | null };
+/** Antwort der App prüfen (rein, für Tests) */
+export function kennungLesen(d: unknown): Kennung {
+  const k = (d ?? {}) as Record<string, unknown>;
+  return {
+    geraet: typeof k.geraet === "string" && /^[0-9a-f]{64}$/.test(k.geraet) ? k.geraet : null,
+    iracing: typeof k.iracing === "string" && /^[1-9]\d{0,9}$/.test(k.iracing) ? k.iracing : null,
+  };
+}
+
+type Anschluss = {
+  sagen: (text: string, art?: "ok" | "fehler" | "info") => void;
+  anmelden: () => void;
+  /** Kennung dieses PCs; null in der Web-Ansicht – gestartet wird nur in der App */
+  kennung: (() => Promise<unknown>) | null;
+  /** Web-Ansicht: zur Seite mit der App */
+  zurApp: () => void;
+};
+let an: Anschluss = { sagen: () => undefined, anmelden: () => undefined, kennung: null, zurApp: () => undefined };
+let dialog: { zeigen: (tage: number) => void } | null = null;
+let wunsch = false; // „testen“ gedrückt, aber noch nicht angemeldet
+let nachStart: (() => void) | null = null;
 let endeUhr = 0;
-/** Meldungen und Anmeldung der App anschließen */
-export function probeEinrichten(o: { sagen: typeof sagen; anmelden: () => void }): void {
-  ({ sagen, anmelden } = o);
+/** Meldungen, Anmeldung und Kennung der App anschließen */
+export function probeEinrichten(o: Anschluss): void {
+  an = o;
+  dialog = dialogBauen();
+}
+
+const bau = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text = "") => Object.assign(document.createElement(tag), { className: klasse, textContent: text });
+/** Dialog „Pole testen“: was offen ist, dass es die Probezeit einmal gibt und was dafür gemerkt wird. Erst der Knopf startet. */
+function dialogBauen() {
+  const d = bau("dialog", "dialog probe-dialog"), titel = bau("h2"), liste = bau("ul", "probe-liste"), fehler = bau("p", "fehler"), knoepfe = bau("div", "dialog-knoepfe");
+  const spaeter = bau("button", "knopf leise", "Später"), los = bau("button", "knopf", "Jetzt starten");
+  titel.id = "probeTitel";
+  d.setAttribute("aria-labelledby", titel.id);
+  fehler.setAttribute("aria-live", "polite");
+  spaeter.type = los.type = "button";
+  for (const t of ["Tipps je Kurve und gesprochene Hinweise, während du fährst", "Unter- und Übersteuern, Übungsplan und Streckenziele", "Dein Renningenieur bespricht deine Runden ausführlich"]) liste.append(bau("li", "", t));
+  knoepfe.append(spaeter, los);
+  d.append(titel, bau("p", "", "Pole zeigt dir, warum du Zeit verlierst, und macht dich schneller:"), liste,
+    bau("p", "", an.kennung ? "Ohne Zahlungsdaten, endet von selbst. Du kannst Pole einmal testen – am besten startest du, wenn du in den nächsten Tagen fährst."
+      : "Die Probezeit startest du in der GSRA-App auf deinem PC. Danach gilt sie auch hier."),
+    ...(an.kennung ? [bau("p", "probe-klein", "Einmal je Person: Dafür merkt sich die GSRA 24 Monate lang Prüfsummen deiner E-Mail-Adresse, dieses PCs und deiner iRacing-Nummer – nie die Angaben selbst.")] : []), fehler, knoepfe);
+  if (!an.kennung) los.textContent = "Zur GSRA-App";
+  spaeter.addEventListener("click", () => d.close());
+  los.addEventListener("click", async () => {
+    if (!an.kennung) return an.zurApp();
+    los.disabled = true;
+    fehler.textContent = "";
+    const problem = await probeStarten().catch(() => "Keine Verbindung zur GSRA. Bitte prüfe deine Internetverbindung.");
+    los.disabled = false;
+    if (problem) fehler.textContent = problem;
+    else d.close();
+  });
+  document.body.append(d);
+  return {
+    zeigen: (tage: number) => {
+      titel.textContent = `${tage} Tage Pole testen`;
+      fehler.textContent = "";
+      if (!d.open) d.showModal();
+    },
+  };
 }
 
 function uebernehmen(neu: Zugang): void {
@@ -75,7 +134,7 @@ function uebernehmen(neu: Zugang): void {
     } else if (neu.stufe !== "gast") {
       const bis = Number(localStorage.getItem(GEMERKT));
       localStorage.removeItem(GEMERKT);
-      if (bis && bis < Date.now() && neu.stufe === "paddock") sagen("Deine Probezeit ist zu Ende. Deine Runden, Vergleiche und Erfolge bleiben dir – weiter geht es unter „Mitgliedschaft“.");
+      if (bis && bis < Date.now() && neu.stufe === "paddock") an.sagen("Deine Probezeit ist zu Ende. Deine Runden, Vergleiche und Erfolge bleiben dir – weiter geht es unter „Mitgliedschaft“.");
     }
   } catch { /* ohne Gerätespeicher: kein Hinweis zum Ende */ }
   if (JSON.stringify(vorher) !== JSON.stringify(neu)) melden();
@@ -97,34 +156,70 @@ export async function aboLaden(): Promise<Stufe> {
   }
   if (wunsch && zugang.stufe !== "gast") {
     wunsch = false;
-    if (zugang.stufe === "paddock" && zugang.probeTage) await probeStarten();
+    if (zugang.stufe === "paddock" && zugang.probeTage) probeAnbieten(nachStart);
   }
+  void probeAbgleichen().catch(() => undefined);
   return zugang.stufe;
 }
 
-/** Pole ausprobieren: ein Klick, ohne Zahlungsdaten. Noch nicht angemeldet? Dann startet es gleich nach der Anmeldung. */
-export async function probeStarten(): Promise<void> {
+/** „Pole testen“ gedrückt: Dialog zeigen. Noch nicht angemeldet? Dann kommt er gleich nach der Anmeldung. */
+export function probeAnbieten(danach: (() => void) | null = null): void {
+  nachStart = danach;
+  const { bis, tage } = probe();
   if (zugang.stufe === "gast") {
     wunsch = true;
-    anmelden();
-    return;
-  }
-  const { data, error } = await sb().rpc("app_probe_starten");
-  if (error) {
-    sagen(await serverMeldung(error.message), "fehler");
-    return;
-  }
+    an.anmelden();
+  } else if (bis) an.sagen(`Deine Probezeit läuft schon – bis ${tagText(bis)} ist Pole offen.`);
+  else if (tage) dialog?.zeigen(tage);
+  else an.sagen(zugang.stufe === "paddock" ? "Du hast die Probezeit schon genutzt." : "Du hast schon ein Abo – alles ist freigeschaltet.");
+}
+
+/** Fehlt in der Datenbank noch SQL 077? (rein, für Tests) */
+export const probeFehlt = (text: string) => /could not find the function|schema cache/i.test(text);
+
+/** Probezeit starten; Antwort: was nicht geklappt hat, oder null */
+async function probeStarten(): Promise<string | null> {
+  const k = kennungLesen(await an.kennung?.());
+  if (!k.geraet) return "Dein PC ließ sich nicht erkennen. Bitte starte die App neu. Hilft das nicht, schreib der GSRA.";
+  const { data, error } = await sb().rpc("app_probe_starten", { _geraet: k.geraet, _iracing: k.iracing });
+  if (error) return probeFehlt(error.message) ? "Die Probezeit wird gerade eingerichtet. Bitte versuch es später noch einmal." : serverMeldung(error.message);
   uebernehmen(zugangLesen(data));
   const { bis } = probe();
-  if (bis) sagen(`Viel Spaß! Bis ${tagText(bis)} ist in der App alles aus dem Pole-Abo offen. Es endet von selbst.`, "ok");
+  if (bis) {
+    if (k.iracing) gemeldet(bis);
+    an.sagen(`Viel Spaß! Bis ${tagText(bis)} sind die Auswertungen und das Coaching aus Pole offen. Es endet von selbst.`, "ok");
+  }
+  nachStart?.();
+  return null;
+}
+
+let gleicht = false, naechsterAbgleich = 0;
+const gemeldet = (bis: number) => { try { localStorage.setItem(GEMELDET, String(bis)); } catch { /* dann fragt sie noch einmal */ } };
+const schonGemeldet = (bis: number) => { try { return localStorage.getItem(GEMELDET) === String(bis); } catch { return false; } };
+/** Läuft die Probezeit, meldet die App einmal, mit welchem iRacing-Konto gefahren wird. Wurde damit schon getestet, endet sie. */
+export async function probeAbgleichen(): Promise<void> {
+  const { bis } = probe();
+  if (!an.kennung || !bis || gleicht || Date.now() < naechsterAbgleich || schonGemeldet(bis)) return;
+  gleicht = true;
+  try {
+    const { iracing } = kennungLesen(await an.kennung());
+    if (!iracing) return; // iRacing lief noch nicht
+    naechsterAbgleich = Date.now() + 60_000;
+    const { data, error } = await sb().rpc("app_probe_iracing", { _iracing: iracing });
+    if (error) return;
+    gemeldet(bis);
+    uebernehmen(zugangLesen(data));
+    if ((data as { beendet?: unknown } | null)?.beendet === "iracing") an.sagen("Mit diesem iRacing-Konto wurde Pole schon getestet, deshalb endet die Probezeit hier. Weiter geht es unter „Mitgliedschaft“.");
+  } finally {
+    gleicht = false;
+  }
 }
 
 /** Kasten „Im Pole-Abo“ an Stelle einer gesperrten Auswertung: was es gibt, ausprobieren, Weg zur Mitgliedschaft */
 export function poleKasten(was: string, oeffnen: () => void, knapp = false, titelText = "Im Pole-Abo"): HTMLElement {
-  const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse: string, text: string) => Object.assign(document.createElement(tag), { className: klasse, textContent: text });
-  const box = neu("div", knapp ? "pole-kasten knapp" : "pole-kasten", ""), reihe = neu("div", "pole-knoepfe", "");
+  const box = bau("div", knapp ? "pole-kasten knapp" : "pole-kasten"), reihe = bau("div", "pole-knoepfe");
   const knopf = (text: string, klasse: string, f: () => void) => {
-    const b = neu("button", klasse, text);
+    const b = bau("button", klasse, text);
     b.type = "button";
     b.addEventListener("click", f);
     reihe.append(b);
@@ -132,13 +227,10 @@ export function poleKasten(was: string, oeffnen: () => void, knapp = false, tite
   };
   const { tage } = probe(), test = tage > 0 && titelText === "Im Pole-Abo";
   if (test) {
-    const b = knopf(`${tage} Tage kostenlos testen`, "knopf", () => {
-      b.disabled = true;
-      void probeStarten().finally(() => { b.disabled = false; });
-    });
+    knopf(`${tage} Tage kostenlos testen`, "knopf", () => probeAnbieten());
   }
   knopf("Mitgliedschaft ansehen", "knopf leise", oeffnen);
-  box.append(neu("strong", "", titelText), neu("p", "", was), reihe);
-  if (test && !knapp) box.append(neu("small", "", "Ohne Zahlungsdaten, endet von selbst."));
+  box.append(bau("strong", "", titelText), bau("p", "", was), reihe);
+  if (test && !knapp) box.append(bau("small", "", "Ohne Zahlungsdaten, endet von selbst."));
   return box;
 }

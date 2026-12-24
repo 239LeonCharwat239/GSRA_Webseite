@@ -19,7 +19,7 @@ import { Diagramme, verlaufZeichnen, type Plot } from "./diagramm.ts";
 import type { Feld, Probe, Sitzung, Status } from "./typen.ts";
 import { angemeldet, anmeldeText, beiKontoWechsel, hinweis, kontoOffline, kontoStarten } from "./konto-ansicht.ts";
 import { istDemoRunde } from "./konto-runden.ts";
-import { aboLaden, aboStufe, beiAboAenderung, hatPole, poleKasten, probe, probeEinrichten, probeStarten, tagText } from "./abo.ts";
+import { aboLaden, aboStufe, beiAboAenderung, hatPole, poleKasten, probe, probeAbgleichen, probeAnbieten, probeEinrichten, tagText } from "./abo.ts";
 import { fairness, inAnzeige, setupVergleich, type Merkmal } from "./setup-vergleich.ts";
 import { autoBild, autoPaar, autoSaetze, autosHier, klasseVon, kurzNamen } from "./autoklasse.ts";
 import { beiEinheiten, mengeName, mengeWert, streckeText, tempoFaktor, tempoName, tempoText, tempText, wegText } from "./einheiten.ts";
@@ -82,7 +82,7 @@ import type { GeteilterVergleich } from "./vergleich-teilen.ts";
 import { startbildZeigen } from "./startbild.ts";
 import { ladeAnzeige } from "../../src/ladeanimation.ts";
 import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
-import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webMenueAnmelden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
+import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webMenueAnmelden, webNeuLaden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
 import { sprechtasteEinrichten } from "./sprechtaste.ts";
 import { angemeldeteId, webseitenSchluessel } from "./konto.ts";
 import { Praesenz } from "./praesenz.ts";
@@ -1135,6 +1135,7 @@ async function appVerbinden() {
       if (aufzeichnungAn()) aufzeichnerHolen().sitzung(e.payload);
       statusZeigen();
     }
+    void probeAbgleichen().catch(() => undefined); // jetzt kennt die App das iRacing-Konto (nur in der Probezeit gefragt)
   });
   await listen<Status>("gsra://status", (e) => {
     // die echte Simulation hat immer Vorrang vor einer Wiedergabe
@@ -2665,16 +2666,20 @@ async function gemeinsamHolen(strecke: string, laengeM: number | null, neu = fal
   }
 }
 // Abo-Stufe: beim Start und bei jeder Änderung der Anmeldung neu – danach die Auswertung neu zeigen
-probeEinrichten({ sagen: hinweis, anmelden: () => $("kontoKnopf").click() });
+probeEinrichten({
+  sagen: hinweis, anmelden: () => $("kontoKnopf").click(),
+  kennung: istApp ? async () => (await import("@tauri-apps/api/core")).invoke("probe_kennung") : null,
+  zurApp: () => webBereichZeigen("app.html"),
+});
 beiKontoWechsel(() => void aboLaden().catch(() => undefined));
 /** Konto-Menü: aktuelle Stufe und, wenn möglich, „14 Tage testen“ */
 function stufeZeigen() {
   const { bis, tage } = probe(), name = { gast: "", paddock: "Paddock – kostenlos", pole: "Pole-Abo", alliance: "Alliance-Abo" }[aboStufe()];
-  $("kontoStufe").textContent = bis ? `Probezeit: alles aus Pole bis ${tagText(bis)}` : name;
+  $("kontoStufe").textContent = bis ? `Probezeit: Pole bis ${tagText(bis)}` : name;
   $("kontoProbe").hidden = !tage;
   $("kontoProbe").textContent = `${tage} Tage Pole testen`;
 }
-$("kontoProbe").addEventListener("click", () => { $("kontoMenue").hidden = true; void probeStarten(); });
+$("kontoProbe").addEventListener("click", () => { $("kontoMenue").hidden = true; probeAnbieten(); });
 stufeZeigen();
 beiAboAenderung(() => {
   stufeZeigen();
@@ -5388,10 +5393,14 @@ geteiltAnsicht = geteiltEinrichten({
   melden: hinweis,
 });
 // In einer eingebetteten Seite angeklickt (z. B. Coaching-Buchung): webbereich.rs prüft die Kennung, die App zeigt ihn selbst
-if (istApp) void import("@tauri-apps/api/event").then(({ listen }) => listen<string>("gsra://vergleich", (e) => {
-  reiterZeigen("vergleich");
-  void geteiltAnsicht.oeffnen(String(e.payload));
-}));
+if (istApp) void import("@tauri-apps/api/event").then(({ listen }) => {
+  void listen<string>("gsra://vergleich", (e) => {
+    reiterZeigen("vergleich");
+    void geteiltAnsicht.oeffnen(String(e.payload));
+  });
+  // „Pole testen“ auf der Abo-Seite in der App: gleicher Dialog; danach zeigt die Seite den neuen Stand
+  void listen("gsra://probe", () => probeAnbieten(webNeuLaden));
+});
 // Link geöffnet (Webseite: …/telemetrie/?vergleich=<Kennung>)
 {
   const start = new URLSearchParams(location.search).get("vergleich");

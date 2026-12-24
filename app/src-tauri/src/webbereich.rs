@@ -104,9 +104,33 @@ fn begriff_anker(a: &str) -> bool {
     !a.is_empty() && a.len() <= 40 && a.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// Web-Ansicht der App auf der GSRA-Seite (…/telemetrie/)
+fn web_ansicht(url: &Url) -> bool {
+    url.scheme() == "https" && url.host_str() == Some(gsra_host()) && url.port().is_none() && matches!(url.path(), "/telemetrie" | "/telemetrie/" | "/telemetrie/index.html")
+}
+
+/// „Pole testen“ auf der Abo-Seite (…/telemetrie/?probe=1, 24.12.): Den Dialog dazu zeigt die App. Gestartet wird erst mit
+/// dem Knopf darin – ein verschickter Link löst also nichts aus.
+fn probe_wunsch(url: &Url) -> bool {
+    web_ansicht(url) && url.query() == Some("probe=1")
+}
+
+/// Was die App selbst zeigt statt der Webseite (true = erledigt)
+fn selbst_zeigen(app: &AppHandle, url: &Url) -> bool {
+    if let Some(k) = vergleich_kennung(url) {
+        let _ = app.emit_to("main", "gsra://vergleich", k);
+        true
+    } else if probe_wunsch(url) {
+        let _ = app.emit_to("main", "gsra://probe", ());
+        true
+    } else {
+        false
+    }
+}
+
 /// Geteilter Vergleich (…/telemetrie/?vergleich=<Kennung>): den zeigt die App selbst statt der Web-Ansicht (23.12.)
 fn vergleich_kennung(url: &Url) -> Option<String> {
-    if url.scheme() != "https" || url.host_str() != Some(gsra_host()) || url.port().is_some() || !matches!(url.path(), "/telemetrie" | "/telemetrie/" | "/telemetrie/index.html") {
+    if !web_ansicht(url) {
         return None;
     }
     let k = url.query_pairs().find(|(n, _)| n == "vergleich")?.1.to_ascii_lowercase();
@@ -260,18 +284,12 @@ pub async fn bereich_zeigen(
         let s_laden = seite.clone();
         let (farb_skript, hell) = bereiche.farben.lock().ok().and_then(|f| f.clone()).unwrap_or_default();
         let bauplan = WebviewBuilder::new(&label, WebviewUrl::External(url))
-            // sagt den GSRA-Seiten, was diese App-Fassung kann (Beschriftung „In iRacing laden“); keine Rechte, keine Daten
-            .initialization_script("window.gsraAppKann = Object.freeze(['setups']);")
+            // sagt den GSRA-Seiten, was diese App-Fassung kann („In iRacing laden“, „Pole testen“); keine Rechte, keine Daten
+            .initialization_script("window.gsraAppKann = Object.freeze(['setups','probe']);")
             // Farbwelt der App, noch bevor die Seite gezeichnet wird (kein blaues Aufblitzen)
             .initialization_script(farb_skript)
             .on_navigation(move |ziel_url| match ziel(ziel_url) {
-                Ziel::Innen => match vergleich_kennung(ziel_url) {
-                    Some(k) => {
-                        let _ = a_nav.emit_to("main", "gsra://vergleich", k);
-                        false
-                    }
-                    None => true,
-                },
+                Ziel::Innen => !selbst_zeigen(&a_nav, ziel_url),
                 Ziel::Extern => {
                     let _ = a_nav.opener().open_url(ziel_url.as_str(), None::<&str>);
                     false
@@ -281,10 +299,10 @@ pub async fn bereich_zeigen(
             .on_new_window(move |ziel_url, _merkmale| {
                 match ziel(&ziel_url) {
                     Ziel::Innen => {
-                        if let Some(k) = vergleich_kennung(&ziel_url) {
-                            let _ = a_neu.emit_to("main", "gsra://vergleich", k);
-                        } else if let Some(w) = a_neu.get_webview(&l_neu) {
-                            let _ = w.navigate(ziel_url);
+                        if !selbst_zeigen(&a_neu, &ziel_url) {
+                            if let Some(w) = a_neu.get_webview(&l_neu) {
+                                let _ = w.navigate(ziel_url);
+                            }
                         }
                     }
                     Ziel::Extern => {
@@ -625,6 +643,21 @@ mod tests {
             format!("https://gsra-webseite.vercel.app/telemetrie/?vergleich={k}0"),
         ] {
             assert_eq!(vergleich_kennung(&u(&a)), None, "{a}");
+        }
+    }
+
+    #[test]
+    fn pole_testen_oeffnet_den_dialog_der_app() {
+        assert!(probe_wunsch(&u("https://gsra-webseite.vercel.app/telemetrie/?probe=1")));
+        for a in [
+            "https://gsra-webseite.vercel.app/telemetrie/",
+            "https://gsra-webseite.vercel.app/telemetrie/?probe=2",
+            "https://gsra-webseite.vercel.app/telemetrie/?probe=1&geraet=x",
+            "https://gsra-webseite.vercel.app/abo.html?probe=1",
+            "https://boese.example/telemetrie/?probe=1",
+            "http://gsra-webseite.vercel.app/telemetrie/?probe=1",
+        ] {
+            assert!(!probe_wunsch(&u(a)), "{a}");
         }
     }
 

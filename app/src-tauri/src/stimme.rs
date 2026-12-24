@@ -39,12 +39,12 @@ pub const MIN_REFERENZ_S: f32 = 3.0;
 pub const MAX_REFERENZ_S: f32 = 20.0;
 pub const MAX_TEXT: usize = 600;
 /// Rechenschritte je Lautabschnitt: erster und zweiter Versuch. Messung am 24.12. (zwei Stimmen, zehn Sätze, mitgeschrieben
-/// von der Spracherkennung): Mit 2 Schritten gehen einzelne Silben verloren („die Reif sind warm“). Mit 3 waren alle Sätze
-/// vollständig. Mit 5 und 8 verlief sich eine Männerstimme in 2 von 4 und 4 von 10 Sätzen in Geräusch. Die Rechenzeit
-/// ist bei 2 und 3 gleich.
+/// von der Spracherkennung): Mit 2 Schritten gehen einzelne Silben verloren („die Reif sind warm“). Mit 3 fehlte kein Wort.
+/// Mit 5 und 8 verlief sich eine Männerstimme in 2 von 4 und 4 von 10 Sätzen in Geräusch. Die Rechenzeit ist bei 2 und 3
+/// gleich.
 const SCHRITTE: [i32; 2] = [3, 2];
 /// So viele Abschnitte (80 ms) spricht das Modell nach dem gemeldeten Satzende weiter. Mit dem Standard endete etwa jeder
-/// vierte Satz abgeschnitten, mit 8 klingt jeder rund 100 ms aus.
+/// vierte Satz abgeschnitten, mit 8 klingen fast alle rund 100 ms aus (eine Männerstimme endete in 2 von 10 Sätzen hart).
 const NACHKLANG: usize = 8;
 /// Abschnitte je Sekunde
 const ABSCHNITTE_JE_S: f32 = 12.5;

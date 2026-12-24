@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–076)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–077)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 293 Funktionen, 84 Tabellen, 0 Spalten-Rechte, 264 Zugriffsregeln,
---          355 Prüfregeln, 54 Trigger, 10 Speicher, 5 Zeitpläne.
+-- Erfasst: 298 Funktionen, 86 Tabellen, 0 Spalten-Rechte, 264 Zugriffsregeln,
+--          364 Prüfregeln, 54 Trigger, 10 Speicher, 5 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -16,7 +16,8 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.admin_warn_user(_report_id uuid, _text text)', 'admin_warn_user', '13412667ef887554e02c22a77daea1c2', true, 'search_path=public', false, true, true),
     ('public.app_link_approve(_challenge text, _geraet text)', 'app_link_approve', '281ea6365d361201fd2f6c54199f5e7b', true, 'search_path=public', false, true, true),
     ('public.app_link_take(_code_hash text, _challenge text)', 'app_link_take', '34cc7c9e814f92df52c5af17ef9969fa', true, 'search_path=public', false, false, true),
-    ('public.app_probe_starten()', 'app_probe_starten', '4121a6af9fd7d0a18a86599400e4659a', true, 'search_path=public', false, true, true),
+    ('public.app_probe_iracing(_iracing text)', 'app_probe_iracing', 'd7bb8932f248487d9dba36e781d25d91', true, 'search_path=public', false, true, true),
+    ('public.app_probe_starten(_geraet text, _iracing text)', 'app_probe_starten', '9566712c30a6f7001f9ecd37b85be7a9', true, 'search_path=public', false, true, true),
     ('public.app_zugang()', 'app_zugang', 'b34f3717d5cb305b63af6893043f72f0', true, 'search_path=public', true, true, true),
     ('public.aufzeichnung_erlaubt(_name text)', 'aufzeichnung_erlaubt', 'a87505675f5e05e1c7d4e059e4e48c83', true, 'search_path=public', false, true, true),
     ('public.aufzeichnung_hochladen_erlaubt(_name text)', 'aufzeichnung_hochladen_erlaubt', 'bcf1f47315c7a5c6a70e6503e8164425', true, 'search_path=public', false, true, true),
@@ -146,7 +147,7 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.konto_runde_anlegen(_strecke text, _fahrzeug text, _laenge_m real, _datum timestamp with time zone, _nr integer, _zeit double precision, _gueltig boolean, _punkte integer)', 'konto_runde_anlegen', 'f97532a82c1a1c47d31c9cb3cd1425e7', true, 'search_path=public', false, true, true),
     ('public.konto_runde_datei_erlaubt(_name text)', 'konto_runde_datei_erlaubt', 'a87505675f5e05e1c7d4e059e4e48c83', true, 'search_path=public', false, true, true),
     ('public.konto_runde_hochladen_erlaubt(_name text)', 'konto_runde_hochladen_erlaubt', '8976e041778daa0f2d9635e67c794162', true, 'search_path=public', false, true, true),
-    ('public.kosten_uebersicht()', 'kosten_uebersicht', 'db241c8ec10315e6c3ec47223cd72751', true, 'search_path=public', false, true, true),
+    ('public.kosten_uebersicht()', 'kosten_uebersicht', '49b505419dd22f5d8fd84d839c92f046', true, 'search_path=public', false, true, true),
     ('public.last_seen_of(_user uuid)', 'last_seen_of', '67a864e503332e40de3f20cd189e8adc', true, 'search_path=public', false, true, true),
     ('public.livery_images_cleanup()', 'livery_images_cleanup', 'fd25bcc6519c3fb0d61d4d45a4225d2c', true, 'search_path=public', false, false, true),
     ('public.livery_offer_delete(_id uuid)', 'livery_offer_delete', '931265cedcd00463fd697995bddc49cf', true, 'search_path=public', false, true, true),
@@ -200,6 +201,8 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.pro_creators_log()', 'pro_creators_log', '9470fb6f03b09cbbae7b09a2b0e35904', true, 'search_path=public', false, false, true),
     ('public.pro_painters_log()', 'pro_painters_log', 'b11ed40dc8a0719a2807206320df96da', true, 'search_path=public', false, false, true),
     ('public.pro_painters_stamp()', 'pro_painters_stamp', 'abae1db9fbdde13a6bb9adf83da01353', true, 'search_path=public', false, false, true),
+    ('public.probe_mail(_mail text)', 'probe_mail', '2a3ec66eb3c19d1d4eaec840f3ba9041', false, 'search_path=public', false, false, true),
+    ('public.probe_spur(_art text, _wert text)', 'probe_spur', 'a1e239f4e40fcef8185908b8df518873', true, 'search_path=public', false, false, true),
     ('public.profile_reputation(_user uuid)', 'profile_reputation', '99d7ac09e1a8c5f5d6cb1351a5fa7e7a', true, 'search_path=public', false, true, true),
     ('public.profiles_avatar_cleanup()', 'profiles_avatar_cleanup', '5d025f28953c352d21bc6e873f1c9270', true, 'search_path=public', false, false, true),
     ('public.profiles_protect_fields()', 'profiles_protect_fields', '840bc0d98e6e20ddeb5de4e04563d241', true, 'search_path=public', false, false, true),
@@ -207,15 +210,17 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.profiles_username_unique()', 'profiles_username_unique', 'b268a5e31e6fec074b3dd3fa534d8c2d', true, 'search_path=public', false, false, true),
     ('public.purge_message_history()', 'purge_message_history', 'a5672b07df902be2178e6920bb90dff3', true, 'search_path=public', false, false, true),
     ('public.race_engineer_book(_user uuid, _usd numeric, _frei boolean)', 'race_engineer_book', 'e1a6aa3c6978ecad03b876250ebbf070', true, 'search_path=public', false, false, true),
+    ('public.race_engineer_buchen(_user uuid, _usd numeric, _plan text)', 'race_engineer_buchen', '70032c3f93cfdc8f321ff538188d5a3d', true, 'search_path=public', false, false, true),
     ('public.race_engineer_clean(_t text, _max integer)', 'race_engineer_clean', '52fe792343d7dfc3bf0e6abb6db546b5', false, 'search_path=public', true, true, true),
-    ('public.race_engineer_cost(_art text, _usd numeric)', 'race_engineer_cost', '62145c6926971d8c1ffeda43cd9e1742', true, 'search_path=public', false, true, true),
+    ('public.race_engineer_cost(_art text, _usd numeric)', 'race_engineer_cost', '5c1684a454462d88619e6ff6381ddbb5', true, 'search_path=public', false, true, true),
     ('public.race_engineer_learn(_art text, _text text)', 'race_engineer_learn', 'd2418b484f8ea2e3d95c20d219ca2791', true, 'search_path=public', false, true, true),
     ('public.race_engineer_memory_compact(_eintraege jsonb)', 'race_engineer_memory_compact', '4f15729874846c38150705e3a6a3101e', true, 'search_path=public', false, true, true),
-    ('public.race_engineer_plan(_user uuid)', 'race_engineer_plan', 'a494decfc4673b95f899d4053d0cc0e7', true, 'search_path=public', false, false, true),
+    ('public.race_engineer_plan(_user uuid)', 'race_engineer_plan', '0b136a31231eb19ac37f4d529569c491', true, 'search_path=public', false, false, true),
     ('public.race_engineer_pot(_tag date, OUT usd numeric, OUT gross_usd numeric)', 'race_engineer_pot', 'aa49ab509307f96a2823f1aec935dbdc', true, 'search_path=public', false, false, true),
+    ('public.race_engineer_pot_probe(_tag date, OUT usd numeric, OUT gross_usd numeric)', 'race_engineer_pot_probe', '561fbd3b342c25e9b58405f76eb3c2ab', true, 'search_path=public', false, false, true),
     ('public.race_engineer_remember(_art text, _text text)', 'race_engineer_remember', '3168c1da73374ef1cfb9dca6fa7a346a', true, 'search_path=public', false, true, true),
     ('public.race_engineer_save(_name text, _rufname text, _art text, _gespraechig text, _stimme text, _sprache text, _themen jsonb)', 'race_engineer_save', 'f840ab8cd5f8a2a91f0330f6dab44877', true, 'search_path=public', false, true, true),
-    ('public.race_engineer_turn(_art text)', 'race_engineer_turn', '201f481efa9727a2d411cfc006fdf63e', true, 'search_path=public', false, true, true),
+    ('public.race_engineer_turn(_art text)', 'race_engineer_turn', 'e6b8e2737fe87e72376922eecfa47051', true, 'search_path=public', false, true, true),
     ('public.rate_seller(_listing_id text, _rating integer, _tags text[], _comment text)', 'rate_seller', '6ce5907cb30e75df9d7cbad6e8776626', true, 'search_path=public', false, true, true),
     ('public.reference_lap_add(_strecke text, _fahrzeug text, _laenge_m real, _zeit_s real, _quelle text, _zeitverlauf real[], _tempo real[], _gas real[], _bremse real[])', 'reference_lap_add', '3c354c8d685f6acddcec229fff2cec9f', true, 'search_path=public', false, true, true),
     ('public.reference_lap_admin_delete(_id uuid)', 'reference_lap_admin_delete', 'c900583052ed94ae752f5a0b6998adf3', true, 'search_path=public', false, true, true),
@@ -351,6 +356,8 @@ et(name, rls, a_s, a_i, a_u, a_d, m_s, m_i, m_u, m_d, mig) as (values
     ('pro_creators', true, true, true, true, true, true, true, true, true, true),
     ('pro_painters', true, false, false, false, false, true, true, false, true, true),
     ('pro_videos', true, false, false, false, false, true, false, false, false, true),
+    ('probe_salz', true, false, false, false, false, false, false, false, false, true),
+    ('probe_spuren', true, false, false, false, false, false, false, false, false, true),
     ('profiles', true, true, true, true, true, true, true, true, true, false),
     ('race_engineer_costs', true, false, false, false, false, false, false, false, false, true),
     ('race_engineer_daily', true, false, false, false, false, false, false, false, false, true),
@@ -657,6 +664,7 @@ ec(tab, name, typ, h, gueltig) as (values
     ('app_links', 'app_links_geraet_check', 'c', '623dd365f60c987271e20cc0a28e53f6', true),
     ('app_links', 'app_links_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('app_links', 'app_links_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
+    ('app_proben', 'app_proben_geprueft', 'c', '8279a46decccfacd8e3a70e6358a355e', true),
     ('app_proben', 'app_proben_pkey', 'p', '0a0db78b5fb70bf8475b3bd434e6842b', true),
     ('app_proben', 'app_proben_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
     ('billing_customers', 'billing_customers_pkey', 'p', '0a0db78b5fb70bf8475b3bd434e6842b', true),
@@ -865,12 +873,20 @@ ec(tab, name, typ, h, gueltig) as (values
     ('pro_videos', 'pro_videos_title_check', 'c', '222a3104e2c2893cb7a83bfdbb7d20f2', true),
     ('pro_videos', 'pro_videos_uploader_id_fkey', 'f', '1ddfd6d30e76a0bf1883fc0dd2915d3b', true),
     ('pro_videos', 'pro_videos_url_check', 'c', '8431dfb571e553efb149e9e756b5857d', true),
+    ('probe_salz', 'probe_salz_eins_check', 'c', 'e8c7f2af0300a8315bf9034c26bde3b6', true),
+    ('probe_salz', 'probe_salz_pkey', 'p', '3acf1acbe74d0455687bd1567767b5bb', true),
+    ('probe_salz', 'probe_salz_wert_check', 'c', '6792cd471dda810fd5bb3e6c7925b822', true),
+    ('probe_spuren', 'probe_spuren_art_check', 'c', 'b0252c4466faf0d7109d299b9662626f', true),
+    ('probe_spuren', 'probe_spuren_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
+    ('probe_spuren', 'probe_spuren_spur_check', 'c', 'c23adb4f7740608aaf8bdfdb9c9c4358', true),
+    ('probe_spuren', 'probe_spuren_user_id_fkey', 'f', 'c3025b918f5d330db0d4b19482474b87', true),
     ('profiles', 'profiles_bio_laenge', 'c', '050bccfb4b7caecdd1b2e65a9fbad0d7', true),
     ('profiles', 'profiles_country_check', 'c', 'aab27bf87dcec10d58f1df035ba6642b', true),
     ('profiles', 'profiles_languages_check', 'c', '204b7d5a10d716ed32c7af4f30bbba09', true),
     ('profiles', 'profiles_role_check', 'c', '5deb2c5f664c6de13d320686a403bd3e', true),
     ('profiles', 'profiles_social_links_check', 'c', 'a8b6a714d82e6916472310d4a0c788a1', true),
     ('race_engineer_costs', 'race_engineer_costs_pkey', 'p', 'a663a2ec51191135a657447bdeb25952', true),
+    ('race_engineer_costs', 'race_engineer_costs_probe', 'c', 'd1f04a94dfb05abca187cf99717cee17', true),
     ('race_engineer_costs', 'race_engineer_costs_usd_check', 'c', 'dd01767667f8969a08dca357edfe9368', true),
     ('race_engineer_costs', 'race_engineer_costs_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
     ('race_engineer_daily', 'race_engineer_daily_anzahl_check', 'c', '5bbfa6f8f76f0cdefe4704bd69ea3b88', true),
@@ -1262,7 +1278,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 076' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 077' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

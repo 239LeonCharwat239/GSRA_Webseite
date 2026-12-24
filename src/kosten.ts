@@ -1,10 +1,12 @@
-// GSRA – Reiter „Kosten“ in der Moderation (nur Admins mit Zwei-Faktor, SQL 076 kosten_uebersicht): Was kostet die Seite
+// GSRA – Reiter „Kosten“ in der Moderation (nur Admins mit Zwei-Faktor, SQL 076/077 kosten_uebersicht): Was kostet die Seite
 // gerade, was kommt herein, und ab wie vielen Abos trägt sie sich? Rechnung in kosten-modell.ts.
-import { HOECHSTENS, hochrechnung, KURS, monatskosten, UEBRIG } from "./kosten-modell.ts";
+import { HOECHSTENS, hochrechnung, KURS, monatskosten, PROBE, UEBRIG } from "./kosten-modell.ts";
 
 type Stand = {
   konten: number; aktiv: number; pole: number; alliance: number; personen: number; proben: number; proben_ende: number;
   ki_frei_usd: number; ki_usd: number; ki_heute: number; topf_heute: number; dateien: Record<string, number>; datenbank_gb: number;
+  // ab SQL 077
+  proben_neu?: number; proben_abo?: number; ki_probe_usd?: number; probe_heute?: number; probe_topf_heute?: number;
 };
 const NAMEN: Record<string, string> = { chat_attachments: "Chat", avatars: "Profilbilder", liveries: "Liveries", aufzeichnungen: "Aufzeichnungen", konto_runden: "Runden im Konto", setups: "Setups" };
 
@@ -28,15 +30,18 @@ export async function kostenZeigen(ziel: HTMLElement, client: any): Promise<void
   }
   const s = data as Stand, abos = s.pole + s.personen, dateien = Object.entries(s.dateien ?? {}).sort((a, b) => b[1] - a[1]), dateienGb = dateien.reduce((x, [, g]) => x + Number(g), 0);
   const frei = Math.max(0, s.aktiv - abos), k = monatskosten(frei, abos);
-  const kosten = (k.gesamt - k.ki + Number(s.ki_frei_usd)) * KURS, herein = s.pole * UEBRIG.pole + s.alliance * UEBRIG.alliance;
+  const probeUsd = Number(s.ki_probe_usd ?? 0), beendet = s.proben_ende, geblieben = s.proben_abo ?? 0;
+  const kosten = (k.gesamt - k.ki - k.probe + Number(s.ki_frei_usd) + probeUsd) * KURS, herein = s.pole * UEBRIG.pole + s.alliance * UEBRIG.alliance;
 
   const kacheln = neu("div", "kosten-kacheln");
   kacheln.append(
     kachel("Mitglieder", zahl(s.konten), `${zahl(s.aktiv)} waren in den letzten 30 Tagen da`),
-    kachel("Abos", zahl(s.pole + s.alliance), `${zahl(s.pole)} × Pole, ${zahl(s.alliance)} × Alliance (${zahl(s.personen)} Personen) · ${zahl(s.proben)} testen gerade`),
+    kachel("Abos", zahl(s.pole + s.alliance), `${zahl(s.pole)} × Pole, ${zahl(s.alliance)} × Alliance (${zahl(s.personen)} Personen)`),
     kachel("Kosten im Monat", `ca. ${euro(kosten)}`, frei ? `${zahl((kosten / frei) * 100, 1)} Cent je kostenlosem aktivem Mitglied` : "noch keine aktiven Mitglieder"),
     kachel("Übrig aus Abos", euro(herein), herein >= kosten ? `trägt sich – ${euro(herein - kosten)} mehr als die Kosten` : `noch ${euro(kosten - herein)} bis zur Deckung`),
     kachel("KI in 30 Tagen", euro(Number(s.ki_usd) * KURS), `davon ${euro(Number(s.ki_frei_usd) * KURS)} für kostenlose Konten · heute ${euro(Number(s.ki_heute) * KURS)} von höchstens ${euro(Number(s.topf_heute) * KURS)}`),
+    kachel("Pole testen gerade", zahl(s.proben), s.ki_probe_usd == null ? "Kosten und Erfolg der Probezeit: bitte 077_probezeit_einmal_je_person.sql ausführen."
+      : `${zahl(s.proben_neu ?? 0)} neu in 30 Tagen · KI dafür ${euro(probeUsd * KURS)} (heute ${euro(Number(s.probe_heute ?? 0) * KURS)} von höchstens ${euro(Number(s.probe_topf_heute ?? 0) * KURS)}) · ${beendet ? `${zahl(geblieben)} von ${zahl(beendet)} beendeten haben jetzt ein Abo (${zahl((geblieben / beendet) * 100, 1)} %)` : "noch keine beendet"}`),
     kachel("Speicher", gb(dateienGb), `${dateien.slice(0, 4).map(([n, g]) => `${NAMEN[n] ?? n} ${gb(Number(g))}`).join(" · ") || "noch leer"} · Datenbank ${gb(Number(s.datenbank_gb))}`),
   );
 
@@ -53,7 +58,7 @@ export async function kostenZeigen(ziel: HTMLElement, client: any): Promise<void
     kacheln,
     neu("h3", "kosten-titel", "Und wenn es mehr werden?"),
     rahmen,
-    neu("p", "kosten-hinweis", `Schätzung mit vorsichtigen Annahmen, Stand der Preise 24.12.2026. Genau steht es in den Rechnungen der Dienste. Ein kostenloses Mitglied löst höchstens ${zahl(HOECHSTENS.kiUsd * KURS * 100, 1)} Cent KI im Monat aus; große Chat-Dateien verschwinden nach 30 Tagen vom Server.`),
+    neu("p", "kosten-hinweis", `Schätzung mit vorsichtigen Annahmen, Stand der Preise 24.12.2026. Genau steht es in den Rechnungen der Dienste. Ein kostenloses Mitglied löst höchstens ${zahl(HOECHSTENS.kiUsd * KURS * 100, 1)} Cent KI im Monat aus; große Chat-Dateien verschwinden nach 30 Tagen vom Server. Eine Probezeit kostet höchstens ${zahl(PROBE.hoechstensUsd * KURS * 100, 1)} Cent KI und trägt sich, wenn etwa jede ${zahl(Math.floor(UEBRIG.pole / (PROBE.hoechstensUsd * KURS)))}. danach einen Monat Pole nimmt.`),
   );
 }
 (window as any).gsraKosten = kostenZeigen;

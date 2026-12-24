@@ -12993,6 +12993,8 @@ header .gsra-account-menu #logoutBtn i { color: #ff8080; }
 .ap-install-info { font-size: 13px; margin: 0; }
 .ap-schritte { margin: 0; padding-left: 22px; display: grid; gap: 10px; color: var(--h-text2, #cfd3dc); }
 .ap-schritte strong { color: var(--h-text, #fff); }
+.ap-schritte li[id] { scroll-margin-top: 130px; }
+.ap-schritte li:target strong { color: var(--gsra-yellow, #ffcc00); }
 .ap-schritte span { display: block; color: var(--text-muted); font-size: 14px; }
 .ap-install-hinweis { font-size: 13px; margin: 14px 0 0; text-align: left; }
 /* Hinweis „App installieren“ oben auf der Webseite (nur Windows-PC, ausblendbar, nicht in der App) */

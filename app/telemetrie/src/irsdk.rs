@@ -1258,6 +1258,13 @@ fn yaml_wert<'a>(zeilen: impl Iterator<Item = &'a str>, schluessel: &str) -> Opt
     None
 }
 
+/// iRacing-Kundennummer der angemeldeten Person – nur für die Probezeit (einmal je Person, 24.12.). Bewusst nicht Teil von
+/// [`Sitzung`]: Die landet in Aufzeichnungen und geteilten Vergleichen. In Teamrennen steht im Fahrerblock, wer gerade
+/// fährt; „DriverUserID“ ist immer die Person an diesem PC.
+pub fn kundennummer(yaml: &str) -> Option<u32> {
+    yaml_wert(yaml.lines(), "DriverUserID").and_then(|w| w.trim().parse().ok()).filter(|n| *n > 0)
+}
+
 pub fn sitzung_lesen(yaml: &str) -> Sitzung {
     let strecke = yaml_wert(yaml.lines(), "TrackDisplayName");
     // „TrackLength: 5.79 km“
@@ -1697,6 +1704,16 @@ mod tests {
         assert_eq!(s.streckenlaenge_m, Some(6930.0));
         assert_eq!(s.fahrzeug.as_deref(), Some("Porsche 911 GT3 R"));
         assert_eq!(s.sitzungsart.as_deref(), Some("Race"));
+    }
+
+    #[test]
+    fn kundennummer_der_person_am_pc() {
+        let yaml = "DriverInfo:\n DriverCarIdx: 2\n DriverUserID: 654321\n Drivers:\n - CarIdx: 2\n   UserName: Teamkollege\n   UserID: 111111\n";
+        assert_eq!(kundennummer(yaml), Some(654_321));
+        for unsinn in ["", "DriverUserID: 0\n", "DriverUserID: -5\n", "DriverUserID: 99999999999\n", "DriverUserID: 12a\n", "UserID: 7\n"] {
+            assert_eq!(kundennummer(unsinn), None, "{unsinn}");
+        }
+        assert!(!format!("{:?}", sitzung_lesen(yaml)).contains("654321"), "nie in Aufzeichnungen");
     }
 
     #[test]

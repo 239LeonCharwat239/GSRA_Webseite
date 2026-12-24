@@ -111,6 +111,7 @@ fn schleife(app: AppHandle) {
                     verbunden = l.verbunden;
                     status.meldung = None;
                     if let Some(si) = l.sitzung {
+                        crate::probezeit::iracing_merken(gsra_telemetrie::irsdk::kundennummer(leser.sitzung_roh()));
                         status.sitzung = Some(si.clone());
                         let _ = app.emit_to("main", "gsra://sitzung", si);
                     }

@@ -21,6 +21,10 @@ export const TYPISCH = {
 /** Was ein kostenloses Mitglied im Monat höchstens an Dateien und KI auslösen kann (SQL 076) */
 export const HOECHSTENS = { kiUsd: 0.03, dateienGb: 0.06 };
 
+/** Probezeit (SQL 077): höchstens so viel Renningenieur je Person; dazu die Annahmen, wie viele Aktive im Monat eine beginnen
+ *  und was sie im Schnitt davon nutzen */
+export const PROBE = { hoechstensUsd: 0.15, anteil: 0.04, schnittUsd: 0.06 };
+
 // Datenbank-Rechner: Preis und Kerne
 const RECHNER: ReadonlyArray<readonly [number, number]> = [[15, 0.5], [60, 1], [110, 2], [210, 4], [410, 8], [960, 16], [1870, 32], [2800, 48], [3730, 64]];
 const SPITZE = 5; // zur besten Zeit ist fünfmal so viel los wie im Schnitt
@@ -34,8 +38,9 @@ export function rechnerUsd(aktive: number): number {
 }
 const ueber = (menge: number, frei: number, preis: number): number => Math.max(0, menge - frei) * preis;
 
-export type Kosten = { fest: number; rechner: number; nutzer: number; abruf: number; dateien: number; live: number; webseite: number; ki: number; gesamt: number };
-/** Monatskosten in Dollar für so viele aktive kostenlose Mitglieder; abos begrenzt die kostenlose KI (fester Tagesbetrag + 1 Cent je Abo) */
+export type Kosten = { fest: number; rechner: number; nutzer: number; abruf: number; dateien: number; live: number; webseite: number; ki: number; probe: number; gesamt: number };
+/** Monatskosten in Dollar für so viele aktive kostenlose Mitglieder; abos begrenzt die KI für kostenlose Konten und
+ *  Probezeiten (je ein fester Tagesbetrag und ein kleiner Anteil je Abo) */
 export function monatskosten(aktive: number, abos = 0): Kosten {
   const t = TYPISCH, k = {
     fest: 45,                                                           // Grundpreise von Datenbank und Webseite
@@ -46,6 +51,7 @@ export function monatskosten(aktive: number, abos = 0): Kosten {
     live: ueber((aktive * t.live) / 1e6, 5, 2.5) + ueber((aktive * t.gleichzeitig) / 1000, 0.5, 10),
     webseite: ueber((aktive * t.seiten) / 1e6, 10, 2),
     ki: Math.min(aktive * t.kiUsd, 60 + abos * 0.3),
+    probe: Math.min(aktive * PROBE.anteil * PROBE.schnittUsd, 90 + abos * 0.6),
   };
   return { ...k, gesamt: Object.values(k).reduce((s, x) => s + x, 0) };
 }

@@ -8,6 +8,7 @@ mod aufzeichnung;
 mod boxenfunk;
 mod lenkrad;
 mod live;
+mod probezeit;
 mod satzanfang;
 mod setupablage;
 mod simbefehl;
@@ -68,6 +69,7 @@ fn main() {
             lenkrad::lenkrad_lernen,
             lenkrad::lenkrad_belegen,
             simulation::simulation_erkennen,
+            probezeit::probe_kennung,
             stimme::stimme_status,
             stimme::stimme_installieren,
             stimme::stimme_referenz_setzen,

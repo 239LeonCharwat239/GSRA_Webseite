@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL] =
-    Array.from({ length: 76 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 76);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL] =
+    Array.from({ length: 77 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 77);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -32,7 +32,7 @@ const check = (label, ok, detail = "") => { console.log(`${ok ? "OK    " : "FEHL
 await db.exec(`
 create role anon nologin; create role authenticated nologin;
 create schema auth;
-create table auth.users (id uuid primary key, created_at timestamptz default now(), banned_until timestamptz);
+create table auth.users (id uuid primary key, email varchar(255), created_at timestamptz default now(), banned_until timestamptz);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
 grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated; grant execute on function auth.jwt() to anon, authenticated;
@@ -6031,6 +6031,150 @@ if (ABO2_SQL && GRUPPEN_SQL) {
     await db.exec(`delete from storage.objects where name like '${GR}/%'; delete from public.chats where id in ('${[GR, DIREKT, ANDERER, BCHAT].join("','")}'); delete from auth.mfa_factors where user_id in ('${Z}', '${ADMIN}'); delete from auth.users where id in ('${alle.join("','")}')`);
     if (KOSTEN_SQL) check("076: Probezeit verschwindet mit dem Konto", Number((await one("select count(*) as n from public.app_proben")).n) === 0);
 }
+
+// --- 077: Probezeit nur einmal je Person, mit eigenem Rahmen für den Renningenieur (Wunsch 24.12.) ---
+if (KOSTEN_SQL && PROBE_SQL) {
+    const id = (n) => `77000000-0000-0000-0000-0000000077${String(n).padStart(2, "0")}`;
+    const ADMIN = id(30), POLE = id(31), SPERRE = id(32), Z = id(33), FREI = id(34);
+    const P = Array.from({ length: 20 }, (_, i) => id(i + 1)), alle = [...P, ADMIN, POLE, SPERRE, Z, FREI];
+    const pc = (n) => createHash("sha256").update(`pc ${n}`).digest("hex");
+    await db.exec(`insert into auth.users (id, email) values ${alle.map((u, i) => `('${u}', 'v77.person${i + 1}@beispiel.de')`).join(", ")};
+      insert into public.profiles (id, username, gsra_id) values ${alle.map((u, i) => `('${u}', 'V77 Person${i + 1}', ${977001 + i})`).join(", ")};
+      update public.profiles set role = 'admin' where id = '${ADMIN}';
+      insert into auth.mfa_factors (user_id, status) values ('${Z}', 'verified'), ('${ADMIN}', 'verified');
+      insert into public.user_plans (user_id, status, current_period_end) values ('${POLE}', 'active', now() + interval '20 days');
+      insert into public.user_bans (user_id, reason) values ('${SPERRE}', 'Test');`);
+    const mail = (u, m) => db.exec(`update auth.users set email = '${m}' where id = '${u}'`);
+
+    // Vorher: dieselbe Person mit zwei Konten
+    await mail(P[0], "lea.maier+1@gmail.com"); await mail(P[1], "LeaMaier@googlemail.com");
+    const alt = [await as(P[0], () => q("select public.app_probe_starten() as z")), await as(P[1], () => q("select public.app_probe_starten() as z"))];
+    check("Vor 077: dieselbe Person testet mit zwei Konten zweimal (nachgewiesen)", alt.every((r) => r.error === null && r.rows[0].z.probe_bis), JSON.stringify(alt.map((r) => r.error)));
+    await db.exec("delete from public.app_proben");
+
+    await db.exec(readFileSync(PROBE_SQL, "utf8"));
+    const salz = (await one("select wert from public.probe_salz")).wert;
+    await db.exec("update public.gsra_werte set zahl = 0.2 where name = 'ki_probe'");
+    const ctl = await db.exec(readFileSync(PROBE_SQL, "utf8")), rows = ctl[ctl.length - 1].rows; // zweiter Lauf
+    console.log("Kontrolle 077:\n  " + rows.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 077: bereit, nichts direkt lesbar", rows.map(r => r.ergebnis).join(",") === "bereit,ja,ja", rows.map(r => r.ergebnis).join(", "));
+    check("077: zweiter Lauf behält geänderte Beträge und den geheimen Zusatz", Number((await one("select zahl from public.gsra_werte where name = 'ki_probe'")).zahl) === 0.2 && (await one("select wert from public.probe_salz")).wert === salz && salz.length >= 60);
+    await db.exec("update public.gsra_werte set zahl = 0.15 where name = 'ki_probe'");
+
+    const start = (uid, geraet, iracing = null) => as(uid, () => q(`select public.app_probe_starten(${geraet === null ? "null" : `'${geraet}'`}, ${iracing === null ? "null" : `'${iracing}'`}) as z`));
+    const melde = async (uid, iracing) => { const r = await as(uid, () => q(`select public.app_probe_iracing(${iracing === null ? "null" : `'${iracing}'`}) as z`)); return r.error ? { fehler: r.error } : r.rows[0]?.z; };
+    const zugang = async (uid) => (await as(uid, () => q("select public.app_zugang() as z"))).rows[0]?.z;
+    const spuren = async (uid) => (await db.query(`select art from public.probe_spuren where user_id = '${uid}' order by art`)).rows.map((r) => r.art).join();
+    const frei = () => db.exec("delete from public.app_proben; delete from public.probe_spuren");
+
+    // Schreibweisen derselben Adresse
+    const m = async (x) => (await one(`select public.probe_mail(${x === null ? "null" : `'${x}'`}) as m`)).m;
+    const adressen = [await m(" Lea.Maier+Test+2@GMail.com "), await m("leamaier@googlemail.com"), await m("lea.maier+x@web.de"), await m("leamaier@web.de"), await m("+nur@web.de"), await m("ohne-at"), await m(""), await m(null)];
+    check("077: „+Zusatz“ und Gmail-Punkte zählen als dieselbe Adresse, sonst nichts", JSON.stringify(adressen) === JSON.stringify(["leamaier@gmail.com", "leamaier@gmail.com", "lea.maier@web.de", "leamaier@web.de", null, null, null, null]), JSON.stringify(adressen));
+
+    // Start nur aus der App (mit Kennung des PCs)
+    const ohne = [await start(P[0], null), await start(P[0], ""), await start(P[0], "abc"), await start(P[0], pc(1).toUpperCase()), await as(P[0], () => q("select public.app_probe_starten()"))];
+    check("077 verboten: Start ohne gültige Kennung des PCs", ohne.every((r) => r.error !== null) && /GSRA-App auf deinem PC/.test(ohne[0].error), JSON.stringify(ohne.map((r) => r.error)));
+    const s1 = await start(P[0], pc(1)), rest = (new Date(s1.rows[0]?.z?.probe_bis).getTime() - Date.now()) / 86400000;
+    check("077: ein Klick, 14 Tage", s1.error === null && rest > 13.9 && rest < 14.1, s1.error || String(rest));
+    const inhalt = JSON.stringify((await db.query("select * from public.probe_spuren")).rows);
+    check("077: gemerkt werden nur Prüfsummen mit geheimem Zusatz", await spuren(P[0]) === "geraet,mail" && !inhalt.includes("gmail") && !inhalt.includes(pc(1)) && !inhalt.includes(createHash("sha256").update("leamaier@gmail.com").digest("hex")), await spuren(P[0]));
+    check("077 verboten: zweimal mit demselben Konto", /schon genutzt/.test((await start(P[0], pc(1))).error || "") && /schon genutzt/.test((await start(P[0], pc(2))).error || ""));
+    check("077 verboten: neues Konto mit derselben E-Mail in anderer Schreibweise", /E-Mail-Adresse wurde die Probezeit schon genutzt/.test((await start(P[1], pc(2))).error || ""), (await start(P[1], pc(2))).error || "durchgelassen!");
+    const e3 = await start(P[2], pc(1));
+    check("077 verboten: neues Konto mit neuer E-Mail am selben PC – mit Hinweis für echte zweite Personen", /Auf diesem PC .* starte iRacing/.test(e3.error || ""), e3.error || "durchgelassen!");
+    const s3 = await start(P[2], pc(1), "300300");
+    check("077: zweite Person am selben PC mit eigenem iRacing-Konto darf", s3.error === null && await spuren(P[2]) === "geraet,iracing,mail", s3.error || "");
+    const e4 = await start(P[3], pc(4), "300300");
+    check("077 verboten: dasselbe iRacing-Konto an einem anderen PC", /iRacing-Konto wurde die Probezeit schon genutzt/.test(e4.error || ""), e4.error || "durchgelassen!");
+    const s5 = await start(P[4], pc(1), "300301"), e6 = await start(P[5], pc(1), "300302");
+    check("077: höchstens drei je PC", s5.error === null && /Auf diesem PC wurde die Probezeit schon genutzt\.$/.test(e6.error || ""), JSON.stringify([s5.error, e6.error]));
+    check("077: abgelehnt heißt auch, dass nichts gemerkt wird", await spuren(P[5]) === "" && await spuren(P[3]) === "" && (await zugang(P[5]))?.probe_tage === 14);
+    const uns = await start(P[5], pc(6), "12; drop");
+    check("077: unsinnige iRacing-Nummer wird ignoriert", uns.error === null && await spuren(P[5]) === "geraet,mail", uns.error || await spuren(P[5]));
+
+    // iRacing-Konto nachgemeldet
+    const n1 = await melde(P[5], "300300"), nach = await zugang(P[5]);
+    check("077: schon benutztes iRacing-Konto nachgemeldet → Probezeit endet sofort", n1?.beendet === "iracing" && n1.probe_bis === null && nach?.probe_bis === null && nach.probe_tage === 0, JSON.stringify([n1, nach]));
+    await start(P[6], pc(7)); const n2 = await melde(P[6], "300400"), n3 = await melde(P[6], "300300"), n4 = await melde(P[6], "300400");
+    check("077: eigenes Konto nachgemeldet → läuft weiter; ein Freund am selben PC ändert nichts", n2?.probe_bis && !n2.beendet && n3?.probe_bis && !n3.beendet && n4?.probe_bis && await spuren(P[6]) === "geraet,iracing,mail", JSON.stringify([n2, n3]));
+    check("077 verboten: nachgemeldetes Konto noch einmal nutzen", /iRacing-Konto/.test((await start(P[7], pc(8), "300400")).error || ""));
+    const n5 = await melde(P[8], "300500"), n6 = await melde(P[6], "x"), n7 = await melde(P[6], null);
+    check("077: ohne laufende Probezeit oder mit Unsinn wird nichts gemerkt", n5?.probe_tage === 14 && await spuren(P[8]) === "" && n6?.probe_bis && n7?.probe_bis, JSON.stringify([n5, n6, n7]));
+
+    // Konto löschen und neu anmelden
+    await db.exec(`delete from auth.users where id = '${P[6]}'`);
+    const verwaist = Number((await one("select count(*) as n from public.probe_spuren where user_id is null")).n);
+    await mail(P[9], "v77.person7@beispiel.de");
+    const e9 = [await start(P[9], pc(20)), await start(P[10], pc(7)), await start(P[10], pc(21), "300400")];
+    check("077 verboten: Konto löschen und neu anfangen (E-Mail, PC und iRacing bleiben gemerkt)", verwaist === 3 && /E-Mail/.test(e9[0].error || "") && /Auf diesem PC/.test(e9[1].error || "") && /iRacing/.test(e9[2].error || ""), JSON.stringify([verwaist, ...e9.map((r) => r.error)]));
+    await db.exec("update public.probe_spuren set seit = now() - interval '25 months' where user_id is null");
+    const s9 = await start(P[9], pc(20));
+    check("077: nach 24 Monaten ist alles vergessen", s9.error === null && Number((await one("select count(*) as n from public.probe_spuren where user_id is null")).n) === 0, s9.error || "");
+
+    // Wer darf überhaupt?
+    const nein = [await start(POLE, pc(30)), await start(SPERRE, pc(31)), await start(null, pc(32)), await mitAnspruch(Z, { aal: "aal1" }, () => q(`select public.app_probe_starten('${pc(33)}')`)), await as(null, () => q("select public.app_probe_iracing('1')"))];
+    check("077 verboten: mit Abo, gesperrt, Gast, ohne Zwei-Faktor-Code", /schon ein Abo/.test(nein[0].error || "") && nein.every((r) => r.error !== null), JSON.stringify(nein.map((r) => r.error)));
+    for (const [text, sql] of [["Spuren lesen", "select * from public.probe_spuren"], ["eigene Spur löschen", "delete from public.probe_spuren returning id"], ["Spur eintragen", `insert into public.probe_spuren (art, spur) values ('iracing', '${pc(1)}')`],
+        ["Zusatz lesen", "select * from public.probe_salz"], ["Spur berechnen", "select public.probe_spur('iracing', '300300')"], ["Probezeit löschen", "delete from public.app_proben returning user_id"], ["Probezeit eintragen", `insert into public.app_proben (user_id, ende, geprueft) values ('${P[11]}', now() + interval '9 years', true)`],
+        ["Kosten umbuchen", `select public.race_engineer_buchen('${P[11]}', 0, 'probe')`], ["Tagesbetrag abfragen", "select * from public.race_engineer_pot_probe(now()::date)"], ["Stufe anderer abfragen", `select public.race_engineer_plan('${P[0]}')`], ["Beträge ändern", "update public.gsra_werte set zahl = 99 returning zahl"]]) {
+        const r = await as(P[11], () => q(sql)); check(`077 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || "durchgelassen!");
+    }
+
+    // Renningenieur in der Probezeit
+    await frei();
+    const tag = "(now() at time zone 'utc')::date";
+    const turn = async (uid, art) => { const r = await as(uid, () => q(`select public.race_engineer_turn('${art}') as r`)); return r.error ? { fehler: r.error } : r.rows[0]?.r; };
+    const kosten = async (uid) => { const r = await one(`select coalesce(sum(usd), 0)::float as usd, coalesce(sum(probe_usd), 0)::float as probe from public.race_engineer_costs where user_id = '${uid}'`); return [r.usd, r.probe]; };
+    const setzen = (uid, usd, probe = 0) => db.exec(`delete from public.race_engineer_usage where user_id = '${uid}'; delete from public.race_engineer_costs where user_id = '${uid}'; insert into public.race_engineer_costs (user_id, tag, usd, probe_usd) values ('${uid}', ${tag}, ${usd}, ${probe})`);
+    const heute = (feld, usd) => db.exec(`insert into public.race_engineer_daily (tag, ${feld}) values (${tag}, ${usd}) on conflict (tag) do update set ${feld} = excluded.${feld}`);
+    const summe = async () => one(`select frei_usd::float as frei, probe_usd::float as probe from public.race_engineer_daily where tag = ${tag}`);
+    const planVon = async (uid) => (await one(`select public.race_engineer_plan('${uid}') as p`)).p;
+    const T1 = P[12], T2 = P[13];
+    await heute("frei_usd", 0); await heute("probe_usd", 0);
+    await setzen(T1, 0.02); await start(T1, pc(40)); await start(T2, pc(41));
+    check("077: laufende Probezeit hat ihren eigenen Rahmen, das Abo bleibt kostenlos", [await planVon(T1), await planVon(FREI), await planVon(POLE), await planVon(ADMIN)].join() === "probe,paddock,pole,pole_plus" && (await one(`select public.plan_of('${T1}') as p`)).p === "paddock" && (await one(`select public.chat_datei_plan('${T1}') as p`)).p === "paddock");
+    const a1 = await turn(T1, "analyse"), k1 = await kosten(T1), t1 = await summe();
+    check("077: gebucht wird auf die Probezeit, nicht auf den Topf der kostenlosen Konten", a1?.gross === true && Math.abs(k1[0] - 0.035) < 1e-9 && k1[1] === 0.015 && t1.probe === 0.015 && t1.frei === 0, JSON.stringify([k1, t1]));
+    await as(T1, () => q("select public.race_engineer_cost('analyse', 0.021)")); const k2 = await kosten(T1), t2 = await summe();
+    check("077: die echten Kosten werden dort nachgetragen", Math.abs(k2[1] - 0.021) < 1e-9 && Math.abs(t2.probe - 0.021) < 1e-9 && t2.frei === 0, JSON.stringify([k2, t2]));
+    await setzen(T1, 0.12, 0.1); const a2 = await turn(T1, "analyse"); await setzen(T1, 0.17, 0.149); const a3 = await turn(T1, "frage"); await setzen(T1, 0.17, 0.15); const a4 = await turn(T1, "frage");
+    check("077: erst große Auswertungen, dann das günstige Modell, dann der eingebaute Renningenieur", a2?.erlaubt === true && a2.gross === false && a3?.erlaubt === true && a4?.erlaubt === false && a4.grund === "monat", JSON.stringify([a2?.gross, a3?.erlaubt, a4]));
+    // danach: wieder kostenlos, mit frischem kostenlosen Rahmen – und der gilt auch am selben Tag
+    await db.exec(`update public.app_proben set ende = now() - interval '1 minute' where user_id = '${T1}'`);
+    await setzen(T1, 0.15, 0.15); const b1 = await turn(T1, "frage"); await setzen(T1, 0.18, 0.15); const b2 = await turn(T1, "frage");
+    check("077: danach zählt nur, was nach der Probezeit dazukommt (0,03 $ in 30 Tagen, auch am letzten Tag)", b1?.erlaubt === true && b2?.erlaubt === false && b2.grund === "monat", JSON.stringify([b1?.erlaubt, b2]));
+    await db.exec(`insert into public.user_plans (user_id, status, current_period_end) values ('${T2}', 'active', now() + interval '20 days')`);
+    await setzen(T2, 0.15, 0.15); const c1 = await turn(T2, "analyse");
+    check("077: wer mitten in der Probezeit kauft, hat sofort den vollen Rahmen von Pole", await planVon(T2) === "pole" && c1?.gross === true && (await kosten(T2))[1] === 0.15, JSON.stringify([await planVon(T2), c1?.gross, await kosten(T2)]));
+
+    // Gemeinsame Tagesbeträge
+    const T3 = P[14]; await start(T3, pc(42)); await setzen(T3, 0); await setzen(FREI, 0); await setzen(POLE, 0);
+    await db.exec("update public.race_engineer_daily set abos = null"); await turn(T3, "funk");
+    const abos = Number((await one(`select abos from public.race_engineer_daily where tag = ${tag}`)).abos), topf = await one(`select usd::float, gross_usd::float from public.race_engineer_pot_probe(${tag})`);
+    check("077: Betrag aller Probezeiten – 3 $ und 2 Cent je Abo", abos >= 1 && Math.abs(topf.usd - (3 + abos * 0.02)) < 1e-9 && topf.gross_usd < topf.usd, JSON.stringify([abos, topf]));
+    await heute("probe_usd", topf.gross_usd); const d1 = await turn(T3, "analyse"); await heute("probe_usd", topf.usd); const d2 = await turn(T3, "funk"), d3 = await turn(FREI, "funk"), d4 = await turn(POLE, "analyse");
+    check("077: ist er aufgebraucht, ruht die KI nur in den Probezeiten", d1?.erlaubt === true && d1.gross === false && d2?.erlaubt === false && d2.grund === "gesamt" && d3?.erlaubt === true && d4?.gross === true, JSON.stringify([d1, d2, d3?.erlaubt, d4?.gross]));
+    await heute("probe_usd", 0); await heute("frei_usd", 999); const d5 = await turn(T3, "funk"), d6 = await turn(FREI, "funk"); await heute("frei_usd", 0);
+    check("077: umgekehrt genauso – leerer Topf der kostenlosen Konten stört Probezeiten nicht", d5?.erlaubt === true && d6?.erlaubt === false && d6.grund === "gesamt", JSON.stringify([d5?.erlaubt, d6]));
+    await db.exec("update public.gsra_werte set zahl = 0 where name = 'ki_probe_tag'"); const d7 = await turn(T3, "funk"), d8 = await turn(FREI, "funk"); await db.exec("update public.gsra_werte set zahl = 3 where name = 'ki_probe_tag'");
+    check("077: Notbremse für die Probezeiten, alle anderen laufen weiter", d7?.erlaubt === false && d7.grund === "gesamt" && d8?.erlaubt === true, JSON.stringify([d7, d8?.erlaubt]));
+
+    // Übersicht: T1 beendet ohne Abo, T2 beendet mit Abo, T3 läuft
+    await db.exec(`update public.app_proben set ende = now() - interval '1 minute' where user_id = '${T2}'`); await heute("probe_usd", 0.25);
+    const k = (await mitAnspruch(ADMIN, { aal: "aal2" }, () => q("select public.kosten_uebersicht() as k"))).rows[0]?.k;
+    check("077: Kostenübersicht zeigt Probezeiten, ihre Kosten und wie viele danach ein Abo haben", k?.proben === 1 && k.proben_ende === 2 && k.proben_neu === 3 && k.proben_abo === 1 && Number(k.probe_heute) === 0.25 && Number(k.ki_probe_usd) >= 0.25 && Number(k.probe_topf_heute) >= 3, JSON.stringify(k));
+    check("077 verboten: Kostenübersicht ohne Code und als Mitglied", (await mitAnspruch(ADMIN, { aal: "aal1" }, () => q("select public.kosten_uebersicht()"))).error !== null && (await mitAnspruch(FREI, { aal: "aal2" }, () => q("select public.kosten_uebersicht()"))).error !== null);
+
+    // 076 versehentlich noch einmal: die ungeprüfte Fassung kommt zurück, startet aber nichts
+    await db.exec(readFileSync(KOSTEN_SQL, "utf8"));
+    const altStart = await as(P[15], () => q("select public.app_probe_starten() as z"));
+    check("077: auch nach versehentlichem zweiten Lauf von 076 keine Probezeit ohne Prüfung", altStart.error !== null && Number((await one(`select count(*) as n from public.app_proben where user_id = '${P[15]}'`)).n) === 0, altStart.error || "durchgelassen!");
+    const wieder = await db.exec(readFileSync(PROBE_SQL, "utf8"));
+    check("077 danach erneut ausgeführt: wieder bereit, laufende Probezeit unverändert", wieder[wieder.length - 1].rows.map(r => r.ergebnis).join(",") === "bereit,ja,ja" && (await zugang(T3))?.probe_bis !== null && (await start(P[15], pc(50))).error === null);
+    await frei();
+    await db.exec(`delete from public.race_engineer_daily where tag = ${tag}; delete from auth.mfa_factors where user_id in ('${Z}', '${ADMIN}'); delete from auth.users where id in ('${alle.join("','")}')`);
+} else check("077 fehlt im Ordner supabase/migrations", false);
 
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---
 // Vergleicht alle Funktionen, Prüfregeln, Zugriffsregeln (RLS) und Rechte vorher und nachher.
