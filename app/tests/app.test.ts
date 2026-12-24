@@ -5130,6 +5130,88 @@ test("Rennkalender: Renndauer nur, wenn sie eindeutig dasteht", async () => {
   assert.equal(rennenAusZeile(null), null);
 });
 
+/** Runde aus Abschnitten für das Haftungsdiagramm: jede Zeile = Dauer (s), Längs- und Querkraft (g, + = Gas / rechts) */
+function kraftRunde(abschnitte: Array<[s: number, laengs: number, quer: number]>, start = 60, q?: (t: number) => number): Punkt[] {
+  const roh: Array<{ t: number; v: number; r: number; m: number }> = [];
+  let t = 0, v = start, r = 0, m = 0;
+  for (const [dauer, l, qu] of abschnitte) for (let i = 0; i < Math.round(dauer * 60); i++) {
+    roh.push({ t, v, r, m });
+    v = Math.max(8, v + (l * 9.81) / 60); r += (qu * 9.81) / v / 60; m += v / 60; t += 1 / 60;
+  }
+  return roh.map((p) => ({ a: p.m / m, t: p.t, v: p.v, g: 0, b: 0, gang: 3, l: 0, r: Math.atan2(Math.sin(p.r), Math.cos(p.r)) - (q ? Math.asin(q(p.t) / p.v) : 0), ...(q ? { q: q(p.t) } : {}) }) as Punkt);
+}
+
+test("Haftungsdiagramm: Kräfte aus Tempo und Fahrtrichtung, Grenze des Autos je Tempo (24.12.)", async () => {
+  const { grenze, grenzeBei, grenzeText, HN, imDiagramm, kraefte, nutzung } = await import("../src/haftung.ts");
+  // 3 s Gas geben mit 0,3 g, 2 s bremsen mit 1,5 g, 5 s Linkskurve mit 1,2 g, 3 s Gas
+  const punkte = kraftRunde([[3, 0.3, 0], [2, -1.5, 0], [5, 0, -1.2], [3, 0.4, 0]]);
+  const k = kraefte(punkte)!;
+  const bei = (s: number) => { let z = 0, i = 0; while (i < HN && z < s) z += k.dt[i++]; return i; };
+  assert.ok(Math.abs(k.laengs[bei(1.5)] - 0.3) < 0.02 && Math.abs(k.quer[bei(1.5)]) < 0.02, "Gerade");
+  assert.ok(Math.abs(k.laengs[bei(4)] + 1.5) < 0.03, "Bremsen: " + k.laengs[bei(4)]);
+  assert.ok(Math.abs(k.quer[bei(7.5)] + 1.2) < 0.03, "Linkskurve ist negativ: " + k.quer[bei(7.5)]);
+  // Schräglauf: die Nase zeigt woanders hin, der Kurs bleibt gleich – die Kraft auch
+  const quer = kraefte(kraftRunde([[3, 0.3, 0], [2, -1.5, 0], [5, 0, -1.2], [3, 0.4, 0]], 60, (t) => 2 * Math.sin(t * 2)))!;
+  assert.ok(Math.abs(quer.quer[bei(7.5)] + 1.2) < 0.05, "mit Rutschen: " + quer.quer[bei(7.5)]);
+  // ohne Fahrtrichtung (alte Runden) gibt es kein Diagramm
+  assert.equal(kraefte(punkte.map((p) => ({ ...p, r: NaN }))), null);
+  assert.equal(kraefte(punkte.slice(0, 50)), null);
+  // Lücke in der Aufzeichnung: dort unbekannt statt erfunden
+  const luecke = kraefte(punkte.filter((p) => p.t < 6 || p.t > 7))!;
+  assert.ok(Number.isNaN(luecke.quer[bei(6.5)]) && Number.isFinite(luecke.quer[bei(9)]));
+  // Grenze: schnell mehr als langsam (Abtrieb), nie fallend, zwischen den Stufen gemischt
+  const langsam = kraefte(kraftRunde([[8, 0, 1.4], [8, 0, 0]], 20))!, schnell = kraefte(kraftRunde([[8, 0, 2.2], [8, 0, 0]], 60))!, gerade = kraefte(kraftRunde([[16, 0.05, 0]], 75))!;
+  const g = grenze([langsam, schnell, gerade, null])!;
+  assert.equal(g.runden, 3);
+  assert.ok(Math.abs(grenzeBei(g, 20) - 1.4) < 0.05 && Math.abs(grenzeBei(g, 60) - 2.2) < 0.05, JSON.stringify(g.stufen));
+  assert.ok(grenzeBei(g, 40) > 1.45 && grenzeBei(g, 40) < 2.15, "dazwischen gemischt");
+  assert.equal(grenzeBei(g, 90), g.stufen.at(-1)!.g, "schneller als gemessen: nicht weiter hochrechnen");
+  assert.ok(g.stufen.every((s, i) => !i || s.g >= g.stufen[i - 1].g), "fällt nie ab");
+  assert.match(grenzeText(g), /^bei \d+ km\/h \d,\d g, bei \d+ km\/h \d,\d g$/);
+  const mitte = Math.round(HN * 0.2);
+  assert.ok(Math.abs(nutzung(langsam, mitte, g) - 1) < 0.05 && imDiagramm(langsam, mitte, g)[0] > 0.95, "am Limit = am Kreis");
+  // Ausreißer: Eine Runde mit Dreher (viel mehr Kraft als alle anderen) hebt die Grenze nicht an
+  const normal = kraefte(kraftRunde([[8, 0, 1.4], [8, 0, 0]], 20))!, dreher = kraefte(kraftRunde([[8, 0, 2.6], [8, 0, 0]], 20))!;
+  assert.ok(Math.abs(grenzeBei(grenze([langsam, normal, dreher])!, 20) - 1.4) < 0.05);
+  assert.equal(grenze([null]), null);
+  assert.equal(grenze([gerade]), null, "nur Gerade: keine Aussage");
+});
+
+test("Haftungsdiagramm: Phasen einer Kurve und ehrliche Ratschläge", async () => {
+  const { grenze, haftungFuerKi, haftungsBild, kraefte, kurvenHaftung, phasenSatz } = await import("../src/haftung.ts");
+  // Gerade, bremsen, einlenken (Bremse löst sich, während die Kurvenkraft kommt), Kurvenmitte, Ausgang mit Gas
+  const kurve = (bremse: number, mitte: number, gas: number): Array<[number, number, number]> => [[3, 0.2, 0], [2.2, -bremse, 0], [0.5, -0.8, 0.8], [0.5, -0.4, 1.3], [2, 0, mitte], [0.6, gas, 1.1], [0.6, gas * 1.3, 0.6], [4, 0.35, 0]];
+  const p = kraftRunde(kurve(1.6, 1.6, 0.6), 65), ref = kraefte(p)!, g = grenze([ref])!;
+  const stelle = (t: number) => p.find((x) => x.t >= t)!.a * RASTER;
+  const k = { nr: 1, start: stelle(0.02), scheitel: stelle(7.2), ende: RASTER - 1 };
+  const gleich = kurvenHaftung(k, ref, ref, g, g);
+  assert.deepEqual(gleich.map((w) => w.phase), ["bremsen", "einlenken", "mitte", "ausgang"]);
+  assert.ok(gleich.every((w) => w.ref.anteil === w.du.anteil && phasenSatz(w) === null), "gleiche Runde: nichts zu sagen");
+  assert.ok(gleich[2].ref.anteil > 0.9 && gleich[0].ref.anteil > 0.85, JSON.stringify(gleich.map((w) => w.ref.anteil)));
+  // zu sanft gebremst (früher angefangen, damit das Kurventempo gleich bleibt)
+  const sanfteRunde = kraefte(kraftRunde([[1.85, 0.2, 0], [3.35, -1.05, 0], ...kurve(1, 1.6, 0.6).slice(2)], 65))!;
+  const sanft = kurvenHaftung(k, ref, sanfteRunde, g, g);
+  assert.match(phasenSatz(sanft[0])?.text ?? "", /^Beim Bremsen nutzt du \d+ % der Haftung, die Referenz \d+ %: Du kannst fester bremsen/);
+  // Rat nur, wenn die Messwerte ihn hergeben: gleich schnell mit weniger Kraft ist gut, kein Fehler
+  type Vier = [anteil: number, kmh: number, laengs: number, quer: number];
+  const seite = ([anteil, kmh, laengs, quer]: Vier) => ({ anteil, kmh, laengs, quer });
+  const wert = (phase: "mitte" | "ausgang" | "einlenken" | "bremsen", r: Vier, d: Vier) => ({ phase, von: 0, bis: 10, ref: seite(r), du: seite(d) });
+  assert.equal(phasenSatz(wert("mitte", [0.9, 100, 0, 1.5], [0.75, 101, 0, 1.2])), null);
+  assert.match(phasenSatz(wert("mitte", [0.9, 100, 0, 1.5], [0.75, 94, 0, 1.2]))!.text, /trägt das Auto mehr Tempo/);
+  assert.match(phasenSatz(wert("ausgang", [0.8, 120, 0.4, 0.8], [0.6, 120, 0.2, 0.8]))!.text, /früher ans Gas/);
+  assert.match(phasenSatz(wert("ausgang", [0.8, 120, 0.3, 1], [0.6, 112, 0.3, 0.7]))!.text, /mehr Tempo aus der Kurve/);
+  assert.match(phasenSatz(wert("einlenken", [0.9, 110, -0.6, 1.2], [0.7, 110, -0.1, 1.2]))!.text, /etwas Bremse mit in die Kurve/);
+  assert.match(phasenSatz(wert("einlenken", [0.9, 210, 0, 1.6], [0.7, 200, 0, 1.2]))!.text, /mehr Tempo einlenken/, "Kurve ohne Bremse: kein Rat zur Bremse");
+  // mehr Kraft, aber langsamer = Bogen zu eng; bei anderem Auto oder Regen lässt sich das nicht sagen
+  const eng = wert("mitte", [0.8, 100, 0, 1.4], [0.95, 94, 0, 1.6]);
+  assert.match(phasenSatz(eng)!.text, /Bogen ist enger/);
+  assert.equal(phasenSatz(eng, false), null);
+  const b = haftungsBild([k], ref, sanfteRunde, g, g)!;
+  assert.equal(b.reserve[0]?.phase, "bremsen");
+  assert.match(String((haftungFuerKi(b)!.groesste_reserve as string[])[0]), /^Kurve 1, Bremsen: \d+ statt \d+ %$/);
+  assert.equal(haftungsBild([], ref, ref, g, g), null);
+});
+
 test("Coaching: Buchungen für „Für deinen Coach“ werden geprüft", async () => {
   const { coachZielePruefen } = await import("../src/vergleich-teilen.ts");
   const id = "0b9c7a52-1111-4222-8333-944445555666";

@@ -34,6 +34,8 @@ import { farbsehenEinrichten } from "./farbsehen-dialog.ts";
 import { extras, extrasEinrichten } from "./extras.ts";
 import { BLICK_NULL, blickVeraendert, gestenEinrichten, type Blick } from "./blick-steuerung.ts";
 import { checkZeilen, kurveImBereich, kurvenWerte } from "./kurven-check.ts";
+import { grenze, haftungFuerKi, haftungsBild, kraefte, type Grenze, type Kraefte } from "./haftung.ts";
+import { haftungKarte, type HaftungsDaten } from "./haftung-ansicht.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
 import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
@@ -3471,8 +3473,9 @@ function vergleichLage(): Record<string, unknown> | null {
 }
 function trainingFuerKi(v: Vergleich, x: Runde): Record<string, unknown> {
   const f = verhaltenFuer(x, v.kurven, auswahl.ref);
-  const d = trainingDaten(x, v.kurven);
+  const d = trainingDaten(x, v.kurven), h = auswahl.ref && pole() ? haftungFuer(auswahl.ref, x) : null;
   return {
+    haftung: h ? haftungFuerKi(haftungsBild(v.kurven, h.ref, h.du, h.gRef, h.gDu)) : null,
     // je Kurve kurze Felder statt eines langen Satzes
     fahrverhalten: f.kalibriert ? f.kurven.slice(0, 4).map(verhaltenFuerKi) : null,
     konstanz: d?.konstanz.length ? d.konstanz.slice(0, 3).map(konstanzSatz) : null,
@@ -3643,6 +3646,13 @@ function kurvenCheckZeigen(k: Kurve | null) {
   }
   reihe.append(weiter);
   teile.push(reihe);
+  // Haftungsdiagramm (24.12.): für die ganze Runde gleich unter der Kurvenwahl, für eine Kurve unter dem Rat
+  const haftung = () => haftungKarte({
+    daten: pole() ? haftungFuer(c.ref, c.x) : null, kurven, kurve: k, refName: refName(), gleich: haftungGleich(c.ref, c.x), waehlen,
+    gesperrt: pole() ? null : poleKasten("Wie viel Halt der Reifen nutzt du beim Bremsen, Einlenken, in der Kurvenmitte und am Ausgang – und wo lässt du welchen liegen? Pole zeigt es dir im Haftungsdiagramm.", aboOeffnen, true),
+    nachschlagen: begriffVerweis("g-g-diagramm", "Im Nachschlagewerk"),
+  });
+  if (!k) teile.push(haftung());
 
   if (k) {
     const b = befund(k);
@@ -3676,8 +3686,8 @@ function kurvenCheckZeigen(k: Kurve | null) {
 
     // Was tun – derselbe Rat wie in „Kurz gesagt“, dazu Unter-/Übersteuern mit den Schritten dagegen (Pole-Abo)
     if (!pole()) {
-      teile.push(poleKasten(b && b.verlust > 0.04 ? `Hier liegen ${sek(b.verlust)}. Pole zeigt dir, woran es liegt und was du anders machst – auch ob das Auto schiebt oder das Heck kommt.`
-        : "Was du in dieser Kurve anders machst – und ob das Auto schiebt oder das Heck kommt, mit den Schritten dagegen.", aboOeffnen, true));
+      teile.push(poleKasten(b && b.verlust > 0.04 ? `Hier liegen ${sek(b.verlust)}. Pole zeigt dir, woran es liegt und was du anders machst – auch ob das Auto schiebt oder das Heck kommt und wie viel Halt der Reifen du verschenkst.`
+        : "Was du in dieser Kurve anders machst – und ob das Auto schiebt oder das Heck kommt, mit den Schritten dagegen. Dazu, wie viel Halt der Reifen du nutzt.", aboOeffnen, true));
       box.replaceChildren(...teile);
       return;
     }
@@ -3701,7 +3711,7 @@ function kurvenCheckZeigen(k: Kurve | null) {
       box2.append(neu("span", `t-art ${vh.art}`, verhaltenTitel(vh)), ...verhaltenHilfe(vh, b, 3));
       rat.append(box2);
     }
-    teile.push(rat);
+    teile.push(rat, haftung());
   }
   box.replaceChildren(...teile);
 }
@@ -3767,6 +3777,37 @@ function lenkModellFuer(r: Runde): LenkModell | null {
   let e = modelle.get(a);
   if (e?.schluessel !== schluessel) modelle.set(a, (e = { schluessel, m: lenkModell(quellen.map((q) => q.punkte)) }));
   return e.m;
+}
+const kraefteCache = new WeakMap<Runde, { k: Kraefte | null }>();
+const kraefteVon = (r: Runde) => {
+  let e = kraefteCache.get(r);
+  if (!e) kraefteCache.set(r, (e = { k: kraefte(r.punkte) }));
+  return e.k;
+};
+const grenzen = new Map<string, { schluessel: string; g: Grenze | null }>();
+/** Haftungsgrenze des Autos dieser Runde: aus den bis zu acht schnellsten gültigen Runden mit demselben Auto bei gleicher
+ *  Nässe. Unbekanntes Auto (geteilte Runde): nur aus der Runde selbst (und der gleichen daneben) */
+function haftungsGrenze(r: Runde, daneben: Runde | null): Grenze | null {
+  const auto = autoDerRunde(r), g = gruppe(r), gleich = new Set<string>();
+  const da = [r, ...(daneben ? [daneben] : []), ...(auto === null ? [] : [...archiv.runden, ...zaehler.runden])].filter((q) => {
+    const k = `${q.zeit}:${q.punkte.length}`;
+    if (q.punkte.length < 100 || q === optimal?.runde || gleich.has(k) || autoDerRunde(q) !== auto || gruppe(q) !== g) return false;
+    gleich.add(k);
+    return true;
+  });
+  const gut = da.filter((q) => q.gueltig).sort((a, b) => a.zeit - b.zeit).slice(0, 8), quellen = gut.length ? gut : da.length ? da.slice(0, 2) : [r];
+  const platz = `${auto}|${g}`, schluessel = quellen.map((q) => `${q.zeit}:${q.punkte.length}`).join(",");
+  let e = grenzen.get(platz);
+  if (e?.schluessel !== schluessel) grenzen.set(platz, (e = { schluessel, g: grenze(quellen.map(kraefteVon)) }));
+  return e.g;
+}
+const haftungGleich = (ref: Runde, x: Runde) => autoDerRunde(ref) === autoDerRunde(x) && gruppe(ref) === gruppe(x);
+/** Haftung zweier Runden: Kräfte und die Grenze ihres Autos; null ohne Fahrtrichtung (ältere Runden) */
+function haftungFuer(ref: Runde, x: Runde): HaftungsDaten | null {
+  const r = kraefteVon(ref), d = kraefteVon(x);
+  if (!r || !d) return null;
+  const gleich = haftungGleich(ref, x), gDu = haftungsGrenze(x, gleich ? ref : null), gRef = gleich ? gDu : haftungsGrenze(ref, null);
+  return gRef && gDu ? { ref: r, du: d, gRef, gDu } : null;
 }
 const verhaltenCache = new WeakMap<Runde, { zeichen: string; ref: Runde | null; m: LenkModell | null; f: Lenkverhalten }>();
 /** Unter-/Übersteuern einer Runde für die Kurven des Vergleichs, mit der Referenz daneben (einmal je Paar und Kurvenliste) */
