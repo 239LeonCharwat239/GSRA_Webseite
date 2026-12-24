@@ -150,6 +150,11 @@ export const HILFE: HilfeArtikel[] = [
   { id: "sicher-handeln", thema: "markt", frage: "Wie handle ich sicher?",
     antwort: ["Führe die Kommunikation über den GSRA-Messenger, damit sie im Streitfall nachvollziehbar bleibt. Vereinbare Abholungen an öffentlichen Orten, prüfe Ware vor der Bezahlung und leiste keine Vorauszahlung an unbekannte Personen über ungesicherte Zahlungswege.",
       "Bewerte Verkäufer nach dem Kauf – das schafft Vertrauen für alle. Verdächtige Inserate kannst du dem Team melden."] },
+  { id: "verkaeufer-bewerten", thema: "markt", frage: "Wann kann ich einen Verkäufer bewerten?",
+    antwort: ["Bewerten kann nur, wer dem Verkäufer zu genau diesem Inserat geschrieben hat. Hast du gekauft, tippst du oben im Chat auf „Gekauft“; der Verkäufer bestätigt den Verkauf. Danach bewertest du 60 Tage lang die ganze Abwicklung, auf Wunsch mit Kommentar. Öffentlich erscheint die Bewertung ohne deinen Namen.",
+      "Kommt kein Kauf zustande, bewertest du nur die Zuverlässigkeit – ab 24 Stunden nach der ersten Antwort. Antwortet der Verkäufer gar nicht, trägst du das nach drei Tagen ein. Kommt doch noch eine Antwort, verschwindet der Eintrag von selbst.",
+      "Damit es fair bleibt, braucht jede schlechte Bewertung einen Grund, und je Person zählt nur eine. Verkäufer können auf Kauf-Bewertungen einmal öffentlich antworten und unfaire Bewertungen dem Team melden."],
+    links: [{ label: "Zum Marktplatz", href: "marktplatz.html" }] },
 
   // ---------- Coaching ----------
   { id: "coaching-buchen", thema: "coaching", frage: "Wie buche ich ein Coaching?",

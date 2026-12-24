@@ -4,7 +4,7 @@
    vollständigen Profil im Messenger (Knopf „Vollständiges Profil“).
 ========================================= */
 
-async function openProfileCard(userId, { sellerName = "", itemTitle = "" } = {}) {
+async function openProfileCard(userId, { sellerName = "", itemTitle = "", itemId = "" } = {}) {
     const client = window.supabaseClient || window.supabase;
     if (!client || !userId) return;
     document.getElementById("profileCardDialog")?.remove();
@@ -27,6 +27,7 @@ async function openProfileCard(userId, { sellerName = "", itemTitle = "" } = {})
             <div class="gsra-profile-links" style="display: none;"></div>
             <div class="gsra-profile-career" hidden></div>
             <div class="gsra-profile-reputation"></div>
+            <div class="gsra-profile-markt"></div>
             <div class="gsra-profile-coach"></div>
             <div class="gsra-profile-status profile-card-listings" style="display: none;"></div>
             <div class="gsra-profile-actions"></div>
@@ -107,6 +108,8 @@ async function openProfileCard(userId, { sellerName = "", itemTitle = "" } = {})
     if (me && typeof window.gsraRenderCareer === "function") window.gsraRenderCareer(overlay.querySelector(".gsra-profile-career"), userId);
     // Zufriedenheit (Marktplatz, Setups, später Coaching)
     if (typeof window.gsraRenderReputation === "function") window.gsraRenderReputation(overlay.querySelector(".gsra-profile-reputation"), userId);
+    // Marktplatz: Bewertungen aus bestätigten Käufen; im eigenen Profil antworten und melden (SQL 075)
+    if (me) window.gsraMarkt?.bewertungen(overlay.querySelector(".gsra-profile-markt"), userId, isMe);
     // Coaching: Bewertungen mit Kommentaren und Link zu den Coachings
     if (typeof window.gsraRenderCoachReviews === "function") window.gsraRenderCoachReviews(overlay.querySelector(".gsra-profile-coach"), userId, name);
 
@@ -134,7 +137,7 @@ async function openProfileCard(userId, { sellerName = "", itemTitle = "" } = {})
         link(typeof loginLinkHere === "function" ? loginLinkHere() : "login.html", "primary", '<i class="fa-solid fa-right-to-bracket"></i> Anmelden, um zu schreiben');
         return;
     }
-    const chatUrl = `messenger.html?sellerId=${encodeURIComponent(userId)}&sellerName=${encodeURIComponent(name)}${itemTitle ? `&itemTitle=${encodeURIComponent(itemTitle)}` : ""}`;
+    const chatUrl = `messenger.html?sellerId=${encodeURIComponent(userId)}&sellerName=${encodeURIComponent(name)}${itemTitle ? `&itemTitle=${encodeURIComponent(itemTitle)}` : ""}${itemId ? `&itemId=${encodeURIComponent(itemId)}` : ""}`;
     link(chatUrl, "primary", '<i class="fa-solid fa-comment"></i> Nachricht schreiben');
     link(`messenger.html?profil=${encodeURIComponent(userId)}`, "secondary", '<i class="fa-solid fa-id-card"></i> Vollständiges Profil');
 }

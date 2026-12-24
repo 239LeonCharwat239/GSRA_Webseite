@@ -54,7 +54,10 @@ function flaeche(el, sicht) {
     if (!/^0px|1\.5px/.test(s.backgroundSize)) for (const w of s.backgroundImage.match(/rgba?\([^)]+\)/g) ?? []) { const c = farbe(w); if (c.a > 0.5) f = ueber(c, f); }
     for (const wo of ["::before", "::after"]) {
       const v = sicht.getComputedStyle(e, wo);
-      if (v.content !== "none" && v.position === "absolute" && v.zIndex === "-1" && Number(v.opacity) > 0.5 && !/calc\(50%/.test(v.clipPath)) f = ueber(farbe(v.backgroundColor), f);
+      if (v.content !== "none" && v.position === "absolute" && v.zIndex === "-1" && Number(v.opacity) > 0.5 && !/calc\(50%/.test(v.clipPath)) {
+        f = ueber(farbe(v.backgroundColor), f);
+        for (const w of v.backgroundImage.match(/rgba?\([^)]+\)/g) ?? []) { const c = farbe(w); if (c.a > 0.5) f = ueber(c, f); }
+      }
     }
   }
   return f;

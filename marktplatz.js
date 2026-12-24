@@ -865,7 +865,7 @@ function openDetailModal(item) {
     const sellerBox = document.getElementById("modalSellerBox");
     if (sellerBox) {
         const openSeller = () => {
-            if (sellerId && typeof openProfileCard === "function") openProfileCard(sellerId, { sellerName: modalSeller?.textContent || sellerName, itemTitle: item.title });
+            if (sellerId && typeof openProfileCard === "function") openProfileCard(sellerId, { sellerName: modalSeller?.textContent || sellerName, itemTitle: item.title, itemId: status === "verkauft" ? "" : String(item.id) });
         };
         sellerBox.onclick = openSeller;
         sellerBox.onkeydown = (e) => {
@@ -880,11 +880,23 @@ function openDetailModal(item) {
         sellerRating.replaceChildren();
         if (sellerId && typeof window.gsraRenderReputation === "function") window.gsraRenderReputation(sellerRating, sellerId, { compact: true });
     }
-    // Verkäufer bewerten (nur nach Kontakt im Messenger – das prüft die Datenbank)
+    // Verkäufer bewerten (SQL 075, src/markt-bewertung.ts): erst nach Kontakt zu genau diesem Inserat; ohne 075 der bisherige Knopf
     const modalRateBtn = document.getElementById("modalRateBtn");
+    const modalMarkt = document.getElementById("modalMarkt");
+    const verkaeufer = () => modalSeller?.textContent || sellerName;
     if (modalRateBtn) {
-        modalRateBtn.style.display = currentUser && !isOwner && sellerId && window.gsraRateSellerDialog ? "" : "none";
-        modalRateBtn.onclick = () => rateSeller(item, sellerId, modalSeller?.textContent || sellerName);
+        modalRateBtn.style.display = "none";
+        modalRateBtn.onclick = () => rateSeller(item, sellerId, verkaeufer());
+    }
+    if (modalMarkt) {
+        modalMarkt.hidden = true;
+        modalMarkt.dataset.inserat = "";
+        if (window.gsraMarkt && currentUser && !isOwner && sellerId) {
+            const danach = () => window.gsraRenderReputation?.(sellerRating, sellerId, { compact: true, fresh: true });
+            window.gsraMarkt.detail(modalMarkt, String(item.id), item.title || "", verkaeufer, danach).then((weg) => {
+                if (weg === "alt" && modalRateBtn && modalMarkt.dataset.inserat === String(item.id) && window.gsraRateSellerDialog) modalRateBtn.style.display = "";
+            });
+        }
     }
     if (sellerId && supabase) {
         supabase.from("profiles").select("username, avatar_url").eq("id", sellerId).maybeSingle().then(({ data }) => {
@@ -976,7 +988,7 @@ function openDetailModal(item) {
                 return;
             }
             
-            const url = `messenger.html?sellerId=${encodeURIComponent(sellerId)}&sellerName=${encodeURIComponent(sellerName)}&itemTitle=${encodeURIComponent(item.title)}`;
+            const url = `messenger.html?sellerId=${encodeURIComponent(sellerId)}&sellerName=${encodeURIComponent(sellerName)}&itemTitle=${encodeURIComponent(item.title)}&itemId=${encodeURIComponent(item.id)}`;
             window.location.href = url;
         };
     }
@@ -1033,6 +1045,15 @@ if (closeDetailModalBtn) {
 async function setListingStatus(item, nextStatus) {
     const supabase = window.supabaseClient || window.supabase;
     if (nextStatus === "verkauft") {
+        // An wen verkauft? Nur diese Person kann den Kauf danach bewerten (SQL 075)
+        const wie = window.gsraMarkt ? await window.gsraMarkt.verkaufen(String(item.id)) : "alt";
+        if (wie === "nein") return;
+        if (wie === "ja") {
+            const { data } = await supabase.from("marketplace").select("*").eq("id", item.id).maybeSingle();
+            openDetailModal(data || { ...item, status: "verkauft" });
+            loadMarketplaceItems();
+            return;
+        }
         const confirmed = await showDialog({
             icon: "fa-circle-check",
             title: "Als verkauft markieren?",
@@ -1054,7 +1075,7 @@ async function setListingStatus(item, nextStatus) {
 }
 
 // Inserat melden: Grund wählen (bei „Sonstiges“ kurz beschreiben), landet im Admin-Bereich
-// Verkäufer bewerten: eigene Bewertung zu diesem Inserat laden, Dialog zeigen, speichern oder löschen
+// Bisheriger Weg, solange SQL 075 fehlt: eigene Bewertung zu diesem Inserat laden, Dialog zeigen, speichern oder löschen
 async function rateSeller(item, sellerId, sellerName) {
     const supabase = window.supabaseClient || window.supabase;
     if (!currentUser || !supabase || !sellerId) return;

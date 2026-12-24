@@ -1017,6 +1017,16 @@ async function fetchUserName(userId) {
     }
 }
 
+// Leiste „Um dieses Inserat geht es“ unter der Kopfzeile (SQL 075, src/markt-bewertung.ts) – nur in Direktchats
+/** @type {{ id: string, name: string } | null} */
+let marktChat = null;
+function marktLeisteZeigen(chatId = "", name = "") {
+    marktChat = chatId ? { id: chatId, name } : null;
+    if (marktChat) window.gsraMarkt?.leiste(marktChat.id, marktChat.name);
+    else window.gsraMarkt?.leisteLeeren();
+}
+document.addEventListener("gsra-markt-bereit", () => { if (marktChat) window.gsraMarkt.leiste(marktChat.id, marktChat.name); });
+
 // Einen Chat aus der Liste öffnen – genau wie ein Klick in der Chatliste
 function openChatById(chatId) {
     const chat = allChatsCache.find(c => String(c.id) === String(chatId));
@@ -1081,6 +1091,7 @@ async function checkUrlParameters() {
     const sellerName = urlParams.get("sellerName") || "Verkäufer";
     const itemTitle = urlParams.get("itemTitle");
     const friendId = urlParams.get("friendId");
+    const itemId = urlParams.get("itemId");
 
     const targetId = sellerId || friendId;
     if (targetId && targetId !== currentUser.id) {
@@ -1089,7 +1100,15 @@ async function checkUrlParameters() {
 
         // Über die Datenbank-Funktion: bestehender Chat wird wiederverwendet, Marktplatz-Anfragen gehen auch ohne Freundschaft
         const sysMsg = itemTitle ? `Anfrage zu: ${itemTitle}` : `${currentUsername} hat den Chat eröffnet.`;
-        const started = await requestDirectChat(targetId, sysMsg);
+        // Zu einem Inserat (SQL 075) merkt sich die Datenbank den Kontakt – nur wer wirklich Kontakt hatte, kann später bewerten
+        /** @type {{ chatId?: string, missing?: boolean, error?: string } | null} */
+        let started = null;
+        if (sellerId && /^[\w-]{1,64}$/.test(itemId || "")) {
+            const { data, error } = await supabase.rpc("markt_kontakt", { _listing_id: itemId });
+            if (!error && data) started = { chatId: data };
+            else if (!/could not find the function|schema cache/i.test(error?.message || "")) started = { error: error?.message || "Der Chat konnte nicht gestartet werden." };
+        }
+        if (!started) started = await requestDirectChat(targetId, sysMsg);
         if (started.chatId) existingChat = { id: started.chatId, title: null };
         else if (!started.missing) {
             showToast(started.error, "error");
@@ -1848,6 +1867,7 @@ function openForumChat(forumChat = null) {
     activeChatId = chatId;
     markChatAsRead(chatId);
     closeChatInfo();
+    marktLeisteZeigen();
 
     const isOfficialAnnouncement = (chatId === officialForumChatId);
     const chatObj = forumChat || allChatsCache.find(c => c.id === chatId);
@@ -1956,6 +1976,7 @@ async function openChat(chatId, recipientName, chatTitle = null) {
     window.gsraGruppen?.leeren();
     activeGroupRole = null;
     if (typeof updateChatHeaderPresence === "function") updateChatHeaderPresence();
+    marktLeisteZeigen(chatId, recipientName);
 
     if (chatActions) chatActions.style.display = "flex";
     if (addMemberBtn) addMemberBtn.style.display = "none";
@@ -2544,6 +2565,7 @@ async function loadChatMessages(chatId) {
             if (applied === false) return;
             const messages = applied ? messageWindow.messages : await fetchMessageWindow(supabase, chatId);
             await showMessageWindow(supabase, chatId, messages, "live");
+            if (payload.eventType === "INSERT") window.gsraMarkt?.leisteAuffrischen(chatId); // „Bewerten ab …“, „Verkauft“
             if (chatId === activeChatId && typeof scheduleMarkRead === "function") scheduleMarkRead();
         })
         .subscribe();

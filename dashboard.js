@@ -36,6 +36,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Abo-Stufe (Paddock, Pole oder Alliance) – Details und Verwaltung auf der Abo-Seite
         if (typeof window.showPlanBadge === "function") window.showPlanBadge(document.getElementById("dashPlan"), currentUser.id);
         if (typeof window.gsraRenderReputation === "function") window.gsraRenderReputation(document.getElementById("dashReputation"), currentUser.id);
+    const marktZeigen = () => window.gsraMarkt.bewertungen(document.getElementById("dashMarkt"), currentUser.id, true);
+    if (window.gsraMarkt) marktZeigen(); else document.addEventListener("gsra-markt-bereit", marktZeigen, { once: true });
 
         // Profil aus Tabelle laden
         let { data: profile } = await client

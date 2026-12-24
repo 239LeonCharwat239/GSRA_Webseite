@@ -4459,7 +4459,7 @@ textarea.gsra-dialog-input {
     white-space: nowrap;
 }
 
-.admin-status.verwarnt { background: rgba(255, 159, 26, 0.14); color: var(--h-orange, #ff9f1a); }
+.admin-status.verwarnt, .admin-status.entfernt { background: rgba(255, 159, 26, 0.14); color: var(--h-orange, #ff9f1a); }
 .admin-status.gesperrt { background: rgba(255, 77, 77, 0.14); color: var(--h-rot, #ff6b6b); }
 .admin-status.verworfen { background: rgba(var(--h-schleier, 255, 255, 255), 0.06); color: var(--text-muted); }
 
@@ -6883,7 +6883,7 @@ button.dash-avatar {
 }
 
 .wa-filter-pills .wa-pill.active {
-    color: var(--h-text, #fff);
+    color: var(--auf-blau);
 }
 
 .wa-filter-pills .wa-pill.active::before {
@@ -6892,7 +6892,7 @@ button.dash-avatar {
 }
 
 .wa-filter-pills .wa-pill.active i {
-    color: var(--gelb-schrift);
+    color: var(--gsra-yellow);
     transform: scale(1.1);
 }
 
@@ -6912,7 +6912,7 @@ button.dash-avatar {
 }
 
 .wa-filter-pills .wa-pill-icon.active i {
-    color: #000;
+    color: var(--auf-gelb);
 }
 
 /* Keine Trennlinie mehr: „Ungelesen“ und „Favoriten“ stehen als eigene, dezente Kacheln mit etwas Abstand –
@@ -9947,7 +9947,7 @@ select option {
     border-radius: 999px;
     background: rgba(var(--gsra-blue-rgb), 0.14);
     border: 1px solid rgba(var(--gsra-blue-rgb), 0.4);
-    color: var(--blau-zart);
+    color: var(--h-text, var(--blau-zart));
     font-size: 11px;
     font-weight: 700;
 }
@@ -12899,6 +12899,63 @@ main a:not([class]), .container a:not([class]), footer a:not([class]) { color: v
 .gsra-hinweis.auf[data-lage="links"] { transform-origin: 100% var(--spitze, 50%); --weg: 5px, 0; }
 @keyframes gsra-hinweis-auf { from { opacity: 0; transform: translate(var(--weg, 0, 5px)) scale(0.96); } }
 @media (prefers-reduced-motion: reduce) { .gsra-hinweis.auf { animation: none; } }
+
+/* =========================================
+   Ehrliche Verkäufer-Bewertungen (src/markt-bewertung.ts, SQL 075)
+========================================= */
+.mb-detail { display: contents; }
+.mb-detail[hidden] { display: none; }
+.mb-hinweis { order: 1; flex: 1 1 100%; color: var(--text-muted); font-size: 12.5px; line-height: 1.45; }
+.mb-erklaerung { margin: -4px 0 16px; color: var(--text-muted); font-size: 13.5px; line-height: 1.5; }
+.mb-leute { display: grid; gap: 8px; }
+.mb-person { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; background: var(--h-mulde, #0f1014); border: 1px solid rgba(var(--h-schleier, 255, 255, 255), 0.12); border-radius: 10px; color: var(--h-text, #fff); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+.mb-person:hover, .mb-person:focus-visible { border-color: var(--gsra-yellow); background: rgba(var(--gsra-yellow-rgb), 0.07); outline: none; }
+.mb-person > i { flex-shrink: 0; width: 20px; color: var(--gelb-schrift); text-align: center; }
+.mb-person > i:last-child { margin-left: auto; color: var(--text-muted); font-size: 12px; }
+.mb-person-text { min-width: 0; display: grid; gap: 2px; }
+.mb-person-text strong { overflow-wrap: anywhere; font-size: 14px; }
+.mb-person-text small { color: var(--text-muted); font-size: 12.5px; }
+.mb-leute + .gsra-dialog-actions { margin-top: 14px; }
+.mb-fuss { margin: 14px 0 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
+.mb-eintrag { padding: 11px 0; border-top: 1px solid rgba(var(--h-schleier, 255, 255, 255), 0.08); font-size: 13px; }
+.rep-title + .mb-eintrag { padding-top: 3px; border-top: 0; }
+.mb-eintrag:last-child { padding-bottom: 2px; }
+.mb-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mb-kopf small, .mb-tags { color: var(--text-muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.mb-tags { display: block; margin-top: 6px; }
+.mb-eintrag p { margin: 6px 0 0; color: var(--h-text2, #e3e7ef); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.mb-eintrag .mb-antwort { padding-left: 12px; border-left: 2px solid var(--gsra-blue-light); }
+.mb-aktionen { display: flex; gap: 8px; margin-top: 9px; }
+.mb-aktion, .ml-knopf { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 6px 12px; background: transparent; border: 1px solid rgba(var(--h-schleier, 255, 255, 255), 0.16); border-radius: 6px; color: var(--h-text, #fff); font: 600 12.5px/1.2 inherit; font-family: inherit; white-space: nowrap; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease; }
+.mb-aktion:hover, .mb-aktion:focus-visible, .ml-knopf:hover, .ml-knopf:focus-visible { background: rgba(var(--gsra-blue-rgb), 0.18); border-color: var(--gsra-blue-light); outline: none; }
+.ml-knopf.ml-wichtig { background: var(--gsra-yellow); border-color: var(--gsra-yellow); color: var(--auf-gelb); }
+.ml-knopf.ml-wichtig:hover, .ml-knopf.ml-wichtig:focus-visible { background: #000; border-color: var(--gsra-yellow); color: #fff; }
+.rep-antwort { text-transform: none; letter-spacing: 0.01em; }
+.rep-satz { flex-basis: 100%; font-size: 12.5px; color: var(--text-muted); }
+/* Chat: Leiste mit dem Inserat, um das es geht */
+.markt-leiste { flex-shrink: 0; background: var(--h-karte, #15161a); border-bottom: 1px solid var(--border-subtle); }
+.markt-leiste[hidden], .ml-zeile[hidden] { display: none; }
+.ml-zeile { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
+.ml-zeile + .ml-zeile { border-top: 1px solid var(--border-subtle); }
+.ml-inserat { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; color: inherit; text-decoration: none; }
+.ml-bild { flex-shrink: 0; width: 38px; height: 38px; display: grid; place-items: center; overflow: hidden; background: var(--h-mulde, #0f1014); border-radius: 8px; color: var(--gelb-schrift); }
+.ml-bild img { width: 100%; height: 100%; object-fit: cover; }
+.ml-text { min-width: 0; display: grid; gap: 2px; text-align: left; }
+.ml-text strong, .ml-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-text strong { color: var(--h-text, #fff); font-size: 13.5px; transition: color 0.15s ease; }
+.ml-inserat[href]:hover strong { color: var(--gelb-schrift); }
+.ml-text small { color: var(--text-muted); font-size: 12.5px; }
+.ml-frage .ml-text small { color: var(--gelb-schrift); white-space: normal; }
+.ml-knoepfe { display: flex; gap: 8px; }
+.ml-knoepfe:empty { display: none; }
+.ml-mehr { flex-shrink: 0; width: 34px; height: 34px; background: transparent; border: 1px solid transparent; border-radius: 6px; color: var(--text-muted); cursor: pointer; }
+.ml-mehr:hover, .ml-mehr:focus-visible { border-color: rgba(var(--h-schleier, 255, 255, 255), 0.2); color: var(--h-text, #fff); outline: none; }
+@media (max-width: 640px) {
+    .ml-zeile { flex-wrap: wrap; gap: 8px 10px; padding: 8px 12px; }
+    .ml-mehr { order: 1; }
+    .ml-knoepfe { order: 2; flex: 1 1 100%; }
+    .ml-knopf { flex: 1; min-height: 38px; }
+}
 
 /* =========================================
    Rollen und Rechte in Gruppen (src/gruppen-rechte.ts)

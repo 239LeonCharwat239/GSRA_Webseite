@@ -41,11 +41,11 @@ if (new URLSearchParams(location.search).get("langsam")) sessionStorage.setItem(
 const DAUER = Number(sessionStorage.getItem("attrappe-langsam")) || 5;
 const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne Hintergrund.png", in_ = (min) => vor(-min);
   const anzeige = (n, title, price, mehr = {}) => ({ id: ID(400 + n), seller_id: ID(3), seller_name: "Max Bremser", title, price, description: `${title} in gutem Zustand, Versand möglich.`, category: "wheelbases",
-    condition: "used", location: "Köln, Deutschland", manufacturer: "GSRA Testwerk", model: "TW-1", image_urls: [BILD], status: "active", highlighted: false, created_at: vor(n * 700), ...mehr });
+    condition: "used", location: "Köln, Deutschland", manufacturer: "GSRA Testwerk", model: "TW-1", image_urls: [BILD], status: "aktiv", highlighted: false, created_at: vor(n * 700), ...mehr });
   const anzeigen = [
     anzeige(1, "Direct-Drive-Lenkbasis 15 Nm mit Netzteil", 649, { torque_nm: 15, highlighted: true }), anzeige(2, "GT3-Lenkrad 300 mm, Carbon, sechs Drehregler", 329, { category: "steering_wheels", wheel_diameter_mm: 300 }),
-    anzeige(3, `Loadcell-Pedale ${BOESE}`, 279.5, { category: "pedals", condition: "new" }), anzeige(4, "Aluprofil-Rig mit Sitz und Monitorhalter", 480, { category: "rigs", status: "reserved" }),
-    anzeige(5, "Triple-Monitore 32 Zoll, 165 Hz", 720, { category: "monitors", screen_size_inch: 32, status: "sold" }), anzeige(6, "Sequentieller Schalthebel", 145, { category: "shifters", seller_id: ICH, seller_name: "TestFahrer" }),
+    anzeige(3, `Loadcell-Pedale ${BOESE}`, 279.5, { category: "pedals", condition: "new" }), anzeige(4, "Aluprofil-Rig mit Sitz und Monitorhalter", 480, { category: "rigs", status: "reserviert" }),
+    anzeige(5, "Triple-Monitore 32 Zoll, 165 Hz", 720, { category: "monitors", screen_size_inch: 32, status: "verkauft" }), anzeige(6, "Sequentieller Schalthebel", 145, { category: "shifters", seller_id: ICH, seller_name: "TestFahrer" }),
   ];
   const setup = (n, car_model, track_name, mehr = {}) => ({ id: ID(500 + n), car_model, track_name, simulation: "iRacing", setup_type: "Rennen", description: "Stabil im Heck, schont die Hinterreifen im langen Stint.", likes: 12 - n, dislikes: n % 3,
     download_count: 90 - n * 7, file_name: "setup.sto", file_url: BILD, is_pro: false, uploader_id: ID(3), created_at: vor(n * 900), ...mehr });
@@ -72,6 +72,8 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       { id: ID(801), title: "GSRA Endurance Cup – Lauf 3", simulation: "iRacing", track: "Spa-Francorchamps", event_date: in_(1500), description: "Vier Stunden, zwei Fahrer je Auto.", dauer_min: 240, password: null, server_password: null, created_at: vor(3000) },
       { id: ID(802), title: `Sprint ${BOESE}`, simulation: "ACC", track: "Monza", event_date: in_(9000), description: "Zwei Läufe zu 25 Minuten.", password: "gsra", server_password: "gsra", created_at: vor(3000) },
     ],
+    reports: als !== "admin" ? [] : [{ id: ID(981), reporter_id: ICH, reported_id: ID(2), scope: "bewertung", reason: "Die Angaben stimmen nicht", details: `Das Paket kam an ${BOESE}`, status: "offen", created_at: vor(60),
+      context: { rating_id: ID(972), listing_id: ID(403), title: `Pedale ${BOESE}`, art: "kauf", rating: -1, tags: ["nicht_wie_beschrieben"], comment: `Kratzer ${BOESE}`, created_at: vor(900) } }],
     home_posts: [{ id: ID(851), titel: "Die GSRA-App ist da", text: "Live-Telemetrie, Rundenvergleich und dein Renningenieur am Funk.", bilder: [], veroeffentlicht: true, angeheftet: true, created_at: vor(1200) }],
   });
   const rpc = {
@@ -126,6 +128,43 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     group_member_mute: (w) => { gruppe.stumm[w._user] = w._minuten ? in_(w._minuten) : null; },
     group_member_ban: (w) => { if (w._an) { gruppe.gesperrt.push({ user_id: w._user, username: "Gesperrt", seit: vor(0) }); tabellen.chat_members = tabellen.chat_members.filter((m) => m.user_id !== w._user); } else gruppe.gesperrt = gruppe.gesperrt.filter((g) => g.user_id !== w._user); },
     group_settings_save: (w) => { Object.assign(gruppe, { mitglied_rechte: w._mitglied_rechte, langsam: w._langsam, regeln: w._regeln.trim() || null }); }, group_rules_accept: () => { gruppe.regeln_offen = false; }, chat_upload_block: () => null,
+  });
+  // Ehrliche Verkäufer-Bewertungen (SQL 075). ?markt=kein|antwort|warten|kontakt|still|keine|gekauft|kauf|ab: Stand des Testkontos als Käufer; ?markt=alt: SQL fehlt
+  if (new URLSearchParams(location.search).get("markt")) sessionStorage.setItem("attrappe-markt", new URLSearchParams(location.search).get("markt"));
+  const markt = { art: sessionStorage.getItem("attrappe-markt") || "kontakt", bewertung: null, verkauf: { gekauft: true, bestaetigt: false, abgelehnt: false } };
+  const marktStand = () => {
+    const s = { kein: { stand: "kein_kontakt" }, antwort: { stand: "warten", grund: "antwort", ab: in_(2600) }, warten: { stand: "warten", grund: "gespraech", ab: in_(700) }, keine: { stand: "keine_antwort" },
+      kauf: { stand: "kauf", bis: in_(80000), still: false }, ab: { stand: "abgelaufen" } }[markt.art] ?? { stand: "kontakt", bis: in_(40000), still: markt.art === "still" };
+    return { ...s, gekauft: ["gekauft", "kauf"].includes(markt.art), bestaetigt: markt.art === "kauf", abgelehnt: false, bewertung: markt.bewertung };
+  };
+  const erhalten = leer ? [] : [
+    { id: ID(971), art: "kauf", rating: 1, tags: ["wie_beschrieben", "schnelle_antwort"], comment: "Lenkbasis kam nach zwei Tagen an, top verpackt.", monat: vor(20000).slice(0, 10), reply: "Danke, viel Spaß damit!", reply_offen: false, von: "Max Bremser", inserat: "Direct-Drive-Lenkbasis 15 Nm" },
+    { id: ID(972), art: "kauf", rating: -1, tags: ["nicht_wie_beschrieben"], comment: `Kratzer am Gehäuse ${BOESE}`, monat: vor(50000).slice(0, 10), reply: null, reply_offen: true, von: `Lena ${BOESE}`, inserat: `Pedale ${BOESE}` },
+    { id: ID(973), art: "kontakt", rating: -1, tags: ["keine_antwort"], comment: null, monat: vor(9000).slice(0, 10), reply: null, reply_offen: false, von: "Max Bremser", inserat: "Sequentieller Schalthebel" },
+  ];
+  if (markt.art === "alt") for (const n of ["markt_stand", "markt_chat", "markt_kontakt", "markt_interessenten", "seller_reviews"]) rpc[n] = () => ({ __fehler: `Could not find the function public.${n} in the schema cache` });
+  else Object.assign(rpc, {
+    markt_stand: marktStand, markt_kontakt: () => ID(102),
+    rate_seller: (w) => {
+      const s = marktStand();
+      if (!["kauf", "kontakt", "keine_antwort"].includes(s.stand)) return { __fehler: "Bewerten kannst du, sobald du dem Verkäufer zu diesem Inserat geschrieben hast." };
+      if (w._rating < 0 && !w._tags?.length) return { __fehler: "Bitte wähle einen Grund aus. So bleibt es auch für den Verkäufer fair." };
+      markt.bewertung = { rating: w._rating, tags: w._tags, comment: w._comment, art: s.stand === "kauf" ? "kauf" : "kontakt" };
+    },
+    markt_gekauft: () => { markt.art = "gekauft"; }, markt_nicht_verkauft: () => { markt.verkauf.abgelehnt = true; },
+    markt_verkauft: (w) => { const a = tabellen.marketplace?.find((x) => x.id === w._listing_id); if (a) a.status = "verkauft"; if (w._buyer) markt.verkauf.bestaetigt = true; },
+    markt_interessenten: () => (leer ? [] : [{ user_id: ID(2), username: `Lena ${BOESE}`, zuletzt: vor(90), gekauft: true, bestaetigt: false }, { user_id: ID(3), username: "Max Bremser", zuletzt: vor(4000), gekauft: false, bestaetigt: false }]),
+    markt_chat: (w) => (leer || w?._chat_id !== ID(102) ? [] : [
+      { listing_id: ID(403), title: `Loadcell-Pedale ${BOESE}`, price: 279.5, status: "aktiv", image: BILD, rolle: "kaeufer", person: ID(2), ...marktStand(), bewertung: undefined, bewertet: Boolean(markt.bewertung) },
+      { listing_id: ID(406), title: "Sequentieller Schalthebel", price: 145, status: tabellen.marketplace?.find((x) => x.id === ID(406))?.status ?? "weg", image: "javascript:alert(1)", rolle: "verkaeufer", person: ID(2), ...markt.verkauf, bewertet: false },
+    ]),
+    seller_reviews: (w) => (w?._user === ICH ? erhalten : erhalten.filter((b) => b.art === "kauf").map((b) => ({ ...b, id: null, reply_offen: false, von: null, inserat: null }))),
+    markt_antwort: (w) => { Object.assign(erhalten.find((b) => b.id === w._rating_id), { reply: w._text, reply_offen: false }); },
+    markt_bewertung_melden: () => null, markt_bewertung_entfernen: () => null,
+    profile_reputation: () => ({
+      marktplatz: { anzahl: 4, ideal: 3, in_ordnung: 0, mangelhaft: 1, schlecht: 0, freundlich: 3, zuverlaessig: 2, schnelle_antwort: 3, wie_beschrieben: 2 },
+      zuverlaessigkeit: { anfragen: 14, beantwortet: 13, minuten: 48, gut: 3, schlecht: 0 }, setups: { anzahl: 0 }, setup_stimmen: { setups: 0, likes: 0, dislikes: 0 }, coaching: { angebote: 0 },
+    }),
   });
   const aufrufe = [];
   const wert = (z, feld) => feld.split("->").reduce((o, f) => o?.[f.replace(/^>/, "")], z);
@@ -209,7 +248,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       onAuthStateChange: (f) => { setTimeout(() => f("INITIAL_SESSION", sitzung), 0); return { data: { subscription: { unsubscribe: () => {} } } }; },
       signOut: async () => { sessionStorage.setItem("attrappe-als", "gast"); return { error: null }; }, refreshSession: async () => ({ data: { session: sitzung }, error: null }),
       signInWithPassword: nichts, signUp: nichts, updateUser: nichts, resetPasswordForEmail: nichts,
-      mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal1", nextLevel: "aal1" }, error: null }), listFactors: async () => ({ data: { all: [], totp: [] }, error: null }), enroll: nichts, challenge: nichts, verify: nichts, unenroll: nichts },
+      mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: als === "admin" ? { currentLevel: "aal2", nextLevel: "aal2" } : { currentLevel: "aal1", nextLevel: "aal1" }, error: null }), listFactors: async () => ({ data: { all: [], totp: [] }, error: null }), enroll: nichts, challenge: nichts, verify: nichts, unenroll: nichts },
     },
   };
   window.__attrappe = { als, tabellen, rpc, aufrufe, client, BOESE, ID };

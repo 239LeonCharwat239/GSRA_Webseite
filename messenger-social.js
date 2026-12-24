@@ -308,13 +308,23 @@ function renderProfileContent(overlay, userId, context) {
     // Zufriedenheit (Marktplatz, Setups, später Coaching)
     const reputation = overlay.querySelector(".gsra-profile-reputation");
     if (reputation && typeof window.gsraRenderReputation === "function" && !reputation.childElementCount) window.gsraRenderReputation(reputation, userId);
+    // Marktplatz: Bewertungen aus bestätigten Käufen; im eigenen Profil antworten und melden (SQL 075)
+    if (reputation && window.gsraMarkt) {
+        let marktBox = overlay.querySelector(".gsra-profile-markt");
+        if (!marktBox) {
+            marktBox = document.createElement("div");
+            marktBox.className = "gsra-profile-markt";
+            reputation.after(marktBox);
+        }
+        if (!marktBox.childElementCount) window.gsraMarkt.bewertungen(marktBox, userId, isMe);
+    }
     // Coaching: Bewertungen mit Kommentaren und Link zu den Coachings
     if (reputation && typeof window.gsraRenderCoachReviews === "function") {
         let coachBox = overlay.querySelector(".gsra-profile-coach");
         if (!coachBox) {
             coachBox = document.createElement("div");
             coachBox.className = "gsra-profile-coach";
-            reputation.after(coachBox);
+            (overlay.querySelector(".gsra-profile-markt") || reputation).after(coachBox);
         }
         if (!coachBox.childElementCount) window.gsraRenderCoachReviews(coachBox, userId, name);
     }

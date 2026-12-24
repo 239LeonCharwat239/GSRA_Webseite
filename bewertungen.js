@@ -370,6 +370,16 @@
         return span;
     };
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    // Zuverlässigkeit (SQL 075, src/markt-bewertung.ts): Antwortet der Verkäufer auf Anfragen? Erst ab drei Anfragen
+    const zuverlaessig = (rep) => {
+        const z = window.gsraMarkt?.zuverlaessigkeitVon(rep.zuverlaessigkeit);
+        if (!z?.kurz) return null;
+        const span = document.createElement("span");
+        span.className = `rep-chip rep-antwort ${z.stufe}`;
+        span.innerHTML = '<i class="fa-solid fa-comment-dots"></i> ';
+        span.append(z.kurz);
+        return { span, satz: z.lang };
+    };
 
     // Kompakt (z. B. beim Verkäufer im Inserat): „TOP Zufriedenheit · 5 Bewertungen“
     // Ausführlich (Profil): je Bereich eine Zeile, beim Marktplatz zusätzlich häufige Merkmale
@@ -404,6 +414,11 @@
             line.className = "rep-compact";
             line.appendChild(marketLevel ? chip(marketLevel, `Ø ${LEVELS[marketLevel][1]}`) : chip(null, "Noch keine Bewertungen"));
             if (m.anzahl) line.append(` ${plural(m.anzahl, "Bewertung", "Bewertungen")}`);
+            const z = zuverlaessig(rep);
+            if (z) {
+                z.span.title = z.satz;
+                line.append(z.span);
+            }
             target.replaceChildren(line);
             return;
         }
@@ -436,6 +451,12 @@
                 list.appendChild(t);
             });
             marketRow.appendChild(list);
+        }
+
+        const z = zuverlaessig(rep);
+        if (z) {
+            const r = row("fa-comment-dots", "Zuverlässigkeit", [z.span]);
+            r.appendChild(Object.assign(document.createElement("small"), { className: "rep-satz", textContent: z.satz }));
         }
 
         // Setups: Stufe aus den Kommentaren, dazu Daumen

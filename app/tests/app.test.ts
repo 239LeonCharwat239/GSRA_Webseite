@@ -4866,3 +4866,32 @@ test("Coaching: Buchungen für „Für deinen Coach“ werden geprüft", async (
     [{ id, titel: "Linien", coach: "Coach", termin: null, vergleich: null }]);
   assert.deepEqual(coachZielePruefen("nichts"), []);
 });
+
+test("Ehrliche Verkäufer-Bewertungen: wer darf wann was (SQL 075, Wunsch 24.12.)", async () => {
+  const { abText, dauerText, gruende, standText, zuverlaessigkeitVon } = await import("../../src/markt-bewertung.ts");
+  const jetzt = new Date(2026, 11, 24, 12, 0), in_ = (h: number) => new Date(+jetzt + h * 36e5).toISOString();
+  // ohne Kontakt gibt es keinen Knopf – genau das war der Fehler: jeder konnte bewerten
+  assert.deepEqual(standText({ stand: "kein_kontakt" }), { knopf: "", hinweis: "" });
+  assert.deepEqual(standText(null), { knopf: "", hinweis: "" });
+  assert.equal(standText({ stand: "kauf" }).knopf, "Kauf bewerten");
+  assert.equal(standText({ stand: "kontakt" }).knopf, "Zuverlässigkeit bewerten");
+  assert.equal(standText({ stand: "kontakt", bewertung: { rating: 1, tags: [], comment: null } }).knopf, "Bewertung ändern");
+  assert.equal(standText({ stand: "keine_antwort" }).knopf, "Antwortet nicht");
+  assert.equal(standText({ stand: "warten", grund: "gespraech", ab: in_(22) }, jetzt).hinweis, "Bewerten kannst du ab morgen, 10:00 Uhr.");
+  assert.match(standText({ stand: "warten", grund: "antwort", ab: in_(2) }, jetzt).hinweis, /hat noch Zeit zu antworten – bis heute, 14:00 Uhr/);
+  assert.match(abText(in_(72), jetzt), /27\.12\.?, 12:00 Uhr$/);
+  // Gründe: Ware nur nach dem Kauf, „meldet sich nicht mehr“ nur, wenn es wirklich still ist
+  assert.ok(gruende({ stand: "kauf" }, -1).includes("nicht_geliefert") && !gruende({ stand: "kauf" }, -1).includes("meldet_sich_nicht"));
+  assert.ok(!gruende({ stand: "kontakt", still: false }, -2).some((g) => /^nicht_|^keine_|meldet/.test(g)));
+  assert.ok(gruende({ stand: "kontakt", still: true }, -2).includes("meldet_sich_nicht"));
+  assert.ok(gruende({ stand: "kauf" }, 1).includes("wie_beschrieben") && !gruende({ stand: "kontakt" }, 1).includes("wie_beschrieben"));
+  // Zuverlässigkeit: unter drei Anfragen keine Aussage
+  assert.equal(zuverlaessigkeitVon({ anfragen: 2, beantwortet: 0, minuten: null, gut: 0, schlecht: 0 }).kurz, "");
+  assert.deepEqual(zuverlaessigkeitVon({ anfragen: 14, beantwortet: 13, minuten: 48, gut: 3, schlecht: 0 }),
+    { stufe: "ideal", kurz: "Antwortet zuverlässig", lang: "Beantwortet 13 von 14 Anfragen, meist innerhalb von etwa 50 Minuten" });
+  assert.equal(zuverlaessigkeitVon({ anfragen: 5, beantwortet: 1, minuten: 3000, gut: 0, schlecht: 0 }).kurz, "Antwortet selten");
+  assert.equal(zuverlaessigkeitVon({ anfragen: 5, beantwortet: 5, minuten: 5, gut: 0, schlecht: 4 }).kurz, "Oft unzuverlässig");
+  // zwei schlechte Stimmen allein kippen niemanden
+  assert.equal(zuverlaessigkeitVon({ anfragen: 9, beantwortet: 9, minuten: 5, gut: 0, schlecht: 2 }).stufe, "ideal");
+  assert.deepEqual([5, 30, 70, 300, 1400, 4400].map(dauerText), ["wenigen Minuten", "etwa 30 Minuten", "einer Stunde", "etwa 5 Stunden", "einem Tag", "etwa 3 Tagen"]);
+});

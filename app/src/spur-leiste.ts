@@ -770,7 +770,7 @@ export class SpurLeiste {
     if (z.einheit) {
       // Einheit in normaler Schreibweise (km/h, nicht KM/H) – die einzige Stelle, an der sie steht
       const e = document.createElement("em");
-      e.textContent = `· ${z.einheit}`;
+      e.textContent = `· in ${z.einheit === "°" ? "Grad" : z.einheit === "s" ? "Sekunden" : z.einheit}`;
       kopf.append(" ", e);
     }
     const kurz = document.createElement("span");

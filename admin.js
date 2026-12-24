@@ -141,8 +141,25 @@ document.addEventListener("DOMContentLoaded", async () => {
             </div>`;
     }
 
+    // Gemeldete Verkäufer-Bewertung (SQL 075): Kopie vom Zeitpunkt der Meldung
+    function ratingHtml(r) {
+        const gruende = (Array.isArray(r.tags) ? r.tags : []).map(t => window.gsraMarkt?.grundText(t) || t).join(" · ");
+        return `
+            <div class="admin-context">
+                <div class="admin-context-title"><i class="fa-solid fa-star"></i> Gemeldete Bewertung
+                    <span class="admin-context-range">${r.art === "kauf" ? "nach bestätigtem Kauf" : "ohne Kauf, nur Zuverlässigkeit"} · Kopie vom Zeitpunkt der Meldung</span>
+                </div>
+                <div class="admin-msg">
+                    <strong>${escapeHtml(window.gsraMarkt?.stufenText(r.rating) || String(r.rating))}</strong> · ${escapeHtml(r.title || "Inserat")}
+                    ${gruende ? `<div class="admin-msg-text">${escapeHtml(gruende)}</div>` : ""}
+                    ${r.comment ? `<div class="admin-msg-text">„${escapeHtml(r.comment)}“</div>` : ""}
+                </div>
+            </div>`;
+    }
+
     function contextHtml(report) {
         if (report.scope === "zeitraum") return windowHtml(report);
+        if (report.scope === "bewertung" && report.context && !Array.isArray(report.context)) return ratingHtml(report.context);
         if (report.scope === "inserat" && report.context && !Array.isArray(report.context)) return listingHtml(report.context);
         const messages = Array.isArray(report.context) ? report.context : [];
         if (messages.length === 0) {
@@ -261,7 +278,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         only.addEventListener("change", () => load(true));
     }
 
-    const STATUS_LABELS = { offen: "Offen", verwarnt: "Verwarnt", gesperrt: "Gesperrt", verworfen: "Verworfen" };
+    const STATUS_LABELS = { offen: "Offen", verwarnt: "Verwarnt", gesperrt: "Gesperrt", verworfen: "Verworfen", entfernt: "Entfernt" };
 
     async function updateCounts() {
         const [{ count: open }, { data: bans }] = await Promise.all([
@@ -294,7 +311,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             return;
         }
 
-        const statuses = currentTab === "offen" ? ["offen"] : ["verwarnt", "gesperrt", "verworfen"];
+        const statuses = currentTab === "offen" ? ["offen"] : ["verwarnt", "gesperrt", "verworfen", "entfernt"];
         let query = client.from("reports").select("*").in("status", statuses);
         // Erledigte Meldungen verschwinden nach zwei Wochen aus der Liste (in der Datenbank bleiben sie als Nachweis)
         if (currentTab !== "offen") query = query.gte("resolved_at", new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString());
@@ -322,6 +339,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const chatRef = report.chat_id || report.window_chat_id;
             const chat = (chats || []).find(c => c.id === chatRef);
             const where = report.scope === "inserat" ? "im Marktplatz (Inserat)"
+                : report.scope === "bewertung" ? "im Marktplatz (Verkäufer-Bewertung)"
                 : !chatRef ? "aus dem Profil"
                 : (chat ? (chat.user1_id === chat.user2_id ? `in der Gruppe „${chat.title}“` : "im Direktchat") : "in einem inzwischen gelöschten Chat");
             const card = document.createElement("article");
@@ -353,6 +371,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     btn.addEventListener("click", () => handler(report));
                     actions.appendChild(btn);
                 };
+                if (report.scope === "bewertung") addAction("warn", '<i class="fa-solid fa-star-half-stroke"></i> Bewertung entfernen', removeRating);
                 addAction("warn", '<i class="fa-solid fa-triangle-exclamation"></i> Verwarnung senden', sendWarning);
                 addAction("ban", '<i class="fa-solid fa-calendar-xmark"></i> 30 Tage sperren', (r) => banUser(r, 30));
                 if (isAdmin) addAction("ban-perm", '<i class="fa-solid fa-ban"></i> Permanent sperren', (r) => banUser(r, null));
@@ -910,6 +929,19 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
         if (!confirmed) return;
         runAction(client.rpc("admin_ban_user", { _report_id: report.id, _days: days }), days ? `${name} ist für ${days} Tage gesperrt.` : `${name} ist dauerhaft gesperrt.`);
+    }
+
+    async function removeRating(report) {
+        const confirmed = await showDialog({
+            icon: "fa-star-half-stroke",
+            title: "Bewertung entfernen?",
+            message: "Die Bewertung verschwindet dauerhaft und zählt nicht mehr. Die Meldung ist damit erledigt.",
+            confirmText: "Entfernen",
+            cancelText: "Abbrechen",
+            danger: true
+        });
+        if (!confirmed) return;
+        runAction(client.rpc("markt_bewertung_entfernen", { _report_id: report.id }), "Die Bewertung wurde entfernt.");
     }
 
     async function dismissReport(report) {
