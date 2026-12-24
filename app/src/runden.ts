@@ -12,6 +12,7 @@ import { AusflugErkennung } from "./ausflug.ts";
 import { bewegungEintragen, rohBewegung, rohMischen, type RohBewegung } from "./bewegung.ts";
 import { querneigungRechnen } from "./querneigung.ts";
 import { verlaufPruefen, wetterPunktDazu, type WetterPunkt } from "./naesse.ts";
+import { fahrwerkRechnen, rohAusProbe, type Fahrwerk, type RohFahrwerk } from "./fahrwerk.ts";
 
 /** Ein Punkt der Runde: a = Anteil 0…1, t = Sekunden seit Rundenbeginn, r = Fahrtrichtung (Bogenmaß, NaN = unbekannt) */
 export type Punkt = {
@@ -46,6 +47,8 @@ export type Runde = {
   bedingungen?: Bedingungen;
   /** gemessene Querneigung der Fahrbahn auf dem Raster (Höhengewinn je Meter nach rechts, querneigung.ts, seit 22.12.) */
   quer?: Float32Array;
+  /** Fahrhöhe und Dämpfer der Runde, soweit das Auto sie liefert (fahrwerk.ts, seit 24.12.) */
+  fahrwerk?: Fahrwerk;
 };
 
 /** Abschnitt einer Runde auf besonderem Untergrund: Streckenanteil von–bis. seite (seit 22.12.) = nur die Räder dieser
@@ -113,6 +116,8 @@ type Laufend = {
   punkte: Punkt[];
   /** Rohwerte der Bewegung zu jedem Punkt (bis zur Ziellinie) */
   roh: RohBewegung[];
+  /** Rohwerte des Fahrwerks (leer, wenn das Auto keine liefert) */
+  fahrwerk: RohFahrwerk[];
   grund: string | null;
   spritStart: number | null;
   nachgetankt: boolean;
@@ -276,6 +281,8 @@ export class Rundenzaehler {
       if (!letzter || p.anteil > letzter.a) {
         l.punkte.push(punkt(p, p.anteil, p.zeit - l.start));
         l.roh.push(rohBewegung(p));
+        const fw = rohAusProbe(p, p.zeit - l.start);
+        if (fw) l.fahrwerk.push(fw);
       }
       return null;
     }
@@ -292,8 +299,9 @@ export class Rundenzaehler {
       l.punkte.push(zwischen(q, p, f, 1, zeit));
       l.roh.push(rohMischen(rohBewegung(q), rohBewegung(p), f));
       bewegungEintragen(l.punkte, l.roh);
-      const quer = querneigungRechnen(l.punkte, l.roh), bedingungen = bedingungenPruefen({ ...l.bedingungen, verlauf: l.wetter });
+      const quer = querneigungRechnen(l.punkte, l.roh), bedingungen = bedingungenPruefen({ ...l.bedingungen, verlauf: l.wetter }), fahrwerk = fahrwerkRechnen(l.fahrwerk);
       l.roh = [];
+      l.fahrwerk = [];
       if (p.inBox || q.inBox) {
         l.inBox = true;
         l.grund ??= "Boxengasse";
@@ -304,7 +312,7 @@ export class Rundenzaehler {
       const sprit = !l.nachgetankt && l.spritStart != null && spritLinie != null && l.spritStart - spritLinie >= 0 ? l.spritStart - spritLinie : null;
       fertig = { nr: l.nr, zeit, gueltig, grund: l.grund ?? (zeit < MIN_RUNDE ? "Zu kurz" : sperrGrund), sprit, spritEnde: spritLinie, inBox: l.inBox, punkte: l.punkte,
         sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig"), abseitsBei: l.abseitsBei, xNeu: l.xNeu, ausBox: l.ausBox, flaechen: l.flaechen,
-        ...(bedingungen ? { bedingungen } : {}), ...(quer ? { quer } : {}) };
+        ...(bedingungen ? { bedingungen } : {}), ...(quer ? { quer } : {}), ...(fahrwerk ? { fahrwerk } : {}) };
       l.fertig = fertig;
       this.runden.push(fertig);
       // Speicher begrenzen: alte Runden verlieren ihre Punkte (Zeit und Sprit bleiben), die beste behält sie
@@ -326,6 +334,7 @@ export class Rundenzaehler {
       start: tLinie,
       punkte: [zwischen(q, p, f, 0, 0), punkt(p, p.anteil, p.zeit - tLinie)],
       roh: [rohMischen(rohBewegung(q), rohBewegung(p), f), rohBewegung(p)],
+      fahrwerk: [],
       grund: p.inBox ? "Boxengasse" : null,
       spritStart: spritLinie,
       nachgetankt: false,

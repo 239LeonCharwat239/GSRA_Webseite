@@ -8,14 +8,19 @@ import { sb, serverMeldung } from "./konto.ts";
 import { lackFelder, linieOk, type ArchivRunde } from "./rundenarchiv.ts";
 import { bewegungAlsText, bewegungAusText } from "./bewegung.ts";
 import { querAlsText, querAusText } from "./querneigung.ts";
+import { fahrwerkAlsText, fahrwerkAusText, type Fahrwerk } from "./fahrwerk.ts";
+import { ordnen, zurueckordnen } from "./ordnen.ts";
 import { bedingungenPruefen, type Bedingungen, type Flaeche } from "./runden.ts";
 
 const SPEICHER = "runden";
-const MAGIC = 0x31525347; // „GSR1“ (little endian)
+const MAGIC_ALT = 0x31525347; // „GSR1“ (little endian): Messpunkte unverändert hintereinander, bis 24.12.2026 – bleibt lesbar
+const MAGIC = 0x32525347; // „GSR2“: Messpunkte und Linie geordnet (ordnen.ts), gepackt nur noch halb so groß
 const KOPF = 16;
 export const MAX_KONTO_PUNKTE = 12_000;
+/** höchstens so groß ist der Zusatz (Randsteine, Bedingungen, Bewegung, Querneigung, Fahrwerk) */
+const MAX_ZUSATZ = 64 * 1024;
 /** entpackt höchstens so viel (schützt vor „Zip-Bomben“): Kopf + 12.000 Punkte × 8 Werte + Linie + Zusatz */
-export const MAX_ENTPACKT = KOPF + MAX_KONTO_PUNKTE * 8 * 4 + 3003 * 4 + 64 * 1024;
+export const MAX_ENTPACKT = KOPF + MAX_KONTO_PUNKTE * 8 * 4 + 3003 * 4 + MAX_ZUSATZ;
 export const MAX_DATEI = 1_572_864;
 
 export type KontoRunde = {
@@ -85,20 +90,23 @@ const flaechenPruefen = (f: unknown): Flaeche[] =>
     : [];
 
 /** Runde → gepackte Datei: Kopf (Kennung, Anzahl Werte, Linie, Zusatz), Messpunkte, Linie, Zusatz (JSON) */
-export async function rundeKodieren(a: Pick<ArchivRunde, "daten" | "bewegung" | "linie" | "flaechen" | "grund" | "bedingungen" | "quer" | "lack" | "nummer">): Promise<Uint8Array> {
+export async function rundeKodieren(a: Pick<ArchivRunde, "daten" | "bewegung" | "linie" | "flaechen" | "grund" | "bedingungen" | "quer" | "fahrwerk" | "lack" | "nummer">): Promise<Uint8Array> {
   const n = Math.floor(a.daten.length / 8) * 8;
   if (n / 8 < 50 || n / 8 > MAX_KONTO_PUNKTE) throw new Error("Die Runde hat zu wenige oder zu viele Messpunkte.");
   const linie = linieOk(a.linie) ? a.linie : null;
   const bewegung = a.bewegung?.length === n / 4 ? bewegungAlsText(a.bewegung) : undefined;
-  const zusatz = new TextEncoder().encode(JSON.stringify({ flaechen: flaechenPruefen(a.flaechen ?? []), grund: (a.grund ?? "").slice(0, 80) || null, bedingungen: bedingungenPruefen(a.bedingungen) ?? null, ...lackFelder(a), ...(bewegung ? { bewegung } : {}), ...(a.quer ? { quer: querAlsText(a.quer) } : {}) }));
+  const alsJson = (x: object) => new TextEncoder().encode(JSON.stringify(x)), fahrwerk = fahrwerkAlsText(a.fahrwerk);
+  const inhalt = { flaechen: flaechenPruefen(a.flaechen ?? []), grund: (a.grund ?? "").slice(0, 80) || null, bedingungen: bedingungenPruefen(a.bedingungen) ?? null, ...lackFelder(a), ...(bewegung ? { bewegung } : {}), ...(a.quer ? { quer: querAlsText(a.quer) } : {}) };
+  let zusatz = alsJson({ ...inhalt, ...(fahrwerk ? { fahrwerk } : {}) });
+  if (zusatz.length > MAX_ZUSATZ) zusatz = alsJson(inhalt); // sehr lange Runde: lieber ohne Fahrwerk als eine Datei, die sich nicht mehr lesen lässt
   const roh = new Uint8Array(KOPF + n * 4 + (linie?.length ?? 0) * 4 + zusatz.length);
   const kopf = new DataView(roh.buffer);
   kopf.setUint32(0, MAGIC, true);
   kopf.setUint32(4, n, true);
   kopf.setUint32(8, linie?.length ?? 0, true);
   kopf.setUint32(12, zusatz.length, true);
-  roh.set(new Uint8Array(a.daten.buffer, a.daten.byteOffset, n * 4), KOPF);
-  if (linie) roh.set(new Uint8Array(linie.buffer, linie.byteOffset, linie.length * 4), KOPF + n * 4);
+  roh.set(ordnen(new Uint8Array(a.daten.buffer, a.daten.byteOffset, n * 4), 8), KOPF);
+  if (linie) roh.set(ordnen(new Uint8Array(linie.buffer, linie.byteOffset, linie.length * 4), 3), KOPF + n * 4);
   roh.set(zusatz, KOPF + n * 4 + (linie?.length ?? 0) * 4);
   const gepackt = await strom(roh, new CompressionStream("gzip"), MAX_DATEI);
   return gepackt;
@@ -107,18 +115,21 @@ export async function rundeKodieren(a: Pick<ArchivRunde, "daten" | "bewegung" | 
 const bewegungFeld = (b: Float32Array | undefined): { bewegung?: Float32Array } => (b ? { bewegung: b } : {});
 
 /** Gepackte Datei → Messpunkte, Linie, Randsteine. Wirft bei allem, was nicht genau passt. */
-export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float32Array; bewegung?: Float32Array; linie?: Float32Array; flaechen: Flaeche[]; grund: string | null; bedingungen?: Bedingungen; quer?: Float32Array; lack?: string; nummer?: string }> {
+export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float32Array; bewegung?: Float32Array; linie?: Float32Array; flaechen: Flaeche[]; grund: string | null; bedingungen?: Bedingungen; quer?: Float32Array; fahrwerk?: Fahrwerk; lack?: string; nummer?: string }> {
   if (datei.length > MAX_DATEI) throw new Error("Die Rundendatei ist zu groß.");
   const roh = await strom(datei, new DecompressionStream("gzip"), MAX_ENTPACKT);
   if (roh.length < KOPF) throw new Error("Die Rundendatei ist beschädigt.");
   const kopf = new DataView(roh.buffer, roh.byteOffset, roh.length);
-  const n = kopf.getUint32(4, true), nl = kopf.getUint32(8, true), nz = kopf.getUint32(12, true);
-  if (kopf.getUint32(0, true) !== MAGIC || n % 8 !== 0 || n / 8 < 50 || n / 8 > MAX_KONTO_PUNKTE || (nl !== 0 && nl !== 3003) || nz > 64 * 1024
+  const art = kopf.getUint32(0, true), n = kopf.getUint32(4, true), nl = kopf.getUint32(8, true), nz = kopf.getUint32(12, true);
+  if ((art !== MAGIC && art !== MAGIC_ALT) || n % 8 !== 0 || n / 8 < 50 || n / 8 > MAX_KONTO_PUNKTE || (nl !== 0 && nl !== 3003) || nz > MAX_ZUSATZ
     || roh.length !== KOPF + n * 4 + nl * 4 + nz) {
     throw new Error("Die Rundendatei ist beschädigt.");
   }
-  const kopie = roh.slice(KOPF, KOPF + n * 4 + nl * 4); // eigener, ausgerichteter Speicher
-  const daten = new Float32Array(kopie.buffer, 0, n);
+  const teil = (von: number, werte: number, zeile: number) => {
+    const b = roh.slice(von, von + werte * 4); // eigener, ausgerichteter Speicher
+    return new Float32Array((art === MAGIC ? zurueckordnen(b, zeile) : b).buffer);
+  };
+  const daten = teil(KOPF, n, 8);
   // Fund 06.12.: Echte Runden kennen nicht überall die Fahrtrichtung (r = NaN) – das ist erlaubt. Ort, Zeit und Tempo
   // müssen stimmen; bei Pedalen, Gang und Lenkung wird Unsinn zu 0 (vorher fiel die ganze Runde still weg).
   for (let i = 0; i < n; i++) {
@@ -128,16 +139,16 @@ export async function rundeDekodieren(datei: Uint8Array): Promise<{ daten: Float
     else if (spalte >= 3) daten[i] = 0;
     else throw new Error("Die Rundendatei enthält ungültige Werte.");
   }
-  const linie = nl ? new Float32Array(kopie.buffer, n * 4, nl).slice() : undefined;
-  let zusatz: { flaechen?: unknown; grund?: unknown; bedingungen?: unknown; lack?: unknown; nummer?: unknown; bewegung?: unknown; quer?: unknown } = {};
+  const linie = nl ? teil(KOPF + n * 4, nl, 3) : undefined;
+  let zusatz: { flaechen?: unknown; grund?: unknown; bedingungen?: unknown; lack?: unknown; nummer?: unknown; bewegung?: unknown; quer?: unknown; fahrwerk?: unknown } = {};
   try {
     zusatz = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(roh.subarray(KOPF + n * 4 + nl * 4))) as typeof zusatz;
   } catch {
     throw new Error("Die Rundendatei ist beschädigt.");
   }
-  const quer = querAusText(zusatz?.quer);
+  const quer = querAusText(zusatz?.quer), fahrwerk = fahrwerkAusText(zusatz?.fahrwerk);
   return {
-    daten: daten.slice(), ...(quer ? { quer } : {}),
+    daten, ...(quer ? { quer } : {}), ...(fahrwerk ? { fahrwerk } : {}),
     ...(linie && linieOk(linie) ? { linie } : {}),
     flaechen: flaechenPruefen(zusatz?.flaechen),
     grund: typeof zusatz?.grund === "string" ? zusatz.grund.slice(0, 80) : null,
@@ -207,7 +218,7 @@ export async function kontoRundeHolen(r: KontoRunde): Promise<ArchivRunde> {
   return {
     strecke: r.strecke, fahrzeug: r.fahrzeug, laengeM: r.laengeM, sitzung: "Konto", datum: new Date(r.datum).toISOString(), nr: r.nr, zeit: r.zeit,
     gueltig: r.gueltig, grund: d.grund, daten: d.daten, ...bewegungFeld(d.bewegung), flaechen: d.flaechen, ...(d.linie ? { linie: d.linie } : {}), ...(d.bedingungen ? { bedingungen: d.bedingungen } : {}),
-    ...(d.quer ? { quer: d.quer } : {}), ...lackFelder(d),
+    ...(d.quer ? { quer: d.quer } : {}), ...(d.fahrwerk ? { fahrwerk: d.fahrwerk } : {}), ...lackFelder(d),
   };
 }
 

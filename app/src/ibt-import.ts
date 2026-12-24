@@ -3,10 +3,12 @@
 // (je Auto die 5 schnellsten gültigen und die 20 letzten).
 import { ibtLesen, type IbtDatei, type IbtRunde } from "./ibt.ts";
 import { linieFuer, profilBauen } from "./profil.ts";
-import { ablegen, linieAnhaengen, profilLaden, profilSpeichern, rundenDerStrecke } from "./rundenarchiv.ts";
+import { ablegen, rundeErgaenzen, profilLaden, profilSpeichern, rundenDerStrecke, type ArchivRunde } from "./rundenarchiv.ts";
 import type { Runde } from "./runden.ts";
 
 export type ImportErgebnis = { strecke: string; fahrzeug: string | null; runden: number; neu: number; angehaengt: number; profil: boolean; mitGps: boolean;
+  /** Fahrhöhe oder Dämpfer stehen in der Datei */
+  fahrwerk: boolean;
   /** dieselbe Datei war schon übernommen: nichts geändert */
   schonDa: boolean };
 
@@ -73,9 +75,11 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
   let profil = await profilLaden(strecke).catch(() => null);
   const vorhanden = await rundenDerStrecke(strecke).catch(() => []);
   // Datei schon übernommen (alle Runden mit Fahrlinie im Archiv)? Dann das Profil nicht noch einmal mitteln – sonst
-  // zählten dieselben Runden doppelt
-  const schonDa = !!profil && d.runden.every((r) => vorhanden.some((a) => !!a.linie && gleicheRunde(a, { fahrzeug: d.fahrzeug, zeit: r.zeit, datum: r.datum })));
-  if (d.mitGps && !schonDa) {
+  // zählten dieselben Runden doppelt. Das Fahrwerk (seit 24.12.) kommt bei älteren Übernahmen trotzdem noch dazu
+  const gleiche = (r: IbtRunde, passt: (a: ArchivRunde) => boolean) => vorhanden.some((a) => passt(a) && gleicheRunde(a, { fahrzeug: d.fahrzeug, zeit: r.zeit, datum: r.datum }));
+  const profilDa = !!profil && d.runden.every((r) => gleiche(r, (a) => !!a.linie)), schonDa = profilDa && d.runden.every((r) => !r.fahrwerk || gleiche(r, (a) => !!a.fahrwerk));
+  const mitFahrwerk = d.runden.some((r) => !!r.fahrwerk);
+  if (d.mitGps && !profilDa) {
     await melden("Streckenprofil wird berechnet …");
     const laeufe = d.runden.filter((r) => r.geo).map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig, quer: r.quer }));
     const neu = profilBauen(strecke, laeufe, d.laengeM, profil);
@@ -84,7 +88,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
       profil = neu;
     }
   }
-  if (schonDa) return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu: 0, angehaengt: 0, profil: false, mitGps: d.mitGps, schonDa: true };
+  if (schonDa) return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu: 0, angehaengt: 0, profil: false, mitGps: d.mitGps, fahrwerk: mitFahrwerk, schonDa: true };
   await melden("Runden werden übernommen …");
   let neu = 0, angehaengt = 0;
   const genommen = new Set<number>();
@@ -93,8 +97,8 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
     const gleich = vorhanden.find((a) => a.id != null && !genommen.has(a.id) && gleicheRunde(a, { fahrzeug: d.fahrzeug, zeit: r.zeit, datum: r.datum }));
     if (gleich?.id != null) {
       genommen.add(gleich.id);
-      if (linie) {
-        await linieAnhaengen(gleich.id, linie);
+      if (linie || r.fahrwerk) {
+        await rundeErgaenzen(gleich.id, { linie, fahrwerk: r.fahrwerk });
         angehaengt++;
       }
     }
@@ -104,9 +108,9 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
     const runde: Runde = {
       nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund, sprit: null, spritEnde: null, inBox: false, punkte: r.punkte, flaechen: r.flaechen,
       linie: r.geo && profil ? linieFuer(r.geo, profil.ursprung) : undefined,
-      ...(r.bedingungen ? { bedingungen: r.bedingungen } : {}), ...(r.quer ? { quer: r.quer } : {}),
+      ...(r.bedingungen ? { bedingungen: r.bedingungen } : {}), ...(r.quer ? { quer: r.quer } : {}), ...(r.fahrwerk ? { fahrwerk: r.fahrwerk } : {}),
     };
     if (await ablegen(runde, { strecke, fahrzeug: d.fahrzeug, laengeM: d.laengeM, sitzung: "Telemetrie-Datei", datum: r.datum, lack: d.lack, nummer: d.nummer })) neu++;
   }
-  return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu, angehaengt, profil: !!profil && d.mitGps, mitGps: d.mitGps, schonDa: false };
+  return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu, angehaengt, profil: !!profil && d.mitGps && !profilDa, mitGps: d.mitGps, fahrwerk: mitFahrwerk, schonDa: false };
 }

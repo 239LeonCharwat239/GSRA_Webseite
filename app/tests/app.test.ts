@@ -1547,7 +1547,7 @@ test("Aufzeichnung: Demo-Sitzung packen, lesen und abspielen – Werte, Feld und
   }
   const datei = await rec.datei("Test");
   assert.ok(datei[0] === 0x1f && datei[1] === 0x8b, "gzip");
-  assert.ok(datei.length < 60 * 200 * 40, `klein: ${datei.length} Bytes`);
+  assert.ok(datei.length < 60 * 200 * 30, `klein: ${datei.length} Bytes`);
   const a = await aufnahmeLesen(datei);
   assert.equal(a.proben.length, original.length);
   assert.equal(a.sitzungen[0].sitzung.strecke, sitzung.strecke);
@@ -1569,6 +1569,41 @@ test("Aufzeichnung: Demo-Sitzung packen, lesen und abspielen – Werte, Feld und
   assert.ok(sortiert && f === a.felder.length && s === 1 && fertig);
   // fremde Dateien werden abgelehnt
   await assert.rejects(() => aufnahmeLesen(new TextEncoder().encode("kein GSRA")), /Keine GSRA-Aufzeichnung/);
+  // ältere Aufzeichnungen (Fassung 1, Spalten ungeordnet) bleiben lesbar, neuere als bekannt werden freundlich abgelehnt
+  const alt = (version: number) => {
+    const kopf = new TextEncoder().encode(JSON.stringify({ format: "gsra-aufzeichnung", version, erstellt: "", app: "", proben: 3, spalten: [{ name: "zeit", typ: "f64" }, { name: "tempo", typ: "f32" }], felder: 1, feldWerte: ["zeit", "ich", "anteil"], autos: 2, sitzungen: [] }));
+    const teile = [new TextEncoder().encode("GSRA"), new Uint8Array(new Uint32Array([kopf.length]).buffer), kopf, new Uint8Array(new Float64Array([1.5, 2.5, 3.5]).buffer), new Uint8Array(new Float32Array([10, NaN, 30.25]).buffer), new Uint8Array(new Float64Array([2]).buffer), new Uint8Array(new Float32Array([1, 0.25, 0.75]).buffer)];
+    return new Uint8Array(teile.flatMap((x) => [...x]));
+  };
+  const v1 = await aufnahmeLesen(alt(1));
+  assert.deepEqual([v1.proben.map((p) => p.zeit), v1.proben.map((p) => p.tempo), v1.felder[0].anteil], [[1.5, 2.5, 3.5], [10, null, 30.25], [0.25, 0.75]]);
+  await assert.rejects(() => aufnahmeLesen(alt(3)), /neueren App/);
+});
+
+test("Dateien halb so groß, ohne Verlust: Messreihen geordnet, ältere Rundendateien bleiben lesbar (Kosten 24.12.)", async () => {
+  const { ordnen, zurueckordnen } = await import("../src/ordnen.ts"), { gzipSync } = await import("node:zlib");
+  // jedes Bit bleibt erhalten – auch NaN, Unendlich, −0 und Sprünge
+  const bunt = new Float32Array([1.5, NaN, -0, Infinity, 1e-40, -3.25, 0, 7, 1e38, -1e38, 0.1, 0.2]);
+  for (const zeile of [1, 2, 3, 4, 6, 12]) assert.deepEqual([...zurueckordnen(ordnen(new Uint8Array(bunt.buffer), zeile), zeile)], [...new Uint8Array(bunt.buffer)], `Zeile ${zeile}`);
+  const f64 = new Float64Array([1e300, 1.1, 1.2, NaN, -5]);
+  assert.deepEqual([...new Float64Array(zurueckordnen(ordnen(new Uint8Array(f64.buffer), 2), 2).buffer)], [...f64]);
+  assert.throws(() => ordnen(new Uint8Array(16), 3));
+  assert.throws(() => zurueckordnen(new Uint8Array(16), 3));
+  assert.equal(ordnen(new Uint8Array(0), 8).length, 0);
+  // Rundendatei: neue Fassung deutlich kleiner als die alte, beide ergeben dieselbe Runde
+  const { rundeKodieren, rundeDekodieren } = await import("../src/konto-runden.ts"), { packen } = await import("../src/rundenarchiv.ts");
+  const fahrt = new DemoFahrt(3), z = new Rundenzaehler();
+  let r: Runde | null = null;
+  while (!r?.gueltig) r = z.aufnehmen(fahrt.weiter(1 / 60)) ?? r;
+  const daten = packen(r.punkte), linie = Float32Array.from({ length: 3003 }, (_, i) => Math.sin(i / 300) * 100), zusatz = new TextEncoder().encode(JSON.stringify({ flaechen: [], grund: null }));
+  const alt = gzipSync(Buffer.concat([Buffer.from(new Uint32Array([0x31525347, daten.length, 3003, zusatz.length]).buffer), Buffer.from(daten.buffer, daten.byteOffset, daten.byteLength), Buffer.from(linie.buffer), Buffer.from(zusatz)]));
+  const neu = await rundeKodieren({ daten, linie, flaechen: [], grund: null });
+  assert.ok(neu.length < alt.length * 0.7, `${alt.length} → ${neu.length}`);
+  for (const datei of [new Uint8Array(alt), neu]) {
+    const d = await rundeDekodieren(datei);
+    assert.deepEqual([...d.daten], [...daten]);
+    assert.deepEqual([...d.linie!], [...linie]);
+  }
 });
 
 test("Aufzeichnung im Konto: Dateiname passt zur Datenbank-Regel", () => {
@@ -4292,6 +4327,128 @@ test("Querneigung der Fahrbahn: aus Wanken und Fahrhöhe, in jeder Vorzeichen-Le
   for (const x of ["", "<b>", "AAAA", null, "A".repeat(5000)]) assert.equal(querAusText(x), undefined);
   assert.equal(querMitteln([null, undefined]), undefined);
   assert.ok(Math.abs(querMitteln([q, q, Float32Array.from(q, (x) => x + 0.3)])![320] - q[320]) < 1e-6, "ein Ausreißer zählt nicht");
+});
+
+/** Ausgedachte Runde fürs Fahrwerk: vier Geraden mit Bremszone, Kurve, Gasgeben. Höhen in m, Abtrieb drückt mit dem Tempo */
+function fahrwerkRunde(o: { mitHoehe?: boolean; weg?: 1 | -1 | 0; tempoRichtung?: 1 | -1; aendern?: (q: number[], a: number) => void; zugstufe?: number } = {}) {
+  const roh: number[][] = [], n = 5400, lauf = [0, 0, 0, 0];
+  let vor: number[] | null = null;
+  for (let i = 0; i < n; i++) {
+    const a = i / (n - 1), p = (a * 4) % 1, t = i / 60, bremst = p > 0.6 && p < 0.72, kurve = p >= 0.72 && p < 0.86;
+    const v = p < 0.6 ? 30 + 45 * Math.sqrt(p / 0.6) : bremst ? 75 - 45 * ((p - 0.6) / 0.12) : 30, q = (v / 75) ** 2;
+    const wurzel = (k: number) => 0.0012 * Math.sin(i * 0.9 + k * 2) + 0.0008 * Math.sin(i * 0.37 + k);
+    const ziel = [0, 1, 2, 3].map((k) => (k < 2 ? 0.055 - 0.012 * q - (bremst ? 0.01 : 0) : 0.075 - 0.027 * q + (bremst ? 0.009 : 0)) + (kurve ? (k % 2 ? 0.003 : -0.003) : 0) + wurzel(k));
+    // Dämpfer: einfedern schnell, ausfedern langsamer (zugstufe > 1 = straffer)
+    const h: number[] = ziel.map((z, k) => { const x = vor ? vor[k] : z, s = z < x ? 0.7 : 0.7 / (o.zugstufe ?? 1); return (lauf[k] = x + (z - x) * s); });
+    const w = o.weg ?? 1, q2 = [a, t, v, p < 0.6 || p >= 0.86 ? 1 : 0, bremst ? 0.9 : 0, 0,
+      ...h.map((x) => (o.mitHoehe === false ? NaN : x)), ...h.map((x) => (w ? w * (0.09 - x * 0.8) + 0.01 : 0)), ...h.map((x, k) => (w ? ((o.tempoRichtung ?? 1) * w * ((vor ? vor[k] : x) - x) * 0.8 * 60) : 0))];
+    o.aendern?.(q2, a);
+    roh.push(q2);
+    vor = [...h];
+  }
+  return roh;
+}
+
+test("Fahrwerk: Fahrhöhe, Anstellung, tiefster Punkt und Dämpfer – in jeder Vorzeichen-Lesart, nie erfunden (Wunsch 24.12.)", async () => {
+  const f = await import("../src/fahrwerk.ts");
+  const s = { v: Float32Array.from({ length: RASTER + 1 }, (_, i) => { const p = ((i / RASTER) * 4) % 1; return p < 0.6 ? 30 + 45 * Math.sqrt(p / 0.6) : p < 0.72 ? 75 - 45 * ((p - 0.6) / 0.12) : 30; }) } as unknown as Spur;
+  const worte = { ort: (a: number) => `bei ${Math.round(a * 100)} %`, tempo: (x: number) => `${Math.round(x)} km/h` };
+  // mit Fahrhöhe: Werte in mm, Heck höher als die Front, mit dem Tempo verliert das Heck mehr
+  const mit = f.fahrwerkRechnen(fahrwerkRunde())!;
+  assert.equal(mit.art, "hoehe");
+  const w = f.fahrwerkWerte(mit, s);
+  assert.ok(Math.abs(w.langsam.vorn - 53) < 2 && Math.abs(w.schnell.hinten - 52) < 3, JSON.stringify([w.langsam, w.schnell]));
+  assert.ok(f.anstellung("hoehe", w.langsam) - f.anstellung("hoehe", w.schnell) > 5, JSON.stringify([w.langsam, w.schnell]));
+  assert.ok(w.nicken > 15 && w.nicken < 35 && w.neigung > 4 && w.neigung < 9, `${w.nicken} / ${w.neigung}`);
+  assert.ok(w.tief![0].mm > 25 && w.tief![0].mm < 40 && w.tief![0].kmh > 180, JSON.stringify(w.tief));
+  assert.ok(w.daempfer!.every((d) => Math.abs(d.ein + d.aus - 1) < 1e-3 && d.langsam > 0.2 && d.langsam < 1), JSON.stringify(w.daempfer));
+  // nur Dämpferweg: beide Zählrichtungen ergeben dasselbe – vorn beim Bremsen weiter eingefedert
+  const bilder = ([1, -1] as const).flatMap((weg) => ([1, -1] as const).map((tempoRichtung) => f.fahrwerkRechnen(fahrwerkRunde({ mitHoehe: false, weg, tempoRichtung }))!));
+  for (const b of bilder) {
+    assert.equal(b.art, "weg");
+    assert.equal(b.tief, undefined, "ohne Fahrhöhe kein tiefster Punkt");
+    const x = f.fahrwerkWerte(b, s), y = f.fahrwerkWerte(bilder[0], s);
+    assert.ok(x.schnell.vorn > x.langsam.vorn && x.schnell.hinten > x.langsam.hinten, "Abtrieb federt ein");
+    x.daempfer!.forEach((d, i) => assert.ok(Math.abs(d.ein - y.daempfer![i].ein) < 0.02, "gleiche Seite"));
+  }
+  // straffe Zugstufe: Ausfedern braucht länger – der Satz nennt die richtige Seite
+  const straff = f.fahrwerkWerte(f.fahrwerkRechnen(fahrwerkRunde({ zugstufe: 4 }))!, s);
+  assert.ok(straff.daempfer!.every((d) => d.aus - d.ein > 0.12), JSON.stringify(straff.daempfer));
+  assert.match(f.fahrwerkSaetze(straff, null, false, null, worte).join(" "), /An allen vier Rädern braucht das Ausfedern mehr Zeit.*Zugstufe/);
+  // Aufsetzen: tiefster Punkt auf Asphalt mit Ort und Tempo, Randstein getrennt, ein einzelner Ausreißer zählt nicht
+  const tief = f.fahrwerkWerte(f.fahrwerkRechnen(fahrwerkRunde({ aendern: (q, a) => {
+    if (a > 0.4 && a < 0.403) { q[6] = 0.003; q[7] = 0.004; }
+    if (a > 0.8 && a < 0.803) { q[6] = -0.002; q[5] = 1; }
+    if (Math.abs(a - 0.2) < 0.00005) q[8] = -0.05;
+  } }))!, s);
+  assert.ok(Math.abs(tief.tief![0].mm - 3) < 0.2 && Math.abs(tief.tief![0].bei - 0.4015) < 0.003, JSON.stringify(tief.tief));
+  assert.ok(Math.abs(tief.rand[0]!.mm + 2) < 0.2 && tief.rand[1] === null, JSON.stringify(tief.rand));
+  assert.ok(tief.tief![1].mm > 30, "Ausreißer zählt nicht");
+  const saetze = f.fahrwerkSaetze(tief, null, false, null, worte);
+  assert.match(saetze[0], /Vorn kommt dein Auto bis auf 3 mm an die Strecke \(bei 40 %, \d+ km\/h\)/);
+  // Rat zu den Federn nur, wenn das Auto in schnellen Kurven auch wirklich schiebt
+  const ohne = f.fahrwerkSaetze(w, null, false, null, worte), schiebt = f.fahrwerkSaetze(w, null, false, "schiebt", worte);
+  assert.ok(!ohne.some((x) => /Federn/.test(x)) && schiebt.some((x) => /Härtere Federn hinten/.test(x)), JSON.stringify([ohne, schiebt]));
+  assert.equal(f.schnelleKurven(w, [{ kmh: 220, art: "untersteuern" }, { kmh: 60, art: "uebersteuern" }]), "schiebt", "langsame Kurven zählen nicht");
+  assert.equal(f.schnelleKurven(w, [{ kmh: 220, art: "untersteuern" }, { kmh: 230, art: "uebersteuern" }]), null);
+  assert.equal(f.schnelleKurven(w, []), null);
+  // Vergleich nur mit demselben Auto
+  const flacher = f.fahrwerkWerte(f.fahrwerkRechnen(fahrwerkRunde({ aendern: (q) => { q[8] -= 0.006; q[9] -= 0.006; } }))!, s);
+  assert.match(f.fahrwerkSaetze(flacher, w, true, null, worte).join(" "), /Anstellung 6 mm kleiner als in der Referenz/);
+  assert.ok(!f.fahrwerkSaetze(flacher, w, false, null, worte).some((x) => /Referenz/.test(x)), "anderes Auto: kein Vergleich");
+  assert.ok(JSON.stringify(f.fahrwerkFuerKi(w, flacher, saetze, worte)).length < 2200, "kurz genug für den Renningenieur");
+  // nichts erfinden: eingefrorene Werte, fehlendes Rad, große Lücke, zu kurz
+  assert.equal(f.fahrwerkRechnen(fahrwerkRunde({ mitHoehe: false, weg: 0 })), undefined);
+  assert.equal(f.fahrwerkRechnen(fahrwerkRunde({ mitHoehe: false, aendern: (q) => { q[11] = NaN; } })), undefined);
+  assert.equal(f.fahrwerkRechnen(fahrwerkRunde({ weg: 0 }))!.tempo, undefined, "ohne Dämpfergeschwindigkeit keine Verteilung");
+  assert.equal(f.fahrwerkRechnen(fahrwerkRunde().filter((q) => q[0] < 0.5 || q[0] > 0.56)), undefined, "Lücke von 6 %");
+  assert.equal(f.fahrwerkRechnen(fahrwerkRunde().slice(0, 200)), undefined);
+  assert.equal(f.rohFahrwerk(0, 0, 0, 0, 0, false, [null, null, null, null], undefined, undefined), null);
+  assert.equal(f.rohFahrwerk(0, 0, 0, 0, 0, false, undefined, [0, 0, 0, 0], [0, 0, 0, 0]), null, "nur Nullen = nicht geliefert");
+  // Linien fürs Diagramm
+  const l = f.achsLinien(mit, 2000);
+  assert.ok(l.vorn.length === 2001 && l.vorn.every((x) => x > 20 && x < 70) && l.hinten[0] > l.vorn[0]);
+  // speichern und lesen, Schadcode und Halbes fällt heraus
+  const text = f.fahrwerkAlsText(mit)!, zurueck = f.fahrwerkAusText(JSON.parse(JSON.stringify(text)))!;
+  assert.ok(JSON.stringify(text).length < 6500, String(JSON.stringify(text).length));
+  assert.ok(zurueck.lage.every((x, i) => Math.abs(x - mit.lage[i]) < 0.06) && zurueck.tempo!.every((x, i) => Math.abs(x - mit.tempo![i]) < 1e-4) && zurueck.tief!.every((x, i) => Math.abs(x - mit.tief![i]) < 0.06));
+  for (const x of [null, "x", 5, {}, { art: "<b>", lage: text.lage }, { art: "hoehe", lage: "<img src=x>" }, { art: "hoehe", lage: text.lage.slice(4) }, { art: "hoehe", lage: 7 }]) assert.equal(f.fahrwerkAusText(x), undefined, JSON.stringify(x)?.slice(0, 40));
+  assert.equal(f.fahrwerkAusText({ ...text, tempo: "AAAA" })!.tempo, undefined, "kaputte Verteilung: nur sie fehlt");
+  assert.deepEqual(f.fahrwerkFeld({ art: "hoehe", lage: new Float32Array(2004).fill(NaN) }), {});
+});
+
+test("Fahrwerk: live, aus der Telemetrie-Datei, in der Aufzeichnung und in der Rundendatei", async () => {
+  const { fahrwerkWerte } = await import("../src/fahrwerk.ts"), { rundeKodieren, rundeDekodieren } = await import("../src/konto-runden.ts"), { packen, alsRunde } = await import("../src/rundenarchiv.ts");
+  // live (Demo): jede volle Runde bringt ihr Fahrwerk mit
+  const fahrt = new DemoFahrt(5), z = new Rundenzaehler(), auf = new Aufzeichner();
+  let runde: Runde | null = null;
+  for (let i = 0; i < 60 * 260 && !runde; i++) { const p = fahrt.weiter(1 / 60); auf.probe(p); const r = z.aufnehmen(p); if (r?.gueltig) runde = r; }
+  assert.equal(runde?.fahrwerk?.art, "hoehe");
+  const w = fahrwerkWerte(runde!.fahrwerk!, abtasten(runde!.punkte));
+  assert.ok(w.schnell.vorn < w.langsam.vorn && w.schnell.hinten < w.langsam.hinten && w.daempfer!.length === 4 && w.tief![0].mm > 5, JSON.stringify(w));
+  // Aufzeichnung: Dämpfer bleiben erhalten; was das Auto nicht liefert, bleibt ganz weg
+  const a = await aufnahmeLesen(await auf.datei());
+  assert.ok(Math.abs(a.proben[500].daempferWeg![2]! - (0.1 - a.proben[500].fahrhoehe![2]!)) < 4e-5 && a.proben[500].daempferTempo!.length === 4);
+  const leer = new Aufzeichner();
+  for (let i = 0; i < 5; i++) leer.probe({ zeit: i, anteil: 0.1 * i } as Probe);
+  assert.equal((await aufnahmeLesen(await leer.datei())).proben[2].daempferWeg, undefined);
+  // Rundendatei im Konto: kommt vollständig zurück, ältere Dateien ohne Fahrwerk gehen weiter
+  const teile = { daten: packen(runde!.punkte), flaechen: [], grund: null }, d = await rundeDekodieren(await rundeKodieren({ ...teile, fahrwerk: runde!.fahrwerk }));
+  assert.ok(d.fahrwerk!.lage.every((x, i) => Math.abs(x - runde!.fahrwerk!.lage[i]) < 0.06) && !!d.fahrwerk!.tempo && !!d.fahrwerk!.tief);
+  assert.equal((await rundeDekodieren(await rundeKodieren(teile))).fahrwerk, undefined);
+  assert.equal(alsRunde({ strecke: "x", fahrzeug: null, laengeM: 1, sitzung: null, datum: "", nr: 1, zeit: 1, gueltig: true, grund: null, daten: teile.daten, fahrwerk: { art: "hoehe", lage: new Float32Array(3) } as never }).fahrwerk, undefined, "beschädigt: weg");
+  // Telemetrie-Datei: Fahrhöhe und Dämpfer aus den Spalten von iRacing
+  const vars = ["rideHeight", "shockDefl", "shockVel"].flatMap((n) => ["LF", "RF", "LR", "RR"].map((r) => ({ name: r + n, typ: 4 as const })));
+  const { datei } = ovalIbt(3, (zeilen) => zeilen.forEach((q, i) => {
+    ["LF", "RF", "LR", "RR"].forEach((r, k) => {
+      const h = (j: number) => (k < 2 ? 0.05 : 0.07) + 0.004 * Math.sin(j / 9 + k);
+      q[`${r}rideHeight`] = h(i); q[`${r}shockDefl`] = 0.08 - h(i); q[`${r}shockVel`] = (h(i - 0.5) - h(i + 0.5)) * 60;
+    });
+  }), vars);
+  const ibt = ibtLesen(datei).runden[0].fahrwerk!;
+  assert.equal(ibt.art, "hoehe");
+  assert.ok(ibt.tempo && ibt.tief && Math.abs(ibt.lage[0] - 50) < 6 && Math.abs(ibt.lage[2] - 70) < 6, String(ibt.lage.slice(0, 4)));
+  assert.equal(ibtLesen(ovalIbt(3).datei).runden[0].fahrwerk, undefined, "ohne diese Spalten kein Fahrwerk");
 });
 
 test("Randstein je Rad: die Seite steht fest, die Mitte des Autos bleibt auf Asphalt", async () => {

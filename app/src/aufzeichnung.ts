@@ -5,11 +5,13 @@
 // ohne erneut zu fahren.
 //
 // Format: gzip( "GSRA" | Länge des Kopfes (4 Byte) | Kopf als JSON | Spalten als Float32/Float64 hintereinander )
+// Seit Fassung 2 (24.12.) liegt jede Spalte geordnet (ordnen.ts) – die Datei ist dadurch etwa halb so groß.
 // Nur auf dem PC; die Datei enthält die Namen der Fahrer der Sitzung (Sitzungsinfo) – nicht öffentlich teilen.
+import { ordnen, zurueckordnen } from "./ordnen.ts";
 import type { Feld, Probe, Sitzung } from "./typen.ts";
 
 export const FORMAT = "gsra-aufzeichnung";
-export const VERSION = 1;
+export const VERSION = 2;
 /** höchstens so viele Messpunkte (60 Hz × 2,5 h) – danach endet die Aufzeichnung (Speicher schonen) */
 export const MAX_PROBEN = 60 * 60 * 150;
 const FELD_ABSTAND = 0.5; // s zwischen zwei gespeicherten Feld-Ständen
@@ -19,6 +21,9 @@ const MAX_AUTOS = 256;
 type Spalte = { name: string; typ: "f32" | "f64"; lesen: (p: Probe) => number | null | undefined; schreiben: (p: Probe, x: number | null) => void };
 const bool = (x: boolean | null | undefined) => (x == null ? null : x ? 1 : 0);
 const ganz = (x: number | null) => (x == null ? null : Math.round(x));
+/** Fahrwerk: feiner als 0,03 mm bzw. 0,12 mm/s ist nur Rauschen, würde die Datei aber fast verdoppeln */
+const stufen = (x: number | null | undefined, jeEins: number) => (x == null ? null : Math.round(x * jeEins) / jeEins);
+const FEIN_WEG = 2 ** 15, FEIN_TEMPO = 2 ** 13;
 /** Alle Werte eines Messpunkts als Spalten (neue Werte hinten anfügen – ältere Dateien bleiben lesbar) */
 const SPALTEN: Spalte[] = [
   { name: "tick", typ: "f64", lesen: (p) => p.tick, schreiben: (p, x) => { p.tick = x ?? 0; } },
@@ -57,7 +62,7 @@ const SPALTEN: Spalte[] = [
   { name: "sitzungStatus", typ: "f32", lesen: (p) => p.sitzungStatus, schreiben: (p, x) => { p.sitzungStatus = ganz(x); } },
   ...[0, 1, 2, 3].map((i): Spalte => ({
     name: `fahrhoehe${i}`, typ: "f32",
-    lesen: (p) => p.fahrhoehe?.[i],
+    lesen: (p) => stufen(p.fahrhoehe?.[i], FEIN_WEG),
     schreiben: (p, x) => { (p.fahrhoehe ??= [null, null, null, null])[i] = x; },
   })),
   // Wunsch 29.11.: Wetter, Reifenmischung, Kennung der Sitzung (ältere Dateien haben diese Spalten nicht – dann leer)
@@ -90,6 +95,12 @@ const SPALTEN: Spalte[] = [
   { name: "hochBeschl", typ: "f32", lesen: (p) => p.hochBeschl, schreiben: (p, x) => { p.hochBeschl = x; } },
   { name: "sonneHoehe", typ: "f32", lesen: (p) => p.sonneHoehe, schreiben: (p, x) => { p.sonneHoehe = x; } },
   { name: "sonneRichtung", typ: "f32", lesen: (p) => p.sonneRichtung, schreiben: (p, x) => { p.sonneRichtung = x; } },
+  // Fahrwerk (24.12.); lieferte das Auto nichts, entsteht beim Lesen auch keine leere Liste
+  ...(["daempferWeg", "daempferTempo"] as const).flatMap((feld) => [0, 1, 2, 3].map((i): Spalte => ({
+    name: `${feld}${i}`, typ: "f32",
+    lesen: (p) => stufen(p[feld]?.[i], feld === "daempferWeg" ? FEIN_WEG : FEIN_TEMPO),
+    schreiben: (p, x) => { if (x != null || p[feld]) (p[feld] ??= [null, null, null, null])[i] = x; },
+  }))),
 ];
 const FELD_WERTE = ["anteil", "runde", "platz", "inBox", "letzte", "beste", "flaggen", "klassenplatz", "mischung",
   "schaetzZeit", "rueckstand", "gang", "drehzahl", "lenkung", "lage", "belag", "klasse", "besteNr", "fastRepairs", "p2pAn", "p2p", "qualiMischung"] as const;
@@ -124,7 +135,8 @@ class Block {
     this.teile[this.teile.length - 1][i] = x == null || !Number.isFinite(x) ? Number.NaN : x;
     this.n++;
   }
-  bytes(): Uint8Array {
+  /** Werte hintereinander, geordnet für kleine Dateien; jeZeile = Werte, die zu einem Zeitpunkt gehören */
+  bytes(jeZeile = 1): Uint8Array {
     const breite = this.typ === "f64" ? 8 : 4;
     const aus = new Uint8Array(this.n * breite);
     let pos = 0;
@@ -133,7 +145,7 @@ class Block {
       aus.set(new Uint8Array(t.buffer, 0, anzahl * breite), pos);
       pos += anzahl * breite;
     }
-    return aus;
+    return ordnen(aus, (jeZeile * breite) / 4);
   }
 }
 
@@ -193,7 +205,7 @@ export class Aufzeichner {
     const teile = [
       ...this.spalten.map((b) => b.bytes()),
       this.feldKopf.zeit.bytes(), this.feldKopf.ich.bytes(),
-      ...this.feldBloecke.map((b) => b.bytes()),
+      ...this.feldBloecke.map((b) => b.bytes(this.autos)),
     ];
     return packen(kopf, teile);
   }
@@ -223,10 +235,10 @@ export async function lesen(daten: ArrayBuffer | Uint8Array): Promise<Aufnahme> 
   if (kopf.format !== FORMAT || kopf.version > VERSION) throw new Error("Diese Aufzeichnung ist von einer neueren App – bitte App aktualisieren.");
   if (![kopf.proben, kopf.felder, kopf.autos].every((x) => Number.isInteger(x) && x >= 0) || kopf.autos > MAX_AUTOS) throw new Error("Aufzeichnung beschädigt.");
   let pos = 8 + kopfLaenge;
-  const lies = (typ: "f32" | "f64", n: number) => {
+  const lies = (typ: "f32" | "f64", n: number, jeZeile = 1) => {
     const breite = typ === "f64" ? 8 : 4;
     if (pos + n * breite > b.length) throw new Error("Aufzeichnung unvollständig.");
-    const kopie = b.slice(pos, pos + n * breite);
+    const teil = b.slice(pos, pos + n * breite), kopie = kopf.version >= 2 && n ? zurueckordnen(teil, (jeZeile * breite) / 4) : teil;
     pos += n * breite;
     return typ === "f64" ? new Float64Array(kopie.buffer) : new Float32Array(kopie.buffer);
   };
@@ -241,7 +253,7 @@ export async function lesen(daten: ArrayBuffer | Uint8Array): Promise<Aufnahme> 
   }
   const feldZeit = lies("f64", kopf.felder);
   const feldIch = lies("f32", kopf.felder);
-  const feldWerte = kopf.feldWerte.slice(2).map(() => lies("f32", kopf.felder * kopf.autos));
+  const feldWerte = kopf.feldWerte.slice(2).map(() => lies("f32", kopf.felder * kopf.autos, kopf.autos));
   const felder: Feld[] = Array.from({ length: kopf.felder }, (_, i) => {
     const f: Record<string, unknown> = { zeit: zahl(feldZeit[i]), ich: zahl(feldIch[i]) };
     kopf.feldWerte.slice(2).forEach((k, j) => {

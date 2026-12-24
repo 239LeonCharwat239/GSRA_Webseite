@@ -57,6 +57,15 @@ function lenkung(m: number, v: number): number {
   return -l;
 }
 
+/** Fahrwerk der Demo (24.12.): So hoch läge das Auto an dieser Stelle in Ruhe (m; VL, VR, HL, HR) – Abtrieb drückt es mit dem
+ *  Tempo herunter, beim Bremsen taucht die Front ein, in Kurven neigt es sich nach außen, dazu kleine Bodenwellen */
+function ruhelage(m: number, v: number, g: number, b: number): number[] {
+  const q = (v / V_MAX) ** 2, neigung = 0.0045 * Math.max(-1, Math.min(1, (v * v * kruemmung(m)) / 18));
+  const welle = (x: number) => 0.0011 * Math.sin(x / 1.7) + 0.0009 * Math.sin(x / 0.61 + 2) + 0.0014 * Math.sin(x / 6.3 + 1);
+  const vorn = 0.058 - 0.014 * q - 0.011 * b + 0.003 * g, hinten = 0.079 - 0.021 * q + 0.01 * b - 0.004 * g;
+  return [vorn - neigung + welle(m), vorn + neigung + welle(m + 40), hinten - neigung + welle(m - 2.7), hinten + neigung + welle(m + 37.3)];
+}
+
 /** Fahrtrichtung je Meter (Bogenmaß zur Nordrichtung, im Uhrzeigersinn) */
 let richtungenSpeicher: Float64Array | null = null;
 function richtungen(): Float64Array {
@@ -199,6 +208,8 @@ export class DemoFahrt {
   private nachgetankt = false;
   private meter = 0;
   private ideal: Profil | null = null;
+  /** Fahrhöhe je Ecke beim letzten Messpunkt */
+  private federn: number[] | null = null;
   private readonly rnd: () => number;
 
   constructor(startwert = 7) {
@@ -327,6 +338,10 @@ export class DemoFahrt {
       this.spritStart = 60 + w(this.p.sprit);
     }
     this.sprit = Math.max(0, this.spritStart - w(this.p.sprit));
+    // Federn folgen der Straße, die Dämpfer bremsen sie – beim Ausfedern etwas stärker als beim Einfedern
+    const ziel = ruhelage(meter, tempo, w(this.p.g), w(this.p.b)), alt = this.federn ?? ziel;
+    const hoehe = ziel.map((z, i) => alt[i] + (z - alt[i]) * (1 - Math.exp(-dt / (z < alt[i] ? 0.022 : 0.03))));
+    this.federn = hoehe;
     return {
       tick: this.tick,
       zeit: this.zeit,
@@ -351,6 +366,9 @@ export class DemoFahrt {
       streckeTemp: 30 + Math.min(8, this.zeit / 240),
       richtung: w(this.p.h),
       seite: this.seite(),
+      fahrhoehe: hoehe,
+      daempferWeg: hoehe.map((h) => 0.1 - h),
+      daempferTempo: hoehe.map((h, i) => (alt[i] - h) / dt),
     };
   }
 }

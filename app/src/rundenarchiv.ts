@@ -12,6 +12,7 @@ import { RASTER } from "./analyse.ts";
 import { lackNormal, nummerLesen } from "./lackierung.ts";
 import { bewegungEntpacken, bewegungPacken } from "./bewegung.ts";
 import { querOk } from "./querneigung.ts";
+import { fahrwerkFeld, type Fahrwerk } from "./fahrwerk.ts";
 import { gruppe } from "./naesse.ts";
 
 export type ArchivRunde = {
@@ -37,6 +38,8 @@ export type ArchivRunde = {
   bedingungen?: Bedingungen;
   /** gemessene Querneigung der Fahrbahn auf dem Raster (seit 22.12.); fehlt bei älteren Runden */
   quer?: Float32Array;
+  /** Fahrhöhe und Dämpfer, soweit das Auto sie liefert (seit 24.12.) */
+  fahrwerk?: Fahrwerk;
   /** Lackierung und Startnummer des eigenen Autos in dieser Runde (seit 07.12., geprüft) – fehlt = unbekannt */
   lack?: string;
   nummer?: string;
@@ -75,7 +78,7 @@ export function entpacken(d: Float32Array, bewegung?: Float32Array): Punkt[] {
 }
 export function alsRunde(a: ArchivRunde): Runde {
   return { nr: a.nr, zeit: a.zeit, gueltig: a.gueltig, grund: a.grund, sprit: null, spritEnde: null, inBox: false, punkte: entpacken(a.daten, a.bewegung),
-    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined, bedingungen: bedingungenPruefen(a.bedingungen), ...(querOk(a.quer) ? { quer: a.quer } : {}) };
+    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined, bedingungen: bedingungenPruefen(a.bedingungen), ...(querOk(a.quer) ? { quer: a.quer } : {}), ...fahrwerkFeld(a.fahrwerk) };
 }
 /** Lackierung und Nummer nur geprüft übernehmen (aus Sitzung, Datei oder Konto) */
 export function lackFelder(o: { lack?: unknown; nummer?: unknown } | null | undefined): { lack?: string; nummer?: string } {
@@ -139,7 +142,7 @@ export async function alleRundenLeicht(): Promise<ArchivRunde[]> {
   const db = await oeffnen(), s = db.transaction(SPEICHER).objectStore(SPEICHER), alle: ArchivRunde[] = [];
   for (let ab: IDBKeyRange | undefined; ;) {
     const teil = await anfrage(s.getAll(ab, 20) as IDBRequest<ArchivRunde[]>);
-    for (const { bewegung: _b, linie: _l, quer: _q, flaechen: _f, ...r } of teil) alle.push({ ...r, vmax: hoechstTempo(r.daten), daten: new Float32Array(0) });
+    for (const { bewegung: _b, linie: _l, quer: _q, flaechen: _f, fahrwerk: _w, ...r } of teil) alle.push({ ...r, vmax: hoechstTempo(r.daten), daten: new Float32Array(0) });
     if (teil.length < 20) return alle;
     ab = IDBKeyRange.lowerBound(teil[teil.length - 1].id, true);
   }
@@ -166,7 +169,7 @@ export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug
     nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund?.slice(0, 80) ?? null, daten: packen(r.punkte), ...bewegungDazu(r.punkte),
     flaechen: (r.flaechen ?? []).slice(0, 200), ...(linieOk(r.linie) ? { linie: r.linie } : {}),
     ...(bedingungenPruefen(r.bedingungen) ? { bedingungen: bedingungenPruefen(r.bedingungen) } : {}),
-    ...(querOk(r.quer) ? { quer: r.quer } : {}),
+    ...(querOk(r.quer) ? { quer: r.quer } : {}), ...fahrwerkFeld(r.fahrwerk),
     ...lackFelder(info),
   };
   const db = await oeffnen();
@@ -201,13 +204,14 @@ export async function einfuegen(a: ArchivRunde): Promise<boolean> {
   return true;
 }
 
-/** Fahrlinie an eine gespeicherte Runde hängen (dieselbe Runde kam live und aus der .ibt-Datei) */
-export async function linieAnhaengen(id: number, linie: Float32Array): Promise<void> {
-  if (!linieOk(linie)) return;
+/** Gespeicherte Runde um das ergänzen, was erst die .ibt-Datei weiß (dieselbe Runde kam schon live): Fahrlinie, Fahrwerk */
+export async function rundeErgaenzen(id: number, dazu: { linie?: Float32Array; fahrwerk?: Fahrwerk }): Promise<void> {
+  const neu = { ...(linieOk(dazu.linie) ? { linie: dazu.linie } : {}), ...fahrwerkFeld(dazu.fahrwerk) };
+  if (!Object.keys(neu).length) return;
   const db = await oeffnen();
   const s = db.transaction(SPEICHER, "readwrite").objectStore(SPEICHER);
   const r = await anfrage(s.get(id) as IDBRequest<ArchivRunde | undefined>);
-  if (r) await anfrage(s.put({ ...r, linie }));
+  if (r) await anfrage(s.put({ ...r, ...neu }));
 }
 
 /** Streckenprofil (Höhen, Mitte, Breite, Randsteine) einer Strecke; null, wenn noch keine .ibt-Datei eingelesen wurde */

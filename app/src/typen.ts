@@ -89,6 +89,10 @@ export type Probe = {
   /** Stand der Sonne in der Simulation (Bogenmaß): Höhe, Richtung ab Nord im Uhrzeigersinn */
   sonneHoehe?: number | null;
   sonneRichtung?: number | null;
+  /** Dämpfer je Rad (VL, VR, HL, HR, seit 24.12.): Weg in Metern, Geschwindigkeit in m/s – fehlt, wenn das Auto sie nicht
+   *  liefert. Was „einfedern“ heißt, prüft fahrwerk.ts an den Daten */
+  daempferWeg?: Array<number | null>;
+  daempferTempo?: Array<number | null>;
 };
 
 /** Zustand des eigenen Autos (viermal je Sekunde); fehlt, was das Auto nicht hat. Reifen: VL, VR, HL, HR – iRacing

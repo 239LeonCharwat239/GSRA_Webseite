@@ -11,6 +11,7 @@ import { AusflugErkennung } from "./ausflug.ts";
 import { bewegungEintragen, rohMischen, type RohBewegung } from "./bewegung.ts";
 import { lackNormal, nummerLesen } from "./lackierung.ts";
 import { querneigungRechnen } from "./querneigung.ts";
+import { fahrwerkRechnen, rohFahrwerk, type Fahrwerk, type RohFahrwerk } from "./fahrwerk.ts";
 import { istRegenreifen, wetterPunktDazu, type WetterPunkt } from "./naesse.ts";
 import { bedingungenPruefen, belagUnter, flaecheAnhaengen, type Bedingungen, type Flaeche, type Punkt } from "./runden.ts";
 
@@ -45,6 +46,8 @@ export type IbtRunde = {
   bedingungen?: Bedingungen;
   /** gemessene Querneigung der Fahrbahn (querneigung.ts) */
   quer?: Float32Array;
+  /** Fahrhöhe und Dämpfer, soweit sie in der Datei stehen (fahrwerk.ts) */
+  fahrwerk?: Fahrwerk;
 };
 export type IbtDatei = {
   strecke: string | null;
@@ -159,6 +162,8 @@ type Roh = {
   /** Räder auf dem Randstein (Bitfeld wie Probe.randsteinRaeder) */
   raeder: number;
   bew: RohBewegung;
+  /** Fahrhöhe und Dämpfer; null, wenn die Datei nichts davon enthält */
+  fw: RohFahrwerk | null;
 };
 
 /** Liest eine .ibt-Datei; wirft bei kaputten oder fremden Dateien einen verständlichen Fehler */
@@ -204,15 +209,16 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
     const x = v.typ <= 1 ? b[p] : v.typ <= 3 ? dv.getInt32(p, true) : v.typ === 4 ? dv.getFloat32(p, true) : dv.getFloat64(p, true);
     return Number.isFinite(x) ? x : null;
   };
-  const V = (n: string) => vars.get(n);
+  const V = (n: string) => vars.get(n), RAD = ["LF", "RF", "LR", "RR"];
   const vt = V("SessionTime"), va = V("LapDistPct"), vd = V("LapDist"), vv = V("Speed"), vg = V("Throttle"), vb = V("Brake"), vgang = V("Gear"),
     vl = V("SteeringWheelAngle"), vr = V("YawNorth"), vlat = V("Lat"), vlon = V("Lon"), valt = V("Alt"), vmat = V("PlayerTrackSurfaceMaterial"),
     vlage = V("PlayerTrackSurface"), vbox = V("OnPitRoad"), vx = V("PlayerCarMyIncidentCount"), vlap = V("Lap"),
     vsprit = V("FuelLevel"), vstrecke = V("TrackTempCrew") ?? V("TrackTemp"), vluft = V("AirTemp"),
     vbx = V("VelocityX"), vby = V("VelocityY"), vbz = V("VelocityZ"), vneig = V("Pitch"), vax = V("LongAccel"),
     // 22.12.: Querneigung der Fahrbahn, Randstein je Rad, Sonne
-    vroll = V("Roll"), vay = V("LatAccel"), vgier = V("YawRate"), vhoehe = ["LF", "RF", "LR", "RR"].map((r) => V(`${r}rideHeight`)),
-    vrumpeln = ["LF", "RF", "LR", "RR"].map((r) => V(`Tire${r}_RumblePitch`)), vsonne = [V("SolarAltitude"), V("SolarAzimuth")], vhimmel = V("Skies"), vnass = V("TrackWetness"),
+    vroll = V("Roll"), vay = V("LatAccel"), vgier = V("YawRate"), vhoehe = RAD.map((r) => V(`${r}rideHeight`)),
+    vweg = RAD.map((r) => V(`${r}shockDefl`)), vdtempo = RAD.map((r) => V(`${r}shockVel`)),
+    vrumpeln = RAD.map((r) => V(`Tire${r}_RumblePitch`)), vsonne = [V("SolarAltitude"), V("SolarAzimuth")], vhimmel = V("Skies"), vnass = V("TrackWetness"),
     vregen = V("Precipitation"), vmischung = V("PlayerTireCompound");
   // Runden seit der Boxengasse (≈ Reifenalter), null = unbekannt
   let seitBox: number | null = null;
@@ -233,7 +239,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   };
   const mischen = (p: Roh, q: Roh, f: number, a: number): Roh => {
     const m = (x: number | null, y: number | null) => (x == null || y == null ? x ?? y : x + (y - x) * f);
-    return { ...q, t: p.t + (q.t - p.t) * f, a, dist: null, v: m(p.v, q.v)!, g: m(p.g, q.g)!, b: m(p.b, q.b)!, lat: m(p.lat, q.lat), lon: m(p.lon, q.lon), alt: m(p.alt, q.alt), bew: rohMischen(p.bew, q.bew, f) };
+    return { ...q, t: p.t + (q.t - p.t) * f, a, dist: null, v: m(p.v, q.v)!, g: m(p.g, q.g)!, b: m(p.b, q.b)!, lat: m(p.lat, q.lat), lon: m(p.lon, q.lon), alt: m(p.alt, q.alt), bew: rohMischen(p.bew, q.bew, f), fw: null };
   };
 
   for (let i = 0; i < zeilen && runden.length < MAX_RUNDEN; i++) {
@@ -250,12 +256,14 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
     if (vorher && t === vorher.t) continue; // doppelte Zeile (gleiche Zeit) – kein Neubeginn
     const mat = lesen(vmat, basis), hoehe = vhoehe.map((q) => lesen(q, basis) ?? NaN);
     const raeder = vrumpeln.reduce((w, q, k) => w | ((lesen(q, basis) ?? 0) > 0 ? 1 << k : 0), 0);
+    const gas = lesen(vg, basis) ?? 0, bremse = lesen(vb, basis) ?? 0, rand = !!raeder || (mat != null && mat >= 11);
     const s: Roh = {
-      t, a: Math.min(1, a), dist: lesen(vd, basis), v, g: lesen(vg, basis) ?? 0, b: lesen(vb, basis) ?? 0, gang: lesen(vgang, basis) ?? 0,
+      t, a: Math.min(1, a), dist: lesen(vd, basis), v, g: gas, b: bremse, gang: lesen(vgang, basis) ?? 0,
       l: lesen(vl, basis) ?? 0, r: lesen(vr, basis) ?? NaN, lat: lesen(vlat, basis), lon: lesen(vlon, basis), alt: lesen(valt, basis),
       mat, raeder, lage, box: (lesen(vbox, basis) ?? 0) !== 0, x: lesen(vx, basis), lap: lesen(vlap, basis),
       bew: [lesen(vbx, basis) ?? NaN, lesen(vby, basis) ?? NaN, lesen(vbz, basis) ?? NaN, lesen(vneig, basis) ?? NaN, lesen(vax, basis) ?? NaN,
-        lesen(vroll, basis) ?? NaN, lesen(vay, basis) ?? NaN, lesen(vgier, basis) ?? NaN, (hoehe[0] - hoehe[1] + hoehe[2] - hoehe[3]) / 2, raeder || (mat != null && mat >= 11) ? 1 : 0],
+        lesen(vroll, basis) ?? NaN, lesen(vay, basis) ?? NaN, lesen(vgier, basis) ?? NaN, (hoehe[0] - hoehe[1] + hoehe[2] - hoehe[3]) / 2, rand ? 1 : 0],
+      fw: vhoehe[0] || vweg[0] ? rohFahrwerk(Math.min(1, a), t, v, gas, bremse, rand, hoehe, vweg.map((q) => lesen(q, basis)), vdtempo.map((q) => lesen(q, basis))) : null,
     };
     if (s.dist != null && s.a > 0.2 && s.a < 0.8) mitten.push(s.dist / s.a);
     if (s.box) seitBox = 0;
@@ -316,7 +324,7 @@ function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: strin
   const nr = [...zaehl.entries()].sort((p, q) => q[1] - p[1])[0]?.[0] ?? 0;
 
   const alle: Punkt[] = roh.map((p) => ({ a: p.a, t: p.t - start, v: p.v, g: p.g, b: p.b, gang: p.gang, l: p.l, r: p.r }));
-  const bew = roh.map((p) => p.bew), quer = (bewegungEintragen(alle, bew), querneigungRechnen(alle, bew));
+  const bew = roh.map((p) => p.bew), quer = (bewegungEintragen(alle, bew), querneigungRechnen(alle, bew)), fahrwerk = fahrwerkRechnen(roh.map((p) => p.fw));
   const schritt = Math.max(1, Math.ceil(alle.length / maxPunkte));
   const punkte = alle.filter((_, i) => i % schritt === 0 || i === alle.length - 1);
 
@@ -343,5 +351,5 @@ function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: strin
       geo.alt[i] = (p.alt ?? 0) + ((q.alt ?? 0) - (p.alt ?? 0)) * f;
     }
   }
-  return { nr, zeit, gueltig: !grund, grund, datum, punkte, flaechen, geo, ...(quer ? { quer } : {}) };
+  return { nr, zeit, gueltig: !grund, grund, datum, punkte, flaechen, geo, ...(quer ? { quer } : {}), ...(fahrwerk ? { fahrwerk } : {}) };
 }

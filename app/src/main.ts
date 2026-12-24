@@ -36,6 +36,8 @@ import { BLICK_NULL, blickVeraendert, gestenEinrichten, type Blick } from "./bli
 import { checkZeilen, kurveImBereich, kurvenWerte } from "./kurven-check.ts";
 import { grenze, haftungFuerKi, haftungsBild, kraefte, type Grenze, type Kraefte } from "./haftung.ts";
 import { haftungKarte, type HaftungsDaten } from "./haftung-ansicht.ts";
+import { achsLinien, fahrwerkFuerKi, fahrwerkSaetze, fahrwerkWerte, schnelleKurven, type Worte } from "./fahrwerk.ts";
+import { fahrwerkFuellen } from "./fahrwerk-ansicht.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
 import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
@@ -3474,8 +3476,10 @@ function vergleichLage(): Record<string, unknown> | null {
 function trainingFuerKi(v: Vergleich, x: Runde): Record<string, unknown> {
   const f = verhaltenFuer(x, v.kurven, auswahl.ref);
   const d = trainingDaten(x, v.kurven), h = auswahl.ref && pole() ? haftungFuer(auswahl.ref, x) : null;
+  const fw = auswahl.ref && pole() ? fahrwerkFuer(auswahl.ref, x, v.kurven, vLaenge()) : null;
   return {
     haftung: h ? haftungFuerKi(haftungsBild(v.kurven, h.ref, h.du, h.gRef, h.gDu)) : null,
+    fahrwerk: fw?.duWerte ? fahrwerkFuerKi(fw.duWerte, fw.refWerte, fw.saetze, fw.worte) : null,
     // je Kurve kurze Felder statt eines langen Satzes
     fahrverhalten: f.kalibriert ? f.kurven.slice(0, 4).map(verhaltenFuerKi) : null,
     konstanz: d?.konstanz.length ? d.konstanz.slice(0, 3).map(konstanzSatz) : null,
@@ -3809,6 +3813,15 @@ function haftungFuer(ref: Runde, x: Runde): HaftungsDaten | null {
   const gleich = haftungGleich(ref, x), gDu = haftungsGrenze(x, gleich ? ref : null), gRef = gleich ? gDu : haftungsGrenze(ref, null);
   return gRef && gDu ? { ref: r, du: d, gRef, gDu } : null;
 }
+/** Fahrhöhe, Dämpfer und Aufsetzen beider Runden (Wunsch 24.12.), soweit gemessen – gerechnet in fahrwerk.ts; sonst null */
+function fahrwerkFuer(ref: Runde, x: Runde, kurven: Kurve[], l: number) {
+  const r = ref.fahrwerk ?? null, d = x.fahrwerk ?? null, sx = spur(x);
+  if (!r && !d) return null;
+  const refWerte = r && fahrwerkWerte(r, spur(ref)), duWerte = d && fahrwerkWerte(d, sx), gleich = haftungGleich(ref, x);
+  const worte: Worte = { ort: (a) => ortText(a, kurven, l, false) ?? `bei ${meterText(a * l)}`, tempo: (kmh) => tempoText(kmh) };
+  const schnell = duWerte && schnelleKurven(duWerte, verhaltenFuer(x, kurven, ref).kurven.map((k) => ({ kmh: sx.v[k.kurve.scheitel] * 3.6, art: k.art })));
+  return { ref: r, du: d, refWerte, duWerte, gleich, worte, saetze: duWerte ? fahrwerkSaetze(duWerte, refWerte, gleich, schnell, worte) : [] };
+}
 const verhaltenCache = new WeakMap<Runde, { zeichen: string; ref: Runde | null; m: LenkModell | null; f: Lenkverhalten }>();
 /** Unter-/Übersteuern einer Runde für die Kurven des Vergleichs, mit der Referenz daneben (einmal je Paar und Kurvenliste) */
 function verhaltenFuer(r: Runde, kurven: Kurve[], ref: Runde | null): Lenkverhalten {
@@ -4029,6 +4042,16 @@ function setupZeigen(sr: Spur, sx: Spur, v: Vergleich, ref: Runde, x: Runde, lae
     } else {
       a.append(poleKasten("Was die Unterschiede fürs Setup bedeuten – Flügel, Übersetzung, Federn, Differenzial, Bremsbalance – in klaren Sätzen.", aboOeffnen, true));
     }
+  }
+
+  // Fahrwerk (24.12., Pole): so hoch liegt das Auto, so nah kommt es der Strecke, so arbeiten die Dämpfer
+  const fk = kachel("sFahrwerk", "Fahrwerk", "Fahrhöhe und Dämpfer"), fw = pole() ? fahrwerkFuer(ref, x, v.kurven, laengeM) : null;
+  if (!pole()) {
+    fk.append(poleKasten("Wie hoch liegt dein Auto bei Tempo, wo kommt es der Strecke zu nah und wie arbeiten die Dämpfer? Pole zeigt es dir im Vergleich zur Referenz – und sagt, was es fürs Setup heißt.", aboOeffnen, true));
+  } else if (!fw) {
+    fk.append(neu("p", "t-text", "Zu diesen Runden gibt es keine Fahrwerksdaten. Sie kommen mit jeder neuen Runde, soweit das Auto sie nennt – am vollständigsten aus der Telemetrie-Datei von iRacing: im Auto mit Alt + L einschalten, die App übernimmt die Datei nach der Fahrt von selbst."));
+  } else {
+    fahrwerkFuellen(fk, { ...fw, kopf: setupKopf, zeile: setupZeile, verweise: [begriffVerweis("rake", "Anstellung"), begriffVerweis("daempfer-histogramm", "Dämpfer lesen"), begriffVerweis("bodenfreiheit-verlauf", "Fahrhöhe")] });
   }
 
   const f = fairness(ref.bedingungen, x.bedingungen);
@@ -5688,6 +5711,14 @@ function vergleichZeigen() {
     const leer = new Float32Array(nD + 1).fill(Number.NaN);
     plots.push({ titel: "Übersteuern (oben) · Untersteuern (unten)", hoehe: 100, nulllinie: true, reihen: [{ name: "Referenz", werte: balR?.grad ?? leer, farbe: BLAU, einheit: "°", stellen: 1 }, { name: "Du", werte: balX?.grad ?? leer, farbe: GELB, einheit: "°", stellen: 1 }] });
   }
+  // Fahrhöhe bzw. Dämpferweg vorn und hinten (24.12., Pole), wenn gemessen
+  const fwR = pole() ? ref.fahrwerk : undefined, fwX = pole() ? x.fahrwerk : undefined, messung = fwX?.art ?? fwR?.art;
+  if (messung) {
+    const leer = new Float32Array(nD + 1).fill(Number.NaN), lr = fwR?.art === messung ? achsLinien(fwR, nD) : null, lx = fwX?.art === messung ? achsLinien(fwX, nD) : null;
+    for (const achse of ["vorn", "hinten"] as const) {
+      plots.push({ titel: messung === "hoehe" ? `Fahrhöhe ${achse}` : `Dämpfer ${achse} (oben = eingefedert)`, hoehe: 90, reihen: [{ name: "Referenz", werte: lr?.[achse] ?? leer, farbe: BLAU, einheit: "mm", stellen: 0 }, { name: "Du", werte: lx?.[achse] ?? leer, farbe: GELB, einheit: "mm", stellen: 0 }] });
+    }
+  }
   diagramme.setzen(plots, v.kurven.map((k) => ({ i: k.scheitel * ff, text: `K${kurveKurz(k)}` })), nD);
   checkStand = { v, sr, sx, l, ref, x };
   checkSchluessel = "";
@@ -5872,6 +5903,7 @@ window.setInterval(() => {
     ["X für den Renningenieur", meineX() != null ? `${meineX()} X` : "–"],
     ["Sitzung", p?.sitzungStatus != null ? (["", "ins Auto", "Aufwärmen", "Einführungsrunde", "Rennen läuft", "karierte Flagge", "Auslaufrunde", ""][p.sitzungStatus] || String(p.sitzungStatus)) : "–"],
     ["Fahrhöhe VL/VR/HL/HR", p?.fahrhoehe?.some((x) => x != null) ? p.fahrhoehe.map((x) => (x == null ? "–" : `${Math.round(x * 1000)} mm`)).join(" / ") : "– (liefert dieses Auto nicht)"],
+    ["Dämpferweg VL/VR/HL/HR", p?.daempferWeg?.some((x) => x != null) ? p.daempferWeg.map((x) => (x == null ? "–" : `${zahl(x * 1000, 1)} mm`)).join(" / ") : "– (liefert dieses Auto nicht)"],
     ["Ausflüge (selbst gezählt)", String(a.ausfluege)],
     ["Lage", p?.lage != null ? (LAGE_TEXT[String(p.lage)] ?? String(p.lage)) : "–"],
     ["Flaggen", p?.flaggen != null ? (s === "strafe" ? "Strafe offen" : s === "verwarnung" ? "Verwarnung" : s === "reparatur" ? "Fleischball" : "keine") : "–"],

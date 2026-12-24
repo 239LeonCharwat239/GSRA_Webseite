@@ -494,7 +494,7 @@ pub struct Feld {
 }
 
 /// Die Werte, die die App braucht (Namen wie im iRacing-SDK)
-const NAMEN: [&str; 70] = [
+const NAMEN: [&str; 78] = [
     "SessionTime",
     "Lap",
     "LapDistPct",
@@ -584,6 +584,15 @@ const NAMEN: [&str; 70] = [
     // Stand der Sonne in der Simulation (Höhe über dem Horizont, Richtung ab Nord im Uhrzeigersinn; Bogenmaß)
     "SolarAltitude",
     "SolarAzimuth",
+    // Fahrwerk (Wunsch 24.12.): Weg (m) und Geschwindigkeit (m/s) der Dämpfer je Rad
+    "LFshockDefl",
+    "RFshockDefl",
+    "LRshockDefl",
+    "RRshockDefl",
+    "LFshockVel",
+    "RFshockVel",
+    "LRshockVel",
+    "RRshockVel",
 ];
 
 /// Zuordnung Name → Variable (fehlende Werte bleiben leer)
@@ -722,6 +731,11 @@ impl Karte {
     pub fn probe(&self, zeile: &[u8], tick: i32) -> Probe {
         let z = |i| self.zahl(zeile, i);
         let b = |i| self.zahl(zeile, i).map(|x| x != 0.0);
+        // Dämpfer: auf Hundertstel-Millimeter gerundet (kürzere Nachrichten); liefert das Auto keinen Wert, bleibt die Liste leer
+        let vier = |ab: usize, max: f64| {
+            let w: Vec<Option<f64>> = (ab..ab + 4).map(|i| z(i).filter(|x| x.abs() < max).map(|x| (x * 1e5).round() / 1e5)).collect();
+            if w.iter().any(|x| x.is_some()) { w } else { Vec::new() }
+        };
         Probe {
             tick,
             zeit: z(0),
@@ -793,6 +807,8 @@ impl Karte {
             hoch_beschl: z(67).filter(|x| x.abs() < 2000.0),
             sonne_hoehe: z(68).filter(|x| x.abs() < 1.6),
             sonne_richtung: z(69).filter(|x| x.abs() < 6.4),
+            daempfer_weg: vier(70, 2.0),
+            daempfer_tempo: vier(74, 50.0),
         }
     }
 }
@@ -896,6 +912,11 @@ pub struct Probe {
     /// Stand der Sonne in der Simulation (Bogenmaß): Höhe, Richtung ab Nord im Uhrzeigersinn
     pub sonne_hoehe: Option<f64>,
     pub sonne_richtung: Option<f64>,
+    /// Dämpfer je Rad (VL, VR, HL, HR): Weg in Metern, Geschwindigkeit in m/s – leer, wenn das Auto sie nicht liefert
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub daempfer_weg: Vec<Option<f64>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub daempfer_tempo: Vec<Option<f64>>,
 }
 
 /// Strecke und Fahrzeug aus der Sitzungsinfo (nur, was die App anzeigt)
@@ -1893,6 +1914,23 @@ mod tests {
         assert_eq!(a.einstellungen, vec![("dcAntiRollFront".to_string(), 3.0)], "ohne Schalter und ohne fremde Namen");
         // liefert iRacing das Rumpeln nicht, bleibt es leer statt „kein Randstein“
         assert_eq!(Karte::aus(&vars[..2]).probe(&z, 1).randstein_raeder, None);
+        assert!(p.daempfer_weg.is_empty() && p.daempfer_tempo.is_empty(), "keine Dämpferwerte: leer");
+    }
+
+    #[test]
+    fn daempfer_weg_und_geschwindigkeit() {
+        let mut bau = Bau::standard();
+        let ab = bau.vars.iter().map(|(_, t, o)| o + t.groesse()).max().unwrap();
+        for (i, n) in ["LFshockDefl", "RFshockDefl", "LRshockDefl", "LFshockVel", "RRshockVel"].iter().enumerate() {
+            bau.vars.push((n.to_string(), Typ::Zahl, ab + i * 4));
+        }
+        bau.zeilen_laenge = ab + 5 * 4;
+        let b = bau.bauen(0, &[("LFshockDefl", 0.0212345), ("RFshockDefl", 0.018), ("LRshockDefl", 7.5), ("LFshockVel", -0.0456), ("RRshockVel", 0.2)]);
+        let vars = variablen_lesen(&b[VAR_START..], bau.vars.len(), bau.zeilen_laenge).unwrap();
+        let o = kopf_lesen(&b).unwrap().puffer[0].offset as usize;
+        let p = Karte::aus(&vars).probe(&b[o..o + bau.zeilen_laenge], 1);
+        assert_eq!(p.daempfer_weg, vec![Some(0.02123), Some(0.018), None, None], "Unsinn und Fehlendes bleiben leer");
+        assert_eq!(p.daempfer_tempo, vec![Some(-0.0456), None, None, Some(0.2)]);
     }
 
     #[test]
