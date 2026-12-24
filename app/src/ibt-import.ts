@@ -2,13 +2,19 @@
 // hängen (dieselbe Runde kam schon live) und neue Runden ins Rundenarchiv legen – dort gilt dieselbe Regel wie immer
 // (je Auto die 5 schnellsten gültigen und die 20 letzten).
 import { ibtLesen, type IbtDatei, type IbtRunde } from "./ibt.ts";
+import { abtasten, kurvenFinden } from "./analyse.ts";
+import { lenkModell } from "./fahrverhalten.ts";
+import { alsKurven, offizielleKurvenFinden } from "./kurven-offiziell.ts";
 import { linieFuer, profilBauen } from "./profil.ts";
+import { lohnt, stintBauen, stintsTeilen, type Stint } from "./reifen-stint.ts";
 import { ablegen, rundeErgaenzen, profilLaden, profilSpeichern, rundenDerStrecke, type ArchivRunde } from "./rundenarchiv.ts";
 import type { Runde } from "./runden.ts";
 
 export type ImportErgebnis = { strecke: string; fahrzeug: string | null; runden: number; neu: number; angehaengt: number; profil: boolean; mitGps: boolean;
   /** Fahrhöhe oder Dämpfer stehen in der Datei */
   fahrwerk: boolean;
+  /** Stints mit genug Runden für „Reifen über den Stint“ */
+  stints: Stint[];
   /** dieselbe Datei war schon übernommen: nichts geändert */
   schonDa: boolean };
 
@@ -24,6 +30,25 @@ export function auswaehlen(runden: IbtRunde[]): IbtRunde[] {
   const beste = runden.filter((r) => r.gueltig).sort((a, b) => a.zeit - b.zeit).slice(0, 5);
   const letzte = runden.slice(-5);
   return runden.filter((r) => beste.includes(r) || letzte.includes(r));
+}
+
+/** Stints einer Datei, einer je Reifensatz – aus allen Runden, auch aus denen, die nicht ins Archiv kommen */
+export function stintsAusDatei(d: IbtDatei): Stint[] {
+  const L = d.laengeM, messung = new Map(d.reifen), quelle = new Map<Runde, IbtRunde>();
+  if (!d.strecke || !d.fahrzeug || !L) return [];
+  const runden = d.runden.map((r): Runde => {
+    const x: Runde = { nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund, sprit: null, spritEnde: null, inBox: false, punkte: r.punkte, ...(r.bedingungen ? { bedingungen: r.bedingungen } : {}) };
+    quelle.set(x, r);
+    return x;
+  });
+  const gut = runden.filter((r) => r.gueltig).sort((a, b) => a.zeit - b.zeit).slice(0, 10);
+  if (!gut.length) return [];
+  const offiziell = offizielleKurvenFinden(gut[0].punkte, L, d.kurvenAnzahl), kurven = offiziell.length ? alsKurven(offiziell) : kurvenFinden(abtasten(gut[0].punkte), L), modell = lenkModell(gut.map((r) => r.punkte));
+  return stintsTeilen(runden, (r) => quelle.get(r)!.satz).flatMap((g, i) => {
+    const q = quelle.get(g[0])!, beginn = Date.parse(q.datum ?? d.datum ?? "");
+    const s = stintBauen(g, { d: Number.isFinite(beginn) ? beginn : Date.now() + i, strecke: d.strecke!, auto: d.fahrzeug!, sitzung: null, quelle: "datei", laengeM: L, kurven, modell, messung: q.satz != null ? messung.get(q.satz) : null, reifen: (r) => quelle.get(r)!.reifen });
+    return s && lohnt(s) ? [s] : [];
+  });
 }
 
 /** Datei lesen – im Hintergrund (Web Worker), damit die Oberfläche flüssig bleibt; ohne Worker (Tests, alte Umgebung)
@@ -78,7 +103,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
   // zählten dieselben Runden doppelt. Das Fahrwerk (seit 24.12.) kommt bei älteren Übernahmen trotzdem noch dazu
   const gleiche = (r: IbtRunde, passt: (a: ArchivRunde) => boolean) => vorhanden.some((a) => passt(a) && gleicheRunde(a, { fahrzeug: d.fahrzeug, zeit: r.zeit, datum: r.datum }));
   const profilDa = !!profil && d.runden.every((r) => gleiche(r, (a) => !!a.linie)), schonDa = profilDa && d.runden.every((r) => !r.fahrwerk || gleiche(r, (a) => !!a.fahrwerk));
-  const mitFahrwerk = d.runden.some((r) => !!r.fahrwerk);
+  const mitFahrwerk = d.runden.some((r) => !!r.fahrwerk), stints = stintsAusDatei(d);
   if (d.mitGps && !profilDa) {
     await melden("Streckenprofil wird berechnet …");
     const laeufe = d.runden.filter((r) => r.geo).map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig, quer: r.quer }));
@@ -88,7 +113,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
       profil = neu;
     }
   }
-  if (schonDa) return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu: 0, angehaengt: 0, profil: false, mitGps: d.mitGps, fahrwerk: mitFahrwerk, schonDa: true };
+  if (schonDa) return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu: 0, angehaengt: 0, profil: false, mitGps: d.mitGps, fahrwerk: mitFahrwerk, stints, schonDa: true };
   await melden("Runden werden übernommen …");
   let neu = 0, angehaengt = 0;
   const genommen = new Set<number>();
@@ -112,5 +137,5 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
     };
     if (await ablegen(runde, { strecke, fahrzeug: d.fahrzeug, laengeM: d.laengeM, sitzung: "Telemetrie-Datei", datum: r.datum, lack: d.lack, nummer: d.nummer })) neu++;
   }
-  return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu, angehaengt, profil: !!profil && d.mitGps && !profilDa, mitGps: d.mitGps, fahrwerk: mitFahrwerk, schonDa: false };
+  return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu, angehaengt, profil: !!profil && d.mitGps && !profilDa, mitGps: d.mitGps, fahrwerk: mitFahrwerk, stints, schonDa: false };
 }

@@ -17,7 +17,8 @@ const KOPF_LISTE = 30; // Strecke/Auto nur für die neuesten Dateien lesen
 
 /** Kurzfassung für den Hinweis nach dem Übernehmen */
 export function ergebnisText(e: ImportErgebnis): string {
-  if (e.schonDa) return `${e.strecke}: Diese Datei ist schon übernommen – nichts doppelt gezählt.`;
+  const n = e.stints.length, reifen = n ? ` ${n === 1 ? "Ein Stint" : `${n} Stints`} mit Reifen-Auswertung – zu sehen unter „Sprit & Stint“.` : "";
+  if (e.schonDa) return `${e.strecke}: Diese Datei ist schon übernommen – nichts doppelt gezählt.${reifen}`;
   const teile = [`${e.strecke}: ${e.runden} ${e.runden === 1 ? "vollständige Runde" : "vollständige Runden"} gelesen`];
   if (e.neu) teile.push(`${e.neu} neu im Archiv`);
   if (e.angehaengt) teile.push(`${e.angehaengt} gespeicherte ${e.angehaengt === 1 ? "Runde" : "Runden"} um die Messwerte der Datei ergänzt`);
@@ -25,7 +26,7 @@ export function ergebnisText(e: ImportErgebnis): string {
   if (e.profil) text += " Streckenprofil mit Höhenmetern, Randsteinen und Breite gespeichert – zu sehen in „Mitfahren (3D)“.";
   else if (!e.mitGps) text += " In der Datei fehlen GPS-Daten – ohne Höhenmeter und Fahrlinie.";
   if (e.fahrwerk) text += " Fahrhöhe und Dämpfer sind dabei – zu sehen im Vergleich unter „Setup“.";
-  return text;
+  return text + reifen;
 }
 
 /** Strecke und Auto aus dem Dateinamen von iRacing („auto_strecke variante 2026-12-02 19-41-12.ibt“) – Ersatz, solange

@@ -5377,6 +5377,304 @@ test("Coaching: Buchungen für „Für deinen Coach“ werden geprüft", async (
   assert.deepEqual(coachZielePruefen("nichts"), []);
 });
 
+// ---------------------------------------------------------------- Reifen über den Stint (Wunsch 24.12.)
+test("Reifen-Wächter: iRacing zeigt nach dem Wechsel das Profil der alten Reifen – das wird erkannt (Fund 24.12., echte Fahrt)", async () => {
+  const { ohneAlteReifen, profilJeRunde, ReifenWaechter } = await import("../src/reifen-messung.ts");
+  const { autoAntwort, zustandKacheln, zustandLage } = await import("../src/zustand.ts");
+  type P = Parameters<InstanceType<typeof ReifenWaechter>["fahren"]>[0];
+  const w = new ReifenWaechter(), p = (o: Partial<P> = {}): P => ({ runde: 1, lage: 3, aufStrecke: true, inBox: false, tempo: 50, ...o });
+  const zonen = [75, 82, 85, 94, 90, 85, 73, 81, 84, 92, 90, 83], voll = [1, 1, 1, 1], ab = [0.944, 0.959, 0.9462, 0.9496], alle = [true, true, true, true];
+  const km = (m: number) => [m, m, m, m];
+  // Losfahren aus der Garage, elf Runden
+  w.fahren(p({ lage: -1, aufStrecke: false, tempo: 0 }));
+  w.werte({ reifenRest: voll, reifenMeter: km(0) });
+  w.fahren(p({ inBox: true, lage: 2, tempo: 20 }));
+  w.fahren(p());
+  const s0 = w.satz;
+  for (let r = 2; r <= 12; r++) { w.fahren(p({ runde: r })); w.werte({ reifenRest: voll, reifenMeter: km(r * 3800) }); }
+  assert.equal(w.messung(), null, "unterwegs misst iRacing nichts");
+  // Halt: erst springt das Profil auf den gemessenen Wert, dann die Strecke auf null – das Profil bleibt alt
+  w.fahren(p({ runde: 12, inBox: true, lage: 2, tempo: 20, boxHaken: 31 }));
+  w.fahren(p({ runde: 12, inBox: true, lage: 1, tempo: 0, boxHaken: 31 }));
+  w.werte({ reifenRest: ab, reifenMeter: km(46_500), reifenTempZonen: zonen, reifenDruck: km(117), boxArbeit: true });
+  assert.deepEqual(w.messung()?.stand.rest, ab, "schon in der Box bekannt");
+  w.werte({ reifenRest: ab, reifenMeter: km(0), reifenTempZonen: zonen, reifenDruck: km(117), boxArbeit: true });
+  assert.equal(w.satz, s0, "noch in der Box: derselbe Satz");
+  w.fahren(p({ runde: 12, inBox: true, lage: 2, tempo: 15, boxHaken: 0 }));
+  w.fahren(p({ runde: 12 }));
+  assert.equal(w.satz, s0 + 1);
+  assert.deepEqual(w.veraltet, alle);
+  assert.deepEqual(w.messung(s0)?.stand, { rest: ab, meter: km(46_500), zonen, druck: km(117) });
+  assert.equal(w.messung(s0)?.runden, 11);
+  assert.ok(Math.abs(profilJeRunde(w.messung(s0)!, 4223)[0]! - 0.00509) < 1e-4, "0,5 % je Runde wie in der echten Datei");
+  // Anzeige, Antwort und KI: nie das Profil der abgenommenen Reifen
+  const roh = { bremsbalance: null, tc: null, abs: null, oelTemp: null, wasserTemp: null, spritKgH: null, reifensaetze: null, abschleppen: null, reifenRest: ab, reifenTemp: [82, 90, 81, 90], reifenTempZonen: zonen, reifenMeter: km(8_100) };
+  const z = ohneAlteReifen(roh, w.veraltet);
+  assert.deepEqual([z.reifenRest, z.reifenTemp, z.reifenNeu], [[null, null, null, null], [null, null, null, null], alle]);
+  assert.equal(autoAntwort("reifen", z, false), "Deine Reifen sind neu, erst 8 Kilometer gefahren. Ihr Profil misst iRacing erst beim nächsten Halt in der Box.");
+  assert.match(autoAntwort("reifen", z, true), /^Your tyres are new, 8 kilometres old\./);
+  assert.deepEqual(zustandKacheln(z), [{ titel: "Reifen", wert: "neu", mehr: "8 Kilometer gefahren" }]);
+  assert.match(JSON.stringify(zustandLage(z)), /"vorne_links":\{"neu_seit_letztem_halt":true,"profil_prozent":null/);
+  assert.equal(ohneAlteReifen(roh, [false, false, false, false]), roh, "ohne Wechsel bleibt alles, wie es ist");
+  // Tankstopp: neu gemessen, derselbe Satz – und das Profil gilt wieder
+  const halt = (rest: number[], meter: number[], danach: number[], o: Partial<P> = {}) => {
+    w.fahren(p({ runde: 20, inBox: true, lage: 2, tempo: 20, ...o }));
+    w.fahren(p({ runde: 20, inBox: true, lage: 1, tempo: 0, ...o }));
+    w.werte({ reifenRest: rest, reifenMeter: meter });
+    w.werte({ reifenRest: rest, reifenMeter: danach });
+    w.fahren(p({ runde: 20, inBox: true, lage: 2, tempo: 15 }));
+    w.fahren(p({ runde: 20 }));
+  };
+  halt([0.97, 0.98, 0.97, 0.975], km(25_000), km(25_000));
+  assert.equal(w.satz, s0 + 1);
+  assert.deepEqual(w.veraltet, [false, false, false, false]);
+  assert.equal(w.messung()?.stand.rest[0], 0.97);
+  // zufällig genauso abgefahren wie beim Halt davor: iRacing misst alle vier auf einmal, also gelten auch alle vier
+  const gleich = new ReifenWaechter();
+  for (const rest of [[0.83, 0.88, 0.87, 0.9], [0.8295, 0.88, 0.8698, 0.9]]) {
+    gleich.werte({ reifenRest: gleich.messung(gleich.satz - 1)?.stand.rest ?? voll, reifenMeter: km(50_000) });
+    gleich.fahren(p({ inBox: true, tempo: 20 }));
+    gleich.fahren(p({ inBox: true, tempo: 0 }));
+    gleich.werte({ reifenRest: rest, reifenMeter: km(50_400) });
+    assert.deepEqual([gleich.messung()?.stand.rest, gleich.veraltet], [rest, [false, false, false, false]]);
+    gleich.werte({ reifenRest: rest, reifenMeter: km(0) });
+    gleich.fahren(p());
+  }
+  // Durchfahrtsstrafe: nichts ändert sich, auch wenn die Werte weiterlaufen
+  w.fahren(p({ runde: 22, inBox: true, lage: 2, tempo: 20 }));
+  w.werte({ reifenRest: [0.97, 0.98, 0.97, 0.975], reifenMeter: km(33_000) });
+  w.fahren(p({ runde: 22 }));
+  assert.equal(w.satz, s0 + 1);
+  // nur links gewechselt: rechts bleibt das gemessene Profil stehen
+  halt([0.95, 0.96, 0.95, 0.955], km(42_000), [0, 42_000, 0, 42_000]);
+  assert.equal(w.satz, s0 + 2);
+  assert.deepEqual(w.veraltet, [true, false, true, false]);
+  const halb = ohneAlteReifen({ ...roh, reifenRest: [0.95, 0.96, 0.95, 0.955], reifenMeter: [5_000, 47_000, 5_000, 47_000] }, w.veraltet);
+  assert.equal(autoAntwort("reifen", halb, false), "Am weitesten runter ist der Reifen hinten rechts mit 96 Prozent Profil, am heißesten ist vorne rechts mit 90 °C. Die anderen 2 Reifen sind neu, erst 5 Kilometer gefahren. Das ist der Stand aus der Box, unterwegs gibt iRacing die Reifenwerte nicht heraus.");
+  // zurück in die Garage: dort kommen frische Reifen drauf
+  w.fahren(p({ runde: 25, lage: -1, aufStrecke: false, tempo: 0 }));
+  w.fahren(p({ runde: 25 }));
+  assert.equal(w.satz, s0 + 3);
+  // Auto ohne gefahrene Strecke der Reifen: Es zählt, was beim Anhalten bestellt war
+  const o = new ReifenWaechter(), bestellt = (haken: number) => {
+    o.fahren(p({ inBox: true, tempo: 20, boxHaken: haken }));
+    o.fahren(p({ inBox: true, tempo: 0, boxHaken: haken }));
+    o.werte({ reifenRest: ab });
+    o.fahren(p({ inBox: true, tempo: 10, boxHaken: 0 })); // die Haken verschwinden nach dem Halt
+    o.fahren(p());
+    return o.satz;
+  };
+  o.werte({ reifenRest: voll });
+  o.fahren(p());
+  assert.equal(bestellt(16), 0, "nur Sprit");
+  assert.equal(bestellt(31), 1, "alle vier Reifen und Sprit");
+});
+
+test(".ibt: Boxenstopp trennt die Reifensätze, das Profil wird beim Halt gemessen, an der Linie geht keine Runde verloren (Fund 24.12.)", async () => {
+  const { stintsAusDatei } = await import("../src/ibt-import.ts");
+  const rad = ["LF", "RF", "LR", "RR"], vars: IbtVar[] = rad.flatMap((r) => ["wearL", "wearM", "wearR", "tempL", "tempM", "tempR", "tempCL", "tempCM", "tempCR", "pressure", "coldPressure", "odometer"].map((k): IbtVar => ({ name: r + k, typ: 4 })));
+  vars.push({ name: "PitSvFlags", typ: 3 }, { name: "PitstopActive", typ: 1 });
+  const { datei: roh } = ovalIbt(10, (zeilen, L) => {
+    const km0 = zeilen[0].Lap * L + zeilen[0].LapDist;
+    let profil = 1, seit = 0;
+    const halt = zeilen.findIndex((z) => z.Lap === 3 && z.LapDistPct > 0.95), steht: Array<Record<string, number>> = [];
+    zeilen.forEach((z, i) => {
+      const meter = z.Lap * L + z.LapDist - km0 - seit;
+      if (i === halt) {
+        // fünf Sekunden Halt: Profil springt, nach zwei Sekunden sind die neuen Reifen drauf (Strecke null, Profil bleibt alt)
+        for (let k = 0; k < 300; k++) steht.push({ ...z, Speed: 0, SessionTime: z.SessionTime + k / 60, PitstopActive: 1, PitSvFlags: k < 60 ? 31 : 16, ...Object.fromEntries(rad.flatMap((r, n) => [["wearL", 0.98 - n / 100], ["wearM", 0.97 - n / 100], ["wearR", 0.99 - n / 100]].map(([a, w]) => [r + a, w] as const).concat([[r + "odometer", k < 120 ? Math.floor(meter / 100) * 100 : 0], [r + "coldPressure", 117], [r + "pressure", 150], [r + "tempCL", 70], [r + "tempCM", 80], [r + "tempCR", 90], [r + "tempL", 71], [r + "tempM", 81], [r + "tempR", 91]]))) });
+        profil = 0;
+        seit = z.Lap * L + z.LapDist - km0;
+      }
+      if (i >= halt) z.SessionTime += 5;
+      rad.forEach((r, n) => {
+        for (const [k, w] of [["wearL", 0.98], ["wearM", 0.97], ["wearR", 0.99]] as const) z[r + k] = profil ? 1 : w - n / 100;
+        for (const [k, w] of [["tempL", 70], ["tempM", 80], ["tempR", 90]] as const) z[r + k] = w + 6 * Math.sin(z.LapDistPct * 6.28) + z.Lap;
+        Object.assign(z, { [r + "tempCL"]: 70, [r + "tempCM"]: 80, [r + "tempCR"]: 90, [r + "pressure"]: 150 + 4 * Math.sin(z.LapDistPct * 6.28), [r + "coldPressure"]: 117, [r + "odometer"]: Math.floor(Math.max(0, z.Lap * L + z.LapDist - km0 - seit) / 100) * 100 });
+      });
+      z.PitSvFlags = 31;
+      z.OnPitRoad = (z.Lap === 3 && z.LapDistPct > 0.9) || (z.Lap === 4 && z.LapDistPct < 0.05) ? 1 : 0; // Ausfahrt erst nach der Linie, wie in Interlagos
+    });
+    zeilen.splice(halt, 0, ...steht);
+    // genau auf der Linie meldet iRacing auch mal −0,00001 – daran ging früher die ganze Runde verloren
+    zeilen.find((z) => z.Lap === 6)!.LapDistPct = -0.00001;
+  }, vars);
+  const d = ibtLesen(roh);
+  assert.deepEqual(d.runden.map((r) => r.nr), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "keine Runde fehlt");
+  const satz = d.runden.map((r) => r.satz);
+  assert.deepEqual(satz.slice(0, 3), [satz[0], satz[0], satz[0]]);
+  assert.deepEqual(satz.slice(3), Array(7).fill(satz[0]! + 1), "nach dem Halt ein neuer Satz");
+  assert.equal(d.reifen.length, 1, "gemessen ist nur der abgenommene Satz");
+  assert.deepEqual(d.reifen[0][1].stand.rest.map((x) => Math.round(x! * 100)), [97, 96, 95, 94], "die schlechteste Stelle je Rad");
+  assert.ok(Math.abs(d.reifen[0][1].stand.meter[0]! - 3.45 * d.laengeM!) < 200, "Strecke der alten Reifen");
+  const r = d.runden[6].reifen!;
+  assert.deepEqual(r.live, { rest: false, temp: true, druck: true }, "Temperatur und Druck leben in der Datei, das Profil nicht");
+  assert.deepEqual([r.zonen.slice(0, 3).map((t) => Math.round(t!)), Math.round(r.druck[0]!)], [[77, 87, 97], 150]);
+  // Stints für die Karte: der zweite hat sieben Runden, der erste mit drei Runden lohnt nicht
+  const stints = stintsAusDatei(d);
+  assert.deepEqual(stints.map((s) => [s.quelle, s.runden.length, s.strecke, s.auto, s.abschnitte.length]), [["datei", 7, "GSRA Testoval", "Testwagen GT3", 2]]);
+  assert.equal(stints[0].messung, undefined, "die neuen Reifen hat iRacing noch nicht gemessen");
+  assert.equal(stints[0].runden[0].art, "weg", "die Runde aus der Box zählt nicht");
+  assert.ok(stints[0].runden.slice(1).every((x) => x.kurven.length === 2 && Math.abs(x.kurven[0] - stints[0].runden[1].kurven[0]) < 0.02));
+  // ältere Dateien ohne Reifenwerte: Satz unbekannt, dann trennt die Boxengasse
+  const alt = ibtLesen(ovalIbt(10).datei);
+  assert.deepEqual([alt.reifen, alt.runden[0].satz, alt.runden[0].reifen], [[], null, undefined]);
+  assert.deepEqual(stintsAusDatei(alt).map((s) => s.runden.length), [7]);
+});
+
+/** Runden mit nachlassenden Reifen: je Runde weniger Kurventempo und mehr Lenkung (Demo-Strecke) */
+function stintRunden(n: number, o: { abbau?: number; lenkt?: number; rausch?: number } = {}): Runde[] {
+  let saat = 11;
+  const zufall = () => ((saat = (saat * 1103515245 + 12345) % 2147483648) / 2147483648 - 0.5) * 2;
+  return Array.from({ length: n }, (_, i): Runde => {
+    const f = idealeFahrweise();
+    f.tempo = f.tempo.map((t) => t - (o.abbau ?? 0) * i + (o.rausch ?? 0) * zufall());
+    f.lenkt = 1 + (o.lenkt ?? 0) * i;
+    const p = profil(f);
+    return { nr: i + 1, zeit: p.t[DEMO_LAENGE], gueltig: true, grund: null, sprit: 3, spritEnde: 60 - 3 * i, inBox: false, punkte: punkteAus(p), bedingungen: { sprit: 60 - 3 * i, streckeTemp: 30 + i / 2, luftTemp: 20, reifenRunden: i } };
+  });
+}
+async function stintAus(l: Runde[], mehr: Record<string, unknown> = {}) {
+  const { stintBauen } = await import("../src/reifen-stint.ts"), { lenkModell } = await import("../src/fahrverhalten.ts");
+  return stintBauen(l, { d: Date.UTC(2026, 11, 24, 20), strecke: "Testring", auto: "Test GT3", sitzung: "Rennen", quelle: "live", laengeM: DEMO_LAENGE, kurven: kurvenFinden(abtasten(l[0].punkte), DEMO_LAENGE), modell: lenkModell(l.map((r) => r.punkte)), ...mehr })!;
+}
+
+test("Reifen über den Stint: Abbau wird gemessen und erklärt, Schwankung nicht behauptet (Wunsch 24.12.)", async () => {
+  const S = await import("../src/reifen-stint.ts");
+  const laeufe = stintRunden(12, { abbau: 0.0025, lenkt: 0.007 });
+  // Runde 5 neben der Strecke zählt mit, Runde 7 absichtlich langsam (Safety-Car) nicht
+  Object.assign(laeufe[4], { gueltig: false, grund: "Neben der Strecke" });
+  const lahm = profil({ tempo: DEMO_KURVEN.map(() => 0.8), bremse: DEMO_KURVEN.map(() => 0.6), ausgang: DEMO_KURVEN.map(() => 0.5) });
+  Object.assign(laeufe[6], { zeit: lahm.t[DEMO_LAENGE], punkte: punkteAus(lahm) });
+  const s = await stintAus(laeufe), b = S.stintAuswerten(s);
+  assert.deepEqual(s.runden.map((r) => r.art), ["gut", "gut", "gut", "gut", "fehler", "gut", "langsam", "gut", "gut", "gut", "gut", "gut"]);
+  assert.ok(b.tempo?.deutlich && b.tempo.gesamt < -1.5 && b.tempo.gesamt > -3, JSON.stringify(b.tempo));
+  assert.ok(b.kostet! > 0.3 && b.kostet! < 1.5, String(b.kostet));
+  assert.equal(b.achse, "vorn", JSON.stringify(b.lenkung));
+  assert.equal(b.tank, 33);
+  assert.match(S.stintKopf(b), /^Nach 12 Runden bist du in den Kurven \d,\d % langsamer als am Anfang\. Das kostet dich etwa \d,\d s pro Runde\.$/);
+  const saetze = S.stintSaetze(b, s);
+  assert.ok(saetze.length >= 2 && saetze.length <= 4 && saetze.some((x) => /Vorderreifen geben zuerst nach/.test(x)), saetze.join(" | "));
+  const ki = S.stintFuerKi(s)!;
+  assert.equal(ki.gibt_zuerst_nach, "Vorderreifen");
+  assert.equal(ki.runden_auf_diesen_reifen, 12);
+  // gleichbleibende Reifen mit der üblichen Schwankung: keine Behauptung
+  const ruhig = S.stintAuswerten(await stintAus(stintRunden(12, { rausch: 0.006 })));
+  assert.match(S.stintKopf(ruhig), /^Deine Reifen halten: Nach 12 Runden bist du in den Kurven so schnell wie am Anfang\.$/);
+  assert.deepEqual([ruhig.achse, ruhig.ab], [null, null]);
+  // zu wenige Runden: sagen, wie viele fehlen
+  const kurz = await stintAus(stintRunden(4));
+  assert.equal(S.stintKopf(S.stintAuswerten(kurz)), "Noch 2 Runden am Stück, dann sehe ich, wie sich deine Reifen entwickeln.");
+  assert.equal(S.stintKopf(S.stintAuswerten(kurz), true), "Mit 4 schnellen Runden war der Stint zu kurz, um einen Verlauf zu sehen. Das geht ab 6 Runden am Stück.");
+  assert.equal(S.lohnt(kurz), false);
+  assert.ok(S.lohnt({ ...kurz, messung: { stand: { rest: [0.98, 0.98, 0.98, 0.98], meter: [], zonen: [], druck: [] }, start: [], runden: 4 } }), "mit gemessenen Reifen lohnt sich auch ein kurzer Stint");
+  // es wird nass: Das Kurventempo sagt dann nichts über die Reifen
+  const nass = stintRunden(10, { abbau: 0.01 });
+  nass.forEach((r, i) => (r.bedingungen!.naesse = i < 5 ? 1 : 3));
+  const bn = S.stintAuswerten(await stintAus(nass));
+  assert.match(S.stintKopf(bn), /^Die Strecke wurde nasser\./);
+  assert.deepEqual(S.stintSaetze(bn, await stintAus(nass)), []);
+  // Vergleich zweier Stints
+  assert.match(S.stintVergleich(b, ruhig)!, /^Auf 10 Runden verlierst du hier \d,\d % Kurventempo, im anderen Stint .* Der andere Stint schont die Reifen besser\.$/);
+  // Runden, deren Messpunkte schon weggeräumt sind, behalten ihre Werte (lange Rennen)
+  const modell = (await import("../src/fahrverhalten.ts")).lenkModell(laeufe.map((r) => r.punkte)), fest = await stintAus(laeufe, { abschnitte: s.abschnitte, modell });
+  laeufe[1].punkte = [];
+  assert.deepEqual((await stintAus(laeufe, { kurven: [], abschnitte: s.abschnitte, modell })).runden[1], fest.runden[1]);
+});
+
+test("Reifen über den Stint: Reifensätze teilen, Reifenbild, Rat nur bei klarem Befund, Speicher übersteht Unsinn", async () => {
+  const S = await import("../src/reifen-stint.ts");
+  const l = stintRunden(14, { abbau: 0.002 });
+  // bekannter Satz gewinnt, sonst trennt die Boxengasse bzw. das Reifenalter
+  assert.deepEqual(S.stintsTeilen(l, (r) => (r.nr <= 6 ? 1 : 2)).map((g) => g.length), [6, 8]);
+  assert.deepEqual(S.stintsTeilen(l).map((g) => g.length), [14]);
+  l[7].bedingungen!.reifenRunden = 0;
+  assert.deepEqual(S.stintsTeilen(l).map((g) => g.length), [7, 7]);
+  // Messung in der Box
+  const messung = { stand: { rest: [0.82, 0.88, 0.85, 0.9], meter: [58_800, 58_800, 58_800, 58_800], zonen: [98, 86, 80, 80, 84, 88, 88, 84, 81, 79, 82, 85], druck: [165, 165, 160, 160] }, start: [1, 1, 1, 1], runden: 14 };
+  const s = await stintAus(l, { messung }), r = S.reifenDesStints(s)!;
+  assert.deepEqual([r.profil, r.temperatur, r.druck], ["box", "box", "kalt"]);
+  assert.ok(Math.abs(r.raeder[0].jeRunde! - 0.18 / 14) < 1e-6);
+  assert.equal(S.profilSatz(r), "Am stärksten nutzt sich der Reifen vorne links ab: noch 82 % Profil, etwa 1,3 % je Runde. In 20 Runden wären es noch 56 %.");
+  const beide = [{ von: 0.1, bis: 0.2, name: "Kurve 1", seite: 1 as const }, { von: 0.3, bis: 0.4, name: "Kurve 2", seite: -1 as const }];
+  assert.match(S.temperaturRat(r, beide)!, /^Vorne links ist die Außenkante 18 °C heißer als die Innenkante: Mehr negativer Sturz/);
+  assert.equal(S.temperaturRat(r, [beide[0]]), null, "Oval: der Sturz ist absichtlich schief");
+  assert.equal(S.temperaturRat(r, beide, true), null, "Regen kühlt die Mitte: kein Sturz-Rat (Fund an der echten Regenfahrt)");
+  assert.deepEqual([S.istNass(s), S.istNass({ ...s, regenreifen: true }), S.istNass({ ...s, runden: s.runden.map((x) => ({ ...x, naesse: 7 })) })], [false, true, true]);
+  assert.deepEqual(S.stintFuerKi(s)!.reifen_gemessen, { profil: "beim Halt in der Box", temperatur: "beim Halt in der Box" });
+  const gleich = { ...r, raeder: r.raeder.map((x) => ({ ...x, zonen: [84, 86, 88] as [number, number, number] })) };
+  assert.equal(S.temperaturRat(gleich, beide), null, "gesunde Verteilung: kein Rat");
+  const prall = { ...r, raeder: r.raeder.map((x) => ({ ...x, zonen: [80, 92, 82] as [number, number, number] })) };
+  assert.match(S.temperaturRat(prall, beide)!, /die Mitte 11 °C heißer als die Kanten: Der Druck ist eher zu hoch/);
+  assert.equal(S.reifenDesStints(await stintAus(l)), null, "nichts gemessen: nichts zeigen");
+  // Speicher: hin und zurück gleich, Unsinn und Schadcode fallen weg oder bleiben harmloser Text
+  const zurueck = S.stintsLesen(JSON.parse(JSON.stringify(S.stintsPacken([s]))));
+  assert.equal(zurueck.length, 1);
+  assert.deepEqual(zurueck[0].messung, messung);
+  assert.deepEqual([zurueck[0].d, zurueck[0].strecke, zurueck[0].auto, zurueck[0].runden.length], [s.d, s.strecke, s.auto, s.runden.length]);
+  assert.equal(S.stintKopf(S.stintAuswerten(zurueck[0])), S.stintKopf(S.stintAuswerten(s)));
+  assert.ok(JSON.stringify(S.stintsPacken([s])).length < 170 * s.runden.length + 900, "klein");
+  for (const x of [null, 5, "x", [], {}, { s: "x" }, { s: [null, 5, "x", {}, { d: "gestern" }, { d: s.d, o: "A", a: "B", k: [[1, 2]], r: 7 }] }]) assert.deepEqual(S.stintsLesen(x), []);
+  const p = S.stintsPacken([s]) as { s: Array<Record<string, unknown>> };
+  for (const [k, w] of [["d", -1], ["d", 1e20], ["o", ""], ["o", { x: 1 }], ["k", []], ["k", [["<b>", 1, 2]]], ["r", "alert(1)"], ["r", [[1, "x", 0]]]] as const) assert.deepEqual(S.stintsLesen({ v: 1, s: [{ ...p.s[0], [k]: w }] }), [], k + JSON.stringify(w));
+  assert.equal(S.stintsLesen({ s: [{ ...p.s[0], o: "<img src=x onerror=alert(1)>" + "x".repeat(500) }] })[0].strecke.length, 120, "Text bleibt Text, gekürzt");
+  assert.equal(S.stintsLesen({ s: Array(100).fill(p.s[0]) }).length, S.MAX_STINTS);
+  // live und aus der Datei: derselbe Stint, Reifenwerte beider bleiben
+  const reifen = { rest: [0.9, 0.9, 0.9, 0.9], zonen: Array(12).fill(80), druck: [170, 170, 165, 165], live: { rest: false, temp: true, druck: true } };
+  const datei = { ...(await stintAus(l, { reifen: () => reifen })), quelle: "datei" as const, d: s.d + 4_000, runden: (await stintAus(l, { reifen: () => reifen })).runden.slice(0, 12) };
+  const zusammen = S.stintAufnehmen(S.stintAufnehmen([], s), datei);
+  assert.deepEqual([zusammen.length, zusammen[0].runden.length, !!zusammen[0].messung, !!zusammen[0].runden[3].reifen], [1, 14, true, true]);
+  assert.equal(S.reifenDesStints(zusammen[0])!.temperatur, "fahrt", "die Datei kennt die Temperatur während der Fahrt");
+  assert.equal(S.stintAufnehmen(zusammen, { ...datei, auto: "Anderes Auto" }).length, 2);
+  assert.equal(S.stintAufnehmen(zusammen, { ...datei, auto: "Anderes Auto", runden: datei.runden.slice(0, 2) }).length, 1, "zu kurz: nicht aufheben");
+  // zwei Stints am selben Abend mit fast gleichen Zeiten sind trotzdem zwei Stints
+  const anders = { ...s, d: s.d + 3_600_000, runden: s.runden.map((r, i) => ({ ...r, zeit: s.runden[(i * 5 + 3) % 14].zeit })) };
+  assert.equal(S.gleicherStint(s, anders), false, "dieselben Zeiten in anderer Reihenfolge");
+  assert.equal(S.stintAufnehmen([s], anders).length, 2);
+  assert.ok(S.gleicherStint(s, { ...datei, d: s.d + 60_000, runden: s.runden.slice(3).map((r) => ({ ...r, zeit: r.zeit + 0.02 })) }), "App erst später gestartet: derselbe Stint");
+});
+
+test("Reifen über den Stint: Karte sammelt je Reifensatz, hebt nur echte Fahrten auf (Demo und Wiedergabe nie)", async () => {
+  const { stintEinrichten } = await import("../src/reifen-stint-ansicht.ts"), { lenkModell } = await import("../src/fahrverhalten.ts");
+  const g = globalThis as Record<string, unknown>, vorher = { document: g.document, localStorage: g.localStorage }, speicher = new Map<string, string>();
+  g.document = { getElementById: () => null, querySelector: () => null };
+  Object.defineProperty(g, "localStorage", { configurable: true, value: { getItem: (k: string) => speicher.get(k) ?? null, setItem: (k: string, v: string) => void speicher.set(k, v) } });
+  try {
+    for (const echt of [false, true]) {
+      speicher.clear();
+      const runden: Runde[] = [], alle = stintRunden(16, { abbau: 0.002 }), kurven = kurvenFinden(abtasten(alle[0].punkte), DEMO_LAENGE);
+      const karte = stintEinrichten({ runden: () => runden, kurven: () => kurven, modell: () => lenkModell(alle.slice(0, 4).map((r) => r.punkte)), angaben: () => ({ strecke: "Testring", auto: "Test GT3", sitzung: "Rennen", laengeM: DEMO_LAENGE }),
+        echt: () => echt, pole: () => true, poleKasten: () => null as never, zeitText: String, nachschlagen: () => null as never });
+      const p = { runde: 1, lage: 3, aufStrecke: true, inBox: false, tempo: 50 } as Probe, z = { reifenRest: [1, 1, 1, 1], reifenTemp: [], reifenMeter: [0, 0, 0, 0] } as never;
+      karte.fahren(p);
+      karte.werte(z);
+      const faehrt = (r: Runde) => { karte.fahren({ ...p, runde: r.nr }); runden.push(r); karte.runde(r); };
+      alle.slice(0, 7).forEach(faehrt);
+      assert.equal(karte.jetzt()!.runden.length, 7);
+      // Stopp mit Reifenwechsel: ab hier ein neuer Stint, die Messung gehört zum alten
+      karte.fahren({ ...p, runde: 8, inBox: true, lage: 2, tempo: 20 });
+      karte.fahren({ ...p, runde: 8, inBox: true, lage: 1, tempo: 0 });
+      karte.werte({ ...(z as object), reifenRest: [0.9, 0.91, 0.92, 0.93], reifenMeter: [29_000, 29_000, 29_000, 29_000] } as never);
+      karte.werte({ ...(z as object), reifenRest: [0.9, 0.91, 0.92, 0.93], reifenMeter: [0, 0, 0, 0] } as never);
+      karte.fahren({ ...p, runde: 8 });
+      assert.deepEqual(karte.werte({ ...(z as object), reifenRest: [0.9, 0.91, 0.92, 0.93], reifenMeter: [900, 900, 900, 900] } as never)!.reifenRest, [null, null, null, null], "abgenommene Reifen nennt niemand mehr");
+      alle.slice(7).forEach(faehrt);
+      assert.equal(karte.jetzt()!.runden.length, 9);
+      const { stintsLesen } = await import("../src/reifen-stint.ts"), gespeichert = stintsLesen(JSON.parse(speicher.get("gsra_stints") ?? "null"));
+      assert.deepEqual(gespeichert.map((s) => [s.runden.length, s.messung?.stand.rest[0] ?? null] as const).sort((a, b) => a[0] - b[0]), echt ? [[7, 0.9], [9, null]] : [], echt ? "beide Stints aufgehoben" : "Demo hinterlässt nichts");
+      karte.zuruecksetzen();
+      runden.length = 0;
+      assert.equal(karte.jetzt(), null);
+    }
+    // kaputter Speicher: leer beginnen statt abstürzen
+    speicher.set("gsra_stints", "{kaputt");
+    assert.doesNotThrow(() => stintEinrichten({ runden: () => [] } as never));
+  } finally {
+    g.document = vorher.document;
+    Object.defineProperty(g, "localStorage", { configurable: true, value: vorher.localStorage });
+  }
+});
+
 test("Ehrliche Verkäufer-Bewertungen: wer darf wann was (SQL 075, Wunsch 24.12.)", async () => {
   const { abText, dauerText, gruende, standText, zuverlaessigkeitVon } = await import("../../src/markt-bewertung.ts");
   const jetzt = new Date(2026, 11, 24, 12, 0), in_ = (h: number) => new Date(+jetzt + h * 36e5).toISOString();

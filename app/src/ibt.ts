@@ -13,10 +13,11 @@ import { lackNormal, nummerLesen } from "./lackierung.ts";
 import { querneigungRechnen } from "./querneigung.ts";
 import { fahrwerkRechnen, rohFahrwerk, type Fahrwerk, type RohFahrwerk } from "./fahrwerk.ts";
 import { istRegenreifen, wetterPunktDazu, type WetterPunkt } from "./naesse.ts";
+import { ReifenSammler, ReifenWaechter, type ReifenMessung, type RundenReifen } from "./reifen-messung.ts";
 import { bedingungenPruefen, belagUnter, flaecheAnhaengen, type Bedingungen, type Flaeche, type Punkt } from "./runden.ts";
 
 /** Eine laufende Runde; der Ausflug gehört der Runde, in der er begann – auch wenn das X erst nach der Linie kommt */
-type Lauf = { start: number; roh: Roh[]; kaputt: boolean; grund: string | null; runde: IbtRunde | null; bedingungen?: Bedingungen; wetter: WetterPunkt[] };
+type Lauf = { start: number; roh: Roh[]; kaputt: boolean; grund: string | null; runde: IbtRunde | null; bedingungen?: Bedingungen; wetter: WetterPunkt[]; reifen: ReifenSammler };
 
 const KOPF = 112;
 const UNTERKOPF = 32;
@@ -48,6 +49,9 @@ export type IbtRunde = {
   quer?: Float32Array;
   /** Fahrhöhe und Dämpfer, soweit sie in der Datei stehen (fahrwerk.ts) */
   fahrwerk?: Fahrwerk;
+  /** Reifen dieser Runde und Nummer des Reifensatzes (reifen-messung.ts) */
+  reifen?: RundenReifen;
+  satz: number | null;
 };
 export type IbtDatei = {
   strecke: string | null;
@@ -62,6 +66,8 @@ export type IbtDatei = {
   mitGps: boolean;
   proben: number;
   runden: IbtRunde[];
+  /** Profil, Temperatur und Druck beim Halt in der Box, je Reifensatz */
+  reifen: Array<[satz: number, messung: ReifenMessung]>;
 };
 
 type Var = { typ: number; offset: number };
@@ -219,7 +225,13 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
     vroll = V("Roll"), vay = V("LatAccel"), vgier = V("YawRate"), vhoehe = RAD.map((r) => V(`${r}rideHeight`)),
     vweg = RAD.map((r) => V(`${r}shockDefl`)), vdtempo = RAD.map((r) => V(`${r}shockVel`)),
     vrumpeln = RAD.map((r) => V(`Tire${r}_RumblePitch`)), vsonne = [V("SolarAltitude"), V("SolarAzimuth")], vhimmel = V("Skies"), vnass = V("TrackWetness"),
-    vregen = V("Precipitation"), vmischung = V("PlayerTireCompound");
+    vregen = V("Precipitation"), vmischung = V("PlayerTireCompound"),
+    // 24.12.: Reifen – Profil, Lauffläche, Kern (je links/Mitte/rechts), Druck warm und kalt; dazu die Boxenstopps
+    vreifen = [["wearL", "wearM", "wearR"], ["tempL", "tempM", "tempR"], ["tempCL", "tempCM", "tempCR"], ["pressure"], ["coldPressure"]].flatMap((g) => RAD.flatMap((r) => g.map((k) => V(`${r}${k}`)))),
+    vkm = RAD.map((r) => V(`${r}odometer`)), vhaken = V("PitSvFlags"), varbeit = V("PitstopActive");
+  const mitReifen = vreifen.some(Boolean), waechter = new ReifenWaechter(), saetze = new Set<number>();
+  /** schlechteste Messstelle je Rad – wie die App im Rennen (irsdk.rs) */
+  const schlechteste = (w: Array<number | null>) => RAD.map((_, i) => { const l = w.slice(i * 3, i * 3 + 3).filter((x): x is number => x != null && x > 0 && x <= 1); return l.length ? Math.min(...l) : null; });
   // Runden seit der Boxengasse (≈ Reifenalter), null = unbekannt
   let seitBox: number | null = null;
 
@@ -244,8 +256,19 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
 
   for (let i = 0; i < zeilen && runden.length < MAX_RUNDEN; i++) {
     const basis = zeilenPos + i * zeile;
-    const t = lesen(vt, basis), a = lesen(va, basis), v = lesen(vv, basis);
+    const t = lesen(vt, basis), roh = lesen(va, basis), v = lesen(vv, basis);
     const lage = lesen(vlage, basis);
+    // genau auf der Linie meldet iRacing auch mal −0,00001: gehört zur neuen Runde (vorher gingen dadurch zwei Runden verloren)
+    const a = roh != null && roh < 0 && roh > -0.01 ? 0 : roh;
+    if (mitReifen && t != null) {
+      waechter.fahren({ runde: lesen(vlap, basis), lage, aufStrecke: true, inBox: (lesen(vbox, basis) ?? 0) !== 0, tempo: v, boxHaken: lesen(vhaken, basis) });
+      if (i % 15 === 0) {
+        const w = vreifen.map((q) => lesen(q, basis));
+        waechter.werte({ reifenRest: schlechteste(w), reifenMeter: vkm.map((q) => lesen(q, basis)), reifenTempZonen: w.slice(24, 36), reifenDruck: w.slice(40, 44), boxArbeit: (lesen(varbeit, basis) ?? 0) !== 0 });
+        saetze.add(waechter.satz);
+        if (i % 60 === 0) laufend?.reifen.dazu(w);
+      }
+    }
     if (t == null || a == null || v == null || a < 0 || a > 1.0001 || lage === -1) {
       laufend = null; // nicht im Auto / ungültig: angefangene Runde verwerfen
       vorher = null;
@@ -282,6 +305,9 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
         if (r) {
           const bed = bedingungenPruefen({ ...laufend.bedingungen, verlauf: laufend.wetter });
           if (bed) r.bedingungen = bed;
+          const reifen = laufend.reifen.fertig();
+          if (reifen) r.reifen = reifen;
+          if (mitReifen) r.satz = waechter.satz;
           runden.push(r);
         }
         laufend.runde = r;
@@ -289,7 +315,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
       if (seitBox != null && !s.box) seitBox++;
       const bedingungen = bedingungenPruefen({ sprit: lesen(vsprit, basis), streckeTemp: lesen(vstrecke, basis), luftTemp: lesen(vluft, basis), reifenRunden: seitBox,
         sonne: vsonne.map((q) => lesen(q, basis)), himmel: lesen(vhimmel, basis), naesse: lesen(vnass, basis), regenreifen: istRegenreifen(mischungen.get(lesen(vmischung, basis) ?? -1)) });
-      laufend = { start: ende.t, roh: [{ ...ende, a: 0 }], kaputt: false, grund: null, runde: null, bedingungen, wetter: [] };
+      laufend = { start: ende.t, roh: [{ ...ende, a: 0 }], kaputt: false, grund: null, runde: null, bedingungen, wetter: [], reifen: new ReifenSammler() };
     } else if (vorher && laufend && (s.a - vorher.a < -0.02 || s.a - vorher.a > 0.05)) {
       laufend.kaputt = true; // Sprung (zurückgesetzt, abgeschleppt): keine vollständige Runde
     }
@@ -310,6 +336,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
     mitGps: !!vlat && !!vlon,
     proben: zeilen,
     runden,
+    reifen: [...saetze].flatMap((s): Array<[number, ReifenMessung]> => { const m = waechter.messung(s); return m ? [[s, m]] : []; }),
   };
 }
 
@@ -351,5 +378,5 @@ function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: strin
       geo.alt[i] = (p.alt ?? 0) + ((q.alt ?? 0) - (p.alt ?? 0)) * f;
     }
   }
-  return { nr, zeit, gueltig: !grund, grund, datum, punkte, flaechen, geo, ...(quer ? { quer } : {}), ...(fahrwerk ? { fahrwerk } : {}) };
+  return { nr, zeit, gueltig: !grund, grund, datum, punkte, flaechen, geo, satz: null, ...(quer ? { quer } : {}), ...(fahrwerk ? { fahrwerk } : {}) };
 }

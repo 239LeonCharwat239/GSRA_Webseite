@@ -38,6 +38,7 @@ import { grenze, haftungFuerKi, haftungsBild, kraefte, type Grenze, type Kraefte
 import { haftungKarte, type HaftungsDaten } from "./haftung-ansicht.ts";
 import { achsLinien, fahrwerkFuerKi, fahrwerkSaetze, fahrwerkWerte, schnelleKurven, type Worte } from "./fahrwerk.ts";
 import { fahrwerkFuellen } from "./fahrwerk-ansicht.ts";
+import { stintEinrichten } from "./reifen-stint-ansicht.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
 import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
@@ -253,6 +254,7 @@ function feldRundeMelden(f: Feld) {
 let feldRefBekannt = 0;
 function feldAufnehmen(f: Feld) {
   if (!f || !Array.isArray(f.anteil)) return;
+  if (f.zustand) f = { ...f, zustand: reifenStint.werte(f.zustand) }; // nach einem Reifenwechsel ohne die Werte der alten Reifen
   letztesFeld = f;
   beobachter.aufnehmen(f, typischeRundenzeit());
   feldRef.laengeSetzen(laenge());
@@ -1029,6 +1031,7 @@ function statusZeigen() {
 
 function allesZuruecksetzen() {
   zaehler.zuruecksetzen();
+  reifenStint.zuruecksetzen();
   verlauf.tempo.length = verlauf.gas.length = verlauf.bremse.length = 0;
   groessterMeter = 0;
   karte = null;
@@ -1172,6 +1175,7 @@ function sitzungUebernehmen(neu: Sitzung) {
  *  zusätzlich Runden, Piepton und Kurven neu. */
 function neueSitzung(autoOderStrecke: boolean) {
   void aufzeichnungSichern(); // eigene Datei je Sitzung
+  reifenStint.zuruecksetzen(); // jede Sitzung beginnt auf frischen Reifen
   fahrverhalten.zuruecksetzen();
   crashWaechter.zuruecksetzen();
   schadenGesagt.clear();
@@ -1351,6 +1355,7 @@ function proben(liste: Probe[]) {
     const strafe = demo.laeuft ? null : strafenWaechter.pruefen(p.flaggen);
     if (strafe) chat?.melden(fahrerSatz(ansageSprache(), strafe === "strafe" ? "duStrafe" : strafe === "verwarnung" ? "duVerwarnung" : "duReparatur"), "", true);
     wetterPruefen(p);
+    reifenStint.fahren(p);
     const r = zaehler.aufnehmen(p);
     if (p.meter != null && p.meter > groessterMeter && p.meter < 100_000) groessterMeter = p.meter;
     verlauf.tempo.push(p.tempo ?? 0);
@@ -1375,6 +1380,12 @@ function proben(liste: Probe[]) {
 const crashWaechter = new CrashWaechter();
 const fahrverhalten = new Fahrverhalten(); // Schaden aus dem Fahrverhalten (schiefe Lenkung, Topspeed) und eigene Ausflug-Zählung
 const boxMesser = new BoxMesser(); // Verlust durch die Boxengasse und Tankgeschwindigkeit, an den eigenen Stopps gemessen
+/** Reifen über den Stint (Wunsch 24.12.): sieht bei den Stopps zu, sammelt die Runden je Reifensatz, zeichnet die Karte unter „Sprit & Stint“ */
+const reifenStint = stintEinrichten({
+  runden: () => zaehler.runden, kurven: () => mitfahrKurven(), modell: (r) => lenkModellFuer(r),
+  angaben: () => ({ strecke: sitzung?.strecke ?? null, auto: sitzung?.fahrzeug ?? null, sitzung: sitzung?.sitzungsart ?? null, laengeM: laenge() }),
+  echt: () => istApp && !demo.laeuft && !ausWiedergabe, pole, poleKasten: (text) => poleKasten(text, aboOeffnen, true), zeitText, nachschlagen: (id, text) => begriffVerweis(id, text),
+});
 const vorfallZaehler = new VorfallZaehler(); // X je Vorfall aus iRacings Vorfall-Protokoll (PlayerIncidents)
 // Ergebnis der Schadensmessung nach einem Einschlag von selbst ansagen (einmal je Ergebnis, alle 2 s geprüft)
 const schadenGesagt = new Set<string>();
@@ -1502,6 +1513,7 @@ function rundeFertig(r: Runde) {
   // Regenreifen: iRacing nennt die Mischung mit Namen (Sitzungsinfo)
   const mischung = zaehler.jetzt?.reifenMischung;
   if (r.bedingungen && mischung != null && istRegenreifen(sitzung?.reifenMischungen?.[mischung])) r.bedingungen.regenreifen = true;
+  reifenStint.runde(r);
   // verglichen wird mit der schnellsten Runde bei ähnlicher Nässe
   const g = gruppe(r), beste = besteFuer(g);
   let befund: Befund | undefined;
@@ -3297,6 +3309,7 @@ async function streckeWaehlen(strecke: string | null) {
 const ibtDialog = ibtDialogEinrichten({
   istApp,
   fertig: async (e, still) => {
+    reifenStint.ausDatei(e.stints);
     if (!e.schonDa) kontoRundenSteuerung.abgleichBald(); // neue Runden aus der Datei auch ins Konto
     if (!still) {
       await streckeWaehlen(e.strecke);
@@ -5804,6 +5817,7 @@ function spritKacheln() {
 
 function spritZeigen() {
   spritKacheln();
+  reifenStint.zeigen();
   const form = $<HTMLFormElement>("sForm");
   const art = (form.elements.namedItem("art") as HTMLSelectElement).value === "runden" ? "runden" : "zeit";
   $("sRestLabel").textContent = art === "zeit" ? "Restzeit in Minuten" : "Restrunden";

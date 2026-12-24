@@ -30,7 +30,8 @@ const VERBRAUCH_PRO_M = 0.0008; // Liter pro Meter bei Vollgas (Teil davon auch 
 
 /** Wie der Fahrer eine Runde fährt: je Kurve Faktor für Kurventempo, Bremskraft, Beschleunigung am Ausgang */
 /** rollen: Meter Lift & Coast vor der Bremszone je Kurve (Sprit sparen); fehlt = 0 */
-export type Fahrweise = { tempo: number[]; bremse: number[]; ausgang: number[]; rollen?: number[] };
+/** lenkt: so viel mehr muss gelenkt werden, weil die Vorderreifen nachgeben; fehlt = 1 */
+export type Fahrweise = { tempo: number[]; bremse: number[]; ausgang: number[]; rollen?: number[]; lenkt?: number };
 const ROLL_VERZOEGERUNG = 1.1; // m/s² – Luftwiderstand und Motorbremse ohne Gas
 export type Profil = { v: Float64Array; g: Float64Array; b: Float64Array; l: Float64Array; t: Float64Array; sprit: Float64Array; boxe: Uint8Array; h: Float64Array };
 
@@ -152,7 +153,7 @@ export function profil(f: Fahrweise, boxe: { rein?: boolean; raus?: boolean } = 
     } else {
       g[m] = v[m] >= V_MAX - 0.5 ? 1 : 0.45;
     }
-    l[m] = lenkung(m, v[m]);
+    l[m] = lenkung(m, v[m]) * (f.lenkt ?? 1);
     if (m > 0) {
       t[m] = t[m - 1] + 2 / (v[m - 1] + v[m]);
       sprit[m] = sprit[m - 1] + VERBRAUCH_PRO_M * (0.25 + 0.75 * g[m - 1]);
@@ -184,12 +185,15 @@ export function zufall(start: number) {
 }
 
 export const DEMO_BOXENSTOPP_ALLE = 12;
+/** Reifen der Demo (24.12.): So viel Profil kostet eine Runde (VL, VR, HL, HR), so warm sind sie beim Halt (links/Mitte/rechts) */
+const REIFEN_VERSCHLEISS = [0.014, 0.01, 0.011, 0.008];
+const REIFEN_WARM = [91, 86, 82, 80, 84, 88, 88, 84, 81, 79, 82, 85], REIFEN_KALT = REIFEN_WARM.map(() => 45);
 
 /** Gegner der Demo: fahren die Ideallinie, aber mit eigenem Tempo (faktor > 1 = langsamer) und Vorsprung in Sekunden.
  *  Lena ist etwa gleich schnell (langer Zweikampf), Tom langsamer (wird eingeholt), Mia führt. Namen ausgedacht. */
 export const DEMO_GEGNER = [
-  { idx: 1, name: "Lena Weber", nummer: "27", faktor: 1.008, vorsprung: 1.5 },
-  { idx: 2, name: "Tom Becker", nummer: "7", faktor: 1.022, vorsprung: 6 },
+  { idx: 1, name: "Lena Weber", nummer: "27", faktor: 1.014, vorsprung: 1.5 },
+  { idx: 2, name: "Tom Becker", nummer: "7", faktor: 1.026, vorsprung: 6 },
   { idx: 3, name: "Mia Schulz", nummer: "11", faktor: 0.99, vorsprung: 12 },
 ];
 
@@ -210,6 +214,9 @@ export class DemoFahrt {
   private ideal: Profil | null = null;
   /** Fahrhöhe je Ecke beim letzten Messpunkt */
   private federn: number[] | null = null;
+  /** Meter auf diesen Reifen am Rundenanfang, und was iRacing über sie meldet: Profil und Temperatur vom letzten Halt */
+  private reifenMeter = 0;
+  private reifen = { rest: [1, 1, 1, 1], zonen: REIFEN_KALT };
   private readonly rnd: () => number;
 
   constructor(startwert = 7) {
@@ -230,8 +237,10 @@ export class DemoFahrt {
     return Math.sqrt(-2 * Math.log(1 - this.rnd())) * Math.cos(2 * Math.PI * this.rnd());
   }
 
-  private fahrweise(): Fahrweise {
+  /** alter: Runden auf diesen Reifen – jede kostet etwas Kurventempo, und die Vorderreifen brauchen mehr Lenkung */
+  private fahrweise(alter = 0): Fahrweise {
     const f: Fahrweise = {
+      lenkt: 1 + 0.005 * alter,
       tempo: DEMO_KURVEN.map(() => 1 - Math.abs(this.gauss() * 0.012)),
       bremse: DEMO_KURVEN.map(() => 1 - Math.abs(this.gauss() * 0.04)),
       ausgang: DEMO_KURVEN.map(() => 1 - Math.abs(this.gauss() * 0.08)),
@@ -243,6 +252,7 @@ export class DemoFahrt {
       f.bremse[k] -= 0.18;
       f.ausgang[k] -= 0.2;
     }
+    f.tempo = f.tempo.map((t) => t - 0.002 * alter);
     for (const liste of [f.tempo, f.bremse, f.ausgang]) for (let i = 0; i < liste.length; i++) liste[i] = Math.max(0.5, liste[i]);
     // Spar-Modus: die Demo-Fahrerin rollt vor den Bremszonen aus (unterschiedlich gut – wie ein Mensch)
     if (this.sparen) f.rollen = DEMO_KURVEN.map(() => Math.max(0, 70 + this.gauss() * 25));
@@ -260,7 +270,8 @@ export class DemoFahrt {
     this.runde++;
     const rein = this.runde % DEMO_BOXENSTOPP_ALLE === 0;
     const endTempo = this.p.v[DEMO_LAENGE];
-    this.p = profil(this.fahrweise(), { rein, raus: warRein }, endTempo);
+    this.reifenMeter += DEMO_LAENGE;
+    this.p = profil(this.fahrweise(warRein ? 0 : this.reifenMeter / DEMO_LAENGE), { rein, raus: warRein }, endTempo);
     this.spritStart = this.sprit;
     this.nachgetankt = false;
   }
@@ -294,7 +305,9 @@ export class DemoFahrt {
     const platz = fortschritt.map((f) => 1 + fortschritt.filter((x) => x > f).length);
     const zeiten = [this.letzteRunde ?? -1, ...DEMO_GEGNER.map((x) => T * x.faktor)];
     return { zeit: this.zeit, ich: 0, anteil, runde, platz, inBox: anteil.map(() => 0), letzte: zeiten, beste: zeiten,
-      zustand: { bremsbalance: 54.5, tc: 4, abs: 3, oelTemp: 98, wasserTemp: 88, spritKgH: null, reifensaetze: null, abschleppen: null, reifenRest: [0.94, 0.92, 0.95, 0.94], reifenTemp: [82, 88, 79, 83] } };
+      zustand: { bremsbalance: 54.5, tc: 4, abs: 3, oelTemp: 98, wasserTemp: 88, spritKgH: null, reifensaetze: null, abschleppen: null, reifenRest: [...this.reifen.rest], reifenTemp: [1, 4, 7, 10].map((i) => this.reifen.zonen[i]),
+        reifenTempZonen: [...this.reifen.zonen], reifenDruck: [165, 165, 160, 160], reifenMeter: [0, 0, 0, 0].map(() => Math.floor(Math.max(0, this.reifenMeter + this.meter) / 100) * 100),
+        boxArbeit: this.p.boxe[0] === 1 && this.meter > 80 && this.meter < 160 } };
   }
 
   /** Spotter wie in iRacing (CarLeftRight): Gegner mit ungerader Nummer kommen links, die anderen rechts vorbei */
@@ -336,7 +349,11 @@ export class DemoFahrt {
     if (this.p.boxe[0] === 1 && !this.nachgetankt && meter > 80) {
       this.nachgetankt = true;
       this.spritStart = 60 + w(this.p.sprit);
+      const auf = (this.reifenMeter + meter) / DEMO_LAENGE;
+      this.reifen = { rest: REIFEN_VERSCHLEISS.map((x) => Math.max(0, 1 - x * auf)), zonen: REIFEN_WARM };
     }
+    // neue Reifen: Ihre Strecke beginnt bei null, das Profil bleibt wie bei iRacing bis zum nächsten Halt auf dem alten Wert
+    if (this.p.boxe[0] === 1 && meter > 120 && this.reifenMeter > 0) this.reifenMeter = -meter;
     this.sprit = Math.max(0, this.spritStart - w(this.p.sprit));
     // Federn folgen der Straße, die Dämpfer bremsen sie – beim Ausfedern etwas stärker als beim Einfedern
     const ziel = ruhelage(meter, tempo, w(this.p.g), w(this.p.b)), alt = this.federn ?? ziel;

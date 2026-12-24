@@ -138,6 +138,9 @@ export const streckeText = (m: number) => (aktiv.weg === "ft" || aktiv.tempo ===
 /** Gewicht: Pfund, wenn Gallonen gewählt sind (USA), sonst Kilogramm */
 export const gewichtText = (kg: number) => (aktiv.menge === "gal" ? `${zahlE(kg * 2.20462, 0)} lb` : `${zahlE(kg, 0)} kg`);
 
+/** Reifendruck, wie ihn die Simulation in der Garage zeigt: kPa, mit Meilen psi */
+export const druckText = (kpa: number) => (aktiv.tempo === "mph" ? `${zahlE(kpa * 0.1450377, 1)} psi` : `${zahlE(kpa, 0)} kPa`);
+
 /** Meter für Ansagen auf 5 runden (mindestens 5, ohne Vorzeichen) */
 export const auf5 = (m: number): number => Math.max(5, Math.round(Math.abs(m) / 5) * 5);
 /** Ansage (Sprache): Meter wie bisher, Fuß auf 5 gerundet (mindestens 5) */

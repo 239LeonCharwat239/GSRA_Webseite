@@ -102,6 +102,8 @@ export type Zustand = {
   oelTemp: number | null; wasserTemp: number | null; spritKgH: number | null;
   reifensaetze: number | null; abschleppen: number | null;
   reifenRest: Array<number | null>; reifenTemp: Array<number | null>;
+  /** je Rad: seit dem letzten Halt neu – iRacing hat sein Profil noch nicht gemessen (setzt die App, reifen-messung.ts) */
+  reifenNeu?: boolean[];
   /** seit 22.12. (fehlt bei älteren Ständen): Temperatur je Reifen links/Mitte/rechts (12 Werte), Drücke (bar), Spannung,
    *  Kühlwasser/Öl (Liter), kalter Reifendruck (kPa), Meter je Reifen */
   reifenTempZonen?: Array<number | null>;
