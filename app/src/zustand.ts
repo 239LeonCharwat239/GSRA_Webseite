@@ -13,12 +13,12 @@ const komma = (x: number, stellen: number, en: boolean) => {
 };
 
 export type AutoFrage = "bremsbalance" | "tc" | "abs" | "reifen" | "motor";
-const FRAGT = /^\s*(und\s+)?(wie|was|welche\w*|auf\s+was|auf\s+welche\w*|wo\s+steht|sag|nenn|zeig|how|what|which|where|tell)\b|\?\s*$/i;
+const FRAGT = /^\s*(und\s+)?((lassen|bauen|halten|verlieren|werden|sind)\s+(mir\s+)?(die|meine)|(are|do|will)\s+(my|the)|wie|was|welche\w*|auf\s+was|auf\s+welche\w*|wo\s+steht|sag|nenn|zeig|how|what|which|where|tell)\b|\?\s*$/i;
 const THEMA: Array<[AutoFrage, RegExp]> = [
   ["bremsbalance", /bremsbalance|bremskraftverteilung|brems\s*-?\s*bias|brake\s*-?\s*(bias|balance)/i],
   ["tc", /traktionskontrolle|\btc\b|traction\s*control/i],
   ["abs", /\babs\b/i],
-  ["reifen", /reifen\s*-?\s*(temp\w*|verschlei\w*|zustand|profil|abnutzung)|(wie\s+(warm|heiß|heiss|kalt|abgefahren|runter|gut|weit)|profil|zustand).{0,30}(reifen|gummis)|wie\s+(sind|geht'?s|sehen).{0,20}reifen|(tyre|tire)s?\s*-?\s*(temp\w*|wear|condition)|how\s+(hot|warm|cold|worn|are).{0,20}(tyres|tires)/i],
+  ["reifen", /reifen\s*-?\s*(temp\w*|verschlei\w*|zustand|profil|abnutzung)|(wie\s+(warm|heiß|heiss|kalt|abgefahren|runter|gut|weit)|profil|zustand).{0,30}(reifen|gummis)|wie\s+(sind|geht'?s|sehen).{0,20}reifen|(lassen|bauen|verlieren|werden|sind)\s+(mir\s+)?(die|meine)\s+(\S+\s+)?\w*reifen\b.{0,25}\b(nach|ab|durch|runter|schlechter|hin|grip|haftung|platt|fertig|am\s+ende)\b|halten\s+(die|meine)\s+(\S+\s+)?\w*reifen\b|\w*reifen\s+(schon\s+|langsam\s+)?(nachlassen|abbauen)|(are|do|will)\s+(my|the)\s+(\w+\s+)?(tyres|tires)\b.{0,20}\b(going|dropping|fading|worn|done|gone|last|hold)\b|(tyre|tire)s?\s*-?\s*(temp\w*|wear|condition)|how\s+(hot|warm|cold|worn|are).{0,20}(tyres|tires)/i],
   ["motor", /(öl|oel|wasser|motor|kühl)\w*\s*-?\s*temp\w*|wie\s+(heiß|heiss|warm).{0,20}(motor|\böl\b|wasser)|(oil|water|engine)\s*-?\s*temp\w*|how\s+(hot|warm).{0,20}(engine|oil|water)/i],
 ];
 /** Kurze Frage nach einem Wert des Autos? Erklärungen („Wie wirkt sich die Bremsbalance aus?“) gehen an die KI */

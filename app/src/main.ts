@@ -5,7 +5,7 @@ import { Rundenzaehler, xDerRunde, type Flaeche, type Runde } from "./runden.ts"
 import type { VorfallStelle } from "./ausflug.ts";
 import { ursacheFinden, type Ursache } from "./ausflug-ursache.ts";
 import { abtasten, delta, feinVon, kurveKurz, kurvenBenennen, kurvenFinden, kurvenName, kurveText, meterText, sekunden, vergleichen, zahl, zeitBei, FEIN, RASTER, type Befund, type Kurve, type Spur, type Vergleich } from "./analyse.ts";
-import { abzeichenLesen, konstanzJeKurve, konstanzSatz, neueAbzeichen, optimaleRunde, planErstellen, planLesen, planPruefen, type KurvenKonstanz, type OptimaleRunde, type Plan as UebungsPlan, type TrainingsRunde } from "./training.ts";
+import { abzeichenLesen, konstanzJeKurve, konstanzSatz, neueAbzeichen, optimaleRunde, ernsthaft, planErstellen, planLesen, planPruefen, unsaubereKurve, type Fortschritt, type KurvenKonstanz, type OptimaleRunde, type Plan as UebungsPlan, type TrainingsRunde, type Unsauber } from "./training.ts";
 import { balance, balanceStaerke, fahrverhalten as lenkverhaltenErkennen, lenkModell, modellRunden, type Balance, type LenkModell, type Fahrverhalten as Lenkverhalten, type Verhalten } from "./fahrverhalten.ts";
 import { abstandZusammensetzen, linieNeben, mitMessung, streckeAusRunden, type StreckeAusRunden } from "./strecke-aus-runden.ts";
 import { autoLack, beiLack, type AutoLack } from "./lackierung.ts";
@@ -39,9 +39,11 @@ import { BLICK_NULL, blickVeraendert, gestenEinrichten, type Blick } from "./bli
 import { checkZeilen, kurveImBereich, kurvenWerte } from "./kurven-check.ts";
 import { grenze, haftungFuerKi, haftungsBild, kraefte, type Grenze, type Kraefte } from "./haftung.ts";
 import { haftungKarte, type HaftungsDaten } from "./haftung-ansicht.ts";
+import { funkGrund, gruendeFuerKi, gruendeJeKurve, grundSatz, haftungsSchnitt, vorfallGrund, type FunkGrund, type KurvenGrund, type Paar } from "./ursachen.ts";
 import { achsLinien, fahrwerkFuerKi, fahrwerkSaetze, fahrwerkWerte, schnelleKurven, type Worte } from "./fahrwerk.ts";
 import { fahrwerkFuellen } from "./fahrwerk-ansicht.ts";
 import { stintEinrichten } from "./reifen-stint-ansicht.ts";
+import { reifenAnsage, reifenMeldung, reifenWechsel, stintAuswerten, stintFuerKi, stintKopf } from "./reifen-stint.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
 import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
@@ -516,7 +518,9 @@ const liveCoach = new LiveCoach();
 let coachStand: { ref: Runde; de: string; en: string } | null = null;
 /** Referenz je Hinweis – die Bilanz vergleicht gegen genau die Runde, aus der der Hinweis entstand */
 const coachRefVon = new WeakMap<CoachHinweis, Runde>();
-let coachArchiv: { schluessel: string; fahrzeug: string | null; runden: Runde[] } | null = null;
+let coachArchiv: { schluessel: string; fahrzeug: string | null; runden: Runde[]; /** ungültige mit bekannten Stellen, für den Übungsplan */ ungueltig: Runde[] } | null = null;
+/** wann diese Runde gefahren wurde (ISO) – der Übungsplan zählt nur Runden nach seinem Beginn */
+const rundenDatum = new WeakMap<Runde, string>();
 let coachLetzter = "";
 /** so viele saubere Runden fehlen noch für einen Vergleich (Referenz und deine Runde) */
 let coachFehlen = 2;
@@ -538,10 +542,12 @@ function coachAnzeigen() {
 
 /** Gespeicherte Runden dieser Strecke mit diesem Auto (Rundenarchiv auf diesem PC) – einmal je Strecke und Auto */
 async function coachArchivLaden(strecke: string, fahrzeug: string | null, schluessel: string) {
-  coachArchiv = { schluessel, fahrzeug, runden: [] };
+  coachArchiv = { schluessel, fahrzeug, runden: [], ungueltig: [] };
   const liste = await rundenDerStrecke(strecke).catch(() => [] as ArchivRunde[]);
   if (coachArchiv?.schluessel !== schluessel) return; // inzwischen andere Strecke
-  coachArchiv.runden = liste.filter((a) => a.gueltig && (a.fahrzeug ?? null) === fahrzeug && a.daten.length >= 400).slice(0, 40).map(alsRunde);
+  const hier = liste.filter((a) => (a.fahrzeug ?? null) === fahrzeug && a.daten.length >= 400), mitDatum = (a: ArchivRunde) => { const r = alsRunde(a); rundenDatum.set(r, a.datum); return r; };
+  coachArchiv.runden = hier.filter((a) => a.gueltig).slice(0, 40).map(mitDatum);
+  coachArchiv.ungueltig = hier.filter((a) => !a.gueltig && a.vorfaelle?.length).slice(0, 20).map(mitDatum);
   const vorher = coachStand;
   coachPlanen();
   if (coachAn && !vorher && coachStand && liveCoach.plan.length) {
@@ -585,7 +591,8 @@ function coachPlanen() {
   }
   const v = vergleichen(spur(ref), spur(du), L);
   const vh = lenkverhaltenErkennen(du.punkte, v.kurven, RASTER, ref.punkte, lenkModellFuer(du), lenkModellFuer(ref)).kurven;
-  const plan = coachingPlan(v.alle, vh, spur(du));
+  const h = beste !== du ? haftungFuer(beste, du) : null, enger = h && haftungsBild(v.kurven, h.ref, h.du, h.gRef, h.gDu)?.eng; // gegen die schnellste echte Runde, nicht den Geist
+  const plan = coachingPlan(v.alle, vh, spur(du), enger?.length ? { eng: new Set(enger.map((e) => e.kurve.nr)) } : {});
   for (const h of plan) coachRefVon.set(h, ref);
   liveCoach.planSetzen(plan);
   coachStand = { ref, ...stand };
@@ -1037,6 +1044,7 @@ function statusZeigen() {
 function allesZuruecksetzen() {
   zaehler.zuruecksetzen();
   reifenStint.zuruecksetzen();
+  reifenGesagt.clear();
   verlauf.tempo.length = verlauf.gas.length = verlauf.bremse.length = 0;
   groessterMeter = 0;
   karte = null;
@@ -1391,6 +1399,21 @@ const reifenStint = stintEinrichten({
   angaben: () => ({ strecke: sitzung?.strecke ?? null, auto: sitzung?.fahrzeug ?? null, sitzung: sitzung?.sitzungsart ?? null, laengeM: laenge() }),
   echt: () => istApp && !demo.laeuft && !ausWiedergabe, pole, poleKasten: (text) => poleKasten(text, aboOeffnen, true), zeitText, nachschlagen: (id, text) => begriffVerweis(id, text),
 });
+/** Stints, zu denen die Reifen schon angesagt sind */
+const reifenGesagt = new Set<number>();
+/** Lohnen sich im Rennen neue Reifen? Gemessener Abbau × Restrunden gegen das, was ein Stopp hier gemessen kostet; null = nicht zu sagen */
+function reifenWechselJetzt(): ReturnType<typeof reifenWechsel> {
+  const s = pole() && istRennen(sitzung?.sitzungsart ?? null) ? reifenStint.jetzt() : null, l = s && boxLage();
+  return s && l ? reifenWechsel(stintAuswerten(s), spritBisZiel(l)?.runden ?? null, l.boxVerlust) : null;
+}
+/** Lassen die Reifen klar messbar nach, sagt er es einmal je Reifensatz – im Rennen dazu, ob sich neue lohnen (Pole-Abo) */
+function reifenAnsagen() {
+  const s = pole() && !demo.laeuft ? reifenStint.jetzt() : null, m = s && !reifenGesagt.has(s.d) ? reifenMeldung(stintAuswerten(s)) : null;
+  if (!s || !m) return;
+  reifenGesagt.add(s.d);
+  const w = reifenWechselJetzt();
+  chat?.melden(reifenAnsage(m, w?.lohnt ? w.gewinn : null, ansageSprache()));
+}
 const vorfallZaehler = new VorfallZaehler(); // X je Vorfall aus iRacings Vorfall-Protokoll (PlayerIncidents)
 // Ergebnis der Schadensmessung nach einem Einschlag von selbst ansagen (einmal je Ergebnis, alle 2 s geprüft)
 const schadenGesagt = new Set<string>();
@@ -1514,13 +1537,13 @@ zaehler.nachtraeglich = (r) => {
 };
 
 /** Funkspruch nach der Runde auf Deutsch oder Englisch (rundenfunk.ts): das Wichtigste in höchstens drei kurzen Sätzen */
-function rundenText(r: Runde, beste: Runde | null, zweite: Runde | null, befund: Befund | undefined, gegner: { vor: Gegner | null; hinter: Gegner | null }, rennen: boolean, en: boolean, sparSatz: string | null): string {
+function rundenText(r: Runde, beste: Runde | null, zweite: Runde | null, befund: Befund | undefined, gegner: { vor: Gegner | null; hinter: Gegner | null }, rennen: boolean, en: boolean, sparSatz: string | null, grund: FunkGrund | null = null): string {
   const code = en ? "en" : "de", art = persoenlichkeit?.art ?? "kumpel";
   if (sparSatz && !en) return [sparSatz, rennen ? abstandSatz(art, gegner.vor, gegner.hinter) : null].filter(Boolean).join(" ");
   // ungültig, Outlap, Boxenrunde: ohne Rundennummer, jede Stelle mit Ort und X, im Pole-Abo mit Ursache (rundenansage.ts)
   if (!r.gueltig) {
-    const grund = ungueltigSatz(r, stellenFuer(r, code, rennen && imZweikampf(gegner)), code) ?? (en ? "That lap doesn't count." : `Die Runde zählt nicht (${r.grund ?? "ungültig"}).`);
-    return [grund, rennen && !en ? abstandSatz(art, gegner.vor, gegner.hinter) : null].filter(Boolean).join(" ");
+    const warum = ungueltigSatz(r, stellenFuer(r, code, rennen && imZweikampf(gegner)), code) ?? (en ? "That lap doesn't count." : `Die Runde zählt nicht (${r.grund ?? "ungültig"}).`);
+    return [warum, rennen && !en ? abstandSatz(art, gegner.vor, gegner.hinter) : null].filter(Boolean).join(" ");
   }
   // Der Schnellste im Feld (Wunsch 27.11.) – im Training jede dritte Runde, sonst wird es ein Vortrag
   const g = !rennen && r.nr % 3 === 0 ? gegenSchnellsten() : null;
@@ -1528,7 +1551,7 @@ function rundenText(r: Runde, beste: Runde | null, zweite: Runde | null, befund:
   return rundenFunk({
     zeit: zeitIn(code, r.zeit), art: beste === r ? (zweite ? "best" : "erste") : beste ? "langsamer" : "erste",
     unterschied: beste === r ? (zweite ? zweite.zeit - r.zeit : null) : beste ? r.zeit - beste.zeit : null,
-    fahrbahn: gruppe(r), stelle: befund ?? null, rennen, vor: gegner.vor, hinter: gegner.hinter, schnellsteImFeld: beste === r && ichBinSchnellster(r.zeit, letztesFeld, sitzung?.fahrer ?? [], rennen),
+    fahrbahn: gruppe(r), stelle: befund ?? null, grund, rennen, vor: gegner.vor, hinter: gegner.hinter, schnellsteImFeld: beste === r && ichBinSchnellster(r.zeit, letztesFeld, sitzung?.fahrer ?? [], rennen),
     schnellster: g ? { name: g.name.split(/\s+/).at(-1) ?? g.name, rueckstand: g.rueckstand, kurve: top ? top.kurve : null, verlust: top ? top.verlust : null } : null,
   }, art, en);
 }
@@ -1544,6 +1567,7 @@ function gegnerLage(g: Gegner | null, vor: boolean): Record<string, unknown> | n
 }
 
 function rundeFertig(r: Runde) {
+  rundenDatum.set(r, new Date().toISOString());
   $("rundenAnzahl").textContent = String(zaehler.runden.length || "");
   offizielleKurvenAktualisieren(); // Kurvennummern wie auf dem Streckenplan, bevor der Funkspruch entsteht
   // Regenreifen: iRacing nennt die Mischung mit Namen (Sitzungsinfo)
@@ -1553,12 +1577,14 @@ function rundeFertig(r: Runde) {
   // verglichen wird mit der schnellsten Runde bei ähnlicher Nässe
   const g = gruppe(r), beste = besteFuer(g);
   let befund: Befund | undefined;
+  let grund: FunkGrund | null = null;
   let zweite: Runde | null = null;
   if (r.gueltig && beste === r) zweite = zaehler.runden.filter((x) => x.gueltig && x !== r && gruppe(x) === g).reduce<Runde | null>((b, x) => (!b || x.zeit < b.zeit ? x : b), null);
   else if (r.gueltig && beste) {
     const v = vergleichen(spur(beste), spur(r), laenge() ?? 4000);
     letzterVerlust = verlustJeAbschnitt(v.delta);
     befund = v.befunde[0];
+    if (befund && pole() && ernsthaft([beste, r]).length > 1) grund = funkGrund(befund.kurve, paarFuer(beste, r, v));
   }
   if (befund) letzterBefund = befund;
   else if (beste === r) letzterBefund = null;
@@ -1567,7 +1593,7 @@ function rundeFertig(r: Runde) {
   const gegner = gegnerMitTrend();
   const code = ansageSprache();
   const rennen = istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null));
-  const vorlage = code === "de" || code === "en" ? rundenText(r, beste, zweite, befund, gegner, rennen, code === "en", sparSatz) : rundenSatz(code, r, beste, gegner);
+  const vorlage = code === "de" || code === "en" ? rundenText(r, beste, zweite, befund, gegner, rennen, code === "en", sparSatz, grund) : rundenSatz(code, r, beste, gegner);
   // KI nur, wenn die Runde etwas Besonderes hat (Kosten, Wunsch 29.11.) – sonst sofort der fertige Satz
   const besonders = beste === r || (befund != null && befund.verlust > 0.4)
     || (gegner.vor != null && gegner.vor.abstand <= 1) || (gegner.hinter != null && gegner.hinter.abstand <= 0.8) || r.nr % 5 === 0;
@@ -1584,6 +1610,7 @@ function rundeFertig(r: Runde) {
     const en = ansageSprache() !== "de";
     for (const a of strategieWaechter.pruefen(strategiePlan(), zaehler.laufend?.nr ?? r.nr + 1, en, boxPflichtJetzt())) chat?.melden(a.text, "", a.wichtig);
   }
+  reifenAnsagen();
   // Karte aus der ersten gültigen Runde mit Fahrtrichtung; Kurvennummern aus der Bestzeit
   if (!karte && r.gueltig) karte = karteBauen(r.punkte);
   if (beste && beste.punkte.length > 10) kurvenMarken = kurvenFinden(spur(beste), laenge() ?? 4000).map((k) => ({ i: k.scheitel, text: kurveKurz(k) }));
@@ -1825,6 +1852,8 @@ function berichtLage(): Record<string, unknown> {
       platz_nach_runde: b.verkehr.positionen.filter((p, i, a) => i === 0 || i === a.length - 1 || p.platz !== a[i - 1].platz).slice(-30).map((p) => ({ runde: p.nr, platz: p.platz })),
     } : null,
     gegen_schnellsten: gegenSchnellstenLage(),
+    vorfaelle: letzteVorfaelle(10),
+    ...fahrdatenLage(10),
   };
 }
 
@@ -1908,7 +1937,10 @@ async function nachbesprechung(automatisch: boolean) {
   }
   const b = berichtErstellen(zaehler.runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
   // am Funk das Wichtigste, der ganze Bericht steht im Reiter „Bericht“ (Fund 22.12.: zwölf Sätze am Stück)
-  const vorlage = b.kurz.join(" ");
+  // im Pole-Abo mit dem gemessenen Grund statt des allgemeinen Tipps
+  const top = b.kurven.find((k) => k.schnitt > 0.03), stelle = top?.kurve.scheitel ?? -1, tipp = top?.tipp ?? "";
+  const g = top && pole() ? gruendeHier(10)?.gruende.find((x) => stelle >= x.kurve.start && stelle <= x.kurve.ende) : null, grund = g ? grundSatz(g) : null;
+  const vorlage = b.kurz.map((s) => (grund && s.startsWith("Im Schnitt lässt du") ? `${tipp ? s.replace(tipp, "").trim() : s} ${grund}` : s)).join(" ");
   try {
     if (angemeldet() && !ausWiedergabe && kiVerfuegbar("nachbesprechung")) {
       status.textContent = "Dein Renningenieur schaut sich die Sitzung an …";
@@ -2141,6 +2173,99 @@ const fahrverhaltenFuerKi = () => {
   return f?.kalibriert ? f.kurven.slice(0, 4).map(verhaltenFuerKi) : null;
 };
 
+// Was die eigenen Runden über Haftung, Fahrwerk und Reifen verraten (Wunsch 24.12.: „dass er die auf jeden Fall erhält und … direkt
+// in seinen Plan mit integrieren kann. Oder auch in seinen Ansagen“). Gerechnet in ursachen.ts, haftung.ts, fahrwerk.ts, reifen-stint.ts.
+/** Eine Runde gegen die Referenz, fertig verglichen: Kräfte und Fahrverhalten dazu */
+const paarFuer = (ref: Runde, r: Runde, v: Vergleich): Paar => ({ alle: v.alle, haftung: haftungFuer(ref, r), verhalten: verhaltenFuer(r, v.kurven, ref).kurven });
+type Gruende = { ref: Runde; runden: Runde[]; gespeichert: boolean; L: number; kurven: Kurve[]; paare: Paar[]; gruende: KurvenGrund[] };
+let gruendeStand: { letzte: Runde; anzahl: number; n: number; g: Gruende | null } | null = null;
+/** Die letzten gültigen Runden dieser Sitzung gegen die schnellste davon, alle bei der Nässe der letzten Runde. Gibt es nur eine, gegen die
+ *  schnellste gespeicherte, falls die schneller ist. null = nichts zu vergleichen. Je Runde einmal gerechnet */
+function gruendeHier(anzahl: number): Gruende | null {
+  const L = laenge(), gut = zaehler.runden.filter((r) => r.gueltig && !r.inBox && r.punkte.length > 200), letzte = gut.at(-1), alt = gespeicherteHier();
+  if (!L || !letzte) return null;
+  if (gruendeStand?.letzte === letzte && gruendeStand.anzahl === anzahl && gruendeStand.n === alt.length) return gruendeStand.g;
+  const g = gruppe(letzte), hier = gut.filter((r) => gruppe(r) === g), eigene = schnellsteBei(hier, g) ?? letzte;
+  const vorher = hier.length < 2 ? schnellsteBei(alt.filter((r) => r.punkte.length > 200), g) : null, gespeichert = vorher != null && vorher.zeit < eigene.zeit;
+  const ref = gespeichert ? vorher : eigene, runden = ernsthaft([ref, ...hier]).filter((r) => r !== ref).slice(-anzahl);
+  const v = runden.map((r) => vergleichen(spur(ref), spur(r), L)), paare = runden.map((r, i) => paarFuer(ref, r, v[i]));
+  const aus = runden.length ? { ref, runden, gespeichert, L, kurven: v[0].kurven, paare, gruende: gruendeJeKurve(v[0].kurven, paare) } : null;
+  gruendeStand = { letzte, anzahl, n: alt.length, g: aus };
+  return aus;
+}
+/** Felder „ursachen“, „fahrwerk“, „reifen_stint“ und „uebungsplan“ (Pole-Abo) */
+function fahrdatenLage(anzahl: number): Record<string, unknown> {
+  if (!pole()) return { nur_mit_pole_abo: "gemessene Ursachen je Kurve, genutzte Haftung, Fahrwerk, Reifen über den Stint, Übungsplan" };
+  const g = gruendeHier(anzahl), letzte = g?.runden.at(-1), fw = g && letzte ? fahrwerkFuer(g.ref, letzte, g.kurven, g.L) : null, stint = reifenStint.jetzt();
+  return {
+    ursachen: g ? {
+      verglichen: `${g.runden.length === 1 ? "eine gültige Runde" : `die ${g.runden.length} neuesten gültigen Runden`} gegen die schnellste ${g.gespeichert ? "gespeicherte" : "dieser Sitzung"} (${zeitText(g.ref.zeit)}${gruppe(g.ref) === "trocken" ? "" : `, ${gruppe(g.ref)}`})`,
+      genutzte_haftung_prozent: haftungsSchnitt(g.kurven, g.paare), kurven: gruendeFuerKi(g.gruende),
+    } : null,
+    fahrwerk: fw?.duWerte ? fahrwerkFuerKi(fw.duWerte, fw.refWerte, fw.saetze, fw.worte) : null,
+    reifen_stint: stint ? stintFuerKi(stint) : null,
+    uebungsplan: uebungsplanFuerKi(),
+  };
+}
+
+// Übungsplan für die Strecke, auf der du gerade fährst: derselbe wie im Reiter „Vergleich“. Fehlt er noch, entsteht er hier – der
+// Renningenieur hat dann ab drei gültigen Runden einen Plan für dich, auch wenn du den Vergleich nie öffnest.
+const planSchluessel = (strecke: string, fahrzeug: string | null, g: Fahrbahn) => `${strecke}|${fahrzeug ?? ""}${g === "trocken" ? "" : `|${g}`}`;
+const alsTraining = (r: Runde, datum: string | undefined): TrainingsRunde => ({ punkte: r.punkte, zeit: r.zeit, gueltig: r.gueltig, linie: r.linie, datum, vorfaelle: r.vorfaelle });
+/** Gemessene Gründe je Kurve und die Kurve, in der es immer wieder Vorfallpunkte gibt. tr = dieselben Runden in derselben Reihenfolge */
+function planDazu(runden: Runde[], tr: TrainingsRunde[], kurven: Kurve[], L: number): { gruende?: KurvenGrund[]; unsauber?: Unsauber | null } {
+  if (!pole() || !kurven.length) return {};
+  const wann = (r: Runde) => Date.parse(tr[runden.indexOf(r)]?.datum ?? "") || 0, gut = runden.filter((r) => r.gueltig && r.punkte.length > 200);
+  if (!gut.length) return {};
+  const ref = gut.reduce((b, r) => (r.zeit < b.zeit ? r : b)), neueste = ernsthaft(gut).filter((r) => r !== ref).sort((a, b) => wann(b) - wann(a)).slice(0, 10);
+  const v = neueste.map((r) => vergleichen(spur(ref), spur(r), L));
+  return {
+    gruende: v.length ? gruendeJeKurve(v[0].kurven, neueste.map((r, i) => paarFuer(ref, r, v[i]))) : [],
+    unsauber: unsaubereKurve(tr, kurven, L, (t, w) => {
+      const r = runden[tr.indexOf(t)];
+      return r && r.punkte.length >= 200 ? vorfallGrund(ursacheFinden(r, w, { laengeM: L, beste: ref === r ? null : ref.punkte, modell: lenkModellFuer(r) })) : null;
+    }),
+  };
+}
+let planGerechnet: { zeichen: string; stand: Fortschritt[] } | null = null;
+function planHier(): Fortschritt[] | null {
+  const { strecke, fahrzeug } = coachOrt(), L = laenge();
+  if (!strecke || !L || !pole()) return null;
+  const g = jetztGruppe(), gleich = new Set<string>();
+  const runden = [...(coachArchiv?.schluessel === coachSchluessel() ? [...coachArchiv.runden, ...coachArchiv.ungueltig] : []), ...zaehler.runden].filter((r) => {
+    const k = `${r.zeit}:${r.punkte.length}`;
+    if (r.punkte.length < 200 || r.inBox || gruppe(r) !== g || gleich.has(k)) return false;
+    gleich.add(k);
+    return true;
+  });
+  const schluessel = planSchluessel(strecke, fahrzeug, g);
+  let plan = plaeneLesen().get(schluessel) ?? null;
+  const inhalt = runden.map((r) => `${r.zeit}${r.gueltig ? "" : "x"}`).join(","), zeichen = () => `${schluessel}|${plan?.erstellt ?? ""}|${inhalt}`;
+  if (planGerechnet?.zeichen === zeichen()) return planGerechnet.stand;
+  const tr = runden.map((r) => alsTraining(r, rundenDatum.get(r))), echt = !demo.laeuft && !ausWiedergabe, vorher = zeichen();
+  if (!plan) {
+    const gut = tr.filter((r) => r.gueltig);
+    if (gut.length < 3) return null;
+    const kurven = kurvenFinden(spur(runden.filter((r) => r.gueltig).reduce((b, r) => (r.zeit < b.zeit ? r : b))), L);
+    plan = planErstellen(schluessel, konstanzJeKurve(tr, kurven, L), optimaleRunde(gut, kurven), new Date(), planDazu(runden, tr, kurven, L));
+    if (!plan) return null;
+    if (echt) planSpeichern(plan);
+  }
+  const stand = planPruefen(plan, tr);
+  planGerechnet = { zeichen: echt ? zeichen() : vorher, stand }; // Demo und Wiedergabe: nichts gespeichert, gilt bis zur nächsten Runde
+  return stand;
+}
+const planTeile = (text: string) => { const [warum, ziel = ""] = text.split(/\s*Ziel: /), kurz = (t: string) => (t.length > 235 ? `${t.slice(0, 230).replace(/\s+\S*$/, "")} …` : t); return { warum: kurz(warum), ziel: kurz(ziel) }; };
+const uebungsplanFuerKi = () => planHier()?.map((f) => ({ aufgabe: f.aufgabe.titel, ...planTeile(f.aufgabe.text), stand: f.erledigt ? "geschafft" : `${f.geschafft} von ${f.aufgabe.noetig}` })) ?? null;
+/** „Was soll ich üben?“ ohne KI: die offenen Aufgaben, die erste mit Grund und Ziel */
+function uebenAntwort(): string | null {
+  const plan = planHier(), offen = plan?.filter((f) => !f.erledigt);
+  if (!plan || !offen) return pole() ? "Ab drei gültigen Runden mit diesem Auto stelle ich dir drei Aufgaben zusammen." : null;
+  if (!offen.length) return "Deine drei Aufgaben hast du alle geschafft. Einen neuen Plan bekommst du im Reiter „Vergleich“.";
+  const t = planTeile(offen[0].aufgabe.text);
+  return [`Nimm dir zuerst das vor: ${offen[0].aufgabe.titel}. ${t.warum}`, t.ziel ? `Ziel: ${t.ziel}` : null, offen[1] ? `Danach: ${offen[1].aufgabe.titel}.` : null].filter(Boolean).join(" ");
+}
+
 /** Vorder- oder Hintermann für die KI: Abstand, Tendenz in Worten, Zeiten und Fahrerdaten */
 function nachbarLage(n: Nachbar, vor: boolean): Record<string, unknown> | null {
   if (!n) return null;
@@ -2202,7 +2327,7 @@ function chatLage(frage = ""): Record<string, unknown> {
     auto_zustand: zustandLage(letztesFeld?.zustand),
     veranstaltung: veranstaltungLage(sitzung),
     letzte_runde_groesster_verlust: letzterBefund ? { stelle: kurvenName(letzterBefund.kurve, laenge() ?? 4000), verlust_s: runden3(letzterBefund.verlust), ursachen: letzterBefund.ursachen.slice(0, 3), tipp: letzterBefund.tipp } : null,
-    im_schnitt_verlust: b ? b.kurven.filter((k) => k.runden > 0 && k.schnitt > 0.005).slice(0, 3).map((k, i) => ({ kurve: kurveText(k.kurve), nr: k.kurve.nr, rang: i + 1, schnitt_verlust_s: runden3(k.schnitt), tipp: k.tipp || null })).sort((x, y) => x.nr - y.nr) : [],
+    im_schnitt_verlust: b ? b.kurven.filter((k) => k.runden > 0 && k.schnitt > 0.005).slice(0, 3).map((k, i) => ({ kurve: kurveText(k.kurve), rang: i + 1, bei_m: Math.round((k.kurve.scheitel / RASTER) * (laenge() ?? 4000)), schnitt_verlust_s: runden3(k.schnitt), tipp: k.tipp || null })).sort((x, y) => x.bei_m - y.bei_m) : [],
     zweikaempfe: b ? b.kaempfe.slice(-3).map((k) => ({ gegner: k.name, runden: k.dauerRunden, knappster_abstand_s: runden3(k.minAbstand) })) : [],
     sparen: sparLage(),
     gegen_schnellsten: gegenSchnellstenLage(),
@@ -2214,6 +2339,8 @@ function chatLage(frage = ""): Record<string, unknown> {
     vergleich: vergleichFuerKi,
     // Unter-/Übersteuern der letzten Runde je Kurve (Art, Phase, Pedal, Fahrweise oder Setup, kurzer Rat)
     fahrverhalten: fahrverhaltenFuerKi(),
+    // warum Zeit liegt, Fahrwerk, Reifen über den Stint, Übungsplan
+    ...fahrdatenLage(6),
   };
 }
 
@@ -2265,12 +2392,13 @@ function strategieLageKi(): Record<string, unknown> | null {
   const pflicht = boxPflichtJetzt();
   const pflichtTeil = pflicht ? { box_pflicht: pflichtSatz(pflicht, p, false), box_pflicht_grund: pflicht.grund } : {};
   if (!p) return pflicht ? pflichtTeil : null;
-  const w = istRennen(sitzung?.sitzungsart ?? null) ? wiedereinstieg(platzJetzt(), hinterMir(), boxLage().boxVerlust) : null;
+  const w = istRennen(sitzung?.sitzungsart ?? null) ? wiedereinstieg(platzJetzt(), hinterMir(), boxLage().boxVerlust) : null, reifen = reifenWechselJetzt();
   return {
     stopps: p.stopps, box_fenster_von_runde: p.fensterVon, box_fenster_bis_runde: p.fensterBis, liter_beim_stopp: p.liter,
     ohne_stopp_sparen_l_pro_runde: p.sparenL, sparen_prozent: p.sparenProzent, sparen_lohnt_unter_s_pro_runde: p.sparenGrenzeS,
     nach_stopp_platz: w?.platz ?? null, nach_stopp_vor: w?.hinter?.name ?? null, nach_stopp_hinter: w?.vor?.name ?? null,
     zusammenfassung: pflicht ? pflichtSatz(pflicht, p, false) : planSatz(p, false),
+    ...(reifen ? { neue_reifen: { bringen_bis_ziel_s: Math.round(reifen.bringt), stopp_kostet_s: Math.round(reifen.stopp), lohnt_sich: reifen.lohnt } } : {}),
     ...pflichtTeil,
   };
 }
@@ -2336,6 +2464,8 @@ function lokaleAntwort(frage: string): string | null {
     const a = wegAntwort(z0, frage);
     if (a) return a;
   }
+  // „Was soll ich üben?“ – ohne KI aus dem Übungsplan
+  if (code === "de" && /(was|woran|worauf).{0,40}(üben|trainieren|arbeiten|arbeite ich)|übungsplan|meine\s+aufgaben/i.test(frage)) { const a = uebenAntwort(); if (a) return a; }
   // „Wo untersteuere ich?“ – auch ohne KI aus der letzten Runde
   if (VERHALTEN_FRAGE.test(frage)) return verhaltenAntwort(fahrverhaltenLetzte(), frage, code !== "de");
   // Erklärungen nie mit einer Zahl abspeisen („Warum verliere ich Zeit auf den vor mir?“ ist nicht „Vor dir Becker“)
@@ -2389,7 +2519,12 @@ function wegAntwort(z: Zuordnung, frage: string): string | null {
     // iRating- und Detailfragen: nur das Gefragte (Fund 29.11.: „er labert zu viel“)
     case "irating": { const f = iratingFrage(t); return f && iratingAntwort(f, iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null), platzJetzt(), en); }
     case "detail": { const f = detailFrage(t); return f && detailAntwort(f, detailInfo(f.wer), en); }
-    case "auto": { const f = autoFrage(t); return f && (code === "de" || code === "en") ? autoAntwort(f, letztesFeld?.zustand, code === "en") : null; }
+    case "auto": {
+      const f = autoFrage(t);
+      if (!f || (code !== "de" && code !== "en")) return null;
+      const a = autoAntwort(f, letztesFeld?.zustand, code === "en"), s = f === "reifen" && code === "de" && pole() ? reifenStint.jetzt() : null, b = s && stintAuswerten(s);
+      return b?.tempo ? `${stintKopf(b)} ${a}` : a; // zuerst, was deine Runden über die Reifen zeigen
+    }
     case "schnellste": return schnellsteAntwort(code);
     case "strategie": case "setup": case "boxfrage": case "box": return boxFunk(t);
     case "wetter": return wetterAntwort(t);
@@ -3543,7 +3678,7 @@ function trainingFuerKi(v: Vergleich, x: Runde): Record<string, unknown> {
   const d = trainingDaten(x, v.kurven), h = auswahl.ref && pole() ? haftungFuer(auswahl.ref, x) : null;
   const fw = auswahl.ref && pole() ? fahrwerkFuer(auswahl.ref, x, v.kurven, vLaenge()) : null;
   return {
-    haftung: h ? haftungFuerKi(haftungsBild(v.kurven, h.ref, h.du, h.gRef, h.gDu)) : null,
+    haftung: h && auswahl.ref ? haftungFuerKi(haftungsBild(v.kurven, h.ref, h.du, h.gRef, h.gDu, haftungGleich(auswahl.ref, x))) : null,
     fahrwerk: fw?.duWerte ? fahrwerkFuerKi(fw.duWerte, fw.refWerte, fw.saetze, fw.worte) : null,
     // je Kurve kurze Felder statt eines langen Satzes
     fahrverhalten: f.kalibriert ? f.kurven.slice(0, 4).map(verhaltenFuerKi) : null,
@@ -3792,7 +3927,7 @@ function kurvenCheckZeigen(k: Kurve | null) {
 function autoDerRunde(r: Runde | null): string | null {
   if (!r) return null;
   if (r === optimal?.runde) return optimal.fahrzeug;
-  return archiv.info.get(r)?.fahrzeug ?? (zaehler.runden.includes(r) ? sitzung?.fahrzeug ?? null : coachArchiv?.runden.includes(r) ? coachArchiv.fahrzeug : null);
+  return archiv.info.get(r)?.fahrzeug ?? (zaehler.runden.includes(r) ? sitzung?.fahrzeug ?? null : coachArchiv && (coachArchiv.runden.includes(r) || coachArchiv.ungueltig.includes(r)) ? coachArchiv.fahrzeug : null);
 }
 /** kleines Bild des Autos – dasselbe Modell wie in der 3D-Ansicht; ohne bekanntes Auto null */
 function autoFotoBauen(auto: string | null, klasse = "auto-foto"): HTMLImageElement | null {
@@ -3948,7 +4083,7 @@ function trainingDaten(x: Runde, kurven: Kurve[]): TrainingDaten | null {
   if (!runden.length) return null;
   const schluessel = `${strecke}|${fahrzeug ?? ""}|${g}|${runden.map((r) => archiv.info.get(r)?.id ?? r.zeit).join(",")}|${kurvenZeichen(kurven)}|${optimal?.schluessel ?? ""}`;
   if (trainingCache?.schluessel === schluessel) return trainingCache.d;
-  const tr: TrainingsRunde[] = runden.map((r) => ({ punkte: r.punkte, zeit: r.zeit, gueltig: r.gueltig, linie: r.linie, datum: archiv.info.get(r)?.datum }));
+  const tr: TrainingsRunde[] = runden.map((r) => alsTraining(r, archiv.info.get(r)?.datum));
   const d: TrainingDaten = {
     strecke, fahrzeug, fahrbahn: g, runden: tr,
     konstanz: konstanzJeKurve(tr, kurven, vLaenge()),
@@ -4251,10 +4386,11 @@ function trainingZeigen(v: Vergleich, x: Runde) {
 
   // 3) Übungsplan mit Abzeichen
   const p = kachel("tPlan", "Übungsplan", d.fahrzeug ?? "");
-  const schluessel = `${d.strecke}|${d.fahrzeug ?? ""}${d.fahrbahn === "trocken" ? "" : `|${d.fahrbahn}`}`;
+  const schluessel = planSchluessel(d.strecke, d.fahrzeug, d.fahrbahn);
+  const neuerPlan = () => planErstellen(schluessel, d.konstanz, d.opt, new Date(), planDazu(trainingsRunden(d.fahrzeug, d.fahrbahn), d.runden, d.konstanz.map((x) => x.kurve).sort((a, b) => a.start - b.start), vLaenge()));
   let plan = plaeneLesen().get(schluessel) ?? null;
-  if (!plan) {
-    plan = planErstellen(schluessel, d.konstanz, d.opt, new Date());
+  if (!plan && pole()) {
+    plan = neuerPlan();
     if (plan) planSpeichern(plan);
   }
   const alleAbzeichen = abzeichenLesen(speicherLesen(ABZEICHEN));
@@ -4287,7 +4423,7 @@ function trainingZeigen(v: Vergleich, x: Runde) {
     neuPlan.type = "button";
     neuPlan.title = "Neue Aufgaben – zählen ab jetzt";
     neuPlan.addEventListener("click", () => {
-      const neu2 = planErstellen(schluessel, d.konstanz, d.opt, new Date());
+      const neu2 = neuerPlan();
       if (neu2) planSpeichern(neu2);
       vergleichZeigen();
     });

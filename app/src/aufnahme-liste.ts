@@ -18,12 +18,14 @@ import { funksatz } from "./funksaetze.ts";
 import { coachBilanzSatz, coachSatz } from "./live-coaching.ts";
 import { ANSAGE_MODI, bilanzSatz, bremsAnsage } from "./mitfahren.ts";
 import { wetterMeldung } from "./naesse.ts";
+import { reifenAnsage } from "./reifen-stint.ts";
 import { korrekturSatz, letzteRundeSatz, nichtsWarSatz, outlapSatz, SCHNELLER_BIS_KMH, SPAET_BIS_M, startSatz, ungueltigSatz, type StelleAnsage } from "./rundenansage.ts";
 import type { VorfallArt } from "./ausflug.ts";
 import type { Ursache } from "./ausflug-ursache.ts";
 import type { Runde } from "./runden.ts";
 import { rundenFunk, stellenRat, type RundenFakten } from "./rundenfunk.ts";
 import { fensterOffen, pflichtSatz, planSatz, type Plan } from "./strategie.ts";
+import type { FunkGrund } from "./ursachen.ts";
 import { abstandSatz, type Gegner } from "./vorlagen.ts";
 
 /** Alle Fassungen eines abwechselnden Satzes (waehle() nimmt nie zweimal dieselbe) */
@@ -79,7 +81,14 @@ const URSACHEN: Ursache[] = [
   ...[{}, { bremsM: 10 }, { kmh: 5 }].flatMap((mehr) => [ursache(mehr), ...(["gas", "bremse", "rollen"] as const).map((mit) => ursache({ art: "uebersteuern", mit, ...mehr }))]),
   ...reihe(2, SPAET_BIS_M / 5 + 1).map((x) => ursache({ art: "spaet", bremsM: 5 * x })), ...reihe(4, SCHNELLER_BIS_KMH + 1).map((kmh) => ursache({ art: "schneller", kmh })), ursache({ art: "gas" }),
 ];
-const coach = (b: Partial<Befund>, vh?: Pick<Verhalten, "art" | "mit" | "referenz">) => coachSatz(befund(b), vh as Verhalten | undefined)?.de ?? null;
+const coach = (b: Partial<Befund>, vh?: Pick<Verhalten, "art" | "mit" | "referenz">, eng = false) => coachSatz(befund(b), vh as Verhalten | undefined, eng)?.de ?? null;
+/** Funkspruch zur Stelle mit gemessenem Grund (ursachen.ts) */
+const mitGrund = (b: Partial<Befund>, g: Partial<FunkGrund>) => stellenRat(befund(b), false, { rutscht: null, reserve: null, eng: false, ...g });
+const RUTSCHEN = (["untersteuern", "uebersteuern"] as const).flatMap((art) => (["bremse", "gas", "rollen"] as const).map((mit) => ({ art, mit })));
+/** Phase und Rat, die zusammen vorkommen (haftung.ts, ratArt) */
+const RESERVEN: Array<NonNullable<FunkGrund["reserve"]>> = [
+  { phase: "bremsen", rat: "fester" }, { phase: "einlenken", rat: "mitnehmen" }, { phase: "einlenken", rat: "tempo" }, { phase: "mitte", rat: "tempo" }, { phase: "ausgang", rat: "gas" }, { phase: "ausgang", rat: "tempo" },
+];
 const bremsen = (abweichung: number | null, vorKurveM: number | null = null) => bremsAnsage(0, abweichung, { de: "Kurve |", en: "", vorKurveM }, "alle", new Set())?.de ?? null;
 const bilanz = (passend: number, frueh: number, spaet: number, meter = 0) =>
   bilanzSatz({ gemessen: passend + frueh + spaet, von: 40, passend, frueh, spaet, groesste: meter ? { nr: 1, meter } : null }, false, () => ({ de: "Kurve |", en: "", vorKurveM: null }));
@@ -100,11 +109,19 @@ function fahrSaetze(): string[] {
       ...unterschiede(10).flatMap((u) => runde({ art: "best", unterschied: u })),
       ...unterschiede(2.9).flatMap((u) => [...runde({ art: "langsamer", unterschied: u }, "knapp"), ...runde({ stelle: befund({ verlust: u }) }, "knapp")]),
       ...runde({ stelle: befund({ verlust: 0.3 }) }), ...runde({ art: "best" }, "motivator"),
-      ...reihe(1, 12).map((x) => stellenRat(befund({ bremsDiffM: 5 * x }))),
+      ...reihe(1, 16).map((x) => stellenRat(befund({ bremsDiffM: 5 * x }))),
       ...reihe(3, 30).map((x) => stellenRat(befund({ scheitelDiffKmh: -x }))),
       ...reihe(2, 20).map((x) => stellenRat(befund({ gasDiffM: 5 * x }))),
       stellenRat(befund({ bremsDiffM: -9, scheitelDiffKmh: -5 })),
+      // warum dort Zeit liegt: das Auto rutscht, der Bogen ist enger, es bleibt Haftung übrig
+      ...RUTSCHEN.map((r) => mitGrund({}, { rutscht: { ...r, staerke: "deutlich" } })), mitGrund({}, { eng: true }), ...RESERVEN.map((reserve) => mitGrund({}, { reserve })),
     ),
+    // derselbe Grund als Zusatz hinter dem Messwert: jeder Messwert einmal als erster Satzteil, jeder Zusatz einmal
+    ...anPausen(...reihe(3, 40).map((x) => mitGrund({ scheitelDiffKmh: -x }, { reserve: { phase: "mitte", rat: "tempo" } })), ...reihe(2, 24).map((x) => mitGrund({ gasDiffM: 5 * x }, { reserve: { phase: "ausgang", rat: "gas" } }))),
+    ...anPausen(...RESERVEN.flatMap((reserve) => [mitGrund({ bremsDiffM: 10 }, { reserve }), mitGrund({ scheitelDiffKmh: -5 }, { reserve }), mitGrund({ gasDiffM: 10 }, { reserve })])),
+    // Reifen lassen nach
+    ...teile(...(["vorn", "hinten", "alle"] as const).flatMap((achse) => [...reihe(1, 9), 12, 16].map((x) => reifenAnsage({ achse, kostet: x / 10 }, null)))),
+    ...anPausen(...reihe(1, 12).map((x) => reifenAnsage({ achse: "alle", kostet: 0.3 }, 5 * x))),
     // Zweikampf (vorlagen.ts): erst die Fassungen, in denen der Teil am Satzende steht
     ...anPausen(
       ...reihe(1, 15).flatMap((x) => [abstandSatz("kumpel", gegner(0.5, -x / 10), null), abstandSatz("kumpel", gegner(0.5, x / 10), null)]),
@@ -132,7 +149,7 @@ function fahrSaetze(): string[] {
     ...teile(
       ...[10, 20, 30].map((m) => coach({ bremsDiffM: m })), ...reihe(3, 25).map((v) => coach({ scheitelDiffKmh: -v })),
       coach({ bremsDiffM: -9, scheitelDiffKmh: -5 }), coach({ gasDiffM: 20 }),
-      ...(["untersteuern", "uebersteuern"] as const).flatMap((art) => (["bremse", "gas", "rollen"] as const).map((mit) => coach({}, { art, mit, referenz: "nicht" }))),
+      ...(["untersteuern", "uebersteuern"] as const).flatMap((art) => (["bremse", "gas", "rollen"] as const).map((mit) => coach({}, { art, mit, referenz: "nicht" }))), coach({}, undefined, true),
       ...unterschiede(2.9).flatMap((u) => [coachBilanzSatz([{ kurve: K, vorher: u, jetzt: 0 }], false), coachBilanzSatz([{ kurve: K, vorher: 0, jetzt: u }], false)]),
       ...staende.flatMap((s) => [F.coachStart(s, 3, false), F.coachArchivDa(s, false)]),
       F.coachWartet(1, false), F.coachWartet(2, false), F.coachNahDran("", false), F.COACH_AUS.de, F.COACH_ABO.de,

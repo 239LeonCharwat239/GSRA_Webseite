@@ -139,9 +139,16 @@ export function bremsBeginn(punkte: Punkt[], von: number, bis: number): number |
   return null;
 }
 
+/** Runden, die ernsthaft gefahren sind: höchstens 7 % langsamer als die schnellste (wie die 107-Prozent-Regel). Auslaufrunden und
+ *  langsames Ausprobieren sind gültig, sagen aber nichts über Tempo und Konstanz (Fund 25.12.) */
+export function ernsthaft<R extends { zeit: number }>(runden: readonly R[]): R[] {
+  const beste = Math.min(...runden.map((r) => r.zeit));
+  return runden.filter((r) => r.zeit <= beste * 1.07);
+}
+
 /** Konstanz je Kurve aus mindestens drei gültigen Runden – sortiert: was am meisten schwankt, zuerst */
 export function konstanzJeKurve(runden: TrainingsRunde[], kurven: Kurve[], laengeM: number, n = RASTER): KurvenKonstanz[] {
-  const gueltig = runden.filter((r) => r.gueltig && r.zeit > 0 && r.punkte.length > 50);
+  const gueltig = ernsthaft(runden.filter((r) => r.gueltig && r.zeit > 0 && r.punkte.length > 50));
   if (gueltig.length < 3 || !kurven.length) return [];
   const spuren = gueltig.map((r) => abtasten(r.punkte, n));
   const aus: KurvenKonstanz[] = [];
@@ -198,7 +205,7 @@ const AUSLAUF_M = 100;
 const gewertet = (r: TrainingsRunde) => (r.vorfaelle ?? []).filter((v) => v.x > 0);
 
 /**
- * Die Kurve mit den meisten Runden mit Vorfallpunkten unter den letzten 20 (ab zwei Runden); null = keine auffällig.
+ * Die Kurve mit den meisten Runden mit Vorfallpunkten unter den letzten 20 (ab zwei Runden und jeder fünften); null = keine auffällig.
  * warum(Runde, Stelle) liefert die gemessene Ursache samt Rat (ursachen.ts, vorfallGrund) – genommen wird die jüngste.
  */
 export function unsaubereKurve(runden: readonly TrainingsRunde[], kurven: readonly Kurve[], laengeM: number, warum: (r: TrainingsRunde, v: VorfallStelle) => string | null): Unsauber | null {
@@ -208,7 +215,7 @@ export function unsaubereKurve(runden: readonly TrainingsRunde[], kurven: readon
   for (const [i, k] of kurven.entries()) {
     const bis = Math.min(RASTER, k.ende + rand, (kurven[i + 1]?.start ?? Infinity) - 1);
     const hier = letzte.map((r) => ({ r, v: gewertet(r).find((v) => v.a != null && v.a * RASTER >= k.start && v.a * RASTER <= bis) ?? null })).filter((x) => x.v);
-    if (hier.length < 2 || hier.length <= (beste?.runden ?? 0)) continue;
+    if (hier.length < Math.max(2, letzte.length / 5) || hier.length <= (beste?.runden ?? 0)) continue;
     let grund: string | null = null;
     for (const x of hier) { grund = warum(x.r, x.v!); if (grund) break; }
     beste = { kurve: k, bis, runden: hier.length, von: letzte.length, warum: grund };

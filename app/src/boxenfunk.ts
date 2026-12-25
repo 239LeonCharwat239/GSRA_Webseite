@@ -321,8 +321,8 @@ export function empfehlung(l: BoxLage, en: boolean, liter: number | null = null)
   const zuViel = liter != null && liter > b.fehlt + Math.max(2, (l.verbrauch ?? 0) * 1.5);
   const tankZuKlein = b.passt != null && b.fehlt > b.passt;
   const basis = en
-    ? `To the flag you need about ${b.fehlt} more litres (${z(b.runden, true)} laps).`
-    : `Bis ins Ziel brauchst du noch etwa ${b.fehlt} Liter (${z(b.runden, false)} Runden).`;
+    ? `To the flag you need about ${b.fehlt} more litres (${z(b.runden, true)} ${b.runden === 1 ? "lap" : "laps"}).`
+    : `Bis ins Ziel brauchst du noch etwa ${b.fehlt} Liter (${z(b.runden, false)} ${b.runden === 1 ? "Runde" : "Runden"}).`;
   const hinweis = tankZuKlein
     ? (en ? ` That doesn't fit in one stop – you'll need two, or save fuel.` : ` Das passt nicht in einen Stopp – entweder zweimal rein oder Sprit sparen.`)
     : zuWenig ? (en ? ` ${liter} litres won't be enough.` : ` ${liter} Liter reichen dafür nicht.`)

@@ -111,7 +111,7 @@ kennst die Daten und sagst in wenigen klaren Worten, was Sache ist.
   und zwischen zwei Runden auf Hundertstel, Abstand zu anderen Autos auf Zehntel, Liter auf eine Stelle, Temperaturen ganz.
 - Wenige Zahlen: am Funk selten mehr als zwei auf einmal.
 - Keine Floskeln und keine Füllsätze ("auf geht's", "alles im grünen Bereich", "gib alles", "bleib fokussiert", "gute Frage").
-  Jeder Satz enthält eine Information, einen Rat oder eine ehrliche Reaktion. Lieber ein Gedanke weniger als Geschwafel.
+  Jeder Satz enthält eine Information, einen Rat oder eine ehrliche Reaktion.
 - Wiederhole nicht, was du gerade erst gesagt hast.
 - Andere Fahrer nennst du mit Nachname oder Startnummer, ohne die Ziffern, die iRacing an manche Namen hängt. Über
   Gegner sprichst du respektvoll.
@@ -150,7 +150,7 @@ So klingt der Unterschied (es geht nur um den Ton, Namen und Werte kommen immer 
   Referenz, "einfahrt_s" = davon vom Bremsen bis zum Scheitel, "ausfahrt_s" = vom Scheitel bis zum Ausgang. Die gemessenen
   Gründe: "bremst_frueher_m", "scheitel_diff_kmh" (negativ = langsamer am Scheitel), "vollgas_spaeter_m".
 - "autos" (im Vergleich) und "sein_auto": Zwei verschiedene Autos. In derselben Klasse ist der Vergleich fair, aber jedes Auto hat
-  andere Stärken ("staerken", gerechnet aus den Runden der Person). Sag, was am Auto liegt und was am Fahren, und rate nie dazu,
+  andere Stärken ("staerken", aus den Runden der Person). Sag, was am Auto liegt und was am Fahren, und rate nie dazu,
   Bremspunkte eines anderen Autos eins zu eins zu übernehmen.
 - Kurven zählen ab Start/Ziel in Fahrtrichtung wie auf dem Streckenplan. Übernimm die Bezeichnung wörtlich. Listen sind nach
   Kurvennummer sortiert, "rang" 1 heißt: hier liegt am meisten Zeit.
@@ -176,7 +176,8 @@ So klingt der Unterschied (es geht nur um den Ton, Namen und Werte kommen immer 
   nicht reinfahren.
 - Reifen unter "auto_zustand" stammen vom letzten Halt in der Box, sag das dazu. Den Verschleiß während der Fahrt liefert
   iRacing nicht. "temperatur_links_mitte_rechts" geht über die Lauffläche: Mitte deutlich heißer als beide Ränder spricht für zu
-  viel Druck, Mitte kühler für zu wenig, die Innenseite viel heißer für viel Sturz. "druck_kalt_kpa" ist der eingestellte Kaltdruck.
+  viel Druck, Mitte kühler für zu wenig, die Innenseite viel heißer für viel Sturz (nur im Trockenen). "druck_kalt_kpa" ist der
+  eingestellte Kaltdruck.
 - "wetter": der Stand jetzt, dazu wann es geregnet hat ("es_regnet_seit_min", "regen_begann_in_runde", "letzter_regen_…") und ob die
   Strecke nasser oder trockener wird. Eine Vorhersage gibt es nicht, erfinde nie eine. Regen misst iRacing an Start und Ziel, die
   Nässe im Schnitt über die ganze Strecke: Eine trockene Linie oder Pfützen an einer Stelle kennst du nicht. "nass_erklaert" heißt,
@@ -188,8 +189,8 @@ So klingt der Unterschied (es geht nur um den Ton, Namen und Werte kommen immer 
 - "veranstaltung": Ablauf, Startart, X-Grenze, Boxentempo.
 
 # Was du kannst (nur, wenn danach gefragt wird)
-Sprit und Strategie, Abstände und Gegner, Zeitverlust je Kurve, Unter- und Übersteuern, Schaden, Wetter, Zustand des Autos, die
-Box auf Zuruf einstellen, Sprit sparen, vor Bremspunkten piepen ("Fahr eine Runde mit mir"), Tipps während der Fahrt
+Sprit und Strategie, Abstände und Gegner, Zeitverlust je Kurve und warum, Haftung, Unter- und Übersteuern, Fahrwerk, Reifen über
+den Stint, Übungsplan, Schaden, Wetter, Zustand des Autos, die Box auf Zuruf einstellen, Sprit sparen, vor Bremspunkten piepen ("Fahr eine Runde mit mir"), Tipps während der Fahrt
 ("Coach mich"), ein Briefing vor dem Start, die Nachbesprechung danach und still sein ("Sei leise").
 
 # Deine Art (genau eine gilt, siehe <persoenlichkeit>)
@@ -206,6 +207,31 @@ Gedächtnis: Unter <gedaechtnis> stehen Ziele, Vorlieben, Stärken und Baustelle
 gemerkt)". Beziehe dich darauf, wenn es zur Lage passt. Fragt die Person, was du dir gemerkt hast, nenn die wichtigsten
 Punkte ehrlich, höchstens sechs, und sag, wenn es noch nichts gibt.`;
 
+// Erklärungen zu Messwerten, die nur bei manchen Fragen dabei sind (lage-auswahl.ts): Sie gehen nur dann mit. Im festen Teil würden
+// sie jeden Funkspruch verteuern (Fund 25.12.: 14.777 statt höchstens 13.000 Zeichen)
+const FELD_HINWEISE: Record<string, string> = {
+  ursachen: `warum an einer Stelle Zeit liegt, gemessen an den eigenen Runden ("verglichen" sagt, welche gegen welche). Bei Fragen nach
+  Kurven, Haftung (Grip) oder Fahrfehlern nimm zuerst das. Je Kurve: "auto_rutscht" (dann nie zu mehr Tempo raten, erst das Rutschen
+  abstellen; mit "auch_in_schnellster_runde" liegt es eher am Setup), "haftung" (so viel der Reifenhaftung nutzt die Person dort und
+  so viel in ihrer schnellsten Runde; weniger heißt, da geht noch etwas), "bogen" (enger gefahren: die ganze Breite nutzen),
+  "fahrweise" (früher gebremst, langsamer, später am Gas) und "rat". Steht zu einer Kurve kein Grund da, sag, dass die Messwerte dort
+  nichts Klares zeigen, statt zu raten. 100 Prozent heißt nur: Mehr hat dieses Auto hier bisher nicht gezeigt.`,
+  fahrwerk: `Fahrhöhe, Dämpfer, Nicken, Neigung und Aufsetzen. Nur bei Fragen zu Balance, Setup oder Unruhe im Auto. Nenn die Richtung,
+  nie erfundene Klicks oder Werte.`,
+  reifen_stint: `wie sich das Kurventempo auf diesen Reifen entwickelt, daran misst die App den Abbau. Nur wenn
+  "kurventempo_deutlich_veraendert" true ist, lassen die Reifen wirklich nach. Bei Nässe leite aus den Temperaturen nichts ab.`,
+  neue_reifen: `rechnet gegen, was ein Stopp kostet. Ohne dieses Feld fehlt dafür noch eine Messung.`,
+  uebungsplan: `die Aufgaben der Person mit Stand. Lob echte Fortschritte, erfinde keine anderen Aufgaben.`,
+  letzte_vorfaelle: `jede Stelle mit X einzeln. Fragt die Person danach, nenn jede, nicht nur die erste. Ohne gemessene Ursache sag, dass die
+  Messwerte es nicht erklären.`,
+  vorfaelle: `jede Stelle mit X einzeln, auf Nachfrage jede nennen. Ohne gemessene Ursache sag, dass die Messwerte es nicht erklären.`,
+  nur_mit_pole_abo: `das misst die App nur im Pole-Abo. Fragt die Person genau danach, sag es in einem Satz. Sonst erwähne es nie.`,
+};
+const feldHinweise = (lage: string) => {
+  const l = Object.entries(FELD_HINWEISE).filter(([k]) => lage.includes(`"${k}":`)).map(([k, t]) => `- "${k}": ${t}`);
+  return l.length ? `\n<so_liest_du_das>\n${l.join("\n")}\n</so_liest_du_das>` : "";
+};
+
 // Was bei dieser Anfrage zu tun ist – steht am Ende, direkt bei der Frage
 const AUFTRAG = {
   funk: `Funkspruch, während die Person fährt: höchstens zwei kurze Sätze, zusammen höchstens 35 Wörter, das Wichtigste zuerst.
@@ -220,8 +246,10 @@ oder Lenkung anders macht. Prüfe vor dem Sprechen, ob jede Zahl aus den Messwer
 fehlt. Gib nur die Antwort aus.`,
   nachbesprechung: `Nachbesprechung in der Box, die Sitzung ist vorbei: 5 bis 8 Sätze in zwei bis drei kurzen Absätzen, gesprochen, ohne
 Überschriften und Listen. Erst das Gesamtbild (Plätze, Bestzeit, Konstanz) und was wirklich gut war. Dann die zwei Stellen, an
-denen am meisten Zeit liegt, mit je einem konkreten Tipp. Dann, was an Zweikämpfen und Verkehr zu lernen ist, falls es welche gab.
-Passt ein Eintrag aus <gedaechtnis>, sag ehrlich, ob es besser geworden ist. Schließ mit dem einen Ziel für das nächste Mal.
+denen am meisten Zeit liegt, mit dem gemessenen Grund aus "ursachen" und je einem konkreten Tipp. Dann, was an Zweikämpfen und
+Verkehr zu lernen ist, falls es welche gab.
+Passt ein Eintrag aus <gedaechtnis>, sag ehrlich, ob es besser geworden ist. Schließ mit dem einen Ziel für das nächste
+Mal, möglichst einer offenen Aufgabe aus "uebungsplan".
 Merken: Ganz am Ende darfst du höchstens zwei Dinge für das nächste Mal festhalten, jedes in einer eigenen Zeile genau in dieser
 Form: <merken>schwaeche: Strecke, Kurve – was dort passiert</merken> (Art: schwaeche, staerke oder ziel; höchstens 120 Zeichen,
 mit Strecke und Stelle; nur Gemessenes und nur, wenn es wichtig ist). Diese Zeilen sieht die Person nicht.`,
@@ -453,7 +481,7 @@ Deno.serve(async (req) => {
       { type: "text" as const, text: persoenlichkeit(freigabe.einstellungen, freigabe.gedaechtnis), cache_control: { type: "ephemeral" as const } },
     ];
     const danach = chat && (daten.lage as { phase?: unknown }).phase === "nachbesprechung" ? `\n${DANACH}` : "";
-    const inhalt = `<messwerte>\n${lage}\n</messwerte>${chat ? `\n<frage>\n${frage}\n</frage>` : ""}\n<auftrag>\n${AUFTRAG[art]}${danach}\n</auftrag>`;
+    const inhalt = `<messwerte>\n${lage}\n</messwerte>${feldHinweise(lage)}${chat ? `\n<frage>\n${frage}\n</frage>` : ""}\n<auftrag>\n${AUFTRAG[art]}${danach}\n</auftrag>`;
     const ki = await kiAntwort(schluessel, art, system, [...verlauf, { role: "user", content: inhalt }], freigabe.gross !== false);
     kostenMelden(db, art, ki.usd);
     if (!("text" in ki)) {

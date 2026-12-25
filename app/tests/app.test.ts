@@ -68,7 +68,10 @@ import { schwererSchaden, type Auswirkung } from "../src/crash.ts";
 import { deuten, fairness, setupVergleich } from "../src/setup-vergleich.ts";
 import { bedingungenPruefen } from "../src/runden.ts";
 import { alsRunde } from "../src/rundenarchiv.ts";
-import type { Kurve, Spur } from "../src/analyse.ts";
+import type { Befund, Kurve, Spur } from "../src/analyse.ts";
+import type { Verhalten } from "../src/fahrverhalten.ts";
+import type { FunkGrund, Paar } from "../src/ursachen.ts";
+import { optimaleRunde, type TrainingsRunde } from "../src/training.ts";
 import type { IbtVar } from "../werkzeuge/ibt-schreiben.ts";
 
 function fahren(fahrt: DemoFahrt, runden: number, z = new Rundenzaehler()) {
@@ -4363,6 +4366,12 @@ test("Server-Funktion Renningenieur: richtiges Modell je Anfrage, Auftrag steht 
   assert.match(fest[0], /iRating und Safety Rating nennst du nie als\s+nackte Zahl/);
   // Felder, die die App schickt und die ohne Erklärung falsch verstanden würden
   for (const f of ["danach_gefragt", "seit_letzter_linie", "gegen_schnellsten", "einfahrt_s", "scheitel_diff_kmh", "eher_auto_setup", "ideallinie", "sprit_bis_ziel_noch_l", "box_pflicht", "auto_zustand", "messung_laeuft", "frage_wurde_gesprochen", "ausfluege_neben_strecke_gezaehlt"]) assert.ok(fest[0].includes(f), f);
+  // Erklärungen zu seltenen Messwerten gehen nur mit, wenn sie dabei sind – und nie im festen Teil (Kosten je Funkspruch, 25.12.)
+  assert.ok(s.anfragen.every((a) => !inhaltVon(a).at(-1)!.content.includes("<so_liest_du_das>")));
+  await s.fragen({ art: "frage", lage: { ursachen: { kurven: [{ kurve: "Kurve 4" }] }, strategie: { neue_reifen: { lohnt_sich: true } } }, frage: "Wo verliere ich Haftung?" });
+  const mit = inhaltVon(s.anfragen.at(-1)!).at(-1)!.content;
+  assert.ok(mit.indexOf("</messwerte>") < mit.indexOf("<so_liest_du_das>") && mit.indexOf("</so_liest_du_das>") < mit.indexOf("<frage>"));
+  assert.deepEqual([...mit.matchAll(/^- "(\w+)":/gm)].map((m) => m[1]), ["ursachen", "neue_reifen"]);
   // die Zurufe, die er der Person nennt, kennt die App wirklich
   const { zuordnen } = await import("../src/verstehen.ts");
   for (const [satz, weg] of [["Box, volltanken, neue Reifen", "box"], ["Fahr eine Runde mit mir", "mitfahren"], ["Coach mich", "coach"], ["Sei leise", "ruhe"]]) {
@@ -5522,6 +5531,169 @@ test("Haftungsdiagramm: Phasen einer Kurve und ehrliche Ratschläge", async () =
   assert.equal(b.reserve[0]?.phase, "bremsen");
   assert.match(String((haftungFuerKi(b)!.groesste_reserve as string[])[0]), /^Kurve 1, Bremsen: \d+ statt \d+ %$/);
   assert.equal(haftungsBild([], ref, ref, g, g), null);
+});
+
+/** Bausteine für die Gründe je Kurve (ursachen.ts) */
+const G_KURVE: Kurve = { nr: 1, name: "4", start: 100, scheitel: 150, ende: 200 };
+const gBefund = (b: Partial<Befund> = {}): Befund => ({ kurve: G_KURVE, verlust: 0.2, einfahrt: 0.1, ausfahrt: 0.1, bremsDiffM: null, scheitelDiffKmh: 0, gasDiffM: null, ursachen: [], tipp: "", ...b });
+const gVerhalten = (v: Partial<Verhalten> = {}): Verhalten => ({ kurve: G_KURVE, art: "uebersteuern", phase: "ausgang", mit: "gas", staerke: "deutlich", mehrLenkung: 0, gegenlenken: true, dauer: 0.4, referenz: "nicht", text: "", tipp: "", ...v });
+const gPaar = (b: Partial<Befund> = {}, v: Partial<Verhalten> | null = null, haftung: Paar["haftung"] = null): Paar => ({ alle: [gBefund(b)], haftung, verhalten: v ? [gVerhalten(v)] : [] });
+
+test("Ursachen je Kurve: nur Wiederkehrendes zählt, Rutschen geht vor Tempo (Wunsch 24.12.)", async () => {
+  const { funkGrund, gruendeFuerKi, gruendeJeKurve, grundSatz, vorfallGrund } = await import("../src/ursachen.ts");
+  const satz = (...p: Paar[]) => grundSatz(gruendeJeKurve([G_KURVE], p)[0]);
+  // Heck am Gas in zwei von drei Runden, in der schnellsten nicht: Fahrweise. Der Rat ist nie „mehr Tempo“
+  const oft = [gPaar({ scheitelDiffKmh: -6 }, {}), gPaar({ scheitelDiffKmh: -6 }, {}), gPaar({ scheitelDiffKmh: -6 })];
+  assert.match(satz(...oft)!, /^In 2 von 3 Runden kommt hier am Gas das Heck\. /);
+  assert.doesNotMatch(satz(...oft)!, /mehr Tempo|früher/);
+  // nur leicht gerutscht: der klar gemessene Bremspunkt geht vor, „mehr Tempo“ aber nie
+  const leicht = { art: "untersteuern", mit: "rollen", staerke: "leicht" } as const;
+  assert.match(satz(gPaar({ bremsDiffM: 15 }, leicht), gPaar({ bremsDiffM: 15 }, leicht))!, /^In 2 von 2 Runden bremst du hier im Schnitt 15 m früher/);
+  assert.match(satz(gPaar({ bremsDiffM: 15 }, { ...leicht, staerke: "deutlich" }), gPaar({ bremsDiffM: 15 }, { ...leicht, staerke: "deutlich" }))!, /^In 2 von 2 Runden schiebt das Auto hier über die Vorderräder\./);
+  assert.match(satz(gPaar({ scheitelDiffKmh: -6 }, leicht), gPaar({ scheitelDiffKmh: -6 }, leicht))!, /^In 2 von 2 Runden schiebt das Auto hier leicht über die Vorderräder\./);
+  // einmal von zwei oder drei Runden ist kein Muster
+  assert.equal(satz(gPaar({}, {}), gPaar()), null);
+  assert.equal(satz(gPaar({}, {}), gPaar(), gPaar()), null);
+  // auch in der schnellsten Runde: eher Auto oder Setup, und nicht „früher aufs Gas“
+  assert.equal(satz(gPaar({ gasDiffM: 20 }, { referenz: "auch" }), gPaar({ gasDiffM: 20 }, { referenz: "auch" })), "Auch in deiner schnellsten Runde kommt hier am Gas das Heck. Das liegt eher am Setup als an dir.");
+  // Fahrweise aus Bremspunkt, Kurvenmitte und Gas, gemittelt
+  assert.equal(satz(gPaar({ bremsDiffM: 8 }), gPaar({ bremsDiffM: 12 }), gPaar()), "In 2 von 3 Runden bremst du hier im Schnitt 10 m früher als in deiner schnellsten. Brems in kleinen Schritten später.");
+  assert.equal(satz(gPaar({ scheitelDiffKmh: -5 })), "Hier fehlen dir in der Kurvenmitte 5 km/h. Lös die Bremse weicher und nimm mehr Tempo mit.");
+  assert.match(satz(gPaar({ bremsDiffM: -9, scheitelDiffKmh: -5 }))!, /^Hier bremst du 9 m später .* verlierst dafür die Kurvenmitte\. Brems eine Spur früher/);
+  assert.equal(satz(gPaar({ verlust: -0.1, bremsDiffM: 8 })), null, "wo du schneller bist, gibt es nichts zu erklären");
+  // für die KI: ab 0,03 s, benannt, in Fahrtrichtung
+  const spaeter: Kurve = { ...G_KURVE, nr: 2, name: "7", start: 500, scheitel: 550, ende: 600 };
+  const ki = gruendeFuerKi(gruendeJeKurve([G_KURVE, spaeter], [{ alle: [gBefund({ verlust: 0.05, bremsDiffM: 8 }), { ...gBefund({ verlust: 0.3 }), kurve: spaeter }], haftung: null, verhalten: [] }]))!;
+  assert.deepEqual(ki.map((x) => [x.kurve, x.rang_nach_verlust, x.fahrweise]), [["Kurve 4", 2, "bremst 8 m früher"], ["Kurve 7", 1, null]]);
+  assert.equal(gruendeFuerKi(gruendeJeKurve([G_KURVE], [gPaar({ verlust: 0.01 })])), null);
+  // Funk: rutscht es auch in der Bestzeit, hilft der Satz während der Fahrt nicht
+  assert.equal(funkGrund(G_KURVE, gPaar({}, { referenz: "auch" })).rutscht, null);
+  assert.equal(funkGrund(G_KURVE, gPaar({}, {})).rutscht?.mit, "gas");
+  // Vorfälle für den Übungsplan
+  assert.equal(vorfallGrund(null), null);
+  assert.match(vorfallGrund({ art: "untersteuern", mit: null, bremsM: null, kmh: 8, grad: 5 })!, /Fahr die Kurve etwas langsamer an\.$/);
+  assert.match(vorfallGrund({ art: "spaet", mit: null, bremsM: 15, kmh: null, grad: null })!, /Brems dort so früh wie in deiner besten Runde\.$/);
+});
+
+test("Ursachen je Kurve: ungenutzte Haftung aus gemessenen Kräften", async () => {
+  const { gruendeJeKurve, grundSatz, haftungsSchnitt } = await import("../src/ursachen.ts"), { grenze, kraefte } = await import("../src/haftung.ts");
+  const runde = (bremse: number, gerade: number, dauer: number): Array<[number, number, number]> => [[gerade, 0.2, 0], [dauer, -bremse, 0], [0.5, -0.8, 0.8], [0.5, -0.4, 1.3], [2, 0, 1.6], [0.6, 0.6, 1.1], [0.6, 0.78, 0.6], [4, 0.35, 0]];
+  const p = kraftRunde(runde(1.6, 3, 2.2), 65), ref = kraefte(p)!, du = kraefte(kraftRunde(runde(1.05, 1.85, 3.35), 65))!, g = grenze([ref])!;
+  const bei = (t: number) => p.find((x) => x.t >= t)!.a * RASTER, k: Kurve = { nr: 1, name: "4", start: bei(0.02), scheitel: bei(7.2), ende: RASTER - 1 };
+  const paar: Paar = { alle: [{ ...gBefund({ bremsDiffM: 30 }), kurve: k }], haftung: { ref, du, gRef: g, gDu: g }, verhalten: [] };
+  const satz = grundSatz(gruendeJeKurve([k], [paar, paar, paar])[0])!;
+  assert.match(satz, /^In 3 von 3 Runden nutzt du hier beim Bremsen nur \d+ statt \d+ % der Haftung\. Du kannst fester bremsen/, satz);
+  const schnitt = haftungsSchnitt([k], [paar])!;
+  assert.ok(schnitt.bremsen.du < schnitt.bremsen.schnellste, JSON.stringify(schnitt));
+  assert.equal(haftungsSchnitt([k], [gPaar()]), null);
+});
+
+test("Funk und Live-Coaching: nie mehr Tempo, wo das Auto schon rutscht (Wunsch 24.12.)", async () => {
+  const { stellenRat } = await import("../src/rundenfunk.ts"), { coachSatz } = await import("../src/live-coaching.ts");
+  const grund = (g: Partial<FunkGrund>): FunkGrund => ({ rutscht: null, reserve: null, eng: false, ...g });
+  // deutlich gerutscht geht vor allem anderen
+  const rutscht = grund({ rutscht: { art: "untersteuern", mit: "rollen", staerke: "deutlich" } });
+  assert.equal(stellenRat(gBefund({ scheitelDiffKmh: -8 }), false, rutscht), "Das Auto schiebt dort über die Vorderräder, geh mit etwas weniger Tempo rein.");
+  assert.match(stellenRat(gBefund({ bremsDiffM: 12 }), true, rutscht)!, /front/i, "englisch ebenso");
+  assert.doesNotMatch(stellenRat(gBefund({ scheitelDiffKmh: -8 }), true, rutscht)!, /[äöüß]/);
+  // ohne Grund bleibt es beim bisherigen Satz, mit ungenutzter Haftung kommt der Rat dazu
+  assert.equal(stellenRat(gBefund({ scheitelDiffKmh: -5 })), "In der Kurvenmitte fehlen dir 5 km/h, lös die Bremse weicher.");
+  assert.match(stellenRat(gBefund({ bremsDiffM: 12 }), false, grund({ reserve: { phase: "bremsen", rat: "fester" } }))!, /früher als auf deiner Bestzeit, und du kannst fester bremsen\.$/);
+  assert.match(stellenRat(gBefund({ scheitelDiffKmh: -5 }), false, grund({ eng: true }))!, /Bogen ist dort enger .* ganze Breite/);
+  assert.equal(stellenRat(gBefund()), null, "nichts Auffälliges: nichts sagen");
+  // Live-Coaching
+  assert.equal(coachSatz(gBefund({ scheitelDiffKmh: -8 }), gVerhalten({ art: "untersteuern", mit: "rollen" }))?.art, "untersteuern");
+  assert.equal(coachSatz(gBefund({ scheitelDiffKmh: -8 }), gVerhalten({ staerke: "leicht" }))?.art, "tempo");
+  assert.equal(coachSatz(gBefund({ scheitelDiffKmh: -8 }), gVerhalten({ referenz: "auch" }))?.art, "tempo", "auch in der Bestzeit: liegt nicht an der Fahrweise");
+  assert.equal(coachSatz(gBefund({ scheitelDiffKmh: -8 }), undefined, true)?.de, "Kurve 4: weiter ausholen, die ganze Breite nutzen.");
+});
+
+test("Stimmen: Jeder Funkspruch mit gemessenem Grund kommt ganz aus Aufnahmen (Fund 25.12.)", async () => {
+  const { stellenRat } = await import("../src/rundenfunk.ts"), { reifenAnsage } = await import("../src/reifen-stint.ts");
+  const da = new Set(festeSaetze().map((t) => aufnahmeSchluessel(t))), fehlt = new Set<string>();
+  const pruefe = (t: string | null) => (t ?? "").split(/(?<=[.!?])\s+/).filter(Boolean).forEach((satz) => zerlegen(satz, (k) => da.has(k)) ?? fehlt.add(satz));
+  const gruende: Array<Partial<FunkGrund>> = [{}, { eng: true },
+    ...([["bremsen", "fester"], ["einlenken", "mitnehmen"], ["einlenken", "tempo"], ["mitte", "tempo"], ["ausgang", "gas"], ["ausgang", "tempo"]] as const).map(([phase, rat]) => ({ reserve: { phase, rat } })),
+    ...(["uebersteuern", "untersteuern"] as const).flatMap((art) => (["bremse", "rollen", "gas"] as const).flatMap((mit) => (["leicht", "deutlich"] as const).map((staerke) => ({ rutscht: { art, mit, staerke } }))))];
+  for (const mehr of gruende) {
+    const g: FunkGrund = { rutscht: null, reserve: null, eng: false, ...mehr };
+    for (let v = 3; v <= 40; v++) pruefe(stellenRat(gBefund({ scheitelDiffKmh: -v }), false, g));
+    for (let v = 5; v <= 80; v++) pruefe(stellenRat(gBefund({ bremsDiffM: v }), false, g));
+    for (let v = 9; v <= 120; v++) pruefe(stellenRat(gBefund({ gasDiffM: v }), false, g));
+    pruefe(stellenRat(gBefund({ bremsDiffM: -9, scheitelDiffKmh: -5 }), false, g));
+    pruefe(stellenRat(gBefund(), false, g));
+  }
+  for (const achse of ["vorn", "hinten", "alle"] as const) for (let z = 1; z <= 20; z++) for (const gewinn of [null, 5, 12, 27, 44, 60, 90]) pruefe(reifenAnsage({ achse, kostet: z / 10 }, gewinn));
+  assert.deepEqual([...fehlt], []);
+});
+
+test("Übungsplan: mit gemessenem Grund und Aufgabe „sauber fahren“ (Wunsch 24.12.)", async () => {
+  const { ernsthaft, konstanzJeKurve, planErstellen, planLesen, planPruefen, unsaubereKurve } = await import("../src/training.ts");
+  const { gruendeJeKurve } = await import("../src/ursachen.ts");
+  const k2: Kurve = { nr: 2, name: "7", start: 500, scheitel: 550, ende: 600 }, kurven = [G_KURVE, k2];
+  const punkte = (extra: number): Punkt[] => Array.from({ length: 1001 }, (_, i) => ({ a: i / 1000, t: i / 10 + extra * Math.min(1, Math.max(0, (i - 100) / 100)), v: 50, g: 1, b: 0, gang: 4, l: 0, r: 0 }));
+  const am = (i: number) => new Date(Date.UTC(2026, 11, 24, 20, i * 2)).toISOString();
+  const runde = (i: number, extra: number, x: number[] = []): TrainingsRunde => ({ punkte: punkte(extra), zeit: 100 + extra, gueltig: !x.length, datum: am(i), ...(x.length ? { vorfaelle: x.map((a) => ({ a, x: 1, art: "neben" as const })) } : {}) });
+  // 7-Prozent-Regel: Die Auslaufrunde (20 s langsamer, aber gültig) verfälscht weder Mittel noch Streuung
+  const gut = [runde(0, 0), runde(1, 0.4), runde(2, 0.6), runde(3, 20)];
+  assert.equal(ernsthaft(gut).length, 3);
+  assert.ok(konstanzJeKurve(gut, kurven, 5000)[0].streuung < 0.4);
+  // Vorfälle: erst ab zwei Runden und jeder fünften; der Auslauf nach der Kurve zählt noch zu ihr
+  const alle = [...gut, runde(4, 0.2, [0.55]), runde(5, 0.3, [0.615])];
+  assert.equal(unsaubereKurve([...gut, alle[4]], kurven, 5000, () => null), null, "einmal ist kein Muster");
+  const u = unsaubereKurve(alle, kurven, 5000, (_, v) => (v.a === 0.55 ? "zu schnell. Fahr die Kurve etwas langsamer an." : null))!;
+  assert.deepEqual([u.kurve.nr, u.runden, u.von, u.warum], [2, 2, 6, "zu schnell. Fahr die Kurve etwas langsamer an."]);
+  assert.equal(unsaubereKurve([...alle, ...Array.from({ length: 6 }, (_, i) => runde(6 + i, 0.2))], kurven, 5000, () => null), null, "zwei von zwölf sind zu wenig");
+  const konstanz = konstanzJeKurve(gut, kurven, 5000), opt = optimaleRunde(gut, kurven);
+  const plan = planErstellen("Testring|GT3", konstanz, opt, new Date(am(6)), { gruende: gruendeJeKurve(kurven, [gPaar({ bremsDiffM: 8 })]), unsauber: u })!;
+  assert.deepEqual(plan.aufgaben.map((a) => a.art), ["kurve", "sauber", "runde"]);
+  assert.match(plan.aufgaben[0].text, /Hier bremst du 8 m früher als in deiner schnellsten\. Brems in kleinen Schritten später\. Ziel: /);
+  assert.match(plan.aufgaben[1].text, /^In 2 der letzten 6 Runden gab es hier Vorfallpunkte\. Zuletzt gemessen: zu schnell\. .* Ziel: fünf Runden in Folge/);
+  assert.deepEqual(planLesen(JSON.parse(JSON.stringify(plan))), plan, "übersteht das Speichern");
+  // fünf in Folge ohne Vorfall dort; ein Fehler in einer anderen Kurve bricht die Folge nicht, einer hier schon
+  const stand = (...r: TrainingsRunde[]) => planPruefen(plan, [...alle, ...r])[1];
+  assert.equal(stand(runde(7, 1), runde(8, 1), runde(9, 1, [0.15]), runde(10, 1), runde(11, 1)).erledigt, true);
+  assert.equal(stand(runde(7, 1), runde(8, 1), runde(9, 1, [0.55]), runde(10, 1), runde(11, 1)).geschafft, 2);
+  assert.equal(stand().geschafft, 0, "Runden vor dem Plan zählen nicht");
+});
+
+test("Reifen am Funk: nur gemeldet, wenn klar messbar; Stopp nur, wenn er sich lohnt; 28 Sprachen", async () => {
+  const { reifenAnsage, reifenMeldung, reifenWechsel, stintAuswerten } = await import("../src/reifen-stint.ts"), { FUNKSAETZE, REIFENSAETZE, reifenSatz } = await import("../src/funksaetze.ts");
+  const ab = stintAuswerten(await stintAus(stintRunden(12, { abbau: 0.0025, lenkt: 0.007 }))), m = reifenMeldung(ab)!;
+  assert.equal(m.achse, "vorn");
+  assert.equal(reifenMeldung(stintAuswerten(await stintAus(stintRunden(12, { rausch: 0.006 })))), null, "übliche Schwankung ist kein Abbau");
+  assert.equal(reifenMeldung(stintAuswerten(await stintAus(stintRunden(6, { abbau: 0.0025, lenkt: 0.007 })))), null, "zu früh für eine Meldung");
+  assert.equal(reifenMeldung({ ...ab, naesse: "nasser" }), null, "Regen ist kein Reifenabbau");
+  // 0,5 s je Runde: bei 100 Runden lohnt ein Stopp für 25 s, bei 20 nicht; ohne gemessenen Stopp keine Aussage
+  const b = { ...ab, kostet: 0.5 };
+  assert.deepEqual([reifenWechsel(b, 100, 25)?.lohnt, reifenWechsel(b, 100, 25)?.gewinn, reifenWechsel(b, 20, 25)?.lohnt], [true, 25, false]);
+  assert.equal(reifenWechsel(b, 100, null), null);
+  assert.equal(reifenWechsel(b, null, 25), null);
+  assert.equal(reifenAnsage({ achse: "vorn", kostet: 0.31 }, null), "Deine Vorderreifen lassen nach. Das kostet dich in den Kurven rund 3 Zehntel pro Runde.");
+  assert.match(reifenAnsage({ achse: "alle", kostet: 0.5 }, 25), /lohnt sich ein Stopp für neue Reifen, das bringt bis ins Ziel rund 25 Sekunden\.$/);
+  assert.deepEqual(Object.keys(REIFENSAETZE).sort(), Object.keys(FUNKSAETZE).sort(), "alle Sprachen des Funks");
+  for (const [code, t] of Object.entries(REIFENSAETZE)) {
+    assert.ok(t.split("|").length === 4 && t.split("|").every((x) => x.trim()), code);
+    if (code !== "de") assert.notEqual(reifenSatz(code, "vorn"), reifenSatz("de", "vorn"), code);
+    if (code !== "de" && code !== "en") assert.equal(reifenAnsage({ achse: "hinten", kostet: 1 }, 30, code), reifenSatz(code, "hinten"), `${code}: keine deutschen Zahlen`);
+  }
+});
+
+test("Fragen, ob die Reifen nachlassen, sind keine Box-Aufträge (Fund 25.12.)", async () => {
+  const { zuordnen } = await import("../src/verstehen.ts");
+  for (const f of ["Lassen meine Reifen nach?", "lassen meine reifen nach", "Bauen die Vorderreifen schon ab?", "Halten meine Reifen bis zum Ende?", "Sind meine Reifen durch?", "Werden die Reifen schlechter?", "Verlieren meine Reifen Grip?", "Are my tyres going off?", "Will my tyres last?"]) assert.equal(zuordnen(f).weg, "auto", f);
+  // echte Aufträge bleiben Aufträge
+  for (const f of ["Box, volltanken, neue Reifen", "Lass die Reifen drauf", "Neue Reifen hinten bitte", "Keine Reifen, nur tanken", "Mach neue Reifen drauf"]) assert.equal(zuordnen(f).weg, "box", f);
+});
+
+test("Fragen nach Grip, Übung und Fahrwerk bekommen die passenden Messwerte", () => {
+  const voll = Object.fromEntries(["ursachen", "fahrwerk", "reifen_stint", "uebungsplan", "zweikaempfe", "nur_mit_pole_abo", "sprit_l"].map((k) => [k, 1]));
+  const felder = (f: string) => Object.keys(lageFuer(f, voll));
+  assert.ok(felder("Habe ich noch Grip?").includes("ursachen") && felder("Wie viel Haftung nutze ich?").includes("ursachen"));
+  assert.ok(felder("Was soll ich üben?").includes("uebungsplan"), "„üben“ beginnt mit einem Umlaut, dort greift \\b nicht");
+  assert.ok(felder("Wie ist mein Fahrwerk?").includes("fahrwerk") && felder("Wie sind meine Reifen?").includes("reifen_stint"));
+  assert.ok(!felder("Wie viel Sprit habe ich?").includes("fahrwerk"), "was nicht gefragt ist, bleibt weg");
+  assert.ok(felder("Habe ich noch Grip?").includes("nur_mit_pole_abo"));
 });
 
 test("Coaching: Buchungen für „Für deinen Coach“ werden geprüft", async () => {
