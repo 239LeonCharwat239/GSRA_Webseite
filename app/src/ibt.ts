@@ -7,17 +7,17 @@
 //
 // Die Datei kommt von außen: jede Position und Länge wird geprüft, nichts wird ausgeführt, Texte werden bereinigt.
 import { RASTER } from "./analyse.ts";
-import { AusflugErkennung } from "./ausflug.ts";
+import { AusflugErkennung, vorfallArt, type AusflugWertung, type VorfallStelle } from "./ausflug.ts";
 import { bewegungEintragen, rohMischen, type RohBewegung } from "./bewegung.ts";
 import { lackNormal, nummerLesen } from "./lackierung.ts";
 import { querneigungRechnen } from "./querneigung.ts";
 import { fahrwerkRechnen, rohFahrwerk, type Fahrwerk, type RohFahrwerk } from "./fahrwerk.ts";
 import { istRegenreifen, wetterPunktDazu, type WetterPunkt } from "./naesse.ts";
 import { ReifenSammler, ReifenWaechter, type ReifenMessung, type RundenReifen } from "./reifen-messung.ts";
-import { bedingungenPruefen, belagUnter, flaecheAnhaengen, type Bedingungen, type Flaeche, type Punkt } from "./runden.ts";
+import { bedingungenPruefen, belagUnter, flaecheAnhaengen, wertungsGrund, type Bedingungen, type Flaeche, type Punkt } from "./runden.ts";
 
 /** Eine laufende Runde; der Ausflug gehört der Runde, in der er begann – auch wenn das X erst nach der Linie kommt */
-type Lauf = { start: number; roh: Roh[]; kaputt: boolean; grund: string | null; runde: IbtRunde | null; bedingungen?: Bedingungen; wetter: WetterPunkt[]; reifen: ReifenSammler };
+type Lauf = { start: number; roh: Roh[]; kaputt: boolean; grund: string | null; vorfaelle: VorfallStelle[]; runde: IbtRunde | null; bedingungen?: Bedingungen; wetter: WetterPunkt[]; reifen: ReifenSammler };
 
 const KOPF = 112;
 const UNTERKOPF = 32;
@@ -36,6 +36,8 @@ export type IbtRunde = {
   zeit: number;
   gueltig: boolean;
   grund: string | null;
+  /** jede gewertete Stelle: wo, wie viele X, was */
+  vorfaelle: VorfallStelle[];
   /** Beginn der Runde (Uhrzeit, ISO) – aus dem Startdatum der Datei */
   datum: string | null;
   /** Messpunkte wie im Rundenarchiv (höchstens 2.000) */
@@ -218,7 +220,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   const V = (n: string) => vars.get(n), RAD = ["LF", "RF", "LR", "RR"];
   const vt = V("SessionTime"), va = V("LapDistPct"), vd = V("LapDist"), vv = V("Speed"), vg = V("Throttle"), vb = V("Brake"), vgang = V("Gear"),
     vl = V("SteeringWheelAngle"), vr = V("YawNorth"), vlat = V("Lat"), vlon = V("Lon"), valt = V("Alt"), vmat = V("PlayerTrackSurfaceMaterial"),
-    vlage = V("PlayerTrackSurface"), vbox = V("OnPitRoad"), vx = V("PlayerCarMyIncidentCount"), vlap = V("Lap"),
+    vlage = V("PlayerTrackSurface"), vbox = V("OnPitRoad"), vx = V("PlayerCarMyIncidentCount"), vlog = V("PlayerIncidents"), vlap = V("Lap"),
     vsprit = V("FuelLevel"), vstrecke = V("TrackTempCrew") ?? V("TrackTemp"), vluft = V("AirTemp"),
     vbx = V("VelocityX"), vby = V("VelocityY"), vbz = V("VelocityZ"), vneig = V("Pitch"), vax = V("LongAccel"),
     // 22.12.: Querneigung der Fahrbahn, Randstein je Rad, Sonne
@@ -241,8 +243,11 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   let vorher: Roh | null = null;
   // Gültigkeit wie live (ausflug.ts, Fund 29.11.): nur was iRacing wertet – X, oder ohne X-Zählung ≥ 2 s neben der Strecke
   const ausflug = new AusflugErkennung<Lauf | null>();
-  const werten = (lauf: Lauf | null, grund: string) => {
+  const werten = (w: AusflugWertung<Lauf | null> | null) => {
+    const lauf = w?.marke;
     if (!lauf) return;
+    const grund = wertungsGrund(w);
+    if (w.neu) lauf.vorfaelle.push(w.stelle); // die fertige Runde hat dieselbe Liste
     lauf.grund ??= grund;
     if (lauf.runde) {
       lauf.runde.gueltig = false;
@@ -301,7 +306,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
       const ende = mischen(vorher, s, f, 1);
       if (laufend && !laufend.kaputt) {
         laufend.roh.push(ende);
-        const r = rundeAbschliessen(laufend.roh, laufend.start, ende.t, datumBei(laufend.start), laufend.grund, runden.length < VIELE_RUNDEN ? MAX_PUNKTE : MAX_PUNKTE_VIELE);
+        const r = rundeAbschliessen(laufend.roh, laufend.start, ende.t, datumBei(laufend.start), laufend, runden.length < VIELE_RUNDEN ? MAX_PUNKTE : MAX_PUNKTE_VIELE);
         if (r) {
           const bed = bedingungenPruefen({ ...laufend.bedingungen, verlauf: laufend.wetter });
           if (bed) r.bedingungen = bed;
@@ -315,7 +320,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
       if (seitBox != null && !s.box) seitBox++;
       const bedingungen = bedingungenPruefen({ sprit: lesen(vsprit, basis), streckeTemp: lesen(vstrecke, basis), luftTemp: lesen(vluft, basis), reifenRunden: seitBox,
         sonne: vsonne.map((q) => lesen(q, basis)), himmel: lesen(vhimmel, basis), naesse: lesen(vnass, basis), regenreifen: istRegenreifen(mischungen.get(lesen(vmischung, basis) ?? -1)) });
-      laufend = { start: ende.t, roh: [{ ...ende, a: 0 }], kaputt: false, grund: null, runde: null, bedingungen, wetter: [], reifen: new ReifenSammler() };
+      laufend = { start: ende.t, roh: [{ ...ende, a: 0 }], kaputt: false, grund: null, vorfaelle: [], runde: null, bedingungen, wetter: [], reifen: new ReifenSammler() };
     } else if (vorher && laufend && (s.a - vorher.a < -0.02 || s.a - vorher.a > 0.05)) {
       laufend.kaputt = true; // Sprung (zurückgesetzt, abgeschleppt): keine vollständige Runde
     }
@@ -323,8 +328,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
       laufend.roh.push(s);
       if (vregen || vnass) wetterPunktDazu(laufend.wetter, s.a, lesen(vregen, basis), lesen(vnass, basis));
     }
-    const w = ausflug.aufnehmen(t, lage, s.x, laufend, s.a);
-    if (w) werten(w.marke, w.art === "neben_strecke" ? "Neben der Strecke" : "Vorfallpunkte in der Runde");
+    werten(ausflug.aufnehmen(t, lage, s.x, laufend, s.a, vorfallArt(lesen(vlog, basis))));
     vorher = s;
   }
   mitten.sort((p, q) => p - q);
@@ -340,11 +344,11 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   };
 }
 
-function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: string | null, ausflug: string | null, maxPunkte = MAX_PUNKTE): IbtRunde | null {
+function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: string | null, lauf: Lauf, maxPunkte = MAX_PUNKTE): IbtRunde | null {
   const zeit = ende - start;
   if (roh.length < 50 || !(zeit > 15 && zeit < 3600)) return null;
   // Gültigkeit wie in der App: Boxengasse, sonst Ausflug/X (bis hierher bekannt; ein spätes X kommt über werten() dazu)
-  const grund = roh.some((p) => p.box) ? "Boxengasse" : ausflug;
+  const grund = roh.some((p) => p.box) ? "Boxengasse" : lauf.grund;
   // Rundennummer: häufigster Wert von „Lap“ in der Runde
   const zaehl = new Map<number, number>();
   for (const p of roh) if (p.lap != null) zaehl.set(p.lap, (zaehl.get(p.lap) ?? 0) + 1);
@@ -378,5 +382,5 @@ function rundeAbschliessen(roh: Roh[], start: number, ende: number, datum: strin
       geo.alt[i] = (p.alt ?? 0) + ((q.alt ?? 0) - (p.alt ?? 0)) * f;
     }
   }
-  return { nr, zeit, gueltig: !grund, grund, datum, punkte, flaechen, geo, satz: null, ...(quer ? { quer } : {}), ...(fahrwerk ? { fahrwerk } : {}) };
+  return { nr, zeit, gueltig: !grund, grund, vorfaelle: lauf.vorfaelle, datum, punkte, flaechen, geo, satz: null, ...(quer ? { quer } : {}), ...(fahrwerk ? { fahrwerk } : {}) };
 }

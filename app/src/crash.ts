@@ -447,9 +447,10 @@ export class VorfallZaehler {
     if (log == null || !Number.isFinite(log) || log === this.vorher) return null;
     this.vorher = log;
     const art = log & 0xff, stufe = (log >> 8) & 0xff;
-    // „läuft noch“ (3, 6) und leere Meldungen nicht doppelt zählen
-    if (!art || art === 3 || art === 6 || !(stufe in X_STUFE)) return null;
-    const v = { art, x: X_STUFE[stufe], text: VORFALL_ART[art] ?? "Vorfall" };
+    // „läuft noch“ (3, 6) und leere Meldungen nicht doppelt zählen. Fund 25.12. (echte Fahrten): iRacing nennt meistens nur die Art,
+    // ohne X – dann zählt der Vorfall mit 0 X (die X stehen in eigenen Zählern), aber ein Einschlag wird trotzdem bemerkt
+    if (!art || art === 3 || art === 6) return null;
+    const v = { art, x: X_STUFE[stufe] ?? 0, text: VORFALL_ART[art] ?? "Vorfall" };
     this.summe += v.x;
     this.liste.push(v);
     if (this.liste.length > 50) this.liste.shift();

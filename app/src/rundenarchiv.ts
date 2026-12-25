@@ -6,7 +6,8 @@
 //    wie bei Runden der laufenden Sitzung. Seit 05.12. (Wunsch: Hundertstel) alle 60 Messungen je Sekunde bis 200 s
 //    Rundenzeit (höchstens 12.000 Punkte, etwa 380 KB je Runde) – vorher nur 2.000 Punkte, also etwa 15 je Sekunde.
 import { hoechstTempo } from "./fahrtenbuch.ts";
-import { bedingungenPruefen, type Bedingungen, type Flaeche, type Punkt, type Runde } from "./runden.ts";
+import type { VorfallStelle } from "./ausflug.ts";
+import { bedingungenPruefen, vorfaellePruefen, type Bedingungen, type Flaeche, type Punkt, type Runde } from "./runden.ts";
 import type { Streckenprofil } from "./profil.ts";
 import { RASTER } from "./analyse.ts";
 import { lackNormal, nummerLesen } from "./lackierung.ts";
@@ -40,6 +41,8 @@ export type ArchivRunde = {
   quer?: Float32Array;
   /** Fahrhöhe und Dämpfer, soweit das Auto sie liefert (seit 24.12.) */
   fahrwerk?: Fahrwerk;
+  /** jede gewertete Stelle: wo, wie viele X, was (seit 25.12.); fehlt bei älteren und bei sauberen Runden */
+  vorfaelle?: VorfallStelle[];
   /** Lackierung und Startnummer des eigenen Autos in dieser Runde (seit 07.12., geprüft) – fehlt = unbekannt */
   lack?: string;
   nummer?: string;
@@ -78,7 +81,12 @@ export function entpacken(d: Float32Array, bewegung?: Float32Array): Punkt[] {
 }
 export function alsRunde(a: ArchivRunde): Runde {
   return { nr: a.nr, zeit: a.zeit, gueltig: a.gueltig, grund: a.grund, sprit: null, spritEnde: null, inBox: false, punkte: entpacken(a.daten, a.bewegung),
-    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined, bedingungen: bedingungenPruefen(a.bedingungen), ...(querOk(a.quer) ? { quer: a.quer } : {}), ...fahrwerkFeld(a.fahrwerk) };
+    flaechen: Array.isArray(a.flaechen) ? a.flaechen.slice(0, 200) : [], linie: linieOk(a.linie) ? a.linie : undefined, bedingungen: bedingungenPruefen(a.bedingungen), ...(querOk(a.quer) ? { quer: a.quer } : {}), ...fahrwerkFeld(a.fahrwerk), ...vorfallFeld(a.vorfaelle) };
+}
+/** gewertete Stellen nur geprüft übernehmen (aus Runde, Datei oder Konto) */
+export function vorfallFeld(x: unknown): { vorfaelle?: VorfallStelle[] } {
+  const v = vorfaellePruefen(x);
+  return v ? { vorfaelle: v } : {};
 }
 /** Lackierung und Nummer nur geprüft übernehmen (aus Sitzung, Datei oder Konto) */
 export function lackFelder(o: { lack?: unknown; nummer?: unknown } | null | undefined): { lack?: string; nummer?: string } {
@@ -169,7 +177,7 @@ export async function ablegen(r: Runde, info: { strecke: string | null; fahrzeug
     nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund?.slice(0, 80) ?? null, daten: packen(r.punkte), ...bewegungDazu(r.punkte),
     flaechen: (r.flaechen ?? []).slice(0, 200), ...(linieOk(r.linie) ? { linie: r.linie } : {}),
     ...(bedingungenPruefen(r.bedingungen) ? { bedingungen: bedingungenPruefen(r.bedingungen) } : {}),
-    ...(querOk(r.quer) ? { quer: r.quer } : {}), ...fahrwerkFeld(r.fahrwerk),
+    ...(querOk(r.quer) ? { quer: r.quer } : {}), ...fahrwerkFeld(r.fahrwerk), ...vorfallFeld(r.vorfaelle),
     ...lackFelder(info),
   };
   const db = await oeffnen();
@@ -204,9 +212,10 @@ export async function einfuegen(a: ArchivRunde): Promise<boolean> {
   return true;
 }
 
-/** Gespeicherte Runde um das ergänzen, was erst die .ibt-Datei weiß (dieselbe Runde kam schon live): Fahrlinie, Fahrwerk */
-export async function rundeErgaenzen(id: number, dazu: { linie?: Float32Array; fahrwerk?: Fahrwerk }): Promise<void> {
-  const neu = { ...(linieOk(dazu.linie) ? { linie: dazu.linie } : {}), ...fahrwerkFeld(dazu.fahrwerk) };
+/** Gespeicherte Runde um das ergänzen, was erst die .ibt-Datei weiß (dieselbe Runde kam schon live): Fahrlinie, Fahrwerk,
+ *  gewertete Stellen */
+export async function rundeErgaenzen(id: number, dazu: { linie?: Float32Array; fahrwerk?: Fahrwerk; vorfaelle?: VorfallStelle[] }): Promise<void> {
+  const neu = { ...(linieOk(dazu.linie) ? { linie: dazu.linie } : {}), ...fahrwerkFeld(dazu.fahrwerk), ...vorfallFeld(dazu.vorfaelle) };
   if (!Object.keys(neu).length) return;
   const db = await oeffnen();
   const s = db.transaction(SPEICHER, "readwrite").objectStore(SPEICHER);

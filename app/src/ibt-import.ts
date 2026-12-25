@@ -3,8 +3,10 @@
 // (je Auto die 5 schnellsten gültigen und die 20 letzten).
 import { ibtLesen, type IbtDatei, type IbtRunde } from "./ibt.ts";
 import { abtasten, kurvenFinden } from "./analyse.ts";
-import { lenkModell } from "./fahrverhalten.ts";
-import { alsKurven, offizielleKurvenFinden } from "./kurven-offiziell.ts";
+import { lenkModell, modellRunden } from "./fahrverhalten.ts";
+import { gruppe } from "./naesse.ts";
+import { alsKurven } from "./kurven-offiziell.ts";
+import { kurvenLernen } from "./kurven-strecken.ts";
 import { linieFuer, profilBauen } from "./profil.ts";
 import { lohnt, stintBauen, stintsTeilen, type Stint } from "./reifen-stint.ts";
 import { ablegen, rundeErgaenzen, profilLaden, profilSpeichern, rundenDerStrecke, type ArchivRunde } from "./rundenarchiv.ts";
@@ -43,8 +45,10 @@ export function stintsAusDatei(d: IbtDatei): Stint[] {
   });
   const gut = runden.filter((r) => r.gueltig).sort((a, b) => a.zeit - b.zeit).slice(0, 10);
   if (!gut.length) return [];
-  const offiziell = offizielleKurvenFinden(gut[0].punkte, L, d.kurvenAnzahl), kurven = offiziell.length ? alsKurven(offiziell) : kurvenFinden(abtasten(gut[0].punkte), L), modell = lenkModell(gut.map((r) => r.punkte));
+  const offiziell = kurvenLernen(d.strecke, L, d.kurvenAnzahl, runden)?.kurven, kurven = offiziell?.length ? alsKurven(offiziell) : kurvenFinden(abtasten(gut[0].punkte), L);
   return stintsTeilen(runden, (r) => quelle.get(r)!.satz).flatMap((g, i) => {
+    // Lenkmodell bei der Nässe dieses Stints: Im Regen liegt die Grenze der Haftung tiefer
+    const m = modellRunden(gut, (r) => gruppe(r) === gruppe(g[0])), modell = lenkModell(m.runden.map((r) => r.punkte), m.grenze?.map((r) => r.punkte));
     const q = quelle.get(g[0])!, beginn = Date.parse(q.datum ?? d.datum ?? "");
     const s = stintBauen(g, { d: Number.isFinite(beginn) ? beginn : Date.now() + i, strecke: d.strecke!, auto: d.fahrzeug!, sitzung: null, quelle: "datei", laengeM: L, kurven, modell, messung: q.satz != null ? messung.get(q.satz) : null, reifen: (r) => quelle.get(r)!.reifen });
     return s && lohnt(s) ? [s] : [];
@@ -122,8 +126,8 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
     const gleich = vorhanden.find((a) => a.id != null && !genommen.has(a.id) && gleicheRunde(a, { fahrzeug: d.fahrzeug, zeit: r.zeit, datum: r.datum }));
     if (gleich?.id != null) {
       genommen.add(gleich.id);
-      if (linie || r.fahrwerk) {
-        await rundeErgaenzen(gleich.id, { linie, fahrwerk: r.fahrwerk });
+      if (linie || r.fahrwerk || r.vorfaelle.length) {
+        await rundeErgaenzen(gleich.id, { linie, fahrwerk: r.fahrwerk, vorfaelle: r.vorfaelle });
         angehaengt++;
       }
     }
@@ -133,7 +137,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
     const runde: Runde = {
       nr: r.nr, zeit: r.zeit, gueltig: r.gueltig, grund: r.grund, sprit: null, spritEnde: null, inBox: false, punkte: r.punkte, flaechen: r.flaechen,
       linie: r.geo && profil ? linieFuer(r.geo, profil.ursprung) : undefined,
-      ...(r.bedingungen ? { bedingungen: r.bedingungen } : {}), ...(r.quer ? { quer: r.quer } : {}), ...(r.fahrwerk ? { fahrwerk: r.fahrwerk } : {}),
+      ...(r.bedingungen ? { bedingungen: r.bedingungen } : {}), ...(r.quer ? { quer: r.quer } : {}), ...(r.fahrwerk ? { fahrwerk: r.fahrwerk } : {}), vorfaelle: r.vorfaelle,
     };
     if (await ablegen(runde, { strecke, fahrzeug: d.fahrzeug, laengeM: d.laengeM, sitzung: "Telemetrie-Datei", datum: r.datum, lack: d.lack, nummer: d.nummer })) neu++;
   }

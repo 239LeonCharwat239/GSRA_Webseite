@@ -68,7 +68,7 @@ for (const p of a.proben) {
   fahr.aufnehmen(p);
   const v = vorfaelle.aufnehmen(p.vorfallLog);
   if (v) {
-    ereignisse.push(`${uhr(p.zeit)} Vorfall laut iRacing: ${v.x} X – ${v.text}`);
+    ereignisse.push(`${uhr(p.zeit)} Vorfall laut iRacing: ${v.x ? `${v.x} X – ` : ""}${v.text}`);
     if ((v.art === 5 || v.art === 8 || v.x >= 4) && p.zeit != null && crash.melden(p.zeit, v.x)) { fahr.einschlag(); ereignisse.push(`${uhr(p.zeit)}   → als Einschlag gewertet`); }
   }
   const st = strafen.pruefen(p.flaggen);

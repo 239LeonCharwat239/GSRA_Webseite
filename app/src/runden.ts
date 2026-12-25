@@ -8,7 +8,7 @@
 // auf der Strecke. Den Verbrauch rechnen wir nur, wenn nicht nachgetankt wurde.
 
 import type { Probe } from "./typen.ts";
-import { AusflugErkennung } from "./ausflug.ts";
+import { AusflugErkennung, vorfallArt, type AusflugWertung, type VorfallArt, type VorfallStelle } from "./ausflug.ts";
 import { bewegungEintragen, rohBewegung, rohMischen, type RohBewegung } from "./bewegung.ts";
 import { querneigungRechnen } from "./querneigung.ts";
 import { verlaufPruefen, wetterPunktDazu, type WetterPunkt } from "./naesse.ts";
@@ -33,10 +33,8 @@ export type Runde = {
   punkte: Punkt[];
   /** Warum die Runde nicht als Referenz geteilt werden darf (neben der Strecke, Vorfallpunkte); null = sauber */
   sperre?: string | null;
-  /** Wo der (erste gewertete) Ausflug bzw. Vorfall der Runde war – Streckenanteil 0…1 */
-  abseitsBei?: number | null;
-  /** neue Vorfallpunkte (X) in dieser Runde laut iRacing */
-  xNeu?: number;
+  /** jede gewertete Stelle der Runde: wo, wie viele X, was (seit 25.12.; fehlt bei älteren Runden) */
+  vorfaelle?: VorfallStelle[];
   /** Runde begann in der Boxengasse (Outlap) */
   ausBox?: boolean;
   /** Wo das Auto über Randsteine bzw. neben der Strecke fuhr (Untergrund unter dem Auto laut iRacing, Wunsch 02.12.) */
@@ -124,8 +122,7 @@ type Laufend = {
   inBox: boolean;
   ausBox: boolean;
   abseits: string | null;
-  abseitsBei: number | null;
-  xNeu: number;
+  vorfaelle: VorfallStelle[];
   flaechen: Flaeche[];
   bedingungen?: Bedingungen;
   wetter: WetterPunkt[];
@@ -133,7 +130,21 @@ type Laufend = {
   fertig?: Runde;
 };
 
-export type Wertung = { grund: string; anteil: number | null; x: number };
+/** neue Vorfallpunkte (X) in dieser Runde laut iRacing */
+export const xDerRunde = (r: { vorfaelle?: readonly VorfallStelle[] }): number => (r.vorfaelle ?? []).reduce((s, v) => s + v.x, 0);
+/** Grund, warum eine Runde nach dieser Wertung nicht zählt */
+export const wertungsGrund = (w: Pick<AusflugWertung<unknown>, "art">) => (w.art === "neben_strecke" ? "Neben der Strecke" : "Vorfallpunkte in der Runde");
+const VORFALL_ARTEN: readonly VorfallArt[] = ["neben", "kontrolle", "wand", "auto"];
+/** Stellen aus Archiv oder Konto: nur gültige Einträge, höchstens 30 */
+export function vorfaellePruefen(x: unknown): VorfallStelle[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const gut = x.slice(0, 30).flatMap((v): VorfallStelle[] => {
+    const { a, x: punkte, art } = (v ?? {}) as Record<string, unknown>;
+    if (typeof punkte !== "number" || !(punkte >= 0 && punkte <= 99)) return [];
+    return [{ a: typeof a === "number" && a >= 0 && a <= 1 ? a : null, x: Math.round(punkte), art: VORFALL_ARTEN.find((k) => k === art) ?? null }];
+  });
+  return gut.length ? gut : undefined;
+}
 
 const MAX_LUECKE = 1.0; // Sekunden ohne Daten → Runde ungültig
 const MIN_RUNDE = 10; // kürzere „Runden“ sind Messfehler
@@ -188,23 +199,20 @@ export class Rundenzaehler {
   }
 
   /** Ausflug oder Vorfallpunkte der Runde zuordnen, in der sie passiert sind – auch nachträglich */
-  private markieren(lauf: Laufend, w: Wertung) {
-    const r = lauf.fertig;
+  private markieren(lauf: Laufend, w: AusflugWertung<Laufend | null>) {
+    const r = lauf.fertig, grund = wertungsGrund(w);
+    if (w.neu) lauf.vorfaelle.push(w.stelle); // die fertige Runde hat dieselbe Liste
     if (!r) {
-      lauf.abseits ??= w.grund;
-      lauf.abseitsBei ??= w.anteil;
-      lauf.xNeu += w.x;
+      lauf.abseits ??= grund;
       return;
     }
-    r.xNeu = (r.xNeu ?? 0) + w.x;
     if (!r.gueltig) {
-      r.sperre ??= w.grund;
+      r.sperre ??= grund;
       return;
     }
     r.gueltig = false;
-    r.grund = w.grund;
-    r.sperre = w.grund;
-    r.abseitsBei = w.anteil;
+    r.grund = grund;
+    r.sperre = grund;
     this.nachtraeglich?.(r);
   }
 
@@ -214,11 +222,11 @@ export class Rundenzaehler {
   }
 
   /** Laufende Runde: Nummer, Sekunden seit Rundenbeginn, Punkte */
-  get laufend(): { nr: number; t: number; a: number; punkte: Punkt[]; grund: string | null } | null {
+  get laufend(): { nr: number; t: number; a: number; punkte: Punkt[]; grund: string | null; vorfaelle: VorfallStelle[]; bedingungen?: Bedingungen } | null {
     const l = this.aktuell;
     const p = this.letzte;
     if (!l || !p || p.zeit == null || p.anteil == null) return null;
-    return { nr: l.nr, t: p.zeit - l.start, a: p.anteil, punkte: l.punkte, grund: l.grund };
+    return { nr: l.nr, t: p.zeit - l.start, a: p.anteil, punkte: l.punkte, grund: l.grund, vorfaelle: l.vorfaelle, ...(l.bedingungen ? { bedingungen: l.bedingungen } : {}) };
   }
 
   /** Beste gültige Runde */
@@ -259,8 +267,8 @@ export class Rundenzaehler {
     if (!l && p.inBox) this.boxOhneRunde = true;
     if (l && dt > MAX_LUECKE) l.grund ??= "Datenlücke";
     // Neben der Strecke / Vorfallpunkte – nur, was auch iRacing wertet (ausflug.ts, Fund 29.11. Monza)
-    const w = this.ausflug.aufnehmen(p.zeit, p.lage, p.vorfaelle, l, p.anteil);
-    if (w?.marke) this.markieren(w.marke, { grund: w.art === "neben_strecke" ? "Neben der Strecke" : "Vorfallpunkte in der Runde", anteil: w.anteil, x: w.x });
+    const w = this.ausflug.aufnehmen(p.zeit, p.lage, p.vorfaelle, l, p.anteil, vorfallArt(p.vorfallLog));
+    if (w?.marke) this.markieren(w.marke, w);
 
     const ueberLinie = q.anteil > 0.9 && p.anteil < 0.1;
     if (!ueberLinie) {
@@ -311,7 +319,7 @@ export class Rundenzaehler {
       const gueltig = l.grund == null && zeit >= MIN_RUNDE && !sperrGrund;
       const sprit = !l.nachgetankt && l.spritStart != null && spritLinie != null && l.spritStart - spritLinie >= 0 ? l.spritStart - spritLinie : null;
       fertig = { nr: l.nr, zeit, gueltig, grund: l.grund ?? (zeit < MIN_RUNDE ? "Zu kurz" : sperrGrund), sprit, spritEnde: spritLinie, inBox: l.inBox, punkte: l.punkte,
-        sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig"), abseitsBei: l.abseitsBei, xNeu: l.xNeu, ausBox: l.ausBox, flaechen: l.flaechen,
+        sperre: gueltig ? null : (l.grund ?? sperrGrund ?? "Ungültig"), vorfaelle: l.vorfaelle, ausBox: l.ausBox, flaechen: l.flaechen,
         ...(bedingungen ? { bedingungen } : {}), ...(quer ? { quer } : {}), ...(fahrwerk ? { fahrwerk } : {}) };
       l.fertig = fertig;
       this.runden.push(fertig);
@@ -341,8 +349,7 @@ export class Rundenzaehler {
       inBox: !!p.inBox,
       ausBox: !!p.inBox,
       abseits: null,
-      abseitsBei: null,
-      xNeu: 0,
+      vorfaelle: [],
       flaechen: [],
       bedingungen,
       wetter: [],

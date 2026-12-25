@@ -17,10 +17,11 @@ import { wetterFrage } from "./wetter.ts";
 import { istFunkCheck } from "./funkcheck.ts";
 import { autoFrage } from "./zustand.ts";
 import { schnellsteFrage } from "./schnellste-runde.ts";
+import { vorfallFrage } from "./rundenansage.ts";
 
 export type Weg =
   | "funkcheck" | "name" | "danke" | "verstanden" | "briefing" | "coach" | "modus" | "mitfahren" | "ruhe"
-  | "irating" | "detail" | "schnellste" | "strategie" | "auto" | "setup" | "boxfrage" | "box" | "wetter" | "ki";
+  | "vorfall" | "irating" | "detail" | "schnellste" | "strategie" | "auto" | "setup" | "boxfrage" | "box" | "wetter" | "ki";
 export type Zuordnung = {
   weg: Weg;
   /** Es ist eine Frage, die die KI besser beantwortet (Erklärung, mehrere Themen); die App antwortet nur ohne KI */
@@ -143,6 +144,8 @@ export function zuordnen(roh: string, name = ""): Zuordnung {
 
   // Faktenfragen und Box
   const ki = erklaeren || mehrteilig;
+  // „Warum ist die Runde ungültig?“ – die App hat jede Stelle samt Ursache gemessen
+  if (vorfallFrage(text)) return w("vorfall", mehrteilig);
   if (iratingFrage(text)) return w("irating", ki);
   if (!erklaeren && detailFrage(text)) return w("detail", ki);
   if (!erklaeren && schnellsteFrage(text)) return w("schnellste", ki);

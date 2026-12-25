@@ -18,7 +18,9 @@ import { funksatz } from "./funksaetze.ts";
 import { coachBilanzSatz, coachSatz } from "./live-coaching.ts";
 import { ANSAGE_MODI, bilanzSatz, bremsAnsage } from "./mitfahren.ts";
 import { wetterMeldung } from "./naesse.ts";
-import { korrekturSatz, letzteRundeSatz, outlapSatz, startSatz, ungueltigSatz } from "./rundenansage.ts";
+import { korrekturSatz, letzteRundeSatz, nichtsWarSatz, outlapSatz, SCHNELLER_BIS_KMH, SPAET_BIS_M, startSatz, ungueltigSatz, type StelleAnsage } from "./rundenansage.ts";
+import type { VorfallArt } from "./ausflug.ts";
+import type { Ursache } from "./ausflug-ursache.ts";
 import type { Runde } from "./runden.ts";
 import { rundenFunk, stellenRat, type RundenFakten } from "./rundenfunk.ts";
 import { fensterOffen, pflichtSatz, planSatz, type Plan } from "./strategie.ts";
@@ -68,7 +70,15 @@ const K: Kurve = { nr: 0, name: "|", start: 0, scheitel: 0, ende: 0 };
 const befund = (b: Partial<Befund>): Befund => ({ kurve: K, verlust: 0, einfahrt: 0, ausfahrt: 0, bremsDiffM: null, scheitelDiffKmh: 0, gasDiffM: null, ursachen: [], tipp: "", ...b });
 const runde = (f: Partial<RundenFakten>, art = "kumpel") => fassungen(() => rundenFunk({ zeit: "|", art: "erste", unterschied: null, stelle: null, rennen: false, vor: null, hinter: null, schnellster: null, ...f }, art));
 const gegner = (abstand: number, trend: number | null): Gegner => ({ name: "", nummer: "", abstand, trend, bekannt: true });
-const ungueltig = (grund: string, xNeu = 0, mehr: Partial<Runde> = {}): Runde => ({ nr: 1, zeit: 100, gueltig: false, grund, sprit: null, spritEnde: null, inBox: false, punkte: [], xNeu, ...mehr });
+const ungueltig = (grund: string, mehr: Partial<Runde> = {}): Runde => ({ nr: 1, zeit: 100, gueltig: false, grund, sprit: null, spritEnde: null, inBox: false, punkte: [], ...mehr });
+/** alle Fassungen einer ungültigen Runde mit diesen Stellen; der Ort ist eine Lücke („||“: ein anderer Ort als „|“) */
+const mitStellen = (...s: Array<Partial<StelleAnsage>>) => fassungen(() => ungueltigSatz(ungueltig("Neben der Strecke"), s.map((x) => ({ ort: "|", x: 1, art: "neben", ...x })), "de"));
+const ursache = (u: Partial<Ursache>): Ursache => ({ art: "untersteuern", mit: null, bremsM: null, kmh: null, grad: null, ...u });
+/** alles, woran es liegen kann (ausflug-ursache.ts) */
+const URSACHEN: Ursache[] = [
+  ...[{}, { bremsM: 10 }, { kmh: 5 }].flatMap((mehr) => [ursache(mehr), ...(["gas", "bremse", "rollen"] as const).map((mit) => ursache({ art: "uebersteuern", mit, ...mehr }))]),
+  ...reihe(2, SPAET_BIS_M / 5 + 1).map((x) => ursache({ art: "spaet", bremsM: 5 * x })), ...reihe(4, SCHNELLER_BIS_KMH + 1).map((kmh) => ursache({ art: "schneller", kmh })), ursache({ art: "gas" }),
+];
 const coach = (b: Partial<Befund>, vh?: Pick<Verhalten, "art" | "mit" | "referenz">) => coachSatz(befund(b), vh as Verhalten | undefined)?.de ?? null;
 const bremsen = (abweichung: number | null, vorKurveM: number | null = null) => bremsAnsage(0, abweichung, { de: "Kurve |", en: "", vorKurveM }, "alle", new Set())?.de ?? null;
 const bilanz = (passend: number, frueh: number, spaet: number, meter = 0) =>
@@ -106,10 +116,17 @@ function fahrSaetze(): string[] {
     ),
     // ungültige Runden (rundenansage.ts)
     ...teile(
-      ...reihe(1, 8).flatMap((x) => [...["Neben der Strecke", "Vorfallpunkte in der Runde"].flatMap((g) => fassungen(() => ungueltigSatz(ungueltig(g, x), "|", "de"))), korrekturSatz(ungueltig("", x), "|", "de")]),
-      ungueltigSatz(ungueltig("Neben der Strecke"), "|", "de"), korrekturSatz(ungueltig(""), "|", "de"),
-      ...["Zurückgesetzt", "Datenlücke", "Rückwärts über die Linie", "Nicht auf der Strecke"].map((g) => ungueltigSatz(ungueltig(g), null, "de")),
-      ...fassungen(() => ungueltigSatz(ungueltig("", 0, { inBox: true }), null, "de")),
+      ...reihe(1, 8).flatMap((x) => [...mitStellen({ x }), ...mitStellen({ x, art: null }), korrekturSatz({ ort: "|", x, art: "neben" }, "de")]),
+      ...(["kontrolle", "wand", "auto"] as const).flatMap((art) => [...mitStellen({ art }), korrekturSatz({ ort: null, x: 0, art }, "de")]),
+      ...mitStellen({ x: 0 }), korrekturSatz({ ort: "|", x: 0, art: "neben" }, "de"), ...[3, 5, 7].flatMap((male) => mitStellen({ male })),
+      // mehrere Stellen: wie oft, wo, zusammen – und X je Stelle, wenn sie verschieden sind
+      ...([["neben", 8], ["kontrolle", 4], ["wand", 4], ["auto", 4], [null, 6]] as Array<[VorfallArt | null, number]>).flatMap(([art, bis]) => reihe(2, bis).flatMap((n) => mitStellen(...reihe(1, n).map(() => ({ art }))))),
+      ...(["neben", "kontrolle", "wand", "auto"] as const).flatMap((art) => [...mitStellen({ art }, { art: null, ort: "||" }), ...mitStellen({ art }, { art, ort: "||" })]),
+      ...reihe(1, 15).flatMap((x) => mitStellen({}, { x, ort: "||" })), ...reihe(1, 8).map((x) => `${x}x.`),
+      // woran es lag: einzeln und als häufigster Grund
+      ...URSACHEN.flatMap((u) => mitStellen({ ursache: u })), ...URSACHEN.flatMap((u) => mitStellen({ ursache: u }, { ursache: u }, { ursache: u })),
+      ...["Zurückgesetzt", "Datenlücke", "Rückwärts über die Linie", "Nicht auf der Strecke"].map((g) => ungueltigSatz(ungueltig(g), [], "de")),
+      ...fassungen(() => ungueltigSatz(ungueltig("", { inBox: true }), [], "de")), nichtsWarSatz(true, false), nichtsWarSatz(false, false),
     ),
     // Live-Coaching
     ...teile(

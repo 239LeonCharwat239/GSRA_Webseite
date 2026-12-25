@@ -49,7 +49,7 @@ export function stellenRat(b: Befund, en = false): string | null {
 }
 
 /** Hinter mir drängt einer, oder der Vordermann ist nah genug – dann geht es um den Zweikampf, nicht um Kurven */
-const imZweikampf = (f: RundenFakten) => (f.vor != null && f.vor.abstand <= 3) || (f.hinter != null && f.hinter.abstand <= 1.5 && (f.hinter.trend == null || f.hinter.trend <= 0.05));
+export const imZweikampf = (f: Pick<RundenFakten, "vor" | "hinter">) => (f.vor != null && f.vor.abstand <= 3) || (f.hinter != null && f.hinter.abstand <= 1.5 && (f.hinter.trend == null || f.hinter.trend <= 0.05));
 
 export function rundenFunk(f: RundenFakten, art = "kumpel", en = false): string {
   const knapp = art === "knapp";

@@ -1552,6 +1552,23 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .etikett { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.3px; border: 1px solid; }
 .etikett.ok { color: var(--gruen); border-color: rgb(from var(--gruen) r g b / 0.45); background: rgb(from var(--gruen) r g b / 0.08); }
 .etikett.warn { color: var(--gelb-schrift); border-color: rgb(from var(--gelb) r g b / 0.45); background: rgb(from var(--gelb) r g b / 0.08); }
+/* wo und woran es lag (25.12.) */
+.r-stellen { display: block; max-width: 340px; margin-top: 5px; font-size: 12px; line-height: 1.4; color: var(--leise); }
+/* schmales Fenster: je Runde ein Block statt sechs Spalten (die Tabelle ragte über die Karte hinaus) */
+@media (max-width: 760px) {
+  .seite[data-seite="runden"] .tabelle, .seite[data-seite="runden"] .tabelle tbody { display: block; }
+  .seite[data-seite="runden"] .tabelle thead { display: none; }
+  .seite[data-seite="runden"] .tabelle tr { display: grid; grid-template-columns: 34px auto minmax(0, 1fr); align-items: baseline; padding: 8px 0; border-bottom: 1px solid rgb(var(--hell) / 0.06); }
+  .seite[data-seite="runden"] .tabelle td { padding: 3px 8px; border: 0; }
+  .seite[data-seite="runden"] .tabelle td:first-child { width: auto; }
+  .seite[data-seite="runden"] .tabelle td:nth-child(n + 5) { grid-column: 2 / -1; text-align: left; }
+  .seite[data-seite="runden"] .tabelle tr.beste { background: rgb(from var(--blau) r g b / 0.12); box-shadow: inset 3px 0 0 var(--gelb); }
+  .seite[data-seite="runden"] .tabelle tr td, .seite[data-seite="runden"] .tabelle tr.beste td:first-child { background: none; box-shadow: none; }
+  .r-abstand { min-width: 0; text-align: right; }
+  .r-abstand-zahl { min-width: 0; }
+  .r-balken { display: none; }
+  .r-aktionen .knopf { margin: 2px 6px 2px 0; }
+}
 /* Vergleich im GSRA-Design (27.11.) */
 .vergleich-werte { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .vergleich-werte[hidden] { display: none; }

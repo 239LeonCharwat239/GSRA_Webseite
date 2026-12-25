@@ -1,15 +1,18 @@
 // GSRA-App – Oberfläche: Live, Runden, Vergleich, Sprit & Stint.
 // Daten kommen aus der Simulation (Rust, Ereignisse „gsra://…“) oder aus der Demo. Alle Texte per textContent.
 
-import { Rundenzaehler, type Flaeche, type Runde } from "./runden.ts";
+import { Rundenzaehler, xDerRunde, type Flaeche, type Runde } from "./runden.ts";
+import type { VorfallStelle } from "./ausflug.ts";
+import { ursacheFinden, type Ursache } from "./ausflug-ursache.ts";
 import { abtasten, delta, feinVon, kurveKurz, kurvenBenennen, kurvenFinden, kurvenName, kurveText, meterText, sekunden, vergleichen, zahl, zeitBei, FEIN, RASTER, type Befund, type Kurve, type Spur, type Vergleich } from "./analyse.ts";
 import { abzeichenLesen, konstanzJeKurve, konstanzSatz, neueAbzeichen, optimaleRunde, planErstellen, planLesen, planPruefen, type KurvenKonstanz, type OptimaleRunde, type Plan as UebungsPlan, type TrainingsRunde } from "./training.ts";
-import { balance, balanceStaerke, fahrverhalten as lenkverhaltenErkennen, lenkModell, type Balance, type LenkModell, type Fahrverhalten as Lenkverhalten, type Verhalten } from "./fahrverhalten.ts";
+import { balance, balanceStaerke, fahrverhalten as lenkverhaltenErkennen, lenkModell, modellRunden, type Balance, type LenkModell, type Fahrverhalten as Lenkverhalten, type Verhalten } from "./fahrverhalten.ts";
 import { abstandZusammensetzen, linieNeben, mitMessung, streckeAusRunden, type StreckeAusRunden } from "./strecke-aus-runden.ts";
 import { autoLack, beiLack, type AutoLack } from "./lackierung.ts";
 import { beiGrafik, erkannteStufe, geraetMerken, grafikDrosseln, grafikProfil } from "./grafik.ts";
 import { BEGRIFFE, begriffFuer, VERHALTEN_FRAGE, verhaltenAntwort, verhaltenFuerKi, verhaltenMerkmale, verhaltenTitel, verhaltenWas, verhindern } from "./fahrverhalten-erklaert.ts";
-import { alsKurven, kurvenBezeichnung, offizielleKurvenFinden, type OffizielleKurve } from "./kurven-offiziell.ts";
+import { alsKurven, kurvenBezeichnung, type OffizielleKurve } from "./kurven-offiziell.ts";
+import { kurvenDerStrecke, kurvenLernen, zaehlungGeprueft } from "./kurven-strecken.ts";
 import { Abspieler, abstandBei, stelleBeiZeit, zeitBeiStelle } from "./abspielen.ts";
 import { bandBauen, zeichnen3d, type Band } from "./ansicht3d.ts";
 import { reifenRat, VORHERSAGE, wetterBericht, wetterFrage, wetterLage } from "./wetter.ts";
@@ -55,7 +58,7 @@ import { COACH_ABO, COACH_AUS, coachArchivDa, coachNahDran, coachStart, coachWar
 import { istErklaerfrage, istMehrteilig, ruheBefehl, teilfragen, zuordnen, type Zuordnung } from "./verstehen.ts";
 import { funksatz, schnellsteSatz } from "./funksaetze.ts";
 import { feldEingefahren, ichBinSchnellster, SchnellsteWaechter, schnellsteImFeld } from "./schnellste-runde.ts";
-import { rundenFunk } from "./rundenfunk.ts";
+import { imZweikampf, rundenFunk } from "./rundenfunk.ts";
 import { unbelegteZahlen } from "./faktencheck.ts";
 import { feldAuszug, feldZeit, zeitAbstand } from "./feld-lage.ts";
 import { BoxMesser } from "./box-messung.ts";
@@ -70,7 +73,7 @@ import { lageFuer, ohneLeere } from "./lage-auswahl.ts";
 import { hochladen as kontoHochladen, holen as kontoHolen, liste as kontoListe, loeschen as kontoLoeschen } from "./aufzeichnung-konto.ts";
 import { ANSAGE_MODI, ansageModusBefehl, bilanzSatz, bremsAnsage, bremsStellen, bremsStellenAusReferenz, kurveNachBremspunkt, Mitfahrer, mitfahrBefehl, wichtigeBremspunkte, type AnsageModus } from "./mitfahren.ts";
 import { coachBefehl, coachBilanz, coachBilanzSatz, coachingPlan, LiveCoach, type CoachHinweis } from "./live-coaching.ts";
-import { korrekturSatz, letzteRundeSatz, ortText, outlapSatz, startSatz, ungueltigSatz } from "./rundenansage.ts";
+import { korrekturSatz, letzteRundeSatz, ortText, nichtsWarSatz, outlapSatz, startSatz, stelleFuerKi, stellenKurz, ungueltigSatz, type StelleAnsage } from "./rundenansage.ts";
 import { funkCheckAntwort } from "./funkcheck.ts";
 import { boxPflicht, istStrategieFrage, pflichtSatz, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type BoxPflicht, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, setupAntwort, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
@@ -513,11 +516,14 @@ const liveCoach = new LiveCoach();
 let coachStand: { ref: Runde; de: string; en: string } | null = null;
 /** Referenz je Hinweis – die Bilanz vergleicht gegen genau die Runde, aus der der Hinweis entstand */
 const coachRefVon = new WeakMap<CoachHinweis, Runde>();
-let coachArchiv: { schluessel: string; runden: Runde[] } | null = null;
+let coachArchiv: { schluessel: string; fahrzeug: string | null; runden: Runde[] } | null = null;
 let coachLetzter = "";
 /** so viele saubere Runden fehlen noch für einen Vergleich (Referenz und deine Runde) */
 let coachFehlen = 2;
 const coachOrt = () => ({ strecke: sitzung?.strecke ?? (demo.laeuft ? "Demo-Strecke" : null), fahrzeug: sitzung?.fahrzeug ?? (demo.laeuft ? "Demo-Auto" : null) });
+const coachSchluessel = () => { const { strecke, fahrzeug } = coachOrt(); return `${strecke}|${fahrzeug ?? ""}`; };
+/** gespeicherte Runden von hier mit diesem Auto, soweit schon geladen (neueste zuerst) */
+const gespeicherteHier = (): Runde[] => (coachArchiv?.schluessel === coachSchluessel() ? coachArchiv.runden : []);
 
 function coachAnzeigen() {
   const knopf = $("lCoach");
@@ -532,7 +538,7 @@ function coachAnzeigen() {
 
 /** Gespeicherte Runden dieser Strecke mit diesem Auto (Rundenarchiv auf diesem PC) – einmal je Strecke und Auto */
 async function coachArchivLaden(strecke: string, fahrzeug: string | null, schluessel: string) {
-  coachArchiv = { schluessel, runden: [] };
+  coachArchiv = { schluessel, fahrzeug, runden: [] };
   const liste = await rundenDerStrecke(strecke).catch(() => [] as ArchivRunde[]);
   if (coachArchiv?.schluessel !== schluessel) return; // inzwischen andere Strecke
   coachArchiv.runden = liste.filter((a) => a.gueltig && (a.fahrzeug ?? null) === fahrzeug && a.daten.length >= 400).slice(0, 40).map(alsRunde);
@@ -552,13 +558,12 @@ function coachPlanen() {
     coachAnzeigen();
   };
   const L = laenge();
-  const { strecke, fahrzeug } = coachOrt();
+  const { strecke, fahrzeug } = coachOrt(), schluessel = coachSchluessel();
+  if (strecke && !demo.laeuft && (coachAn || hatPole()) && coachArchiv?.schluessel !== schluessel) void coachArchivLaden(strecke, fahrzeug, schluessel);
   if (!coachAn || !strecke) return leer();
-  const schluessel = `${strecke}|${fahrzeug ?? ""}`;
-  if (!demo.laeuft && coachArchiv?.schluessel !== schluessel) void coachArchivLaden(strecke, fahrzeug, schluessel);
   const g = jetztGruppe(); // nur Runden bei ähnlicher Nässe
   const sitzungsRunden = zaehler.runden.filter((r) => r.gueltig && !r.inBox && r.punkte.length > 50 && gruppe(r) === g);
-  const gespeichert = coachArchiv?.schluessel === schluessel ? coachArchiv.runden.filter((r) => gruppe(r) === g) : [];
+  const gespeichert = gespeicherteHier().filter((r) => gruppe(r) === g);
   const du = sitzungsRunden.at(-1) ?? gespeichert[0] ?? null; // gespeichert: neueste zuerst
   const alle = [...sitzungsRunden, ...gespeichert];
   coachFehlen = Math.max(0, 2 - alle.length);
@@ -620,7 +625,7 @@ function coachMessung(p: Probe) {
 /** An der Ziellinie: Bilanz der angesagten Kurven, dann neuer Plan aus dieser Runde */
 function coachRunde(r: Runde) {
   const gesagt = liveCoach.rundeAbschliessen();
-  if (!coachAn) return;
+  if (!coachAn) return coachPlanen(); // lädt nur noch nicht geladene Runden (Pole)
   const L = laenge();
   if (gesagt.length && r.gueltig && !r.inBox && L && r.punkte.length > 50) {
     const vergleiche = new Map<Runde, Vergleich>();
@@ -1164,8 +1169,9 @@ function sitzungUebernehmen(neu: Sitzung) {
     neueSitzung(alt.strecke !== neu.strecke || alt.fahrzeug !== neu.fahrzeug);
   }
   sitzung = neu;
+  offizielleKurvenAktualisieren(); // bekannte Strecke: Kurvennummern ab der ersten Runde
   // Live-Coaching: andere Strecke oder anderes Auto (oder App-Start) → Plan aus den gespeicherten Runden von hier
-  if (coachAn && (!alt || alt.strecke !== neu.strecke || alt.fahrzeug !== neu.fahrzeug)) coachPlanen();
+  if (!alt || alt.strecke !== neu.strecke || alt.fahrzeug !== neu.fahrzeug) coachPlanen();
   if (alt && (alt.strecke !== neu.strecke || alt.fahrzeug !== neu.fahrzeug)) boxMesser.zuruecksetzen();
 }
 
@@ -1187,7 +1193,7 @@ function neueSitzung(autoOderStrecke: boolean) {
   schnellsteWaechter.zuruecksetzen();
   zielGesagt = false;
   zielFlaggeGesehen = false;
-  window.setTimeout(() => fortschritt.frei(), 3000); // Erfolge aus der alten Sitzung, falls noch welche warten
+  window.setTimeout(() => fortschritt.frei(), 5000); // Erfolge aus der alten Sitzung, falls noch welche warten (ihre letzte Runde wird erst 3 s nach der Linie gespeichert)
   startGesagt = false;
   briefingGesagt = false;
   vorDemStart = false;
@@ -1205,8 +1211,7 @@ function neueSitzung(autoOderStrecke: boolean) {
     coachArchiv = null;
     coachLetzter = "";
     coachAnzeigen();
-    offizielleKurvenSetzen(null);
-    offizielleKurvenFuer = null;
+    offizielleKurven = [];
     offizielleKurvenFest = false;
     allesZuruecksetzen();
   }
@@ -1405,7 +1410,7 @@ function nachEinschlag(e: Einschlag) {
  *  angemeldet die KI in der richtigen Sprache */
 function rundenSatz(code: string, r: Runde, beste: Runde | null, gegner: { vor: Gegner | null; hinter: Gegner | null }): string {
   const teile = [
-    !r.gueltig ? (ungueltigSatz(r, ortFuer(r.abseitsBei, code), code) ?? ansage(code, "rundeUngueltig", { nr: r.nr }))
+    !r.gueltig ? ansage(code, "rundeUngueltig", { nr: r.nr })
       : zaehler.beste === r ? ansage(code, "neueBestzeit", { zeit: zeitIn(code, r.zeit) })
       : beste && beste !== r && gruppe(r) === "trocken" ? ansage(code, "hinterBest", { zeit: zeitIn(code, r.zeit), d: zahlIn(code, r.zeit - beste.zeit, 3) })
       : ansage(code, "runde", { nr: r.nr, zeit: zeitIn(code, r.zeit) }),
@@ -1419,48 +1424,80 @@ function rundenSatz(code: string, r: Runde, beste: Runde | null, gegner: { vor: 
   return teile.join(" ");
 }
 
-// Kurvennummern wie auf dem Streckenplan (kurven-offiziell.ts, Fund 29.11. Oschersleben): aus der Fahrtrichtung der
-// Bestzeit (vor der ersten gültigen Runde aus der letzten ganzen Runde), Anzahl laut iRacing (TrackNumTurns)
+// Kurvennummern wie auf dem Streckenplan (Fund 29.11. Oschersleben), je Strecke einmal festgelegt und gemerkt (kurven-strecken.ts):
+// Dieselbe Stelle heißt in jeder Sitzung gleich, trocken wie im Regen. Neue Strecke: vorläufig aus der ersten ganzen Runde, fest
+// ab zwei bis drei – die Startrunde eines Rennens zählt nur, solange es keine andere gibt.
 let offizielleKurven: OffizielleKurve[] = [];
-let offizielleKurvenFuer: Runde | null = null;
-function offizielleKurvenSetzen(liste: OffizielleKurve[] | null) {
-  offizielleKurven = liste ?? [];
-  kurvenBenennen(offizielleKurven.length ? (k) => kurvenBezeichnung(k, offizielleKurven) : null);
-}
-function offizielleKurvenAktualisieren() {
-  // einmal je Strecke festlegen (Fund 29.11.: dieselbe Stelle hieß erst „Kurve 10“, später „Kurve 9“, weil nach jeder
-  // Bestzeit neu gerechnet wurde – zuerst aus der Startrunde). Quelle: die erste saubere Runde, nicht die Startrunde
-  // eines Rennens; gibt es nach drei Runden noch keine gültige (X im Rennen), die zweite ganze Runde.
-  // Bis dahin vorläufig aus der ersten ganzen Runde (auch der Startrunde) – damit nie die Bremszonen-Zählung erscheint.
-  // Mehrheit über die letzten ganzen Runden: Eine Runde mit ungewöhnlicher Linie kann einen Knick mehr ergeben –
-  // festgelegt wird erst, wenn mindestens zwei Runden dieselbe Kurvenzahl ergeben (bevorzugt eine gültige Runde,
-  // nicht die Startrunde eines Rennens).
-  if (offizielleKurvenFest) return;
-  const L = laenge();
-  if (!L) return;
-  const rennen = istRennen(sitzung?.sitzungsart ?? null);
-  const ergebnisse = zaehler.runden.filter((r) => r.punkte.length > 500 && !r.inBox).slice(-6)
-    .map((r) => ({ r, liste: offizielleKurvenFinden(r.punkte, L, sitzung?.kurvenAnzahl ?? null) }))
-    .filter((x) => x.liste.length);
-  if (!ergebnisse.length) return;
-  const haeufig = new Map<number, number>();
-  for (const x of ergebnisse) haeufig.set(x.liste.length, (haeufig.get(x.liste.length) ?? 0) + 1);
-  // bei Gleichstand die kleinere Zahl (zusätzliche Knicke entstehen durch eine ungewöhnliche Linie, nicht umgekehrt)
-  const [anzahl, stimmen] = [...haeufig.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
-  const passend = ergebnisse.filter((x) => x.liste.length === anzahl);
-  const wahl = passend.find((x) => x.r.gueltig && !(rennen && x.r.nr <= 1)) ?? passend.find((x) => !(rennen && x.r.nr <= 1)) ?? passend[0];
-  if (wahl.r === offizielleKurvenFuer && !(stimmen >= 2)) return;
-  offizielleKurvenFuer = wahl.r;
-  offizielleKurvenFest = stimmen >= 2;
-  offizielleKurvenSetzen(wahl.liste);
-}
 let offizielleKurvenFest = false;
+function offizielleKurvenAktualisieren() {
+  if (offizielleKurvenFest) return;
+  const rennen = istRennen(sitzung?.sitzungsart ?? null), ganze = zaehler.runden.filter((r) => r.punkte.length > 500 && !r.inBox).slice(-12), ohneStart = ganze.filter((r) => !(rennen && r.nr <= 1));
+  const e = kurvenLernen(sitzung?.strecke, laenge(), sitzung?.kurvenAnzahl, ohneStart.length ? ohneStart : ganze);
+  if (!e) return;
+  offizielleKurven = e.kurven;
+  offizielleKurvenFest = e.fest;
+}
+/** Kurven der Strecke, auf der diese Runde gefahren wurde (im Vergleich oft eine andere als die der laufenden Sitzung) */
+const rundeZurSpur = new WeakMap<Spur, Runde>();
+function kurvenVon(ref: Spur): OffizielleKurve[] {
+  const r = rundeZurSpur.get(ref), a = r && archiv.info.get(r);
+  if (!a || (a.strecke === sitzung?.strecke && offizielleKurven.length)) return offizielleKurven;
+  return kurvenDerStrecke(a.strecke, a.laengeM) ?? [];
+}
+kurvenBenennen((k, ref) => kurvenBezeichnung(k, kurvenVon(ref), RASTER, (a) => ref.v[Math.round(a * (ref.v.length - 1))]));
 /** Wo auf der Strecke etwas war: „in Kurve 8“, „nach Kurve 3“ oder „bei 2.620 m“ (rundenansage.ts) */
 function ortFuer(anteil: number | null | undefined, code: string): string | null {
   offizielleKurvenAktualisieren();
   const beste = zaehler.beste;
   const kurven = offizielleKurven.length ? alsKurven(offizielleKurven) : beste && beste.punkte.length > 10 ? kurvenFinden(spur(beste), laenge() ?? 4000) : [];
   return ortText(anteil, kurven, laenge(), code !== "de");
+}
+
+// Jede gewertete Stelle einzeln und woran es lag (Fund und Wunsch 24.12.: „du hast dort untersteuert, deswegen kam das zustande“).
+// Ort und X sagt die App allen, die Ursache rechnet sie im Pole-Abo (ausflug-ursache.ts). Einmal gerechnet bleibt es dabei –
+// Ansage, Rundentabelle und Renningenieur sagen dasselbe. Neu nur, wenn iRacing zur selben Stelle noch etwas meldet.
+const ursachen = new WeakMap<VorfallStelle, { stand: string; u: Ursache | null }>();
+function ursacheVon(r: Runde, v: VorfallStelle): Ursache | null {
+  if (!pole()) return null;
+  const stand = `${v.x}|${v.art}`, da = ursachen.get(v);
+  if (da?.stand === stand || r.punkte.length < 200) return da?.u ?? null;
+  // Vergleich: deine beste andere Runde bei ähnlicher Nässe, aus dieser Sitzung oder gespeichert
+  const beste = schnellsteBei([...zaehler.runden, ...gespeicherteHier()].filter((x) => x !== r && x.punkte.length > 200), gruppe(r));
+  const u = ursacheFinden(r, v, { laengeM: laenge(), beste: beste?.punkte ?? null, modell: lenkModellFuer(r, coachOrt().fahrzeug) });
+  ursachen.set(v, { stand, u });
+  return u;
+}
+/** Stellen einer Runde dieser Sitzung zum Ansagen; knapp = im engen Zweikampf: nur Ort und X */
+function stellenFuer(r: Runde, code = "de", knapp = false): StelleAnsage[] {
+  const nah = 80 / (laenge() ?? 4000), i = zaehler.runden.indexOf(r), bisher = i < 0 ? [...zaehler.runden, r] : zaehler.runden.slice(0, i + 1);
+  return (r.vorfaelle ?? []).map((v) => ({
+    ort: ortFuer(v.a, code), x: v.x, art: v.art, ursache: knapp ? null : ursacheVon(r, v),
+    male: knapp || v.a == null ? 0 : bisher.filter((x) => x.vorfaelle?.some((w) => w.a != null && Math.abs(w.a - v.a!) <= nah)).length,
+  }));
+}
+/** die laufende Runde, soweit gefahren – für ihre Vorfälle */
+function laufendeRunde(): Runde | null {
+  const l = zaehler.laufend;
+  return l && { nr: l.nr, zeit: l.t, gueltig: !l.grund && !l.vorfaelle.length, grund: l.vorfaelle.length ? "Vorfallpunkte in der Runde" : l.grund, sprit: null, spritEnde: null, inBox: false,
+    punkte: l.punkte, vorfaelle: l.vorfaelle, ...(l.bedingungen ? { bedingungen: l.bedingungen } : {}) };
+}
+/** „Warum ist die Runde ungültig?“, „Wofür habe ich das X?“ – die laufende Runde, sonst die letzte, in der etwas war; null = Sache der KI */
+function vorfallAntwort(code: string): string | null {
+  if (code !== "de" && code !== "en") return null;
+  const l = laufendeRunde(), en = code === "en";
+  if (l?.vorfaelle?.length) return ungueltigSatz(l, stellenFuer(l, code), code);
+  const r = [...zaehler.runden].reverse().find((x) => x.vorfaelle?.length || (!x.gueltig && !x.ausBox && !x.inBox));
+  if (!r) return zaehler.runden.length && !meineX() && !vorfallZaehler.liste.length ? nichtsWarSatz(meineX() === 0, en) : null;
+  // Outlap und Boxenrunde zählen sowieso nicht – gefragt ist nach dem Vorfall
+  const satz = ungueltigSatz(r.vorfaelle?.length ? { ...r, gueltig: false, ausBox: false, inBox: false, grund: "Vorfallpunkte in der Runde" } : r, stellenFuer(r, code), code);
+  return !satz || r === zaehler.runden.at(-1) ? satz : `${en ? "Lap" : "Runde"} ${r.nr}: ${satz}`;
+}
+/** Die letzten Vorfälle dieser Sitzung für den Renningenieur, jeder mit Runde, Ort und Ursache */
+function letzteVorfaelle(anzahl = 6): Record<string, unknown>[] {
+  const l = laufendeRunde(), warum = pole();
+  const aus = [...zaehler.runden.filter((r) => r.vorfaelle?.length).slice(-anzahl), ...(l?.vorfaelle?.length ? [l] : [])]
+    .flatMap((r) => stellenFuer(r).map((s) => ({ runde: r.nr, ...stelleFuerKi(s, warum) }))).slice(-anzahl);
+  return aus.length ? aus : vorfallZaehler.liste.slice(-anzahl).map((v) => ({ x: v.x || null, was: v.text }));
 }
 
 // Outlap (Fund 29.11.): Die erste Linie nach der Box beginnt die erste gezeitete Runde – das sagt der Renningenieur
@@ -1471,8 +1508,7 @@ zaehler.ersteLinie = (ausBox) => {
   if (s) funkMelden(s, { anlass: "outlap" }, false);
 };
 zaehler.nachtraeglich = (r) => {
-  const code = ansageSprache();
-  const s = korrekturSatz(r, ortFuer(r.abseitsBei, code), code);
+  const code = ansageSprache(), s = korrekturSatz(stellenFuer(r, code).at(-1) ?? { ort: null, x: 0, art: null }, code);
   if (s) funkMelden(s, { anlass: "korrektur", runde: r.nr }, false);
   if (aktiverReiter === "runden") rundenZeigen();
 };
@@ -1481,9 +1517,9 @@ zaehler.nachtraeglich = (r) => {
 function rundenText(r: Runde, beste: Runde | null, zweite: Runde | null, befund: Befund | undefined, gegner: { vor: Gegner | null; hinter: Gegner | null }, rennen: boolean, en: boolean, sparSatz: string | null): string {
   const code = en ? "en" : "de", art = persoenlichkeit?.art ?? "kumpel";
   if (sparSatz && !en) return [sparSatz, rennen ? abstandSatz(art, gegner.vor, gegner.hinter) : null].filter(Boolean).join(" ");
-  // ungültig, Outlap, Boxenrunde: ohne Rundennummer, mit Ort und X (rundenansage.ts, Fund 29.11.)
+  // ungültig, Outlap, Boxenrunde: ohne Rundennummer, jede Stelle mit Ort und X, im Pole-Abo mit Ursache (rundenansage.ts)
   if (!r.gueltig) {
-    const grund = ungueltigSatz(r, ortFuer(r.abseitsBei, code), code) ?? (en ? "That lap doesn't count." : `Die Runde zählt nicht (${r.grund ?? "ungültig"}).`);
+    const grund = ungueltigSatz(r, stellenFuer(r, code, rennen && imZweikampf(gegner)), code) ?? (en ? "That lap doesn't count." : `Die Runde zählt nicht (${r.grund ?? "ungültig"}).`);
     return [grund, rennen && !en ? abstandSatz(art, gegner.vor, gegner.hinter) : null].filter(Boolean).join(" ");
   }
   // Der Schnellste im Feld (Wunsch 27.11.) – im Training jede dritte Runde, sonst wird es ein Vortrag
@@ -1552,14 +1588,16 @@ function rundeFertig(r: Runde) {
   if (!karte && r.gueltig) karte = karteBauen(r.punkte);
   if (beste && beste.punkte.length > 10) kurvenMarken = kurvenFinden(spur(beste), laenge() ?? 4000).map((k) => ({ i: k.scheitel, text: kurveKurz(k) }));
   if (beste === r) letzterVerlust = null;
-  // Rundenarchiv: jede Runde mit Messpunkten auf diesem PC ablegen (Strecken-Kärtchen im Vergleich)
+  // Rundenarchiv: jede Runde mit Messpunkten auf diesem PC ablegen (Strecken-Kärtchen im Vergleich). Fund 25.12.: Manche X kommen erst
+  // nach der Ziellinie – die Runde lag dann als gültig im Archiv, im Konto und im Fortschritt. Deshalb drei Sekunden warten.
   if (!ausWiedergabe) {
     const echt = !demo.laeuft;
-    void ablegen(r, {
+    const info = {
       strecke: sitzung?.strecke ?? (demo.laeuft ? "Demo-Strecke" : null), fahrzeug: sitzung?.fahrzeug ?? (demo.laeuft ? "Demo-Auto" : null),
       laengeM: laenge(), sitzung: demo.laeuft ? "Demo" : sitzung?.sitzungsart ?? null, // Demo erkennbar (nie ins Konto)
       lack: sitzung?.lack ?? null, nummer: sitzung?.nummer ?? null,
-    }).then((a) => {
+    };
+    void new Promise((ok) => window.setTimeout(ok, echt ? 3000 : 0)).then(() => ablegen(r, info)).then((a) => {
       if (a && echt) fortschritt.runde(a);
       if (a && aktiverReiter === "vergleich") void streckenZeigen();
       // Runden im Konto (SQL 068, Wunsch 05.12.): echte Runden von selbst hochladen (Schalter im Dialog „Runden im Konto“)
@@ -1608,8 +1646,8 @@ function rundenLage(r: Runde, b: Befund | undefined): Record<string, unknown> {
     runde: r.nr,
     gueltig: r.gueltig,
     ungueltig_weil: r.gueltig ? null : r.ausBox ? "Outlap (aus der Box)" : r.inBox ? "Boxenrunde" : r.grund ?? "ungültig",
-    ungueltig_wo: r.gueltig ? null : ortFuer(r.abseitsBei, "de"),
-    x_in_dieser_runde: r.xNeu ?? 0,
+    vorfaelle_in_dieser_runde: stellenFuer(r).map((s) => stelleFuerKi(s, pole())),
+    x_in_dieser_runde: xDerRunde(r),
     zeit_s: runden3(r.zeit),
     // fertig geschriebene Zeiten (Fund 27.11.: aus 103,4 s machte die KI „1,3“ statt „1:43,4“)
     zeit_text: zeitText(r.zeit),
@@ -1768,11 +1806,12 @@ function berichtLage(): Record<string, unknown> {
     boxenstopps: b.stopps,
     // Kurven in Fahrtrichtung (Kurve 1 zuerst); „rang“ = wo am meisten Zeit liegt (Fund 28.11.: KI las die nach Verlust
     // sortierte Liste als Reihenfolge – „nach Kurve 6 folgt Kurve 5“)
-    kurven_anzahl: alleKurven.length,
-    kurven_zaehlung: "Kurve 1 ist die erste Kurve nach Start/Ziel, dann in Fahrtrichtung weiter; kann von der offiziellen Nummerierung abweichen",
+    // Nummern wie überall in der App; vorher zählte die KI hier nur die Bremszonen (Fund 25.12.: „Kurve 12“ bei „8 Kurven“)
+    kurven_anzahl: offizielleKurven.length || alleKurven.length,
+    kurven_zaehlung: zaehlungGeprueft(sitzung?.strecke, laenge()) ? "wie auf dem offiziellen Streckenplan" : "Kurve 1 ist die erste Kurve nach Start/Ziel, dann in Fahrtrichtung weiter; kann von der offiziellen Nummerierung abweichen",
     zeitverlust_kurven: b.kurven.filter((k) => k.runden > 0 && k.schnitt > 0.005).slice(0, 6)
-      .map((k, i) => ({ kurve: kurveText(k.kurve), nr: k.kurve.nr, rang: i + 1, bei_m: Math.round((k.kurve.scheitel / RASTER) * (laenge() ?? 4000)), schnitt_verlust_s: runden3(k.schnitt), tipp: k.tipp || null }))
-      .sort((x, y) => x.nr - y.nr),
+      .map((k, i) => ({ kurve: kurveText(k.kurve), rang: i + 1, bei_m: Math.round((k.kurve.scheitel / RASTER) * (laenge() ?? 4000)), schnitt_verlust_s: runden3(k.schnitt), tipp: k.tipp || null }))
+      .sort((x, y) => x.bei_m - y.bei_m),
     zweikaempfe: b.kaempfe.slice(0, 8).map((k) => ({
       gegner: k.name, runden: k.dauerRunden, knappster_abstand_s: runden3(k.minAbstand),
       ueberholungen: k.ueberholungen.slice(0, 4).map((u) => ({ ich_vorbei: u.ichVorbei, wo: stelleText(Math.round(u.anteil * RASTER), alleKurven) })),
@@ -2159,7 +2198,7 @@ function chatLage(frage = ""): Record<string, unknown> {
       const x = (sitzung?.fahrer ?? []).find((y) => y.idx === s.idx);
       return { wer: s.idx === ich ? "du" : x ? `${x.nummer ? `#${x.nummer} ` : ""}${x.name}` : `Auto ${s.idx}`, zeit_text: zeitText(s.zeit), schneller_als_deine_bestzeit_s: s.idx !== ich && meine != null ? runden3(meine - s.zeit) : null };
     })(),
-    letzte_runden: zaehler.runden.slice(-6).map((r) => `Runde ${r.nr}: ${zeitText(r.zeit)}${r.gueltig ? "" : ` (zählt nicht: ${r.grund ?? "ungültig"})`}${nassKlammer(gruppe(r))}`),
+    letzte_runden: zaehler.runden.slice(-6).map((r) => `Runde ${r.nr}: ${zeitText(r.zeit)}${r.gueltig ? "" : ` (zählt nicht: ${[r.grund ?? "ungültig", stellenKurz(stellenFuer(r))].filter(Boolean).join(", ")})`}${nassKlammer(gruppe(r))}`),
     auto_zustand: zustandLage(letztesFeld?.zustand),
     veranstaltung: veranstaltungLage(sitzung),
     letzte_runde_groesster_verlust: letzterBefund ? { stelle: kurvenName(letzterBefund.kurve, laenge() ?? 4000), verlust_s: runden3(letzterBefund.verlust), ursachen: letzterBefund.ursachen.slice(0, 3), tipp: letzterBefund.tipp } : null,
@@ -2265,7 +2304,7 @@ function meineFahrerLage(): Record<string, unknown> {
     lizenz: lizenzText(info?.lizenz),
     // höchster Wert aus Telemetrie (eigener/Fahrer/Team-Zähler) und Fahrerliste der Sitzung
     vorfallpunkte_x: meineX(),
-    letzte_vorfaelle: vorfallZaehler.liste.slice(-5).map((v) => `${v.x} X – ${v.text}`),
+    letzte_vorfaelle: letzteVorfaelle(),
     irating_lage: (() => {
       const l = iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null);
       const pl = platzJetzt();
@@ -2324,7 +2363,7 @@ function lokaleAntwort(frage: string): string | null {
   if (a === "letzte") {
     const r = zaehler.runden.at(-1);
     if (!r) return ansage(code, "nochNichts");
-    return `${ansage(code, "letzte", { zeit: zeitIn(code, r.zeit) })}${r.gueltig ? "" : ` ${ansage(code, "rundeUngueltig", { nr: r.nr })}`}`;
+    return `${ansage(code, "letzte", { zeit: zeitIn(code, r.zeit) })}${r.gueltig ? "" : ` ${ungueltigSatz(r, stellenFuer(r, code), code) ?? ansage(code, "rundeUngueltig", { nr: r.nr })}`}`;
   }
   if (a === "beste") return zaehler.beste ? ansage(code, "beste", { zeit: zeitIn(code, zaehler.beste.zeit), nr: zaehler.beste.nr }) : ansage(code, "nochNichts");
   const p = platzJetzt();
@@ -2346,6 +2385,7 @@ function wegAntwort(z: Zuordnung, frage: string): string | null {
     case "coach": return coachUmschalten(coachBefehl(t) === "an", frage);
     case "modus": return mitfahrModusSetzen(ansageModusBefehl(t) ?? "wichtig", frage);
     case "mitfahren": return mitfahrenUmschalten(mitfahrBefehl(t) === "an", /n(ä|ae)chste\w*\s+runde|next\s+lap/i.test(t));
+    case "vorfall": return vorfallAntwort(code);
     // iRating- und Detailfragen: nur das Gefragte (Fund 29.11.: „er labert zu viel“)
     case "irating": { const f = iratingFrage(t); return f && iratingAntwort(f, iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null), platzJetzt(), en); }
     case "detail": { const f = detailFrage(t); return f && detailAntwort(f, detailInfo(f.wer), en); }
@@ -2492,7 +2532,9 @@ function live() {
   $("lPlatz").textContent = platz != null ? `P${platz}` : "–";
   $("lPlatzInfo").textContent = platz != null ? (feld > 1 ? `von ${feld}` : "im Feld") : "nur im Rennen";
   autoWerteZeigen();
-  $("lDeltaInfo").textContent = !beste ? (nass === "trocken" ? "Noch keine gültige Runde" : "Noch keine gültige Runde bei dieser Nässe") : l?.grund ? `Diese Runde zählt nicht: ${l.grund}` : nass === "trocken" ? "Plus = langsamer als deine Bestzeit" : "Plus = langsamer als deine schnellste bei dieser Nässe";
+  // gewertete Stellen gleich nennen, nicht erst nach der Linie (Fund 25.12.: Hier stand nur, was schon als Grund feststand)
+  const laufend = l?.vorfaelle.length ? laufendeRunde() : null, weg = (laufend && stellenKurz(stellenFuer(laufend, "de", true))) || l?.grund;
+  $("lDeltaInfo").textContent = weg ? `Diese Runde zählt nicht: ${weg}` : !beste ? (nass === "trocken" ? "Noch keine gültige Runde" : "Noch keine gültige Runde bei dieser Nässe") : nass === "trocken" ? "Plus = langsamer als deine Bestzeit" : "Plus = langsamer als deine schnellste bei dieser Nässe";
 
   const v = verbrauchProRunde(zaehler.runden);
   $("lSprit").textContent = liter(p?.sprit);
@@ -2549,6 +2591,12 @@ function rundenZeigen() {
       const e = neu("span", "etikett nass", FAHRBAHN_NAME[gruppe(r)]);
       e.title = rundenWetter(r.bedingungen, (a) => ortFuer(a, "de")) ?? "";
       zustand.append(" ", e);
+    }
+    const stellen = stellenFuer(r);
+    if (stellen.length) {
+      const wo = neu("small", "r-stellen", stellenKurz(stellen));
+      wo.title = !pole() ? "Woran es lag, sagt dir die App mit dem Pole-Abo" : stellen.some((s) => s.ursache) ? "Gemessen in den Sekunden davor, verglichen mit deiner besten Runde" : "In den Sekunden davor war nichts Auffälliges zu messen";
+      zustand.append(wo);
     }
     tr.append(zustand);
     const td = neu("td", "r-aktionen");
@@ -2617,6 +2665,7 @@ function spur(r: Runde): Spur {
   if (!s) {
     s = abtasten(r.punkte);
     spurCache.set(r, s);
+    rundeZurSpur.set(s, r);
   }
   return s;
 }
@@ -3294,6 +3343,9 @@ async function streckeWaehlen(strecke: string | null) {
       archiv.runden.push(r);
       archiv.info.set(r, a);
     }
+    // Kurvennummern: noch nie hier gefahren, seit die App sie sich merkt? Dann aus den gespeicherten Runden
+    const L = archiv.runden.map((r) => archiv.info.get(r)?.laengeM).find((x) => x);
+    if (L && !kurvenDerStrecke(strecke, L)) kurvenLernen(strecke, L, sitzung?.strecke === strecke ? sitzung.kurvenAnzahl : null, archiv.runden);
     // Streckenprofil aus einer Telemetrie-Datei (Höhen, Randsteine, Breite) – falls schon übernommen
     archiv.profil = await profilLaden(strecke).catch(() => null);
   }
@@ -3740,7 +3792,7 @@ function kurvenCheckZeigen(k: Kurve | null) {
 function autoDerRunde(r: Runde | null): string | null {
   if (!r) return null;
   if (r === optimal?.runde) return optimal.fahrzeug;
-  return archiv.info.get(r)?.fahrzeug ?? (zaehler.runden.includes(r) ? sitzung?.fahrzeug ?? null : null);
+  return archiv.info.get(r)?.fahrzeug ?? (zaehler.runden.includes(r) ? sitzung?.fahrzeug ?? null : coachArchiv?.runden.includes(r) ? coachArchiv.fahrzeug : null);
 }
 /** kleines Bild des Autos – dasselbe Modell wie in der 3D-Ansicht; ohne bekanntes Auto null */
 function autoFotoBauen(auto: string | null, klasse = "auto-foto"): HTMLImageElement | null {
@@ -3773,26 +3825,33 @@ function vergleichAutosZeigen(ref: Runde, x: Runde) {
 }
 const kurvenZeichen = (kurven: Kurve[]) => kurven.map((k) => `${k.start}-${k.ende}`).join(",");
 /** Lenkmodell des Autos, mit dem diese Runde gefahren wurde – aus bis zu 10 Runden desselben Autos auf dieser Strecke
- *  (21.12.: aus einer einzelnen Runde schwankte es zu stark). Unbekanntes Auto (geteilte Runde): nur aus der Runde selbst */
+ *  (21.12.: aus einer einzelnen Runde schwankte es zu stark), trocken und nass getrennt (25.12.: im Regen liegt die Grenze der
+ *  Haftung tiefer). Unbekanntes Auto (geteilte Runde): nur aus der Runde selbst */
 const modelle = new Map<string, { schluessel: string; m: LenkModell | null }>();
+/** Runden von derselben Strecke wie diese, älteste zuerst: gespeicherte und die dieser Sitzung. Im Vergleich kann eine andere
+ *  Strecke offen sein, als du gerade fährst – deren Runden sagen nichts über Haftung und Lenkung hier (Fund 25.12.) */
+function rundenVonHier(r: Runde): Runde[] {
+  const hier = coachOrt().strecke, dort = archiv.info.get(r)?.strecke ?? hier, gleich = dort === hier;
+  return [...(gleich ? [...gespeicherteHier()].reverse() : []), ...archiv.runden.filter((q) => archiv.info.get(q)?.strecke === dort).reverse(), ...(gleich ? zaehler.runden : [])];
+}
 const modellEinzeln = new WeakMap<Runde, { m: LenkModell | null }>();
-function lenkModellFuer(r: Runde): LenkModell | null {
-  const auto = autoDerRunde;
-  const a = auto(r), gleich = new Set<string>();
-  const quellen = a === null ? [] : [...archiv.runden, ...zaehler.runden].filter((q) => {
+function lenkModellFuer(r: Runde, a = autoDerRunde(r)): LenkModell | null {
+  const g = gruppe(r), gleich = new Set<string>();
+  const alle = a === null ? [] : rundenVonHier(r).filter((q) => {
     const k = `${q.zeit}:${q.punkte.length}`;
-    if (q.punkte.length < 400 || gleich.has(k) || auto(q) !== a) return false;
+    if (q.punkte.length < 400 || gleich.has(k) || autoDerRunde(q) !== a) return false;
     gleich.add(k);
     return true;
-  }).slice(-10);
-  if (!a || !quellen.length) {
+  });
+  if (!a || !alle.length) {
     let e = modellEinzeln.get(r);
     if (!e) modellEinzeln.set(r, (e = { m: lenkModell([r.punkte]) }));
     return e.m;
   }
-  const schluessel = quellen.map((q) => `${q.zeit}:${q.punkte.length}`).join(",");
-  let e = modelle.get(a);
-  if (e?.schluessel !== schluessel) modelle.set(a, (e = { schluessel, m: lenkModell(quellen.map((q) => q.punkte)) }));
+  const { runden, grenze: fuerGrenze } = modellRunden(alle, (q) => gruppe(q) === g), punkte = (l: Runde[]) => l.map((q) => q.punkte);
+  const name = `${a}|${g}`, schluessel = [...runden, ...(fuerGrenze ?? [])].map((q) => `${q.zeit}:${q.punkte.length}`).join(",");
+  let e = modelle.get(name);
+  if (e?.schluessel !== schluessel) modelle.set(name, (e = { schluessel, m: lenkModell(punkte(runden), fuerGrenze && punkte(fuerGrenze)) }));
   return e.m;
 }
 const kraefteCache = new WeakMap<Runde, { k: Kraefte | null }>();
@@ -3806,7 +3865,7 @@ const grenzen = new Map<string, { schluessel: string; g: Grenze | null }>();
  *  Nässe. Unbekanntes Auto (geteilte Runde): nur aus der Runde selbst (und der gleichen daneben) */
 function haftungsGrenze(r: Runde, daneben: Runde | null): Grenze | null {
   const auto = autoDerRunde(r), g = gruppe(r), gleich = new Set<string>();
-  const da = [r, ...(daneben ? [daneben] : []), ...(auto === null ? [] : [...archiv.runden, ...zaehler.runden])].filter((q) => {
+  const da = [r, ...(daneben ? [daneben] : []), ...(auto === null ? [] : rundenVonHier(r))].filter((q) => {
     const k = `${q.zeit}:${q.punkte.length}`;
     if (q.punkte.length < 100 || q === optimal?.runde || gleich.has(k) || autoDerRunde(q) !== auto || gruppe(q) !== g) return false;
     gleich.add(k);
@@ -5913,7 +5972,7 @@ window.setInterval(() => {
     ["X (Telemetrie)", p?.vorfaelle != null ? `${p.vorfaelle} X` : "– (liefert iRacing nicht)"],
     ["X (Fahrerliste)", info?.vorfaelle != null ? `${info.vorfaelle} X` : "–"],
     ["X (Ergebnisliste)", info?.vorfaelleErgebnis != null ? `${info.vorfaelleErgebnis} X` : "–"],
-    ["X (je Vorfall gezählt)", `${vorfallZaehler.summe} X${vorfallZaehler.liste.length ? ` – zuletzt: ${vorfallZaehler.liste.at(-1)!.text}` : ""}`],
+    ["X (je Vorfall gezählt)", `${vorfallZaehler.liste.length && !vorfallZaehler.summe ? `${vorfallZaehler.liste.length} Vorfälle ohne X-Angabe` : `${vorfallZaehler.summe} X`}${vorfallZaehler.liste.length ? ` – zuletzt: ${vorfallZaehler.liste.at(-1)!.text}` : ""}`],
     ["X für den Renningenieur", meineX() != null ? `${meineX()} X` : "–"],
     ["Sitzung", p?.sitzungStatus != null ? (["", "ins Auto", "Aufwärmen", "Einführungsrunde", "Rennen läuft", "karierte Flagge", "Auslaufrunde", ""][p.sitzungStatus] || String(p.sitzungStatus)) : "–"],
     ["Fahrhöhe VL/VR/HL/HR", p?.fahrhoehe?.some((x) => x != null) ? p.fahrhoehe.map((x) => (x == null ? "–" : `${Math.round(x * 1000)} mm`)).join(" / ") : "– (liefert dieses Auto nicht)"],
@@ -5927,7 +5986,7 @@ window.setInterval(() => {
     ["Letzter Einschlag", e && p?.zeit != null ? `vor ${Math.round(p.zeit - e.zeit)} s, ${zahl(e.g, 1)} g, vorher ${tempoText(e.tempoVorherKmh)}` : "keiner"],
     ["Lenkrad auf Geraden", a.lenkungSchiefGrad != null ? `${zahl(a.lenkungSchiefGrad, 1)}° schief` : "gerade"],
     ["Topspeed", a.topspeedJetztKmh != null ? `${tempoText(a.topspeedJetztKmh)} (vorher ${tempoText(a.topspeedVorherKmh ?? a.topspeedJetztKmh)})` : "unverändert"],
-    ["Letzte Runde", letzte ? (letzte.gueltig ? "gültig" : `ungültig – ${letzte.grund ?? ""}`) : "–"],
+    ["Letzte Runde", letzte ? [letzte.gueltig ? "gültig" : `ungültig – ${letzte.grund ?? ""}`, stellenKurz(stellenFuer(letzte))].filter(Boolean).join(" · ") : "–"],
     ["Piepton", mitfahrer ? `an – ${mitfahrer.stellen.length} Bremspunkte` : "aus"],
     ["Live-Coaching", !coachAn ? "aus" : liveCoach.plan.length ? `an – ${liveCoach.plan.map((h) => kurveText(h.kurve)).join(", ")}` : "an – wartet auf eine saubere Runde mit Zeitverlust"],
     // Wunsch 29.11.: Wetter, Reifen, Kurven

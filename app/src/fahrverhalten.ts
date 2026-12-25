@@ -80,9 +80,9 @@ const UEBLICH = 13.5, STREUUNG = 2.5;
 export type LenkModell = { A: number; B: number; grenze: number };
 
 /** Lenkmodell aus den ruhigen Stellen einer oder mehrerer Runden desselben Autos; null, wenn es zu wenige gibt */
-function modellAus(runden: Probe[][]): LenkModell | null {
+function modellAus(runden: Probe[][], fuerGrenze = runden): LenkModell | null {
   const alle = runden.length === 1 ? runden[0] : runden.flat();
-  const grenze = quantil(alle.filter((p) => p.v > 10).map((p) => p.quer), 0.95);
+  const grenze = quantil(fuerGrenze.flat().filter((p) => p.v > 10).map((p) => p.quer), 0.95);
   if (!Number.isFinite(grenze) || grenze < 6) return null; // keine richtigen Kurven in der Runde
   const ruhig = alle.filter((p) => p.ruhig && p.v > 10 && Math.abs(p.k) > 0.0008 && p.quer > 1 && p.quer < grenze * 0.5 && p.b < 0.05);
   const mitLenkung = ruhig.filter((p) => Math.abs(p.k) > 0.002 && Math.abs(p.l) > 0.03);
@@ -115,10 +115,19 @@ function modellAus(runden: Probe[][]): LenkModell | null {
   B = Math.max(0, quantil(ruhig.map((p) => (vz * p.l - A * p.k) / (p.k * p.v * p.v)), 0.5));
   return { A: A * vz, B: B * vz, grenze };
 }
-/** Lenkmodell eines Autos aus mehreren Runden (dasselbe Auto, dieselbe Strecke) – für balance() und fahrverhalten() */
-export function lenkModell(runden: Punkt[][]): LenkModell | null {
-  const pr = runden.map((r) => proben(r)).filter((p, i) => p.length >= runden[i].length * 0.5 && p.length > 0);
-  return pr.length ? modellAus(pr) : null;
+/** Lenkmodell eines Autos aus mehreren Runden (dasselbe Auto, dieselbe Strecke) – für balance() und fahrverhalten().
+ *  fuerGrenze: Runden, aus denen die Grenze der Haftung kommt (nur die bei gleicher Nässe) – die Lenkung selbst ist im Regen
+ *  dieselbe. Fund 25.12.: mit der trockenen Grenze (19,7 statt 15,5 m/s²) fiel Untersteuern im Regen nicht auf. */
+export function lenkModell(runden: Punkt[][], fuerGrenze?: Punkt[][]): LenkModell | null {
+  const rechnen = (liste: Punkt[][]) => liste.map((r) => proben(r)).filter((p, i) => p.length >= liste[i].length * 0.5 && p.length > 0);
+  const pr = rechnen(runden), g = fuerGrenze ? rechnen(fuerGrenze) : [];
+  return pr.length ? modellAus(pr, g.length ? g : pr) : null;
+}
+/** Welche Runden taugen für das Lenkmodell? Ab drei Runden bei gleicher Nässe nur diese, sonst die letzten zehn überhaupt –
+ *  die Grenze kommt immer aus Runden bei gleicher Nässe, wenn es welche gibt */
+export function modellRunden<T>(alle: readonly T[], gleich: (r: T) => boolean): { runden: T[]; grenze?: T[] } {
+  const nass = alle.filter(gleich).slice(-10);
+  return nass.length >= 3 ? { runden: nass } : { runden: alle.slice(-10), ...(nass.length ? { grenze: nass } : {}) };
 }
 
 const PHASEN_TEXT = { einlenken: "beim Einlenken", scheitel: "im Scheitel", ausgang: "am Ausgang" } as const;

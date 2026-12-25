@@ -77,9 +77,10 @@ export function delta(ref: Spur, x: Spur): Float64Array {
 /** nr = laufende Nummer der Bremszone (intern); name = Kurvennummer(n) wie auf dem Streckenplan, z. B. „4 und 5“ */
 export type Kurve = { nr: number; start: number; scheitel: number; ende: number; name?: string };
 
-/** Benennt Kurven nach dem Streckenplan (kurven-offiziell.ts) – von der App gesetzt, sobald eine Bestzeit da ist */
-let benenner: ((k: Kurve) => string | null) | null = null;
-export function kurvenBenennen(f: ((k: Kurve) => string | null) | null) {
+/** Benennt Kurven nach dem Streckenplan (kurven-offiziell.ts); ref = die Runde, in der sie gefunden wurden (jede Strecke hat
+ *  ihre eigenen Nummern, und im Vergleich kann eine andere offen sein als die, auf der du fährst) */
+let benenner: ((k: Kurve, ref: Spur) => string | null) | null = null;
+export function kurvenBenennen(f: ((k: Kurve, ref: Spur) => string | null) | null) {
   benenner = f;
 }
 /** „Kurve 8“ bzw. „Kurve 4 und 5“ – wie gesprochen und angezeigt */
@@ -148,7 +149,7 @@ export function kurvenFinden(ref: Spur, laengeM: number): Kurve[] {
     start: argMax(v, k === 0 ? 0 : scheitel[k - 1], s),
     ende: argMax(v, s, k === scheitel.length - 1 ? n : scheitel[k + 1]),
   }));
-  if (benenner) for (const k of kurven) { const name = benenner({ ...k, start: (k.start / n) * RASTER, scheitel: (k.scheitel / n) * RASTER, ende: (k.ende / n) * RASTER }); if (name) k.name = name; }
+  if (benenner) for (const k of kurven) { const name = benenner({ ...k, start: (k.start / n) * RASTER, scheitel: (k.scheitel / n) * RASTER, ende: (k.ende / n) * RASTER }, ref); if (name) k.name = name; }
   return kurven;
 }
 

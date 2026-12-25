@@ -71,6 +71,26 @@ pub struct AlleWert {
 
 const VERSUCHE: usize = 3;
 
+/// Vorfall aus einer Zeile, die zwischen zwei Abfragen vorbeiging. iRacing schreibt jeden Vorfall in genau einen Messpunkt
+/// (1/60 s, gemessen am 25.12.) – hängt der PC kurz, ginge er verloren. Die letzten Zeilen stehen noch im Speicher;
+/// gelesen werden daraus nur diese vier Bytes, die neueste zuerst.
+fn verpasster_vorfall<S: Speicher + ?Sized>(s: &S, kopf: &Kopf, stelle: usize, nach: i32, vor: i32) -> Option<u32> {
+    let anzahl = kopf.anzahl_puffer.clamp(0, irsdk::MAX_PUFFER as i32) as usize;
+    let mut zeilen: Vec<usize> = (0..anzahl).filter(|&i| kopf.puffer[i].tick > nach && kopf.puffer[i].tick < vor).collect();
+    zeilen.sort_by_key(|&i| std::cmp::Reverse(kopf.puffer[i].tick));
+    zeilen.into_iter().find_map(|i| {
+        let vier = |pos: usize| {
+            let mut b = [0u8; 4];
+            s.kopieren(pos, &mut b).then(|| i32::from_le_bytes(b))
+        };
+        let wert = vier((kopf.puffer[i].offset as usize).checked_add(stelle)?)?;
+        // inzwischen überschrieben? Dann gehört der Wert zu einer neueren Zeile
+        (vier(irsdk::tick_position(i))? == kopf.puffer[i].tick).then_some(())?;
+        let log = (wert as u32) & 0xffff;
+        (1..=8).contains(&(log & 0xff)).then_some(log)
+    })
+}
+
 impl Leser {
     pub fn new() -> Leser {
         Leser::default()
@@ -179,8 +199,13 @@ impl Leser {
                 return Err(Fehler::ZuKurz);
             }
             if i32::from_le_bytes(nachher) == tick {
+                let mut probe = karte.probe(&self.zeile, tick);
+                if probe.vorfall_log.is_some_and(|x| x & 0xff == 0) {
+                    let verpasst = self.letzter_tick.zip(karte.vorfall_stelle()).and_then(|(nach, stelle)| verpasster_vorfall(s, &kopf, stelle, nach, tick));
+                    probe.vorfall_log = verpasst.or(probe.vorfall_log);
+                }
                 self.letzter_tick = Some(tick);
-                lesung.probe = Some(karte.probe(&self.zeile, tick));
+                lesung.probe = Some(probe);
                 if self.feld_gewuenscht {
                     // nur aus einer vollständig gelesenen Zeile (Zähler geprüft)
                     lesung.feld = karte.feld(&self.zeile);
@@ -217,6 +242,34 @@ mod tests {
         assert_eq!(alle.len(), 28);
         assert_eq!(alle.iter().find(|w| w.name == "Speed").map(|w| w.werte.clone()), Some(vec![Some(80.0)]));
         assert!(l.sitzung_roh().contains("Monza"));
+    }
+
+    #[test]
+    fn vorfall_aus_einer_uebersprungenen_zeile_geht_nicht_verloren() {
+        let bau = Bau::standard();
+        let stelle = bau.vars.iter().find(|v| v.0 == "PlayerIncidents").unwrap().2;
+        // drei Zeilen mit ihren Zählern; vorfall = Eintrag im Protokoll je Zeile
+        let bereich = |neu: usize, ticks: [i32; 3], vorfall: [i32; 3]| {
+            let mut b = bau.bauen(neu, &[("Speed", 40.0)]);
+            for i in 0..3 {
+                b[48 + i * 16..52 + i * 16].copy_from_slice(&ticks[i].to_le_bytes());
+                let p = bau.zeilen_start() + i * bau.zeilen_laenge + stelle;
+                b[p..p + 4].copy_from_slice(&vorfall[i].to_le_bytes());
+            }
+            b
+        };
+        let mut l = Leser::new();
+        let mut lesen = |neu, ticks, vorfall| l.lesen(&bereich(neu, ticks, vorfall)).unwrap().probe.map(|p| (p.tick, p.vorfall_log));
+        // beim ersten Lesen zählt nur die neueste Zeile, Älteres ist vorbei
+        assert_eq!(lesen(0, [100, 98, 99], [0, 2, 2]), Some((100, Some(0))));
+        // eine Zeile übersprungen: Der Vorfall darin kommt mit der nächsten Messung
+        assert_eq!(lesen(2, [100, 101, 102], [0, 2, 0]), Some((102, Some(2))));
+        // schon gelesene Zeilen zählen nicht noch einmal
+        assert_eq!(lesen(0, [103, 101, 102], [0, 2, 0]), Some((103, Some(0))));
+        // steht in der neuesten Zeile selbst ein Vorfall, gilt der
+        assert_eq!(lesen(2, [103, 104, 105], [0, 2, 0x0408]), Some((105, Some(0x0408))));
+        // Unsinn ist kein Vorfall
+        assert_eq!(lesen(1, [106, 107, 105], [-999, 0, 0]), Some((107, Some(0))));
     }
 
     #[test]

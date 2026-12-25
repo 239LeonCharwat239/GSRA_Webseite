@@ -10,7 +10,8 @@ import { fehlendeWoerter, TESTSAETZE, trefferquote, woerter } from "../src/sprac
 // Aufruf: npm test   (Node führt TypeScript direkt aus)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Rundenzaehler, type Punkt, type Runde } from "../src/runden.ts";
+import { Rundenzaehler, vorfaellePruefen, xDerRunde, type Punkt, type Runde } from "../src/runden.ts";
+import { ursacheFinden, type Ursache } from "../src/ausflug-ursache.ts";
 import { abtasten, kurvenFinden, vergleichen, zeitBei, RASTER } from "../src/analyse.ts";
 import { bisZiel, verbrauchProRunde, rundenzeitSchnitt } from "../src/sprit.ts";
 import { DemoFahrt, DEMO_KURVEN, DEMO_LAENGE, DEMO_BOXENSTOPP_ALLE, idealeFahrweise, profil, type Profil } from "../src/demo.ts";
@@ -40,12 +41,13 @@ import { CRASH_VARIANTEN, variieren, waehle } from "../src/abwechslung.ts";
 import { crashSatz } from "../src/crash.ts";
 import { spracheVonText, SPRECH_SPRACHEN, LAENDERCODE } from "../src/sprachen.ts";
 import { aufraeumen, entpacken, packen, streckenKarten, BESTE_JE_AUTO, LETZTE_JE_AUTO, type ArchivRunde } from "../src/rundenarchiv.ts";
-import { korrekturSatz, letzteRundeSatz, ortText, outlapSatz, startSatz, ungueltigSatz } from "../src/rundenansage.ts";
+import { korrekturSatz, letzteRundeSatz, ortText, outlapSatz, startSatz, stelleFuerKi, stellenKurz, ungueltigSatz, type StelleAnsage } from "../src/rundenansage.ts";
 import { mischungIndex, raederIn, reifenNachher, setupAntwort, zeitrennenRunden } from "../src/boxenfunk.ts";
 import { rundenzeitRennen, verbrauchStrategie } from "../src/sprit.ts";
 import { wannText } from "../src/crash.ts";
 import { reifenRat, wetterBericht, wetterFrage } from "../src/wetter.ts";
-import { kurvenBezeichnung, offizielleKurvenFinden } from "../src/kurven-offiziell.ts";
+import { alsKurven, kurvenBezeichnung, offizielleKurvenFinden } from "../src/kurven-offiziell.ts";
+import { kurvenDerStrecke, kurvenLernen, kurvenLesen, kurvenVergessen } from "../src/kurven-strecken.ts";
 import { funkCheckAntwort, istFunkCheck } from "../src/funkcheck.ts";
 import { festeSaetze } from "../src/aufnahme-liste.ts";
 import { aufnahmeSchluessel, putzen, spruchPlanen, zerlegen } from "../src/aufnahmen.ts";
@@ -684,7 +686,6 @@ test("Fertige Aufnahmen: Sätze aus wenigen Teilen, mit Fahrernamen nie, Liste d
 });
 test("Fertige Aufnahmen: Was beim Fahren ständig kommt, spricht nie das kleine Modell (Fund 24.12.: „klingt anders als in der Werkstatt“)", async () => {
   const { rundenFunk } = await import("../src/rundenfunk.ts");
-  const { ungueltigSatz, korrekturSatz } = await import("../src/rundenansage.ts");
   const { coachSatz } = await import("../src/live-coaching.ts");
   const { saetze: teilen } = await import("../src/funk.ts");
   const F = await import("../src/funk-texte.ts");
@@ -706,12 +707,18 @@ test("Fertige Aufnahmen: Was beim Fahren ständig kommt, spricht nie das kleine 
     const wer = { name: "Tom Becker", nummer: "7", bekannt: true };
     ganz(rundenFunk({ ...basis, art: "langsamer", rennen: true, vor: { ...wer, abstand: 0.4 + i * 0.14, trend: 0.5 - i * 0.06 }, hinter: i % 2 ? { ...wer, abstand: 0.3 + i * 0.06, trend: -0.1 - i * 0.05 } : null }, art));
   }
-  const runde = (grund: string, xNeu: number) => ({ nr: 5, zeit: 90, gueltig: false, grund, sprit: null, spritEnde: null, inBox: false, punkte: [], xNeu });
-  for (const x of [0, 1, 2, 4]) for (const ort of ["in Kurve 5", "nach Kurve 12", null]) for (let i = 0; i < 6; i++) {
-    ganz(ungueltigSatz(runde("Neben der Strecke", x), ort, "de"));
-    if (x) ganz(ungueltigSatz(runde("Vorfallpunkte in der Runde", x), ort, "de"));
-    ganz(korrekturSatz(runde("", x), ort, "de"));
+  // ungültige Runden: jede Stelle mit Ort, X und Ursache – einzeln, zu zweit, zu dritt und nachträglich
+  const runde = (grund: string): Runde => ({ nr: 5, zeit: 90, gueltig: false, grund, sprit: null, spritEnde: null, inBox: false, punkte: [] });
+  const u = (art: Ursache["art"], mehr: Partial<Ursache> = {}): Ursache => ({ art, mit: null, bremsM: null, kmh: null, grad: 3, ...mehr });
+  const gruende: (Ursache | null)[] = [null, u("untersteuern", { mit: "bremse" }), u("untersteuern", { bremsM: 20 }), u("untersteuern", { kmh: 9 }), u("uebersteuern", { mit: "gas" }), u("uebersteuern", { mit: "bremse" }),
+    u("uebersteuern", { mit: "rollen", kmh: 12 }), u("uebersteuern", { mit: "bremse", bremsM: 30 }), u("spaet", { bremsM: 15 }), u("spaet", { bremsM: 95 }), u("schneller", { kmh: 17 }), u("schneller", { kmh: 44 }), u("gas")];
+  const orte = ["in Kurve 5", "nach Kurve 12", "vor Kurve 17", null], arten = ["neben", "kontrolle", "wand", "auto", null] as const;
+  for (const art of arten) for (const x of [1, 2, 4]) for (const [i, ursache] of gruende.entries()) {
+    const a: StelleAnsage = { ort: orte[i % 4]!, x, art, ursache, male: (i % 4) + 1 }, b: StelleAnsage = { ort: orte[(i + 1) % 4]!, x: i % 3 ? x : 1, art: arten[i % 5]!, ursache: gruende[(i * 5 + 1) % gruende.length]! };
+    for (const stellen of [[a], [a, b], [b, a, { ...a, ort: "in Kurve 1" }]]) for (let k = 0; k < 4; k++) ganz(ungueltigSatz(runde("Neben der Strecke"), stellen, "de"));
+    ganz(korrekturSatz(a, "de"));
   }
+  for (let i = 0; i < 6; i++) ganz(ungueltigSatz(runde("Neben der Strecke"), [{ ort: orte[i % 4]!, x: 0, art: "neben" }], "de"));
   for (let i = 0; i < 12; i++) {
     const c = coachSatz(stelle("6", i), undefined);
     if (c) ganz(`Kurve ${i + 1}: ${c.de}`);
@@ -1123,8 +1130,8 @@ test("Monza (Fund 29.11.): Randstein-Flackern ohne X macht keine Runde ungültig
   assert.deepEqual(g, [true, false, true, false, true, true], JSON.stringify(fertige.map((r) => [r?.nr, r?.grund])));
   const r2 = fertige[1]!;
   assert.equal(r2.grund, "Neben der Strecke");
-  assert.equal(r2.xNeu, 1);
-  assert.ok(r2.abseitsBei != null && Math.abs(r2.abseitsBei - 0.6) < 0.01, `Ort ${r2.abseitsBei}`);
+  assert.equal(xDerRunde(r2), 1);
+  assert.ok(r2.vorfaelle!.length === 1 && Math.abs(r2.vorfaelle![0].a! - 0.6) < 0.01 && r2.vorfaelle![0].art === "neben", JSON.stringify(r2.vorfaelle));
   assert.deepEqual(nachtraeglich, [4], "Runde 4 nachträglich ungültig (X kam nach der Linie)");
   assert.equal(fertige[4]?.gueltig, true, "Runde 5 bleibt sauber");
   // … die nächste Linie ist wieder die Outlap, ohne „Runde zählt nicht“ für die abgebrochene Runde
@@ -1141,18 +1148,109 @@ test("Ansagen zu ungültigen Runden: ohne Nummer, mit Ort und X; Outlap; Korrekt
   assert.equal(ortText(0.58, kurven, 5000, false), "vor Kurve 2");
   assert.equal(ortText(0.4, kurven, 5000, false), "bei 2.000 m");
   assert.equal(ortText(0.15, kurven, 5000, true), "in turn 1");
-  const r = { nr: 2, zeit: 110, gueltig: false, grund: "Neben der Strecke", sprit: null, spritEnde: null, inBox: false, punkte: [], xNeu: 1, abseitsBei: 0.15 };
+  const r: Runde = { nr: 2, zeit: 110, gueltig: false, grund: "Neben der Strecke", sprit: null, spritEnde: null, inBox: false, punkte: [] };
+  const eins: StelleAnsage[] = [{ ort: "in Kurve 1", x: 1, art: "neben" }];
   for (let i = 0; i < 6; i++) {
-    const s = ungueltigSatz(r, "in Kurve 1", "de")!;
+    const s = ungueltigSatz(r, eins, "de")!;
     assert.ok(s.includes("Kurve 1") && s.includes("1x") && !/Runde 2/.test(s), s);
   }
-  assert.ok(ungueltigSatz({ ...r, ausBox: true, inBox: true }, null, "de")!.includes("Outlap"));
-  assert.ok(ungueltigSatz({ ...r, inBox: true }, null, "de")!.includes("Box"));
-  assert.ok(ungueltigSatz({ ...r, grund: "Vorfallpunkte in der Runde", xNeu: 4 }, "nach Kurve 2", "de")!.includes("4x"));
-  assert.ok(ungueltigSatz(r, "in turn 1", "en")!.includes("turn 1"));
-  assert.equal(ungueltigSatz(r, null, "fr"), null, "andere Sprachen: bisheriger Satz");
+  assert.ok(ungueltigSatz({ ...r, ausBox: true, inBox: true }, eins, "de")!.includes("Outlap"));
+  assert.ok(ungueltigSatz({ ...r, inBox: true }, [], "de")!.includes("Box"));
+  assert.ok(ungueltigSatz({ ...r, grund: "Vorfallpunkte in der Runde" }, [{ ort: "nach Kurve 2", x: 4, art: null }], "de")!.includes("4x"));
+  assert.ok(ungueltigSatz(r, [{ ort: "in turn 1", x: 1, art: "neben" }], "en")!.includes("turn 1"));
+  assert.equal(ungueltigSatz(r, eins, "fr"), null, "andere Sprachen: bisheriger Satz");
+  assert.equal(ungueltigSatz({ ...r, gueltig: true }, eins, "de"), null, "gültige Runde: nichts zu sagen");
   assert.ok(outlapSatz("de")!.length > 10 && outlapSatz("en")!.length > 10);
-  assert.ok(korrekturSatz(r, "in Kurve 1", "de")!.startsWith("Korrektur"));
+  assert.match(korrekturSatz(eins[0], "de")!, /^Korrektur: Die Runde eben zählt doch nicht, der Ausflug wurde gewertet, 1x, in Kurve 1\.$/);
+  assert.match(korrekturSatz({ ort: null, x: 0, art: "auto" }, "de")!, /der Kontakt wurde gewertet\.$/);
+});
+
+test("2x sind zwei Stellen: Jedes X wird dort genannt, wo es kam, mit gemessener Ursache (Fund 24.12.)", () => {
+  // Kurve 3 bei 0,3 und Kurve 7 bei 0,7: je ein Ausflug mit einem X. Bei 0,8 einer mit 2x für den Dreher, das erst als 1x kam
+  let t = 0, x = 0;
+  const z = new Rundenzaehler(), fertige: Runde[] = [];
+  const runde = (extra: (s: number) => Partial<Probe> = () => ({})) => {
+    for (let i = 0; i < 6000; i++) {
+      const e = extra(i / 60);
+      if (e.vorfaelle != null) x = e.vorfaelle;
+      const r = z.aufnehmen({ zeit: (t += 1 / 60), anteil: (i / 6000 + 0.00005) % 1, tempo: 50, gas: 1, bremse: 0, sprit: 50, aufStrecke: true, inBox: false, lage: 3, vorfaelle: x, vorfallLog: 0, ...e } as Probe);
+      if (r) fertige.push(r);
+    }
+  };
+  runde();
+  // das Protokoll nennt die Art einen einzigen Messpunkt lang und ohne X (so an echten Fahrten gemessen), das X kommt 0,2 s später
+  const punkt = (s: number, ab: number) => Math.round(s * 60) === Math.round(ab * 60);
+  runde((s) => ({ ...((s > 30 && s < 31) || (s > 70 && s < 71) ? { lage: 0 } : {}), ...(punkt(s, 30.3) || punkt(s, 70.3) ? { vorfallLog: 2 } : {}), ...(s >= 70.5 ? { vorfaelle: 2 } : s >= 30.5 ? { vorfaelle: 1 } : {}) }));
+  runde((s) => ({ ...(s > 80 && s < 83 ? { lage: 0 } : {}), ...(punkt(s, 80.3) ? { vorfallLog: 2 } : punkt(s, 82) ? { vorfallLog: 1 } : {}), ...(s >= 82.2 ? { vorfaelle: 4 } : s >= 80.5 ? { vorfaelle: 3 } : {}) }));
+  runde();
+  // (die erste Runde beginnt mitten auf der Strecke und wird nicht gemeldet)
+  assert.deepEqual(fertige.map((r) => [r.gueltig, (r.vorfaelle ?? []).map((v) => [Math.round(v.a! * 100) / 100, v.x, v.art])]), [[false, [[0.3, 1, "neben"], [0.7, 1, "neben"]]], [false, [[0.8, 2, "kontrolle"]]]]);
+  assert.equal(xDerRunde(fertige[0]), 2);
+
+  const u = (art: Ursache["art"], mehr: Partial<Ursache> = {}): Ursache => ({ art, mit: null, bremsM: null, kmh: null, grad: null, ...mehr });
+  const drei: StelleAnsage = { ort: "in Kurve 3", x: 1, art: "neben", ursache: u("untersteuern", { mit: "gas", grad: 4 }) }, sieben: StelleAnsage = { ort: "in Kurve 7", x: 1, art: "neben", ursache: u("spaet", { bremsM: 15 }) };
+  const satz = ungueltigSatz(fertige[0], [drei, sieben], "de")!;
+  assert.match(satz, /^Die Runde zählt nicht, du warst zweimal neben der Strecke\. In Kurve 3, da ha(t das Auto untersteuert|t das Auto über die Vorderräder geschoben)\. Und dann noch mal, in Kurve 7, da hast du 15 Meter später gebremst als in deiner besten Runde\. Zusammen 2x\.$/);
+  // ohne gemessene Ursache steht auch keine da
+  assert.equal(ungueltigSatz(fertige[0], [{ ...drei, ursache: null }, { ...sieben, ursache: null }], "de"), "Die Runde zählt nicht, du warst zweimal neben der Strecke. In Kurve 3. Und dann noch mal, in Kurve 7. Zusammen 2x.");
+  // verschieden viele X und verschiedene Vorfälle: jede Stelle mit ihren eigenen X
+  assert.equal(ungueltigSatz(fertige[0], [{ ...drei, ursache: null }, { ort: "in Kurve 7", x: 4, art: "auto" }], "de"),
+    "Die Runde zählt nicht, es gab zwei Vorfälle. In Kurve 3, 1x, da warst du neben der Strecke. Und dann, in Kurve 7, 4x, da gab es Kontakt mit einem anderen Auto. Zusammen 5x.");
+  assert.match(ungueltigSatz(fertige[0], [drei, sieben], "en")!, /twice\. In Kurve 3, where .* and again in Kurve 7, where you braked 15 metres later than on your best lap\. That's 2x in total\.$/i);
+  assert.equal(stellenKurz([drei, { ...sieben, ursache: null, ort: "nach Kurve 7" }]), "Kurve 3 (untersteuert), nach Kurve 7 · 2x");
+  assert.equal(stellenKurz([]), "");
+  // Renningenieur: Ursache nur, wenn sie gerechnet wird (Pole) – und dann auch, dass nichts Auffälliges zu messen war
+  assert.equal(stelleFuerKi(sieben, true).ursache_gemessen, "15 m später gebremst");
+  assert.equal(stelleFuerKi({ ...drei, ursache: null }, true).ursache_gemessen, "nichts Auffälliges");
+  assert.equal(stelleFuerKi({ ...drei, ursache: null }, false).ursache_gemessen, null);
+});
+
+test("Woran es lag: Untersteuern, Übersteuern, später gebremst – und nichts, wenn nichts war (Wunsch 24.12.)", async () => {
+  const { lenkModell, modellRunden } = await import("../src/fahrverhalten.ts");
+  const ruhig = testStrecke(), laengeM = ruhig.L, modell = lenkModell([ruhig.punkte]);
+  // im Ausgang der 80-m-Kurve erst Gas (ab 2.398 m), dann kommt das Heck (ab 2.418 m)
+  const roh = testStrecke({ unter: true, ueber: true }), fehler = { punkte: roh.punkte.map((p) => (p.a * laengeM > 2398 && p.a * laengeM < 2463 ? { ...p, g: 1 } : p)) };
+  const bei = (m: number, punkte: Punkt[], o: { beste?: Punkt[] | null; art?: "neben" | "kontrolle" } = {}) =>
+    ursacheFinden({ punkte }, { a: m / laengeM, x: 1, art: o.art ?? "neben" }, { laengeM, beste: o.beste === undefined ? ruhig.punkte : o.beste, modell });
+  // rechte 40-m-Kurve ab 1.644 m: Die Vorderräder schieben; Ausgang der 80-m-Kurve ab 2.418 m: Das Heck kommt am Gas
+  assert.equal(bei(1712, fehler.punkte)?.art, "untersteuern");
+  const heck = bei(2460, fehler.punkte);
+  assert.deepEqual([heck?.art, heck?.mit], ["uebersteuern", "gas"]);
+  // dasselbe Rutschen in der besten Runde: Dann war es nicht der Grund
+  assert.equal(bei(1712, fehler.punkte, { beste: fehler.punkte.map((p) => ({ ...p })) }), null);
+  // saubere Stellen und fehlende Angaben: keine Ursache, nie geraten
+  for (const m of [300, 700, 1240, 1712, 2100, 2460, 2800]) assert.equal(bei(m, ruhig.punkte, { beste: ruhig.punkte.map((p) => ({ ...p })) }), null, `${m} m`);
+  assert.equal(ursacheFinden({ punkte: fehler.punkte }, { a: null, x: 1, art: null }, { laengeM, modell }), null);
+  assert.equal(ursacheFinden({ punkte: fehler.punkte.slice(0, 50) }, { a: 0.5, x: 1, art: "neben" }, { laengeM, modell }), null);
+  // vor der 40-m-Kurve erst 20 m später auf die Bremse, dadurch schneller hinein
+  const spaeter = ruhig.punkte.map((p) => {
+    const m = p.a * laengeM, vor = ruhig.punkte.find((q) => q.a * laengeM >= m - 20) ?? p;
+    return m > 1500 && m < 1690 ? { ...p, v: Math.max(p.v, vor.v), b: vor.b, g: vor.g } : { ...p };
+  });
+  const s = bei(1665, spaeter);
+  assert.ok(s && s.art === "spaet" && s.bremsM === 20, JSON.stringify(s));
+
+  // Lenkmodell: ab drei Runden bei gleicher Nässe nur diese, sonst alle – die Grenze dann trotzdem nur aus den passenden
+  const nass = (n: string) => n.startsWith("n");
+  assert.deepEqual(modellRunden(["t1", "n1", "t2", "n2", "n3"], nass), { runden: ["n1", "n2", "n3"] });
+  assert.deepEqual(modellRunden(["t1", "t2", "n1"], nass), { runden: ["t1", "t2", "n1"], grenze: ["n1"] });
+  assert.deepEqual(modellRunden(["t1", "t2"], nass), { runden: ["t1", "t2"] });
+  assert.equal(modellRunden(Array.from({ length: 25 }, (_, i) => `n${i}`), nass).runden.length, 10);
+});
+
+test("Gewertete Stellen im Archiv und im Konto: geprüft gespeichert, Unsinn fällt weg", async () => {
+  const { rundeKodieren, rundeDekodieren } = await import("../src/konto-runden.ts");
+  const gut = [{ a: 0.3, x: 1, art: "neben" as const }, { a: null, x: 4, art: null }];
+  assert.deepEqual(vorfaellePruefen(gut), gut);
+  assert.equal(vorfaellePruefen([]), undefined);
+  assert.equal(vorfaellePruefen("<script>"), undefined);
+  const boese = vorfaellePruefen([{ a: 7, x: -3, art: "<img src=x onerror=alert(1)>" }, null, 5, { a: 0.5, x: 1e9, art: "neben" }, ...Array.from({ length: 80 }, () => ({ a: 0.1, x: 1, art: "wand" }))]);
+  assert.ok((boese?.length ?? 0) <= 30 && !JSON.stringify(boese).includes("<"), JSON.stringify(boese)?.slice(0, 200));
+  const daten = packen(testStrecke().punkte), zurueck = await rundeDekodieren(await rundeKodieren({ daten, flaechen: [], grund: "Neben der Strecke", vorfaelle: gut }));
+  assert.deepEqual(zurueck.vorfaelle, gut);
+  assert.equal((await rundeDekodieren(await rundeKodieren({ daten, flaechen: [], grund: null }))).vorfaelle, undefined);
+  const a = { id: 1, datum: 1, strecke: "S", fahrzeug: "A", laengeM: 4000, sitzung: null, nr: 2, zeit: 90, gueltig: false, grund: "Neben der Strecke", daten, flaechen: [], vorfaelle: gut } as unknown as ArchivRunde;
+  assert.deepEqual(alsRunde(a).vorfaelle, gut);
 });
 
 test("Funk-Check ohne KI: „Hörst du mich?“ sofort, echte Fragen nicht", () => {
@@ -1302,19 +1400,25 @@ test("Wetter (Wunsch 29.11.): Bericht, Regenreifen-Rat, keine Verwechslung mit R
   for (const f of ["Wie warm sind meine Reifen?", "Wie heiß ist der Motor?", "How hot are my tyres?"]) assert.equal(wetterFrage(f), null, f);
 });
 
+/** Runde über eine Strecke aus Stücken [Länge m, Richtungsänderung in Grad]; tempo je Stück (m/s) */
+function bogenRunde(teile: readonly (readonly [number, number])[], tempo: (stueck: number) => number = () => 50): Punkt[] {
+  const L = teile.reduce((s, [l]) => s + l, 0), punkte: Punkt[] = [];
+  let m = 0, r = 0, t = 0;
+  teile.forEach(([laenge, grad], j) => {
+    for (let s = 0; s < laenge; s += 2) {
+      punkte.push({ a: m / L, t, v: tempo(j), g: 1, b: 0, gang: 4, l: 0, r: (r * Math.PI) / 180 });
+      m += 2;
+      t += 2 / tempo(j);
+      r += (grad / laenge) * 2;
+    }
+  });
+  return punkte;
+}
+
 test("Kurvennummern wie auf dem Streckenplan: jede Richtungsänderung eine Kurve, Schikane = zwei, langer Bogen zählt", () => {
   // Strecke 4000 m: Gerade, Schikane rechts-links (je 90°), Gerade, langer Bogen rechts (60° auf 600 m), Gerade, Haarnadel rechts (180°)
   const L = 4000;
-  const teile: Array<[number, number]> = [[500, 0], [60, 90], [20, 0], [60, -90], [600, 0], [600, 60], [500, 0], [100, 180], [1560, 0]];
-  const punkte: Punkt[] = [];
-  let m = 0, r = 0;
-  for (const [laenge, grad] of teile) {
-    for (let s = 0; s < laenge; s += 2) {
-      punkte.push({ a: m / L, t: m / 50, v: 50, g: 1, b: 0, gang: 4, l: 0, r: (r * Math.PI) / 180 });
-      m += 2;
-      r += (grad / laenge) * 2;
-    }
-  }
+  const punkte = bogenRunde([[500, 0], [60, 90], [20, 0], [60, -90], [600, 0], [600, 60], [500, 0], [100, 180], [1560, 0]]);
   const o = offizielleKurvenFinden(punkte, L, null);
   assert.deepEqual(o.map((k) => k.richtung), ["rechts", "links", "rechts", "rechts"], JSON.stringify(o));
   assert.ok(Math.abs(o[2].grad - 60) < 8 && Math.abs(o[3].grad - 180) < 10);
@@ -1322,6 +1426,50 @@ test("Kurvennummern wie auf dem Streckenplan: jede Richtungsänderung eine Kurve
   // eine Bremszone über die ganze Schikane heißt „Kurve 1 und 2“
   const zone = { nr: 1, start: Math.round((450 / L) * RASTER), scheitel: Math.round((560 / L) * RASTER), ende: Math.round((800 / L) * RASTER) };
   assert.equal(kurvenBezeichnung(zone, o), "1 und 2");
+  // Bremszone bis zum schnellsten Punkt vor dem nächsten Bremsen: Der Vollgas-Bogen darin gehört nicht mehr zum Namen
+  const bisBogen = { ...zone, ende: Math.round((1900 / L) * RASTER) }, tempo = (a: number) => (a * L > 450 && a * L < 700 ? 25 : a * L < 1200 ? 50 : 70);
+  assert.equal(kurvenBezeichnung(bisBogen, o), "1 bis 3");
+  assert.equal(kurvenBezeichnung(bisBogen, o, RASTER, tempo), "1 und 2");
+});
+
+test("Kurvennummern bleiben: dieselbe Stelle heißt trocken und im Regen gleich, live und im Vergleich (Fund 25.12.)", () => {
+  kurvenVergessen();
+  const runde = (punkte: Punkt[], mehr: Partial<Runde> = {}): Runde => ({ nr: 2, zeit: 80, gueltig: true, grund: null, sprit: null, spritEnde: null, inBox: false, punkte, ...mehr });
+  const nass = { bedingungen: { sprit: null, streckeTemp: null, luftTemp: null, reifenRunden: null, naesse: 7 } } as Partial<Runde>;
+  // Regenlinie: Vor der zweiten Schikanenkurve wird weit ausgeholt – ein Knick mehr als auf der trockenen Linie
+  const trocken = bogenRunde([[500, 0], [60, 90], [20, 0], [60, -90], [600, 0], [600, 60], [500, 0], [100, 180], [1560, 0]]);
+  const regen = bogenRunde([[300, 0], [60, -30], [140, 0], [60, 120], [20, 0], [60, -90], [600, 0], [600, 60], [500, 0], [100, 180], [1560, 0]]);
+  const S = "Teststrecke", L = 4000, zahl = (e: ReturnType<typeof kurvenLernen>) => [e?.kurven.length, e?.fest];
+  assert.equal(kurvenDerStrecke(S, L), null);
+  // eine Runde: vorläufig und nicht gemerkt; drei: fest und gemerkt
+  assert.deepEqual(zahl(kurvenLernen(S, L, null, [runde(regen, nass)])), [5, false]);
+  assert.equal(kurvenDerStrecke(S, L), null);
+  assert.deepEqual(zahl(kurvenLernen(S, L, null, [runde(regen, nass), runde(regen, nass), runde(regen, nass)])), [5, true]);
+  assert.equal(kurvenDerStrecke(S, L)?.length, 5);
+  // trocken ist sicherer als nass: ersetzt einmal, danach ändert auch der nächste Regen nichts mehr
+  assert.deepEqual(zahl(kurvenLernen(S, L, null, [runde(trocken)])), [5, false], "eine trockene Runde reicht nicht");
+  assert.deepEqual(zahl(kurvenLernen(S, L, null, [runde(trocken), runde(trocken)])), [4, true]);
+  assert.deepEqual(zahl(kurvenLernen(S, L, null, [runde(regen, nass), runde(regen, nass), runde(regen, nass)])), [4, true]);
+  assert.equal(kurvenDerStrecke("TESTSTRECKE", L + 20)?.length, 4, "gleiche Strecke, kaum andere Länge");
+  assert.equal(kurvenDerStrecke(S, 2500), null, "anderer Kurs derselben Strecke");
+  // eine Runde mit ungewöhnlicher Linie unter dreien ändert die Zahl nicht
+  assert.equal(kurvenLernen("Andere Strecke", L, null, [runde(trocken), runde(regen), runde(trocken)])?.kurven.length, 4);
+  // Boxenrunden und Bruchstücke zählen nicht
+  assert.equal(kurvenLernen("Dritte Strecke", L, null, [runde(trocken, { inBox: true }), runde(trocken.slice(0, 100))]), null);
+
+  // Interlagos: geprüfte Nummern, 15 Kurven wie bei iRacing – auch ohne eine einzige Runde
+  const i = kurvenDerStrecke("Autódromo José Carlos Pace", 4222.6)!;
+  assert.equal(i.map((k) => k.richtung[0]).join(""), "lrlllrrrlrlllll");
+  assert.ok(i.every((k, j) => k.nr === j + 1 && k.von < k.scheitel && k.scheitel < k.bis && (!j || k.von > i[j - 1].bis)), JSON.stringify(i));
+  assert.equal(ortText(0.686, alsKurven(i), 4222.6, false), "in Kurve 11");
+  assert.deepEqual(kurvenLernen("Autódromo José Carlos Pace", 4222.6, 15, [])?.fest, true);
+  assert.equal(kurvenDerStrecke("Autódromo José Carlos Pace", 2000), null);
+
+  // Gerätespeicher: Unsinn fällt weg
+  const gut = ["s", 4000, 2, [[10, 20, 30, 90], [40, 50, 60, -45]]];
+  assert.deepEqual(kurvenLesen([gut])[0].kurven.map((k) => [k.nr, k.von, k.grad, k.richtung]), [[1, 0.01, 90, "rechts"], [2, 0.04, 45, "links"]]);
+  for (const x of [null, "x", {}, [1], [["s"]], [["", 4000, 2, [[1, 2, 3, 4]]]], [["s", 4000, 2, []]], [["s", 4000, 2, [[5, 4, 3, 9]]]], [["s", 4000, 2, [[1, 2, "<b>", 4]]]], [["s", NaN, 2, [[1, 2, 3, 4]]]], [["s".repeat(200), 4000, 2, [[1, 2, 3, 4]]]]]) assert.deepEqual(kurvenLesen(x), [], JSON.stringify(x));
+  kurvenVergessen();
 });
 
 test("Boxenstopp per Zuruf: Sätze verstehen, Feststellungen und Fragen nicht als Befehl", () => {
@@ -1502,6 +1650,12 @@ test("X je Vorfall, Einschlag aus Kollision, Schaden über die Fahrhöhe, Ausspr
   assert.equal(v.aufnehmen(0x0202), null, "gleicher Wert zählt nicht doppelt");
   assert.equal(v.aufnehmen(0x0303), null, "„läuft noch“ zählt nicht");
   assert.deepEqual(v.aufnehmen(0x0408), { art: 8, x: 4, text: "Kollision mit einem Auto" });
+  assert.equal(v.summe, 5);
+  // So schreibt es iRacing wirklich (Fahrten vom 24.12.): nur die Art, ohne X, einen Messpunkt lang – zählt als Vorfall, X unbekannt
+  assert.equal(v.aufnehmen(0), null);
+  assert.deepEqual(v.aufnehmen(0x0005), { art: 5, x: 0, text: "Einschlag in die Wand" });
+  assert.equal(v.aufnehmen(0), null);
+  assert.deepEqual(v.aufnehmen(0x0005), { art: 5, x: 0, text: "Einschlag in die Wand" }, "der nächste ist ein neuer");
   assert.equal(v.summe, 5);
   // Einschlag von iRacing gemeldet
   const w = new CrashWaechter();
@@ -3943,6 +4097,7 @@ test("Verstehen (Fund 21.12.): jede Frage landet an der richtigen Stelle", async
   const erwartet: Record<string, string[]> = {
     name: ["Wie heißt du?", "Wie heiß du", "Hey Kim, wie heisst du eigentlich?", "Wer bist du?", "What's your name?", "¿Cómo te llamas?", "Как тебя зовут?", "你叫什么名字？"],
     funkcheck: ["Hörst du mich?", "Hey Kim, bist du da?"],
+    vorfall: ["Warum ist die Runde ungültig?", "Warum war meine Runde ungültig?", "Kim, warum zählt die Runde nicht?", "Wofür habe ich das X bekommen?", "Woran lag das X?", "Wo habe ich die 2x bekommen?", "Wo war ich neben der Strecke?", "Why is my lap invalid?"],
     danke: ["Danke", "Okay, danke dir!", "Vielen Dank", "Thanks mate"],
     verstanden: ["Okay", "Alles klar", "Verstanden.", "Copy that"],
     ruhe: ["Sei leise", "Stopp", "Ruhe bitte", "Funk an", "Sei bitte ruhig", "Halt die Klappe", "Kim, sei mal still"],

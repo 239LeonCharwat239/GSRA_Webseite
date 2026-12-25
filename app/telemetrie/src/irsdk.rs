@@ -595,6 +595,9 @@ const NAMEN: [&str; 78] = [
     "RRshockVel",
 ];
 
+/// Platz von „PlayerIncidents“ in NAMEN
+const VORFALL_PLATZ: usize = 33;
+
 /// Zuordnung Name → Variable (fehlende Werte bleiben leer)
 #[derive(Debug, Clone, Default)]
 pub struct Karte {
@@ -724,6 +727,10 @@ impl Karte {
     pub fn vorhanden(&self) -> usize {
         self.felder.iter().filter(|f| f.is_some()).count()
     }
+    /// Wo das Vorfall-Protokoll (PlayerIncidents) in der Datenzeile steht
+    pub fn vorfall_stelle(&self) -> Option<usize> {
+        self.felder.get(VORFALL_PLATZ).and_then(|f| f.as_ref()).filter(|v| matches!(v.typ, Typ::Bitfeld | Typ::Ganzzahl)).map(|v| v.offset)
+    }
     fn zahl(&self, zeile: &[u8], i: usize) -> Option<f64> {
         self.felder.get(i).and_then(|f| f.as_ref()).and_then(|v| wert(zeile, v))
     }
@@ -774,7 +781,7 @@ impl Karte {
             fast_repair_frei: z(30).filter(|x| x.is_finite() && (0.0..100.0).contains(x)).map(|x| x as i32),
             rest_zeit: z(31).filter(|x| x.is_finite() && (0.0..604_000.0).contains(x)),
             rest_runden: z(32).filter(|x| x.is_finite() && (0.0..32_000.0).contains(x)).map(|x| x as i32),
-            vorfall_log: z(33).filter(|x| x.is_finite() && *x >= 0.0).map(|x| (x as i64 as u32) & 0xffff),
+            vorfall_log: z(VORFALL_PLATZ).filter(|x| x.is_finite() && *x >= 0.0).map(|x| (x as i64 as u32) & 0xffff),
             sitzung_status: z(34).map(|x| x as i32).filter(|x| (0..=7).contains(x)),
             fahrhoehe: (35..39).map(|i| z(i).filter(|x| x.is_finite() && x.abs() < 2.0)).collect(),
             luft_temp: z(39).filter(|x| x.is_finite() && (-60.0..70.0).contains(x)),
