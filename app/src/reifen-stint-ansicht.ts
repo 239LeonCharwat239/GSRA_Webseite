@@ -200,6 +200,8 @@ export type StintKarte = {
   ausDatei(l: readonly Stint[]): void;
   /** der laufende Stint – für den Renningenieur */
   jetzt(): Stint | null;
+  /** Reifenbild des neuesten Stints, in dem eine dieser Runden liegt (Uhrzeiten am Rundenende, ms); null = nicht gemessen */
+  reifenZu(strecke: string, auto: string, zeiten: readonly number[]): ReifenBild | null;
 };
 
 export function stintEinrichten(o: StintOptionen): StintKarte {
@@ -348,5 +350,13 @@ export function stintEinrichten(o: StintOptionen): StintKarte {
       zeigen();
     },
     jetzt: () => hier().at(-1) ?? null,
+    reifenZu(strecke, auto, zeiten) {
+      const jetzt = o.echt() ? hier() : [], alle = [...jetzt, ...buch].filter((s) => s.strecke === strecke && s.auto === auto).sort((a, b) => b.d - a.d);
+      for (const s of alle) {
+        const bis = s.d + s.runden.reduce((n, r) => n + r.zeit, 0) * 1000 + 10 * 60_000, bild = zeiten.some((z) => z >= s.d && z <= bis) ? reifenDesStints(s) : null;
+        if (bild?.raeder.some((r) => r.zonen)) return bild;
+      }
+      return null;
+    },
   };
 }

@@ -43,6 +43,10 @@ import { funkGrund, gruendeFuerKi, gruendeJeKurve, grundSatz, haftungsSchnitt, v
 import { achsLinien, fahrwerkFuerKi, fahrwerkSaetze, fahrwerkWerte, schnelleKurven, type Worte } from "./fahrwerk.ts";
 import { fahrwerkFuellen } from "./fahrwerk-ansicht.ts";
 import { stintEinrichten } from "./reifen-stint-ansicht.ts";
+import { setupKennung, type Setup } from "./fahrzeug-setup.ts";
+import { belege, MIN_RUNDEN, ratFuerKi, ratGesprochen, setupRat, type SetupRat } from "./setup-rat.ts";
+import { SetupBuch, setupFuerKi, setupKachelnFuellen, setupSatz, tagebuchFuerKi, wirkungAntwort } from "./setup-ansicht.ts";
+import type { SetupRunde } from "./setup-tagebuch.ts";
 import { reifenAnsage, reifenMeldung, reifenWechsel, stintAuswerten, stintFuerKi, stintKopf } from "./reifen-stint.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
 import { aufnahmeAbspielen, beiFehlenderStimme, beiSpruch, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
@@ -78,7 +82,7 @@ import { coachBefehl, coachBilanz, coachBilanzSatz, coachingPlan, LiveCoach, typ
 import { korrekturSatz, letzteRundeSatz, ortText, nichtsWarSatz, outlapSatz, startSatz, stelleFuerKi, stellenKurz, ungueltigSatz, type StelleAnsage } from "./rundenansage.ts";
 import { funkCheckAntwort } from "./funkcheck.ts";
 import { boxPflicht, istStrategieFrage, pflichtSatz, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type BoxPflicht, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
-import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, setupAntwort, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
+import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, setupAntwort, setupFrage, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
 import { referenzAnsicht } from "./referenz-ansicht.ts";
 import { detailAntwort, detailFrage, fahrerSatz, fahrerZusatz, lizenzText, NachbarWaechter, StrafenWaechter, strafeAus, strafeSatz, werMitInfo, type Strafe } from "./fahrer-info.ts";
 import { eigeneRundeTeilen, feldRundeTeilen, referenzenLaden, referenzKarten, referenzLoeschen, type Referenz, type RefKarte, type RefZeile, type SitzungsInfo } from "./referenz.ts";
@@ -1181,6 +1185,9 @@ async function appVerbinden() {
     if (aufzeichnungAn()) aufzeichnerHolen().feld(e.payload);
     feldAufnehmen(e.payload);
   });
+  // Setup des eigenen Autos: bleibt hier, geht nie in Aufzeichnungen
+  await listen<unknown>("gsra://setup", (e) => setups.melden(e.payload));
+  setups.melden(await invoke<unknown>("setup_stand").catch(() => null));
   statusSetzen(await invoke<Status>("status"));
 }
 
@@ -1414,6 +1421,9 @@ const reifenStint = stintEinrichten({
   angaben: () => ({ strecke: sitzung?.strecke ?? null, auto: sitzung?.fahrzeug ?? null, sitzung: sitzung?.sitzungsart ?? null, laengeM: laenge() }),
   echt: () => istApp && !demo.laeuft && !ausWiedergabe, pole, poleKasten: (text) => poleKasten(text, aboOeffnen, true), zeitText, nachschlagen: (id, text) => begriffVerweis(id, text),
 });
+/** Setup im Auto und Setup-Tagebuch (Wunsch 24.12.) */
+const setups = new SetupBuch();
+const alsSetupRunde = (r: Runde): SetupRunde => ({ d: Date.parse(rundenDatum.get(r) ?? "") || Date.now(), zeit: r.zeit, gueltig: r.gueltig && !r.inBox && !r.ausBox, fahrbahn: gruppe(r), temp: r.bedingungen?.streckeTemp ?? null, sprit: r.bedingungen?.sprit ?? null });
 /** Stints, zu denen die Reifen schon angesagt sind */
 const reifenGesagt = new Set<number>();
 /** Lohnen sich im Rennen neue Reifen? Gemessener Abbau × Restrunden gegen das, was ein Stopp hier gemessen kostet; null = nicht zu sagen */
@@ -1633,13 +1643,16 @@ function rundeFertig(r: Runde) {
   // Rundenarchiv: jede Runde mit Messpunkten auf diesem PC ablegen (Strecken-Kärtchen im Vergleich). Fund 25.12.: Manche X kommen erst
   // nach der Ziellinie – die Runde lag dann als gültig im Archiv, im Konto und im Fortschritt. Deshalb drei Sekunden warten.
   if (!ausWiedergabe) {
-    const echt = !demo.laeuft;
+    const echt = !demo.laeuft, setup = echt && istApp ? setups.jetzt() : null;
     const info = {
       strecke: sitzung?.strecke ?? (demo.laeuft ? "Demo-Strecke" : null), fahrzeug: sitzung?.fahrzeug ?? (demo.laeuft ? "Demo-Auto" : null),
       laengeM: laenge(), sitzung: demo.laeuft ? "Demo" : sitzung?.sitzungsart ?? null, // Demo erkennbar (nie ins Konto)
       lack: sitzung?.lack ?? null, nummer: sitzung?.nummer ?? null,
     };
-    void new Promise((ok) => window.setTimeout(ok, echt ? 3000 : 0)).then(() => ablegen(r, info)).then((a) => {
+    void new Promise((ok) => window.setTimeout(ok, echt ? 3000 : 0)).then(() => {
+      setups.schreiben({ strecke: info.strecke, auto: info.fahrzeug }, setup, [alsSetupRunde(r)]);
+      return ablegen(r, info);
+    }).then((a) => {
       if (a && echt) fortschritt.runde(a);
       if (a && aktiverReiter === "vergleich") void streckenZeigen();
       // Runden im Konto (SQL 068, Wunsch 05.12.): echte Runden von selbst hochladen (Schalter im Dialog „Runden im Konto“)
@@ -1869,7 +1882,7 @@ function berichtLage(): Record<string, unknown> {
     } : null,
     gegen_schnellsten: gegenSchnellstenLage(),
     vorfaelle: letzteVorfaelle(10),
-    ...fahrdatenLage(10),
+    ...fahrdatenLage(10, false),
   };
 }
 
@@ -2209,9 +2222,71 @@ function gruendeHier(anzahl: number): Gruende | null {
   gruendeStand = { letzte, anzahl, n: alt.length, g: aus };
   return aus;
 }
-/** Felder „ursachen“, „fahrwerk“, „reifen_stint“ und „uebungsplan“ (Pole-Abo) */
-function fahrdatenLage(anzahl: number): Record<string, unknown> {
-  if (!pole()) return { nur_mit_pole_abo: "gemessene Ursachen je Kurve, genutzte Haftung, Fahrwerk, Reifen über den Stint, Übungsplan" };
+
+// Setup-Vorschläge (Wunsch 24.12.): Regeln in setup-rat.ts, hier kommen die Messwerte dazu
+/** Setup, mit dem eine eigene Runde gefahren wurde; null = unbekannt oder nicht von dir */
+function setupVon(r: Runde): Setup | null {
+  if (herkunft(r) || r === optimal?.runde) return null;
+  const a = archiv.info.get(r), d = Date.parse(a?.datum ?? rundenDatum.get(r) ?? "");
+  const e = Number.isFinite(d) ? setups.derRunde({ strecke: a?.strecke ?? sitzung?.strecke ?? null, auto: autoDerRunde(r) }, { d, zeit: r.zeit }) : null;
+  return e ?? (zaehler.runden.includes(r) && istApp && !demo.laeuft && !ausWiedergabe ? setups.jetzt() : null);
+}
+type SetupVorschlag = { raete: SetupRat[]; runden: number };
+let setupRatStand: { schluessel: string; v: SetupVorschlag } | null = null;
+/** Vorschläge zu einem Setup aus den Runden, die damit bei dieser Fahrbahn gefahren wurden. Gezählt wird nur, was auch die schnellste davon zeigt */
+function setupVorschlaege(setup: Setup, alle: readonly Runde[], g: Fahrbahn, L: number): SetupVorschlag {
+  const id = setupKennung(setup), gleich = new Set<string>(), wann = (r: Runde) => Date.parse(archiv.info.get(r)?.datum ?? rundenDatum.get(r) ?? "") || 0;
+  const runden = ernsthaft(alle.filter((r) => {
+    const k = `${r.zeit}:${r.punkte.length}`, s = r.gueltig && !r.inBox && !r.ausBox && r.punkte.length > 200 && gruppe(r) === g && !gleich.has(k) ? setupVon(r) : null;
+    if (!s || setupKennung(s) !== id) return false;
+    gleich.add(k);
+    return true;
+  }));
+  if (runden.length < MIN_RUNDEN) return { raete: [], runden: runden.length };
+  const ref = runden.reduce((b, r) => (r.zeit < b.zeit ? r : b)), auto = autoDerRunde(ref), strecke = archiv.info.get(ref)?.strecke ?? sitzung?.strecke ?? null;
+  const jetzt = setups.jetzt(), balance = jetzt && setupKennung(jetzt) === id ? letztesFeld?.zustand?.bremsbalance ?? null : null;
+  const reifen = strecke && auto ? reifenStint.reifenZu(strecke, auto, runden.map(wann).filter((d) => d > 0)) : null;
+  const schluessel = [id, g, balance, reifen?.raeder.map((r) => r.zonen?.map(Math.round)).join(), ...runden.map((r) => `${r.zeit}:${r.fahrwerk ? 1 : 0}`)].join("|");
+  if (setupRatStand?.schluessel === schluessel) return setupRatStand.v;
+  const sref = spur(ref), neueste = runden.filter((r) => r !== ref).sort((a, b) => wann(b) - wann(a)).slice(0, 10), v = neueste.map((r) => vergleichen(sref, spur(r), L));
+  const gruende = gruendeJeKurve(v[0].kurven, neueste.map((r, i) => paarFuer(ref, r, v[i])));
+  const raete = setupRat({
+    werte: setup.werte, belege: belege(gruende, (x) => kurveText(x.kurve), (x) => sref.v[x.kurve.scheitel] * 3.6), nass: g !== "trocken", reifen, bremsbalance: balance,
+    fahrwerk: [ref, ...neueste].flatMap((r) => (r.fahrwerk ? [fahrwerkWerte(r.fahrwerk, spur(r))] : [])),
+    ort: (a) => ortText(a, v[0].kurven, L, false) ?? `bei ${meterText(a * L)}`,
+  });
+  setupRatStand = { schluessel, v: { raete, runden: runden.length } };
+  return setupRatStand.v;
+}
+/** Setup und Vorschläge für die Strecke, auf der du gerade fährst (auch kurz danach, wenn iRacing schon zu ist) */
+function setupHier(): { setup: Setup; v: SetupVorschlag; wo: { strecke: string | null; auto: string | null } } | null {
+  const letzte = zaehler.runden.at(-1), setup = demo.laeuft || ausWiedergabe ? null : setups.jetzt() ?? (letzte ? setupVon(letzte) : null), L = laenge();
+  if (!setup) return null;
+  return { setup, v: L ? setupVorschlaege(setup, [...gespeicherteHier(), ...zaehler.runden], jetztGruppe(), L) : { raete: [], runden: 0 }, wo: { strecke: sitzung?.strecke ?? null, auto: sitzung?.fahrzeug ?? null } };
+}
+/** Felder „setup“, „setup_vorschlaege“ und „setup_tagebuch“ (Pole-Abo) */
+function setupLage(mitWerten: boolean): Record<string, unknown> {
+  const s = setupHier();
+  if (!s) return {};
+  return {
+    setup: mitWerten ? setupFuerKi(s.setup) : null,
+    setup_vorschlaege: s.v.raete.length ? ratFuerKi(s.v.raete) : s.v.runden < MIN_RUNDEN ? `Mit diesem Setup gibt es erst ${s.v.runden} von ${MIN_RUNDEN} nötigen gültigen Runden, vorher rät die App nichts.` : "Kein Messwert zeigt klar aufs Auto: Setup so lassen, die Zeit liegt eher am Fahren.",
+    setup_tagebuch: tagebuchFuerKi(setups.kapitel(s.wo, jetztGruppe())),
+  };
+}
+/** „Was soll ich am Setup ändern?“, „Welches Setup fahre ich?“, „Hat die Änderung geholfen?“ – ohne KI */
+function setupFragenAntwort(frage: string, code: string): string | null {
+  const f = setupFrage(frage), s = setupHier();
+  if (!f || code !== "de") return null;
+  if (f === "welches") return setupSatz(s?.setup ?? null);
+  if (!s) return "Dein Setup sehe ich gerade nicht. Steig in iRacing ins Auto, oder öffne im Vergleich den Reiter Setup: Dort steht, was ich zu deinen gespeicherten Runden herausgefunden habe.";
+  if (!pole()) return "Setup-Vorschläge aus deinen Messwerten und das Setup-Tagebuch gehören zum Pole-Abo.";
+  return f === "wirkung" ? wirkungAntwort(setups.kapitel(s.wo, jetztGruppe())) : ratGesprochen(s.v.raete, s.v.runden);
+}
+
+/** Felder „ursachen“, „fahrwerk“, „reifen_stint“, „uebungsplan“ und die zum Setup (Pole-Abo) */
+function fahrdatenLage(anzahl: number, setupWerte = true): Record<string, unknown> {
+  if (!pole()) return { nur_mit_pole_abo: "gemessene Ursachen je Kurve, genutzte Haftung, Fahrwerk, Reifen über den Stint, Setup-Vorschläge, Übungsplan" };
   const g = gruendeHier(anzahl), letzte = g?.runden.at(-1), fw = g && letzte ? fahrwerkFuer(g.ref, letzte, g.kurven, g.L) : null, stint = reifenStint.jetzt();
   return {
     ursachen: g ? {
@@ -2221,6 +2296,7 @@ function fahrdatenLage(anzahl: number): Record<string, unknown> {
     fahrwerk: fw?.duWerte ? fahrwerkFuerKi(fw.duWerte, fw.refWerte, fw.saetze, fw.worte) : null,
     reifen_stint: stint ? stintFuerKi(stint) : null,
     uebungsplan: uebungsplanFuerKi(),
+    ...setupLage(setupWerte),
   };
 }
 
@@ -2542,6 +2618,7 @@ function wegAntwort(z: Zuordnung, frage: string): string | null {
       return b?.tempo ? `${stintKopf(b)} ${a}` : a; // zuerst, was deine Runden über die Reifen zeigen
     }
     case "schnellste": return schnellsteAntwort(code);
+    case "setuprat": return setupFragenAntwort(t, code);
     case "strategie": case "setup": case "boxfrage": case "box": return boxFunk(t);
     case "wetter": return wetterAntwort(t);
     default: return null;
@@ -3616,6 +3693,7 @@ const ibtDialog = ibtDialogEinrichten({
   istApp,
   fertig: async (e, still) => {
     reifenStint.ausDatei(e.stints);
+    setups.schreiben({ strecke: e.strecke, auto: e.fahrzeug }, e.setup, e.setupRunden);
     if (!e.schonDa) kontoRundenSteuerung.abgleichBald(); // neue Runden aus der Datei auch ins Konto
     if (!still) {
       await streckeWaehlen(e.strecke);
@@ -4347,9 +4425,24 @@ const unterschiedText = (ref: number, du: number, stellen: number) => {
   return Math.abs(d) < 0.5 / f ? "±0" : `${d > 0 ? "+" : "−"}${zahl(Math.abs(d), stellen)}`;
 };
 
+/** Vorschläge, eigenes Setup und Tagebuch zur gezeigten Runde (setup-ansicht.ts) */
+function setupKacheln(ref: Runde, x: Runde, L: number) {
+  for (const id of ["sRat", "sSetup", "sTagebuch"]) $(id).hidden = webAnsicht;
+  if (webAnsicht) return;
+  const g = gruppe(x), auto = autoDerRunde(x), wo = { strecke: archiv.info.get(x)?.strecke ?? sitzung?.strecke ?? null, auto }, du = setupVon(x);
+  setupKachelnFuellen({
+    rat: kachel("sRat", "Das kannst du ausprobieren", "aus deinen Messwerten"), setup: kachel("sSetup", "Dein Setup", ""), tagebuch: kachel("sTagebuch", "Setup-Tagebuch", auto ?? ""),
+    du, ref: setupVon(ref), fremd: herkunft(ref) != null, demo: demo.laeuft || istDemoRunde({ strecke: wo.strecke ?? "", fahrzeug: auto }), poleKasten: (text) => poleKasten(text, aboOeffnen), zeitText,
+    vorschlaege: pole() ? () => (du ? setupVorschlaege(du, rundenVonHier(x), g, L) : { raete: [], runden: 0 }) : null,
+    kapitel: pole() ? setups.kapitel(wo, g) : [], fahrbahn: g, nachschlagen: (id, text) => begriffVerweis(id, text),
+    leeren: () => { setups.leeren(wo); vergleichZeigen(); },
+  });
+}
+
 function setupZeigen(sr: Spur, sx: Spur, v: Vergleich, ref: Runde, x: Runde, laengeM: number, autoRef: string | null, autoX: string | null) {
+  setupKacheln(ref, x, laengeM);
   const s = setupVergleich(sr, sx, v.kurven, laengeM);
-  const a = kachel("sAuto", "Auto-Verhalten", "");
+  const a = kachel("sAuto", "Auto-Verhalten", "beide Runden im Vergleich");
   const zwei = !!autoRef && !!autoX && autoRef !== autoX;
   if (zwei) a.append(neu("p", "s-warnung", `Zwei verschiedene Autos (${autoRef} und ${autoX}) – die Unterschiede kommen vor allem vom Auto, nicht vom Setup.`));
   if (!s.merkmale.length) {

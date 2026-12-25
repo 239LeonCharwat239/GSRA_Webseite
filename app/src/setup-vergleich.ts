@@ -1,7 +1,7 @@
 // Setup-Vergleich und faire Bedingungen (Wunsch 07.12.: „Setup-Vergleich … Faire Vergleiche sind auch wichtig mit
 // Streckentemperatur, Sprit- und Reifenalter“).
 //
-// Die Setup-Werte selbst gibt iRacing während der Fahrt nicht heraus. Darum vergleichen wir, wie sich das Auto in beiden
+// Die Setup-Werte des eigenen Autos kennt die App (fahrzeug-setup.ts), die der anderen nie. Darum vergleichen wir hier, wie sich das Auto in beiden
 // Runden VERHÄLT – Höchsttempo, Tempo in langsamen und schnellen Kurven, Traktion, Bremsen, Lenkwinkel – und sagen,
 // welche Setup-Richtung dazu passt. Die Bedingungen (Sprit an Bord, Strecken- und Lufttemperatur, Runden auf den Reifen)
 // schreibt die App seit 07.12. je Runde mit; ältere Runden haben sie nicht.

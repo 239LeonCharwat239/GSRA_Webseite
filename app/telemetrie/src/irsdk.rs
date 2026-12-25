@@ -1210,7 +1210,7 @@ fn yaml_text(s: &str) -> String {
 }
 
 /// Bereinigt einen Wert für die Anzeige: ohne Steuerzeichen, ohne Anführungszeichen außen, höchstens 80 Zeichen
-fn sauber(s: &str) -> Option<String> {
+pub(crate) fn sauber(s: &str) -> Option<String> {
     let t: String = yaml_text(s).chars().filter(|c| !c.is_control()).take(80).collect();
     let t = t.trim().to_string();
     (!t.is_empty()).then_some(t)
@@ -1274,7 +1274,7 @@ fn briefing_lesen(yaml: &str) -> Briefing {
 }
 
 /// Erster Wert zu `schluessel:` in den Zeilen (einfaches YAML, wie iRacing es schreibt)
-fn yaml_wert<'a>(zeilen: impl Iterator<Item = &'a str>, schluessel: &str) -> Option<String> {
+pub(crate) fn yaml_wert<'a>(zeilen: impl Iterator<Item = &'a str>, schluessel: &str) -> Option<String> {
     for z in zeilen {
         let t = z.trim_start().trim_start_matches("- ");
         if let Some(rest) = t.strip_prefix(schluessel) {

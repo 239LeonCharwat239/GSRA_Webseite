@@ -37,6 +37,7 @@ fn main() {
         )
         .manage(live::Zustand::default())
         .manage(live::Roh::default())
+        .manage(live::SetupStand::default())
         .manage(anzeigen::Anzeigen::default())
         .manage(webbereich::Bereiche::default())
         .manage(sprache::Sprache::default())
@@ -45,6 +46,7 @@ fn main() {
         .manage(stimmpaket::Stimmpakete::default())
         .invoke_handler(tauri::generate_handler![
             live::status,
+            live::setup_stand,
             live::telemetrie_alle,
             live::telemetrie_speichern,
             anzeigen::anzeigen_setzen,

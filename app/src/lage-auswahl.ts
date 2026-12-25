@@ -33,6 +33,10 @@ const GROSS: Record<string, Thema[]> = {
   fahrwerk: ["fahrverhalten", "auto"],
   reifen_stint: ["auto", "strategie", "fahrverhalten", "zeit"],
   uebungsplan: ["zeit", "fahrverhalten"],
+  // Setup-Vorschläge aus den eigenen Messwerten (Wunsch 24.12.); die Werte selbst nur, wenn es ums Auto geht
+  setup: ["fahrverhalten", "auto"],
+  setup_vorschlaege: ["fahrverhalten", "auto"],
+  setup_tagebuch: ["fahrverhalten", "auto"],
   zweikaempfe: ["gegner"],
   letzte_runden: ["zeit", "sprit", "strategie", "gegner"],
   auto_zustand: ["auto", "fahrverhalten", "strategie", "schaden", "wetter"],
@@ -40,6 +44,9 @@ const GROSS: Record<string, Thema[]> = {
   wetter: ["wetter", "strategie", "auto", "ablauf"],
   sparen: ["sprit", "strategie", "zeit"],
 };
+
+/** vertraulich: nie „zur Sicherheit mit“, nur wenn die Frage erkennbar vom Auto handelt */
+const NUR_GEFRAGT = ["setup", "setup_vorschlaege", "setup_tagebuch"];
 
 export function themen(frage: string): Set<Thema> {
   return new Set(THEMEN.filter(([, r]) => r.test(frage)).map(([t]) => t));
@@ -49,10 +56,10 @@ export function themen(frage: string): Set<Thema> {
 const gefragtesAuto = (feld: unknown) => Array.isArray((feld as { auszug?: unknown } | null)?.auszug)
   && ((feld as { auszug: Array<{ danach_gefragt?: boolean }> }).auszug).some((x) => x.danach_gefragt);
 
-/** Messwerte für diese Frage: der Kern immer, große Listen nur passend; ohne erkennbares Thema alles */
+/** Messwerte für diese Frage: der Kern immer, große Listen nur passend; ohne erkennbares Thema alles außer dem Setup */
 export function lageFuer(frage: string, lage: Record<string, unknown>): Record<string, unknown> {
   const t = themen(frage);
-  if (!t.size) return lage;
+  if (!t.size) return Object.fromEntries(Object.entries(lage).filter(([k]) => !NUR_GEFRAGT.includes(k)));
   return Object.fromEntries(Object.entries(lage).filter(([k, v]) => !GROSS[k] || GROSS[k].some((x) => t.has(x)) || (k === "feld" && gefragtesAuto(v))));
 }
 

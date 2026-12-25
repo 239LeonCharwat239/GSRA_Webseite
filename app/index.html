@@ -148,6 +148,7 @@
       <li>Spotter, Ansagen ohne KI, Sprachausgabe und deine eigene Testaufnahme durch den Funk-Filter.</li>
       <li>Deine Einstellungen für Funk, Karte und Farben (nur in dieser App).</li>
           <li>Fortschritt und Erfolge: je Runde ein kleiner Eintrag (Datum, Strecke, Auto, Zeit) und deine Platzierungen in Rennen.</li>
+           <li>Dein Setup: Die App liest es aus iRacing und führt damit das Setup-Tagebuch („Vergleich“ › „Setup“). Es steht nie in geteilten Links, Aufzeichnungen, Referenzrunden oder im Konto.</li>
       <li>Sprechtaste: Beim Halten und Antippen läuft das Mikrofon nur während deiner Frage (höchstens 30 Sekunden). Bei „Signalwort“ hört es dauerhaft mit, solange du diese Art gewählt hast – links unten steht dann „Mikro an“; Sätze ohne Signalwort werden sofort verworfen. Die Spracherkennung läuft auf deinem PC; dein Ton wird nie gespeichert und nie gesendet. Weiter geht – wie bei einer getippten Frage – nur der erkannte Text. Modelle: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0) und Silero VAD (MIT), ausgeführt mit sherpa-onnx.</li>
       <li>Knopf am Lenkrad: Die App liest nur, welcher Knopf gedrückt wird (keine Achsen, keine Tastatur) und nur, um deine Sprechtaste zu erkennen.</li>
       <li>Welche Simulation läuft, erkennt die App am Namen des laufenden Programms. Die Liste deiner Programme verlässt den PC nie.</li>
@@ -165,7 +166,7 @@
       <li>Streckenprofil (nur angemeldet, abschaltbar im Dialog „Telemetrie-Datei“): Übernimmst du eine Telemetrie-Datei, teilt die App Verlauf, Höhen, Breite und Randsteine der Strecke mit allen – nie Fahrlinie, Zeiten oder deinen Namen.</li>
       <li>Probezeit (nur, wenn du sie startest): eine Prüfsumme der Windows-Kennung dieses PCs und, sobald iRacing läuft, deine iRacing-Nummer. Gespeichert werden davon und von deiner E-Mail-Adresse nur Prüfsummen, 24 Monate lang und auch nach dem Löschen deines Kontos – damit jede Person die Probezeit einmal nutzen kann.</li>
       <li>Online-Status (nur angemeldet): dass du gerade da bist und welche Simulation du fährst – so, wie es im Messenger und im Profil steht.</li>
-      <li>Nur wenn du angemeldet bist und den KI-Renningenieur nutzt: die Messwerte, die er für den Spruch braucht (z. B. Rundenzeit, Abstand, Kurve mit dem größten Verlust), deine Frage und deine Renningenieur-Einstellungen. Die GSRA speichert davon nur, wer wann eine Antwort bekommen hat (gegen Missbrauch, nach 2 Tagen gelöscht) – keine Inhalte.</li>
+      <li>Nur wenn du angemeldet bist und den KI-Renningenieur nutzt: die Messwerte, die er für den Spruch braucht (z. B. Rundenzeit, Abstand, Kurve mit dem größten Verlust), deine Frage und deine Renningenieur-Einstellungen. Fragst du nach dem Auto oder lässt du eine Fahrt nachbesprechen, gehören auch Werte aus deinem Setup dazu. Die GSRA speichert davon nur, wer wann eine Antwort bekommen hat (gegen Missbrauch, nach 2 Tagen gelöscht) – keine Inhalte.</li>
       <li>Was sich dein Renningenieur merkt (höchstens zwei Punkte pro Nachbesprechung) – du siehst und löschst es auf der Webseite unter „Renningenieur“.</li>
       <li>Referenzrunden (nur angemeldet): Ist „Schnellste Runden anonym teilen“ an (Funk &amp; Stimme), wird die schnellste geprüfte Runde eines anderen Fahrers mit deinem Auto gespeichert – nur Strecke, Auto, Rundenzeit und Zeitverlauf über die Runde, ohne Namen, Startnummer oder Kennung des Fahrers. Deine eigenen Runden teilst du nur per Knopf „Als Referenz teilen“ (dann auch Tempo, Gas und Bremse). Angezeigt werden alle Referenzrunden ohne Namen. Die GSRA hält je Strecke und Auto die 50 schnellsten. Eine geteilte Runde nimmst du mit demselben Knopf zurück; ältere löschen wir auf Anfrage, mit deinem Konto verschwinden alle, die du geteilt hast.</li>
     </ul>
@@ -663,8 +664,10 @@
             </section>
           </div>
           <div id="vSetupSeite" hidden>
-            <p class="training-einleitung">Setup-Werte gibt iRacing während der Fahrt nicht heraus – darum zeigt die App, wie sich das Auto in beiden Runden verhält, und welche Setup-Richtung dazu passt. Am aussagekräftigsten mit zwei ähnlich sauber gefahrenen Runden.</p>
-            <section class="training setup-vergleich" aria-label="Setup-Vergleich und Bedingungen">
+            <section class="training setup-vergleich" aria-label="Setup: Vorschläge, Einstellungen, Tagebuch und Vergleich">
+              <article class="training-kachel su-breit" id="sRat"></article>
+              <article class="training-kachel" id="sSetup"></article>
+              <article class="training-kachel" id="sTagebuch"></article>
               <article class="training-kachel" id="sAuto"></article>
               <article class="training-kachel" id="sBedingungen"></article>
               <article class="training-kachel fw-kachel" id="sFahrwerk"></article>

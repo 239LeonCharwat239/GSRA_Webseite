@@ -9,7 +9,7 @@
 // Reine Zuordnung ohne Wirkung, damit sie sich mit vielen echten Sätzen testen lässt (tests/app.test.ts).
 import { coachBefehl } from "./live-coaching.ts";
 import { ansageModusBefehl, AUS_WORT, mitfahrBefehl } from "./mitfahren.ts";
-import { boxFrage, boxWunschLesen, setupAntwort } from "./boxenfunk.ts";
+import { boxFrage, boxWunschLesen, setupAntwort, setupFrage } from "./boxenfunk.ts";
 import { istStrategieFrage } from "./strategie.ts";
 import { iratingFrage } from "./irating.ts";
 import { detailFrage } from "./fahrer-info.ts";
@@ -21,7 +21,7 @@ import { vorfallFrage } from "./rundenansage.ts";
 
 export type Weg =
   | "funkcheck" | "name" | "danke" | "verstanden" | "briefing" | "coach" | "modus" | "mitfahren" | "ruhe"
-  | "vorfall" | "irating" | "detail" | "schnellste" | "strategie" | "auto" | "setup" | "boxfrage" | "box" | "wetter" | "ki";
+  | "vorfall" | "irating" | "detail" | "schnellste" | "strategie" | "auto" | "setup" | "setuprat" | "boxfrage" | "box" | "wetter" | "ki";
 export type Zuordnung = {
   weg: Weg;
   /** Es ist eine Frage, die die KI besser beantwortet (Erklärung, mehrere Themen); die App antwortet nur ohne KI */
@@ -146,6 +146,8 @@ export function zuordnen(roh: string, name = ""): Zuordnung {
   const ki = erklaeren || mehrteilig;
   // „Warum ist die Runde ungültig?“ – die App hat jede Stelle samt Ursache gemessen
   if (vorfallFrage(text)) return w("vorfall", mehrteilig);
+  // „Was soll ich am Setup ändern?“ – die App hat gemessen, was klar am Auto liegt
+  if (setupFrage(text)) return w("setuprat", mehrteilig);
   if (iratingFrage(text)) return w("irating", ki);
   if (!erklaeren && detailFrage(text)) return w("detail", ki);
   if (!erklaeren && schnellsteFrage(text)) return w("schnellste", ki);

@@ -6323,3 +6323,219 @@ test("Anzeigen: Das Fenster über dem Spiel darf nur zuhören, und Namen werden 
   assert.ok(rust.includes("gsra://anzeigen-stand") && seite.includes("gsra://anzeigen-stand"));
   for (const [, id] of seite.matchAll(/hol(?:<\w+>)?\("(\w+)"\)/g)) assert.ok(html.includes(`id="${id}"`), id);
 });
+
+// ---------------------------------------------------------------- Setup-Vorschläge und Setup-Tagebuch (Wunsch 24.12.)
+/** Sitzungstext wie von iRacing (Formel-Auto mit Druckstangen); Werte erfunden */
+const SETUP_YAML = (o: { arbV?: string; reifen?: string; sprit?: string; name?: string } = {}) => `---
+DriverInfo:
+ DriverSetupName: ${o.name ?? "monza_quali.sto"}
+ DriverSetupIsModified: 1
+CarSetup:
+ UpdateCount: 7
+ TiresAero:
+  TireType:
+   TireType: ${o.reifen ?? "Dry"}
+  LeftFront:
+   ColdPressure: 117 kPa
+   LastTempsOMI: 68C, 68C, 68C
+  RightFront:
+   ColdPressure: 117 kPa
+  Aero:
+   FrontMainplaneAngle: 2°
+   RearWingAngle: 10°
+  AeroCalculator:
+   AeroBalance: 45.5%
+ Chassis:
+  Front:
+   PushrodOffset: 7.0 mm
+   ArbBlade:  ${o.arbV ?? "5"}
+   DamperCompressionStiffness: +7 clicks
+   BrakePressureBias: 58.7%
+  LeftFront:
+   RideHeight: 20.1 mm
+   SpringRate: 106 N/mm
+   Camber: -4.0°
+  RightFront:
+   RideHeight: 20.1 mm
+   SpringRate: 106 N/mm
+   Camber: -3.8°
+  Rear:
+   ArbBlade: 2
+   FuelLevel: ${o.sprit ?? "14.0 L"}
+
+`;
+
+test("Setup lesen: Garage-Namen auf Deutsch, links und rechts zusammen, Messwerte bleiben draußen", async () => {
+  const { setupAusYaml } = await import("../src/ibt.ts"), F = await import("../src/fahrzeug-setup.ts");
+  const s = setupAusYaml(SETUP_YAML())!;
+  assert.deepEqual([s.name, s.geaendert, F.setupName(s)], ["monza_quali.sto", true, "monza_quali"]);
+  const z = F.setupZeilen(s.werte), wert = (name: string) => z.find((x) => x.name === name)?.wert;
+  assert.deepEqual([wert("Frontflügel"), wert("Heckflügel"), wert("Stabilisator vorn"), wert("Stabilisator hinten"), wert("Bremsbalance"), wert("Federn vorn"), wert("Sturz vorn"), wert("Druckstufe vorn"), wert("Reifenart")],
+    ["2°", "10°", "5", "2", "58,7 %", "106 N/mm", "links −4,0°, rechts −3,8°", "+7 Klicks", "Trockenreifen"]);
+  assert.ok(z.find((x) => x.name === "Fahrhöhe vorn")!.ergebnis, "Fahrhöhe ergibt sich aus der Druckstange");
+  assert.ok(!z.some((x) => /Temps|Calculator|Balance$/.test(x.id) && x.hebel !== "bremsbalance"), "Messwerte und Rechenhilfen fehlen");
+  // Sprit und Name machen kein anderes Setup, der Stabilisator und die Reifenart schon
+  const id = (o: Parameters<typeof SETUP_YAML>[0]) => F.setupKennung(setupAusYaml(SETUP_YAML(o))!);
+  assert.equal(id({ sprit: "40.0 L", name: "rennen.sto" }), F.setupKennung(s));
+  assert.notEqual(id({ arbV: "4" }), F.setupKennung(s));
+  assert.notEqual(id({ reifen: "Wet" }), F.setupKennung(s));
+  assert.deepEqual(F.setupUnterschiede(s.werte, setupAusYaml(SETUP_YAML({ arbV: "4", sprit: "3.0 L" }))!.werte).map(F.unterschiedKurz), ["Stabilisator vorn 5 → 4"]);
+  assert.equal(setupAusYaml("---\nWeekendInfo:\n TrackName: monza\n"), null);
+  // aus Speicher oder App: nur, was iRacing schreiben würde
+  const boese = F.setupPruefen({ name: "<img src=x onerror=1>\u0000", werte: [["Chassis.Front.<b>x</b>", "1"], ["ohnePunkt", "1"], ["Chassis.Front.ArbBlade", "5\u0007"], ["Chassis.Front.ArbBlade", "9"], ["Chassis.Rear.ArbBlade", "x".repeat(500)], 7, ["a"]] })!;
+  assert.deepEqual(boese.werte.map(([p, w]) => [p, w.length]), [["Chassis.Front.ArbBlade", 1], ["Chassis.Rear.ArbBlade", F.MAX_WERT]]);
+  for (const x of [null, 5, "x", {}, { werte: 3 }, { werte: [] }]) assert.equal(F.setupPruefen(x), null);
+  assert.ok(F.setupPruefen({ werte: Array.from({ length: 900 }, (_, i) => [`A.B${i}`, "1"]) })!.werte.length <= F.MAX_WERTE);
+});
+
+test("Setup-Vorschläge: nur Gemessenes, nur vorhandene Einstellungen, nie widersprüchlich", async () => {
+  const { setupAusYaml } = await import("../src/ibt.ts"), R = await import("../src/setup-rat.ts");
+  type Beleg = import("../src/setup-rat.ts").Beleg;
+  const werte = setupAusYaml(SETUP_YAML())!.werte, leer = { werte, belege: [] as Beleg[], fahrwerk: [], reifen: null, nass: false, ort: () => "in Kurve 4" };
+  const b = (kurve: string, art: Beleg["art"], mit: Beleg["mit"], kmh = 90, deutlich = true): Beleg => ({ kurve, art, mit, kmh, deutlich });
+  const hebel = (l: Partial<typeof leer> & { bremsbalance?: number }) => R.setupRat({ ...leer, ...l }).map((r) => `${r.aenderung.name}: ${r.aenderung.tun}`);
+  assert.deepEqual(R.setupRat(leer), [], "nichts gemessen, nichts geraten");
+  assert.deepEqual(hebel({ belege: [b("Kurve 3", "untersteuern", "rollen", 90, false)] }), [], "einmal leichtes Rutschen ist ein Grenzfall der Messung");
+  assert.deepEqual(hebel({ belege: [b("Kurve 3", "untersteuern", "rollen")] }), ["Stabilisator vorn: eine Stufe weicher (meist die kleinere Zahl)"]);
+  assert.deepEqual(hebel({ belege: [b("Kurve 3", "uebersteuern", "gas")] }), ["Stabilisator hinten: eine Stufe weicher (meist die kleinere Zahl)"]);
+  assert.deepEqual(hebel({ belege: [b("Kurve 3", "untersteuern", "bremse")] }), ["Bremsbalance: etwa einen halben Prozentpunkt nach hinten (auf 58,2 %)"]);
+  assert.deepEqual(hebel({ belege: [b("Kurve 3", "uebersteuern", "bremse")], bremsbalance: 56 }), ["Bremsbalance: etwa einen halben Prozentpunkt nach vorn (auf 56,5 %)"], "im Auto verstellt: der Wert von jetzt gilt");
+  assert.deepEqual(hebel({ belege: [b("Kurve 9", "untersteuern", "rollen", 200)] }), ["Frontflügel: eine Stufe steiler"]);
+  assert.deepEqual(hebel({ belege: [b("Kurve 9", "uebersteuern", "rollen", 200)] }), ["Heckflügel: eine Stufe steiler"]);
+  assert.deepEqual(hebel({ belege: [b("Kurve 9", "untersteuern", "rollen", 200), b("Kurve 2", "uebersteuern", "rollen", 210)] }), [], "beides zugleich: nicht der Abtrieb");
+  // jede Einstellung höchstens einmal, höchstens drei Vorschläge
+  const viele = R.setupRat({ ...leer, belege: (["bremse", "gas", "rollen"] as const).flatMap((m) => [b("Kurve 1", "untersteuern", m), b("Kurve 2", "uebersteuern", m)]) });
+  assert.ok(viele.length <= 3 && new Set(viele.map((r) => r.aenderung.name)).size === viele.length);
+  // Einstellungen, die das Auto nicht hat, kommen nie vor
+  assert.deepEqual(R.setupRat({ ...leer, werte: [["Chassis.Front.Caster", "3"]], belege: [b("Kurve 3", "untersteuern", "rollen")] }), []);
+  // Aufsetzen: erst in mehreren Runden, dann über die Druckstange höher
+  const tief = (mm: number) => ({ tief: [{ mm, bei: 0.5, kmh: 220 }, { mm: 12, bei: 0.5, kmh: 220 }] }) as unknown as import("../src/fahrwerk.ts").FahrwerkWerte;
+  assert.deepEqual(hebel({ fahrwerk: [tief(-3), tief(8), tief(9)] as never }), [], "ein einzelner Schlag ist Fahren");
+  const auf = R.setupRat({ ...leer, fahrwerk: [tief(-3), tief(0), tief(9)] });
+  assert.equal(auf[0].aenderung.tun, "etwa 2 mm höher, eingestellt über „Pushrod Offset“ (jetzt 7,0 mm)");
+  assert.match(auf[0].beleg, /^In 2 von 3 Runden kommt es vorn bis auf 0 mm an die Strecke, zum Beispiel in Kurve 4\./);
+  // Reifen: Mitte heißer = Druck eher zu hoch; bei Nässe nie (das Wasser kühlt)
+  const bild = (mitte: number, n = 4) => ({ raeder: [0, 1, 2, 3].map((i) => ({ zonen: [80, i < n ? 80 + mitte : 80, 80] })) }) as unknown as import("../src/reifen-stint.ts").ReifenBild;
+  assert.deepEqual(hebel({ reifen: bild(8) as never }), ["Reifendruck kalt vorn: eine Stufe niedriger, falls die Garage es zulässt"]);
+  assert.match(R.setupRat({ ...leer, reifen: bild(8, 2) })[0].beleg, /^Vorn links und vorn rechts ist die Mitte bis zu 8 °C heißer/);
+  assert.match(R.setupRat({ ...leer, reifen: bild(-7, 1) })[0].beleg, /^Vorn links sind die Kanten bis zu 7 °C heißer/);
+  assert.deepEqual(hebel({ reifen: bild(8) as never, nass: true }), []);
+  assert.deepEqual(hebel({ reifen: bild(3) as never }), []);
+  // gesprochen und für die KI
+  assert.match(R.ratGesprochen([], 2), /mindestens 3 gültige Runden/);
+  assert.match(R.ratGesprochen([], 9), /so lassen/);
+  assert.match(R.ratGesprochen(viele, 9), /Ändere nur das und fahr dann mindestens vier Runden\.$/);
+  for (const x of [...R.ratFuerKi(viele), ...R.ratFuerKi(auf)]) for (const w of Object.values(x)) assert.ok(w === null || w.length <= 240, String(w));
+});
+
+test("Setup-Tagebuch: Runden doppelt gelesen zählen einmal, „geholfen“ nur bei klarem Unterschied", async () => {
+  const { setupAusYaml } = await import("../src/ibt.ts"), T = await import("../src/setup-tagebuch.ts");
+  type Zeile = import("../src/setup-tagebuch.ts").SetupRunde;
+  const A = setupAusYaml(SETUP_YAML())!, B = setupAusYaml(SETUP_YAML({ arbV: "4", name: "neu.sto" }))!, NASS = setupAusYaml(SETUP_YAML({ reifen: "Wet" }))!, wo = { strecke: "Monza", auto: "FIA F4" };
+  const t0 = Date.UTC(2026, 11, 24, 20), r = (i: number, zeit: number, o: Partial<Zeile> = {}): Zeile => ({ d: t0 + i * 110_000, zeit, gueltig: true, fahrbahn: "trocken", temp: 30, sprit: 14, ...o });
+  let buch = T.eintragen([], wo, A, [100.1, 100.3, 100.2, 100.4, 100.25].map((z, i) => r(i, z)));
+  // dieselben Runden noch einmal aus der Datei, Uhrzeit und Zeit minimal anders
+  buch = T.eintragen(buch, wo, A, [100.101, 100.299].map((z, i) => r(i, z, { d: t0 + i * 110_000 + 4000 })));
+  assert.equal(buch[0].runden.length, 5);
+  buch = T.eintragen(buch, wo, NASS, [r(10, 118, { fahrbahn: "nass" }), r(11, 118.4, { fahrbahn: "nass" })]);
+  buch = T.eintragen(buch, wo, B, [99.2, 99.4, 99.3, 99.35].map((z, i) => r(20 + i, z)));
+  const k = T.kapitel(buch, "Monza", "FIA F4", "trocken");
+  assert.deepEqual(k.map((x) => x.eintrag.name), ["neu.sto", "monza_quali.sto"], "das Regen-Setup zählt im Trockenen nicht als „davor“");
+  assert.equal(k[0].wirkung!.urteil, "schneller");
+  assert.match(k[0].satz!, /^Typisch 0,9\d s schneller als mit dem Setup davor\.$/);
+  assert.deepEqual(k[0].geaendert.map((u) => u.zeile.name), ["Stabilisator vorn"]);
+  assert.equal(k[1].satz, null);
+  // kleiner Unterschied, zu wenige Runden, andere Bedingungen
+  const gegen = (zeiten: number[], o: Partial<Zeile> = {}) => T.kapitel(T.eintragen(T.eintragen([], wo, A, [100.1, 100.6, 100.2, 100.9, 100.4].map((z, i) => r(i, z))), wo, B, zeiten.map((z, i) => r(20 + i, z, o))), "Monza", "FIA F4", "trocken")[0];
+  assert.equal(gegen([100.3, 100.2, 100.7, 100.35]).wirkung!.urteil, "offen");
+  assert.match(gegen([100.3, 100.2, 100.7, 100.35]).satz!, /^Kein klarer Unterschied/);
+  assert.match(gegen([99.1, 99.2]).satz!, /^Noch 2 gültige Runden mit diesem Setup/);
+  assert.match(gegen([98.1, 98.2, 98.1, 98.3], { temp: 42, sprit: 5 }).satz!, /12 °C wärmer.*9 Liter weniger.*nicht ganz fair/);
+  assert.equal(gegen([103.1, 103.2, 103.1, 103.3]).wirkung!.urteil, "langsamer");
+  // Runde zu ihrem Setup finden – nur auf derselben Strecke im selben Auto
+  assert.equal(T.setupDerRunde(buch, wo, { d: t0 + 20 * 110_000, zeit: 99.2 })?.name, "neu.sto");
+  assert.equal(T.setupDerRunde(buch, { ...wo, strecke: "Spa" }, { d: t0 + 20 * 110_000, zeit: 99.2 }), null);
+  // Fund 25.12.: gleich schnelle Runden kurz nacheinander sind verschiedene Runden – im selben Setup und mit dem nächsten
+  let knapp = T.eintragen([], wo, A, [r(0, 100.1)]);
+  knapp = T.eintragen(knapp, wo, A, [r(1, 100.11)]);
+  knapp = T.eintragen(knapp, wo, B, [r(5, 100.105)]);
+  assert.deepEqual(knapp.map((e) => [e.name, e.runden.length]), [["neu.sto", 1], ["monza_quali.sto", 2]]);
+  // das Archiv nennt bei Runden aus Dateien den Beginn, sonst das Ende
+  for (const [d, name] of [[0, "monza_quali.sto"], [110_000, "monza_quali.sto"], [550_000, "neu.sto"], [550_000 - 100_105, "neu.sto"]] as const) assert.equal(T.setupDerRunde(knapp, wo, { d: t0 + d, zeit: 100.105 })?.name, name, String(d));
+  assert.equal(T.setupDerRunde(knapp, wo, { d: t0 + 3_600_000, zeit: 100.105 }), null, "eine Stunde später ist es eine andere Runde");
+  // Speicher: hin und zurück gleich, Unsinn fällt heraus, Grenzen gelten
+  assert.deepEqual(T.buchLesen(JSON.parse(JSON.stringify(T.buchPacken(buch)))).map((e) => [e.id, e.runden.length]), buch.map((e) => [e.id, e.runden.length]));
+  assert.deepEqual(T.buchLesen([null, 3, { s: "Monza" }, { s: "Monza", a: "F4", w: [["Chassis.Front.<script>", "1"]], r: [[1, 1, 1, 0, null, null]] }]), []);
+  let gross: ReturnType<typeof T.eintragen> = [];
+  for (let i = 0; i < T.MAX_EINTRAEGE + 15; i++) gross = T.eintragen(gross, wo, setupAusYaml(SETUP_YAML({ arbV: String(i) }))!, [r(i * 5, 100 + i / 100)]);
+  assert.equal(gross.length, T.MAX_EINTRAEGE);
+});
+
+test("Setup-Fragen: Rat, Bestand und Wirkung ohne KI, Bedienung und Box bleiben wie bisher", async () => {
+  const { setupFrage } = await import("../src/boxenfunk.ts"), { zuordnen } = await import("../src/verstehen.ts");
+  for (const f of ["Was soll ich am Setup ändern?", "Welche Einstellung soll ich am Auto ändern?", "Hast du einen Vorschlag fürs Setup?", "Soll ich den Heckflügel verstellen?", "Wie kann ich das Setup verbessern?", "Kannst du mir beim Setup helfen?", "What should I change on the setup?"]) assert.equal(setupFrage(f), "rat", f);
+  for (const f of ["Welches Setup fahre ich?", "Was für ein Setup habe ich drauf?"]) assert.equal(setupFrage(f), "welches", f);
+  for (const f of ["Hat die Änderung am Setup geholfen?", "Bin ich mit dem neuen Setup schneller?", "Hat die Änderung was gebracht?"]) assert.equal(setupFrage(f), "wirkung", f);
+  for (const f of ["Stell die Fahrzeughöhe etwas höher", "Kannst du die Bremsbalance ändern?", "Wie kann ich die Bremsbalance verstellen?", "Was soll ich tanken?", "Soll ich die Reifen wechseln?", "Box, 20 Liter", "Wie viele Runden noch?", "Hat mir das geholfen?"]) assert.equal(setupFrage(f), null, f);
+  assert.equal(zuordnen("Was soll ich am Setup ändern?", "Kim").weg, "setuprat");
+  assert.equal(zuordnen("Stell den Heckflügel steiler", "Kim").weg, "setup");
+  assert.equal(zuordnen("Soll ich die Reifen wechseln?", "Kim").weg !== "setuprat", true);
+});
+
+test("Setup bleibt vertraulich: nur bei Fragen zum Auto an die KI, nie in Links, Dateien oder ins Konto", async () => {
+  const lage = { runde: 3, setup: { name: "x" }, setup_vorschlaege: ["y"], setup_tagebuch: { z: 1 }, ursachen: { a: 1 } };
+  assert.ok("setup" in lageFuer("Was soll ich am Setup ändern?", lage) && "setup_tagebuch" in lageFuer("Hat der Stabilisator geholfen?", lage));
+  for (const f of ["Reicht der Sprit?", "Wer führt gerade?", "Erzähl mir was", "Na?"]) assert.ok(!Object.keys(lageFuer(f, lage)).some((k) => k.startsWith("setup")), f);
+  const { readFileSync } = await import("node:fs"), lies = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  for (const d of ["aufzeichnung", "konto-runden", "rundenarchiv", "geteilt-ansicht", "fremde-runden", "referenz", "feldreferenz", "teilen-bild"]) assert.doesNotMatch(lies(`../src/${d}.ts`), /fahrzeug-setup|setup-tagebuch|setup-ansicht|setupAusYaml/, d);
+  assert.doesNotMatch(lies("../src/setup-ansicht.ts"), /innerHTML|outerHTML|insertAdjacentHTML|fetch\(|supabase/);
+  // Befehl und Ereignis heißen auf beiden Seiten gleich
+  const live = lies("../src-tauri/src/live.rs"), haupt = lies("../src-tauri/src/main.rs"), app = lies("../src/main.ts");
+  assert.ok(live.includes("fn setup_stand(") && haupt.includes("live::setup_stand") && app.includes('"setup_stand"'));
+  assert.ok(live.includes("gsra://setup") && app.includes('"gsra://setup"'));
+  // die KI bekommt die Regel dazu nur, wenn die Felder dabei sind
+  const s = await renningenieurServer(() => kiText("Nimm den Stabilisator hinten eine Stufe weicher."));
+  await s.fragen({ art: "frage", lage: { runde: 3, setup_vorschlaege: [{ problem: "Das Heck kommt" }] }, frage: "Was soll ich am Setup ändern?" });
+  const text = inhaltVon(s.anfragen[0]).at(-1)!.content;
+  assert.match(text, /- "setup_vorschlaege":[^]*Erfinde keine anderen Änderungen/);
+  assert.doesNotMatch(text, /- "setup":/);
+});
+
+test("Setup-Speicher: liest Kaputtes nicht, behält das Tagebuch über Neustarts, vergisst das Live-Setup", async () => {
+  const { setupAusYaml } = await import("../src/ibt.ts"), { SetupBuch, setupFuerKi, setupSatz, tagebuchFuerKi, wirkungAntwort } = await import("../src/setup-ansicht.ts");
+  const g = globalThis as Record<string, unknown>, vorher = g.localStorage, speicher = new Map<string, string>([["gsra_setups", "{kaputt"]]);
+  Object.defineProperty(g, "localStorage", { configurable: true, value: { getItem: (k: string) => speicher.get(k) ?? null, setItem: (k: string, w: string) => void speicher.set(k, w) } });
+  try {
+    const wo = { strecke: "Monza", auto: "FIA F4" }, A = setupAusYaml(SETUP_YAML())!, B = setupAusYaml(SETUP_YAML({ arbV: "4" }))!, t0 = Date.UTC(2026, 11, 24, 20);
+    const runden = (ab: number, zeit: number) => Array.from({ length: 5 }, (_, i) => ({ d: t0 + (ab + i) * 110_000, zeit: zeit + i / 20, gueltig: true, fahrbahn: "trocken" as const, temp: 30, sprit: 14 }));
+    const b = new SetupBuch();
+    assert.deepEqual([b.jetzt(), b.kapitel(wo, "trocken")], [null, []]);
+    b.melden({ ...A, werte: A.werte.map((w) => [...w]) });
+    assert.equal(b.jetzt()?.name, "monza_quali.sto");
+    b.melden(null);
+    assert.equal(b.jetzt(), null);
+    b.schreiben({ strecke: null, auto: "FIA F4" }, A, runden(0, 100));
+    b.schreiben(wo, null, runden(0, 100));
+    assert.equal(b.kapitel(wo, "trocken").length, 0, "ohne Strecke oder Setup kein Eintrag");
+    b.schreiben(wo, A, runden(0, 100));
+    b.schreiben(wo, B, runden(10, 98));
+    const k = new SetupBuch().kapitel(wo, "trocken");
+    assert.equal(k.length, 2);
+    assert.match(wirkungAntwort(k), /^Geändert hast du: Stabilisator vorn von 5 auf 4\. Typisch 2,00 s schneller/);
+    assert.match(wirkungAntwort(k.slice(1)), /zwei verschiedenen Setups/);
+    assert.deepEqual(tagebuchFuerKi(k)!.geaendert, ["Stabilisator vorn: 5 → 4"]);
+    assert.equal(tagebuchFuerKi([]), null);
+    // Grenzen der Server-Funktion: höchstens 32 Einträge je Liste, 240 Zeichen je Text, kleingeschriebene Schlüssel
+    for (const [s, w] of Object.entries(setupFuerKi(A))) {
+      assert.match(s, /^[a-z][a-z0-9_]{0,47}$/);
+      if (Array.isArray(w)) assert.ok(w.length <= 14 && w.every((x) => x.length <= 240));
+    }
+    assert.match(setupSatz(A), /^Du fährst das Setup „monza_quali“, seit dem Laden verändert\. Frontflügel 2°, Heckflügel 10°, Stabilisator vorn 5/);
+    assert.match(setupSatz(null), /sehe ich gerade nicht/);
+    const c = new SetupBuch();
+    c.leeren(wo);
+    assert.equal(new SetupBuch().kapitel(wo, "trocken").length, 0);
+  } finally {
+    Object.defineProperty(g, "localStorage", { configurable: true, value: vorher });
+  }
+});

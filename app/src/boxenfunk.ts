@@ -189,6 +189,19 @@ export function mischungIndex(art: "nass" | "trocken", mischungen: string[] | nu
 const SETUP = /fahrzeughöhe|fahrhöhe|bodenfreiheit|\bhöhe\b|flügel|heckflügel|spoiler|anstellwinkel|abtrieb|setup|bremsbalance|bremskraftverteilung|stabilisator|\bstabis?\b|\bfedern\b|federrate|dämpfer|\bsturz\b|vorspur|differenzial|differential|traktionskontrolle|\bride\s*height\b|\bwing\b|\bdownforce\b|\bbrake\s*bias\b|\banti-?roll\b|\bsprings?\b|\bdampers?\b|\bcamber\b|\btoe\b|\bgearing\b/i;
 const SETUP_AUFTRAG = /stell|änder|verstell|erhöh|senk|höher|tiefer|mehr|weniger|mach|kannst\s+du|set|change|adjust|raise|lower|increase|decrease|more|less|can\s+you/i;
 
+/** Frage zum eigenen Setup: Rat („Was soll ich am Setup ändern?“), Bestand („Welches Setup fahre ich?“), Wirkung („Hat die Änderung
+ *  geholfen?“). Fund 25.12.: Wegen „ändern“ kam auf die erste Frage „Das kann ich leider nicht verstellen“ */
+export function setupFrage(text: string): "rat" | "welches" | "wirkung" | null {
+  const t = text.toLowerCase(), amSetup = SETUP.test(t) || /\b(am|beim|vom)\s+auto\b|\bset-?up/.test(t);
+  if (/(geholfen|was\s+gebracht|besser\s+geworden|did\s+(it|that|the\s+\w+)\s+help)/.test(t) && (amSetup || /änderung|umstellung|change/.test(t))) return "wirkung";
+  if (/\b(neue\w*|andere\w*|letzte\w*|new)\s+set-?up/.test(t) && /schneller|langsamer|besser|schlechter|faster|slower|better/.test(t)) return "wirkung";
+  if (/\b(welche[sm]?|was\s+für\s+ein|which|what)\s+set-?up\b/.test(t) && !/soll|empf|nehm|besser|schneller|should|recommend|better/.test(t)) return "welches";
+  if (!amSetup || /^\s*(bitte\s+)?(kannst|könntest|can|could)\s+(du|you)\b(?!.*(helf|hilf|help|rat\b|tipp|vorschl|empfehl|sag|suggest))/.test(t)) return null;
+  const wie = /^\s*(und\s+|aber\s+)?(wie|how)\s+(kann|könnte|stell\w*|verstell\w*|änder\w*|can|do)\b/.test(t);
+  if (/vorschl[aä]g|empfehl|empfiehl|\btipps?\b|\bhilf|\bhelf|optimier|verbesser|suggest|recommend|improve|\bhelp\b/.test(t)) return "rat";
+  return !wie && /^\s*(und\s+|aber\s+)?(was|welche\w*|wie|wo|soll\w*|muss|what|which|how|should)\b/.test(t) && /\b(soll\w*|würde\w*|könnt\w*|kann|muss|müss\w*|änder\w*|verstell\w*|umstell\w*|ausprobier\w*|should|would|change|adjust|try)/.test(t) ? "rat" : null;
+}
+
 /** „Stell die Fahrzeughöhe höher“: iRacing erlaubt über die Schnittstelle nur Box-Einstellungen – ehrlich sagen, was geht */
 export function setupAntwort(text: string, en: boolean): string | null {
   if (!SETUP.test(text) || !SETUP_AUFTRAG.test(text)) return null;

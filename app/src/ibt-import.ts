@@ -4,6 +4,7 @@
 import { ibtLesen, type IbtDatei, type IbtRunde } from "./ibt.ts";
 import { abtasten, kurvenFinden } from "./analyse.ts";
 import { lenkModell, modellRunden } from "./fahrverhalten.ts";
+import type { Setup } from "./fahrzeug-setup.ts";
 import { gruppe } from "./naesse.ts";
 import { alsKurven } from "./kurven-offiziell.ts";
 import { kurvenLernen } from "./kurven-strecken.ts";
@@ -11,12 +12,15 @@ import { linieFuer, profilBauen } from "./profil.ts";
 import { lohnt, stintBauen, stintsTeilen, type Stint } from "./reifen-stint.ts";
 import { ablegen, rundeErgaenzen, profilLaden, profilSpeichern, rundenDerStrecke, type ArchivRunde } from "./rundenarchiv.ts";
 import type { Runde } from "./runden.ts";
+import type { SetupRunde } from "./setup-tagebuch.ts";
 
 export type ImportErgebnis = { strecke: string; fahrzeug: string | null; runden: number; neu: number; angehaengt: number; profil: boolean; mitGps: boolean;
   /** Fahrhöhe oder Dämpfer stehen in der Datei */
   fahrwerk: boolean;
   /** Stints mit genug Runden für „Reifen über den Stint“ */
   stints: Stint[];
+  /** Setup dieser Fahrt und alle ihre Runden fürs Setup-Tagebuch */
+  setup: Setup | null; setupRunden: SetupRunde[];
   /** dieselbe Datei war schon übernommen: nichts geändert */
   schonDa: boolean };
 
@@ -54,6 +58,12 @@ export function stintsAusDatei(d: IbtDatei): Stint[] {
     return s && lohnt(s) ? [s] : [];
   });
 }
+
+/** Alle Runden einer Datei fürs Setup-Tagebuch; Uhrzeit am Rundenende wie bei den Live-Runden */
+export const setupRundenAusDatei = (d: IbtDatei): SetupRunde[] => d.runden.flatMap((r) => {
+  const beginn = Date.parse(r.datum ?? "");
+  return Number.isFinite(beginn) ? [{ d: Math.round(beginn + r.zeit * 1000), zeit: r.zeit, gueltig: r.gueltig, fahrbahn: gruppe(r), temp: r.bedingungen?.streckeTemp ?? null, sprit: r.bedingungen?.sprit ?? null }] : [];
+});
 
 /** Datei lesen – im Hintergrund (Web Worker), damit die Oberfläche flüssig bleibt; ohne Worker (Tests, alte Umgebung)
  *  direkt. Bei einem Fehler im Worker selbst (nicht in der Datei) ebenfalls direkt. */
@@ -107,7 +117,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
   // zählten dieselben Runden doppelt. Das Fahrwerk (seit 24.12.) kommt bei älteren Übernahmen trotzdem noch dazu
   const gleiche = (r: IbtRunde, passt: (a: ArchivRunde) => boolean) => vorhanden.some((a) => passt(a) && gleicheRunde(a, { fahrzeug: d.fahrzeug, zeit: r.zeit, datum: r.datum }));
   const profilDa = !!profil && d.runden.every((r) => gleiche(r, (a) => !!a.linie)), schonDa = profilDa && d.runden.every((r) => !r.fahrwerk || gleiche(r, (a) => !!a.fahrwerk));
-  const mitFahrwerk = d.runden.some((r) => !!r.fahrwerk), stints = stintsAusDatei(d);
+  const mitFahrwerk = d.runden.some((r) => !!r.fahrwerk), stints = stintsAusDatei(d), dazu = { stints, setup: d.setup, setupRunden: d.setup ? setupRundenAusDatei(d) : [] };
   if (d.mitGps && !profilDa) {
     await melden("Streckenprofil wird berechnet …");
     const laeufe = d.runden.filter((r) => r.geo).map((r) => ({ geo: r.geo!, flaechen: r.flaechen, gueltig: r.gueltig, quer: r.quer }));
@@ -117,7 +127,7 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
       profil = neu;
     }
   }
-  if (schonDa) return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu: 0, angehaengt: 0, profil: false, mitGps: d.mitGps, fahrwerk: mitFahrwerk, stints, schonDa: true };
+  if (schonDa) return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu: 0, angehaengt: 0, profil: false, mitGps: d.mitGps, fahrwerk: mitFahrwerk, ...dazu, schonDa: true };
   await melden("Runden werden übernommen …");
   let neu = 0, angehaengt = 0;
   const genommen = new Set<number>();
@@ -141,5 +151,5 @@ export async function ibtEinlesen(daten: ArrayBuffer | Uint8Array, meldenRoh: (t
     };
     if (await ablegen(runde, { strecke, fahrzeug: d.fahrzeug, laengeM: d.laengeM, sitzung: "Telemetrie-Datei", datum: r.datum, lack: d.lack, nummer: d.nummer })) neu++;
   }
-  return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu, angehaengt, profil: !!profil && d.mitGps && !profilDa, mitGps: d.mitGps, fahrwerk: mitFahrwerk, stints, schonDa: false };
+  return { strecke, fahrzeug: d.fahrzeug, runden: d.runden.length, neu, angehaengt, profil: !!profil && d.mitGps && !profilDa, mitGps: d.mitGps, fahrwerk: mitFahrwerk, ...dazu, schonDa: false };
 }

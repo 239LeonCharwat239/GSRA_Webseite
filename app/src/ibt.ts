@@ -11,6 +11,7 @@ import { AusflugErkennung, vorfallArt, type AusflugWertung, type VorfallStelle }
 import { bewegungEintragen, rohMischen, type RohBewegung } from "./bewegung.ts";
 import { lackNormal, nummerLesen } from "./lackierung.ts";
 import { querneigungRechnen } from "./querneigung.ts";
+import { MAX_WERTE, setupPruefen, type Setup } from "./fahrzeug-setup.ts";
 import { fahrwerkRechnen, rohFahrwerk, type Fahrwerk, type RohFahrwerk } from "./fahrwerk.ts";
 import { istRegenreifen, wetterPunktDazu, type WetterPunkt } from "./naesse.ts";
 import { ReifenSammler, ReifenWaechter, type ReifenMessung, type RundenReifen } from "./reifen-messung.ts";
@@ -67,6 +68,8 @@ export type IbtDatei = {
   datum: string | null;
   mitGps: boolean;
   proben: number;
+  /** Setup zu Beginn der Aufzeichnung (iRacing beginnt beim Einsteigen eine neue Datei); null = steht nicht darin */
+  setup: Setup | null;
   runden: IbtRunde[];
   /** Profil, Temperatur und Druck beim Halt in der Box, je Reifensatz */
   reifen: Array<[satz: number, messung: ReifenMessung]>;
@@ -147,6 +150,25 @@ export function sitzungAusYaml(yaml: string): { strecke: string | null; fahrzeug
   return { strecke, fahrzeug, laengeM, kurvenAnzahl: Number.isInteger(n) && n >= 1 && n <= 60 ? n : null, lack, nummer };
 }
 
+/** Setup des eigenen Autos (Block „CarSetup“) – wie setup_lesen in Rust. Nie in Aufzeichnungen oder geteilten Vergleichen */
+export function setupAusYaml(yaml: string): Setup | null {
+  const zeilen = yaml.split(/\r?\n/), ab = zeilen.findIndex((z) => z.trimEnd() === "CarSetup:"), werte: Array<[string, string]> = [];
+  if (ab < 0) return null;
+  const offen: Array<[tiefe: number, schluessel: string]> = [];
+  for (const z of zeilen.slice(ab + 1)) {
+    const t = z.trimStart(), tiefe = z.length - t.length, i = t.indexOf(":");
+    if (!t) continue;
+    if (!tiefe || werte.length >= MAX_WERTE) break;
+    while (offen.length && offen[offen.length - 1][0] >= tiefe) offen.pop();
+    const schluessel = t.slice(0, i);
+    if (i < 1 || !/^[A-Za-z0-9_]{1,40}$/.test(schluessel)) continue;
+    const wert = sauber(t.slice(i + 1));
+    if (wert == null) offen.push([tiefe, schluessel]);
+    else if (offen.length && offen.length < 5) werte.push([[...offen.map((o) => o[1]), schluessel].join("."), wert]);
+  }
+  return setupPruefen({ name: yamlWert(zeilen, "DriverSetupName"), geaendert: yamlWert(zeilen, "DriverSetupIsModified") === "1", werte });
+}
+
 /** Reifenmischungen nach iRacing-Index (DriverInfo › DriverTires) – wie mischungen_lesen in Rust */
 export function mischungenAusYaml(yaml: string): Map<number, string> {
   const m = new Map<number, string>();
@@ -201,7 +223,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
   for (const n of pflicht) if (!vars.has(n)) throw new Error(`In der Datei fehlt „${n}“ – keine Fahrt-Telemetrie.`);
 
   const yaml = infoLaenge > 0 ? infoText(b.subarray(infoPos, infoPos + infoLaenge)) : "";
-  const info = sitzungAusYaml(yaml), mischungen = mischungenAusYaml(yaml);
+  const info = sitzungAusYaml(yaml), mischungen = mischungenAusYaml(yaml), setup = setupAusYaml(yaml);
   // Unterkopf: Startdatum (Sekunden seit 1970), Startzeit der Sitzung, Anzahl Zeilen
   const startSek = Number(dv.getBigInt64(KOPF, true));
   const startSitzung = dv.getFloat64(KOPF + 8, true);
@@ -339,6 +361,7 @@ export function ibtLesen(daten: ArrayBuffer | Uint8Array): IbtDatei {
     datum: datumBei(Number.isFinite(startSitzung) ? startSitzung : 0),
     mitGps: !!vlat && !!vlon,
     proben: zeilen,
+    setup,
     runden,
     reifen: [...saetze].flatMap((s): Array<[number, ReifenMessung]> => { const m = waechter.messung(s); return m ? [[s, m]] : []; }),
   };

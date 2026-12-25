@@ -4,10 +4,11 @@
 //! Ereignisse an die Oberfläche:
 //! * `gsra://status`  – { simulation, verbunden, meldung }
 //! * `gsra://sitzung` – Strecke, Streckenlänge, Fahrzeug, Sitzungsart
+//! * `gsra://setup`   – Setup des eigenen Autos (nur, wenn es sich geändert hat)
 //! * `gsra://proben`  – Liste von Messpunkten (siehe gsra_telemetrie::Probe)
 //! * `gsra://feld`    – Stand aller Autos (zehnmal pro Sekunde) für Rennbericht, Zweikämpfe und die Referenz aus der Lobby
 
-use gsra_telemetrie::{AlleWert, Probe, Sitzung};
+use gsra_telemetrie::{AlleWert, Probe, Setup, Sitzung};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -65,6 +66,28 @@ pub fn status(zustand: State<'_, Zustand>) -> Status {
     zustand.0.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
+/// Setup des eigenen Autos; bleibt auf diesem PC und steht nie in der Sitzung (die landet in Aufzeichnungen)
+#[derive(Default)]
+pub struct SetupStand(pub Mutex<Option<Setup>>);
+
+#[tauri::command]
+pub fn setup_stand(stand: State<'_, SetupStand>) -> Option<Setup> {
+    stand.0.lock().ok().and_then(|s| s.clone())
+}
+
+/// Merkt sich das Setup und meldet es, wenn es sich geändert hat
+fn setup_melden(app: &AppHandle, neu: Option<Setup>) {
+    let stand = app.state::<SetupStand>();
+    let mut alt = match stand.0.lock() {
+        Ok(g) => g,
+        Err(p) => p.into_inner(),
+    };
+    if *alt != neu {
+        *alt = neu.clone();
+        let _ = app.emit_to("main", "gsra://setup", neu);
+    }
+}
+
 fn melden(app: &AppHandle, neu: Status) {
     let zustand = app.state::<Zustand>();
     let mut alt = match zustand.0.lock() {
@@ -112,6 +135,7 @@ fn schleife(app: AppHandle) {
                     status.meldung = None;
                     if let Some(si) = l.sitzung {
                         crate::probezeit::iracing_merken(gsra_telemetrie::irsdk::kundennummer(leser.sitzung_roh()));
+                        setup_melden(&app, gsra_telemetrie::setup::setup_lesen(leser.sitzung_roh()));
                         status.sitzung = Some(si.clone());
                         let _ = app.emit_to("main", "gsra://sitzung", si);
                     }
@@ -138,6 +162,7 @@ fn schleife(app: AppHandle) {
         }
         if !verbunden {
             status.sitzung = None;
+            setup_melden(&app, None);
             stapel.clear();
         }
         status.verbunden = verbunden;

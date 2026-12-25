@@ -221,6 +221,11 @@ const FELD_HINWEISE: Record<string, string> = {
   reifen_stint: `wie sich das Kurventempo auf diesen Reifen entwickelt, daran misst die App den Abbau. Nur wenn
   "kurventempo_deutlich_veraendert" true ist, lassen die Reifen wirklich nach. Bei Nässe leite aus den Temperaturen nichts ab.`,
   neue_reifen: `rechnet gegen, was ein Stopp kostet. Ohne dieses Feld fehlt dafür noch eine Messung.`,
+  setup: `die Einstellungen im Auto, in Klammern der Name in der Garage. Nenn Werte nur, wenn danach gefragt wird.`,
+  setup_vorschlaege: `was die App aus den Messwerten fürs Setup ableitet. Geht es ums Setup, schlag nur davon etwas vor: eine Änderung auf
+  einmal, mit dem gemessenen Grund, was sie bringt und was sie kostet. Danach vier Runden fahren. Erfinde keine anderen Änderungen, Klicks
+  oder Werte. Steht hier ein Satz statt einer Liste, gib ihn sinngemäß weiter. Eingestellt wird in der Garage, das macht die Person selbst.`,
+  setup_tagebuch: `die letzte Änderung am Setup und ob sie geholfen hat. Ohne klaren Unterschied sag genau das und rede nichts schön.`,
   uebungsplan: `die Aufgaben der Person mit Stand. Lob echte Fortschritte, erfinde keine anderen Aufgaben.`,
   letzte_vorfaelle: `jede Stelle mit X einzeln. Fragt die Person danach, nenn jede, nicht nur die erste. Ohne gemessene Ursache sag, dass die
   Messwerte es nicht erklären.`,

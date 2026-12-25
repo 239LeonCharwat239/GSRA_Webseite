@@ -1830,6 +1830,54 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
   .s-kopf .s-diff { font-size: 0; }
   .s-kopf .s-diff::after { content: "±"; font-size: 12px; }
 }
+/* Setup-Vorschläge, eigenes Setup und Setup-Tagebuch (Wunsch 24.12.) */
+.su-breit { grid-column: 1 / -1; }
+.su-raete { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px; }
+.su-rat { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--rand-stark); border-radius: 12px; background: rgb(var(--hell) / 0.03); }
+.su-rat h4 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 14.5px; line-height: 1.3; color: var(--text-stark); }
+.su-nr { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--gelb); color: var(--auf-gelb); font-size: 12.5px; font-weight: 800; }
+.su-rat p, .su-name, .su-ruhig, .su-zeiten { margin: 0; }
+.su-beleg { font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.su-tun { padding: 9px 12px; border-left: 3px solid var(--gelb); border-radius: 0 9px 9px 0; background: rgb(var(--hell) / 0.05); font-size: 14.5px; line-height: 1.4; color: var(--text); }
+.su-tun strong { color: var(--text-stark); }
+.su-garage { font-size: 12.5px; line-height: 1.45; color: var(--leise); }
+.su-garage b { color: var(--text-2); }
+.su-folgen { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; line-height: 1.4; }
+.su-folgen li { display: grid; grid-template-columns: 16px 1fr; gap: 6px; }
+.su-folgen li::before { font-weight: 800; }
+.su-folgen .gut::before { content: "+"; color: var(--gruen-schrift); }
+.su-folgen .preis { color: var(--leise); }
+.su-folgen .preis::before { content: "−"; color: var(--rot-schrift); }
+.su-sonst, .su-alle { font-size: 13px; }
+.su-sonst > summary, .su-alle > summary { cursor: pointer; width: fit-content; padding: 2px 0; color: var(--text-2); font-weight: 600; }
+.su-sonst > summary:hover, .su-alle > summary:hover { color: var(--text-stark); }
+.su-sonst[open] { display: grid; gap: 8px; }
+.su-sonst[open] > summary { margin-bottom: 8px; }
+.su-sonst > p + p, .su-sonst > p + ul { margin-top: 7px; }
+.su-ruhig, .su-name { font-size: 16px; font-weight: 700; color: var(--text-stark); overflow-wrap: anywhere; }
+.su-werte { display: grid; gap: 12px; margin-top: 10px; }
+.su-gruppe { margin: 5px 0 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; font-size: 13px; }
+.su-gruppe dt, .su-gruppe dd { margin: 0; padding: 5px 0; border-top: 1px solid var(--rand); }
+.su-gruppe dt small { color: var(--leise); font-size: 11.5px; }
+.su-gruppe dd { padding-left: 12px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.su-wechsel { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }
+.su-wechsel li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.su-mehr { color: var(--leise); }
+.su-pfeil { font-variant-numeric: tabular-nums; color: var(--leise); }
+.su-pfeil i { font-style: normal; margin: 0 6px; }
+.su-pfeil b { color: var(--text-stark); }
+.su-tagebuch { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.su-tagebuch li { min-width: 0; }
+.su-tagebuch > li { display: grid; gap: 6px; }
+.su-tagebuch > li + li { padding-top: 12px; border-top: 1px solid var(--rand); }
+.su-kopf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; }
+.su-kopf strong { font-size: 14px; overflow-wrap: anywhere; min-width: 0; }
+.su-kopf small { color: var(--leise); font-size: 12px; }
+.su-urteil { margin-left: auto; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--leise); background: rgb(var(--hell) / 0.06); }
+.su-urteil.gut { color: var(--gruen-schrift); background: rgb(from var(--gruen) r g b / 0.14); }
+.su-urteil.schlecht { color: var(--rot-schrift); background: rgb(from var(--rot) r g b / 0.14); }
+.su-zeiten { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.su-fuss { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; }
 .abzeichen { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px 2px 8px; font-size: 12px; font-weight: 700; color: var(--auf-gelb); background: var(--gelb);
   clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
 .abzeichen::before { content: "★"; font-size: 11px; }
