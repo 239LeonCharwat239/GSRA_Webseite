@@ -8,7 +8,8 @@
 // keinen Schwimmwinkel (null) statt eines erfundenen.
 import type { Punkt } from "./runden.ts";
 
-export type Linie = { x: ArrayLike<number>; y: ArrayLike<number> };
+/** offen = Anfang und Ende der Runde liegen nicht an derselben Stelle (szene3d.ts: Pfad) */
+export type Linie = { x: ArrayLike<number>; y: ArrayLike<number>; offen?: boolean };
 
 const wrapWinkel = (w: number) => Math.atan2(Math.sin(w), Math.cos(w));
 /** größter gezeigter Schwimmwinkel (≈ 34°) – darüber ist es ein Dreher, kein Fahren mehr */
@@ -17,7 +18,7 @@ export const SCHWIMM_MAX = 0.6;
 /** Fahrtrichtung der Linie an einem Anteil 0…1 (Bogenmaß, im Uhrzeigersinn ab +y, wie die 3D-Szene) */
 export function linienRichtung(l: Linie, anteil: number, fenster = 2): number {
   const n = l.x.length - 1;
-  const w = (i: number) => ((i % n) + n) % n;
+  const w = (i: number) => (l.offen ? Math.max(0, Math.min(n, i)) : ((i % n) + n) % n);
   const i = Math.round(anteil * n);
   return Math.atan2(l.x[w(i + fenster)] - l.x[w(i - fenster)], l.y[w(i + fenster)] - l.y[w(i - fenster)]);
 }

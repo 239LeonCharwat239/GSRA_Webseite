@@ -2045,6 +2045,23 @@ test("3D mit WebGL: Strecke aus dem Profil, echte Fahrlinie, Pedal-Farben, Autom
   assert.ok(Math.abs(rechtsVonMitte(Math.round((200 / L) * s.n)) + 4) < 0.8, `Gerade: ${rechtsVonMitte(Math.round((200 / L) * s.n)).toFixed(2)}`);
   assert.ok(Math.abs(rechtsVonMitte(Math.round(((400 + 50 * Math.PI) / L) * s.n)) - 4.5) < 0.8, "Scheitel: 4,5 m innen");
   assert.equal(pfadAusLinie(new Float32Array(10), s), null, "falsche Länge: keine Linie");
+  // Fund 25.12.: Runde beginnt links und endet 5 m weiter rechts auf der Linie – das Auto darf dort nicht quer stehen
+  const { lageAuf } = await import("../src/szene3d.ts"), { linienRichtung } = await import("../src/fahrzeug-bewegung.ts");
+  const schraeg = linieFuer(d.runden[0].geo!, p.ursprung);
+  for (let i = 0; i <= RASTER; i++) {
+    const f = i * 4, q = 5 * Math.max(0, (i - (RASTER - 100)) / 100);
+    schraeg[i * 3] += Math.cos(s.h[f]) * q;
+    schraeg[i * 3 + 1] -= Math.sin(s.h[f]) * q;
+  }
+  const offen = pfadAusLinie(schraeg, s)!, drehung = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  assert.ok(offen.offen && Math.hypot(offen.x[s.n] - offen.x[0], offen.y[s.n] - offen.y[0]) > 3, "Ende bleibt, wo es war");
+  for (const st of [-3, 0, 0.3, 1, RASTER - 1, RASTER - 0.4, RASTER, RASTER + 0.5, RASTER + 3]) {
+    const l = lageAuf(s, { stelle: st, pfad: offen }), i = Math.max(0, Math.min(s.n, Math.round(st * 4)));
+    assert.ok(drehung(l.h, s.h[((i % s.n) + s.n) % s.n]) < 0.12, `Stelle ${st}: ${drehung(l.h, s.h[i]).toFixed(2)} rad quer`);
+    assert.ok([l.x, l.y, l.z, l.steigung].every(Number.isFinite));
+  }
+  assert.ok(Math.abs(lageAuf(s, { stelle: RASTER, pfad: offen }).x - offen.x[s.n]) < 1e-6, "am Ziel am Ende der Linie, nicht am Anfang");
+  assert.ok(drehung(linienRichtung(offen, 1), s.h[0]) < 0.12 && drehung(linienRichtung(offen, 0), s.h[0]) < 0.12);
   // Notbehelf ohne Profil: flach aus der Karte, nie gespiegelt, keine geratenen Randsteine (Fund 21.12.)
   const karte = { x: Float64Array.from(p.x), y: Float64Array.from(p.y), laenge: p.laengeM };
   const flach = streckeAusKarte(karte);
@@ -6487,7 +6504,7 @@ test("Setup bleibt vertraulich: nur bei Fragen zum Auto an die KI, nie in Links,
   assert.ok("setup" in lageFuer("Was soll ich am Setup ändern?", lage) && "setup_tagebuch" in lageFuer("Hat der Stabilisator geholfen?", lage));
   for (const f of ["Reicht der Sprit?", "Wer führt gerade?", "Erzähl mir was", "Na?"]) assert.ok(!Object.keys(lageFuer(f, lage)).some((k) => k.startsWith("setup")), f);
   const { readFileSync } = await import("node:fs"), lies = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
-  for (const d of ["aufzeichnung", "konto-runden", "rundenarchiv", "geteilt-ansicht", "fremde-runden", "referenz", "feldreferenz", "teilen-bild"]) assert.doesNotMatch(lies(`../src/${d}.ts`), /fahrzeug-setup|setup-tagebuch|setup-ansicht|setupAusYaml/, d);
+  for (const d of ["aufzeichnung", "konto-runden", "rundenarchiv", "geteilt-ansicht", "fremde-runden", "referenz", "feldreferenz", "teilen-bild", "video-plan", "video-bild", "video-dialog", "video-export"]) assert.doesNotMatch(lies(`../src/${d}.ts`), /fahrzeug-setup|setup-tagebuch|setup-ansicht|setupAusYaml/, d);
   assert.doesNotMatch(lies("../src/setup-ansicht.ts"), /innerHTML|outerHTML|insertAdjacentHTML|fetch\(|supabase/);
   // Befehl und Ereignis heißen auf beiden Seiten gleich
   const live = lies("../src-tauri/src/live.rs"), haupt = lies("../src-tauri/src/main.rs"), app = lies("../src/main.ts");
@@ -6501,6 +6518,122 @@ test("Setup bleibt vertraulich: nur bei Fragen zum Auto an die KI, nie in Links,
   assert.doesNotMatch(text, /- "setup":/);
 });
 
+test("Runde als Video: Stufen, Länge und Größe – der kostenlose Clip bleibt unter 15 Sekunden und 10 MB", async () => {
+  const P = await import("../src/video-plan.ts");
+  const kurve = { von: 34.2, bis: 41.6 }, lange = { von: 10, bis: 60 };
+  // ohne Pole-Abo: keine ganze Runde, kein 1080p, auch wenn danach gefragt wird
+  assert.equal(P.videoPlanen(97.089, null, "hd", false), null);
+  assert.deepEqual(P.videoErlaubt(true, "fullhd", false), { ganzeRunde: false, schaerfe: "hd" });
+  assert.deepEqual(P.videoErlaubt(true, "fullhd", true), { ganzeRunde: true, schaerfe: "fullhd" });
+  const frei = P.videoPlanen(97.089, kurve, "fullhd", false)!;
+  assert.deepEqual([frei.rate, frei.von, frei.bis, frei.gekuerzt], [30, 34.2 - 1.5, 41.6, false]);
+  const lang = P.videoPlanen(97.089, lange, "hd", false)!;
+  assert.ok(lang.gekuerzt && lang.dauer <= P.CLIP_MAX_S + 0.05 && lang.bytes < 10e6, `${lang.dauer} s, ${lang.bytes}`);
+  assert.equal(lang.von, 9.5, "gekürzt wird zuerst am Vorlauf");
+  assert.ok(Math.abs(P.videoPlanen(97.089, { von: 10, bis: 21.3 }, "hd", false)!.bis - 21.3) < 1e-9, "passt mit kürzerem Vorlauf ganz hinein");
+  assert.equal(P.videoPlanen(97.089, lange, "hd", true)!.gekuerzt, false);
+  // Pole: ganze Runde in 60 Bildern je Sekunde; das letzte Bild der Fahrt liegt genau auf der Linie
+  const ganz = P.videoPlanen(97.089, null, "fullhd", true)!;
+  assert.deepEqual([ganz.von, ganz.bis, ganz.rate], [0, 97.089, 60]);
+  assert.ok(Math.abs(ganz.dauer - 97.089 - P.ABSPANN_S) < 0.05);
+  let vorher = -1;
+  for (let i = 0; i < ganz.bilder; i++) {
+    const { t, abspann } = P.bildZeit(ganz, i);
+    assert.ok(t >= vorher && t <= ganz.bis && abspann >= 0 && abspann <= 1, `Bild ${i}`);
+    if (i < ganz.fahrt) assert.equal(abspann, 0);
+    vorher = t;
+  }
+  assert.equal(P.bildZeit(ganz, ganz.fahrt - 1).t, 97.089);
+  assert.deepEqual(P.bildZeit(ganz, ganz.bilder - 1), { t: 97.089, abspann: 1 });
+  // Unsinn und zu kurze Stücke
+  for (const r of [NaN, 0, -3, Infinity]) assert.equal(P.videoPlanen(r, kurve, "hd", true), null);
+  assert.equal(P.videoPlanen(97, { von: NaN, bis: 3 }, "hd", true), null);
+  assert.equal(P.videoPlanen(97, { von: 120, bis: 130 }, "hd", true), null);
+  // beide Schärfen zeichnen dieselbe Anordnung; gerade Zahlen, sonst nimmt der Video-Baustein sie nicht
+  assert.deepEqual(P.videoMasse("quer", "hd"), { b: 1280, h: 720, zb: 1280, zh: 720, mass: 1 });
+  assert.deepEqual(P.videoMasse("hoch", "fullhd"), { b: 1080, h: 1920, zb: 720, zh: 1280, mass: 1.5 });
+});
+test("Runde als Video: Angaben, Pedale, Kurven und Dateiname", async () => {
+  const P = await import("../src/video-plan.ts");
+  assert.deepEqual([1, 14.7, 60, 125.2].map(P.laengeText), ["1 Sekunde", "15 Sekunden", "1:00 Minuten", "2:05 Minuten"]);
+  assert.deepEqual([9.4e6, 9.96e6, 215e6].map(P.groesseText), ["9,4 MB", "10 MB", "215 MB"]);
+  // Restzeit erst mit genug gemessenen Bildern
+  assert.equal(P.restText(5, 1000, 9000), null);
+  assert.equal(P.restText(100, 1000, 1000), null);
+  assert.equal(P.restText(1000, 1000, 9000), null);
+  assert.deepEqual([P.restText(100, 1000, 4000), P.restText(100, 1000, 10_000), P.restText(900, 1000, 40_000)], ["noch etwa 40 Sekunden", "noch etwa 2 Minuten", "gleich fertig"]);
+  // Pedale der letzten Sekunden: vor der Linie nichts, danach die Messwerte
+  const t = Float64Array.from({ length: 101 }, (_, i) => i / 10), g = Float64Array.from(t, (z) => (z < 5 ? 0 : 1));
+  const w = P.pedalVerlauf(t, g, 2, 4, 5);
+  assert.deepEqual(w.slice(0, 2), [null, null]);
+  assert.deepEqual(w.slice(2), [0, 0, 0]);
+  assert.deepEqual(P.pedalVerlauf(t, g, 8, 4, 5), [0, 1, 1, 1, 1]);
+  assert.deepEqual(P.pedalVerlauf(t, new Float64Array(101).fill(NaN), 8, 4, 3), [null, null, null]);
+  assert.deepEqual(P.pedalVerlauf([], [], 8, 4, 2), [null, null]);
+  // Die Abschnitte der Kurven teilen die Runde lückenlos: Name nur in der Kurve, auf der Geraden erst am Ende der Zeitunterschied
+  const kurven = [{ text: "Kurve 1", von: 5, raus: 9, bis: 14, diff: 0.12 }, { text: "Kurve 2", von: 14, raus: 17, bis: 17.5, diff: 0.3 }, { text: "Kurve 3", von: 17.5, raus: 20, bis: 40, diff: null }];
+  assert.equal(P.kurveZurZeit(kurven, 3), null);
+  assert.deepEqual(P.kurveZurZeit(kurven, 6), { text: "Kurve 1", diff: null, vorbei: false });
+  assert.equal(P.kurveZurZeit(kurven, 10), null, "auf der Geraden steht keine Kurve");
+  assert.deepEqual(P.kurveZurZeit(kurven, 13), { text: "Kurve 1", diff: 0.12, vorbei: true });
+  assert.equal(P.kurveZurZeit(kurven, 15)?.text, "Kurve 2");
+  assert.equal(P.kurveZurZeit(kurven, 17.2), null, "für eine halbe Sekunde lohnt sich keine Zahl");
+  assert.deepEqual([P.kurveZurZeit(kurven, 39), P.kurveZurZeit(kurven, 40), P.kurveZurZeit(kurven, 50)], [null, null, null]);
+  // ein Clip zeigt nach dem Ausgang noch vier Sekunden, nicht die ganze Gerade
+  assert.deepEqual([P.clipStueck(kurven[0]), P.clipStueck(kurven[2]), P.clipStueck(null)], [{ von: 5, bis: 13 }, { von: 17.5, bis: 24 }, null]);
+  // Kurvenausgang aus dem Lenkwinkel: Knick auf der Geraden zählt nicht, zweiter Bogen der Kurve schon; ohne Werte 80 m
+  const lenkung = Float64Array.from({ length: 1001 }, (_, i) => (i > 100 && i < 130 ? 0.5 : i > 135 && i < 150 ? -0.4 : i > 300 && i < 320 ? 0.1 : 0));
+  assert.equal(P.kurveRaus(lenkung, { start: 80, scheitel: 115, ende: 400 }, 0.25), 154);
+  assert.equal(P.kurveRaus(new Float64Array(1001).fill(NaN), { start: 80, scheitel: 115, ende: 400 }, 0.25), 135);
+  assert.equal(P.kurveRaus(lenkung, { start: 80, scheitel: 115, ende: 140 }, 0.25), 140);
+  // Anfang: Bremspunkt, sonst Gas weg, sonst der Abschnitt
+  const voll = new Float64Array(1001).fill(1), bremse = Float64Array.from(voll, (_, i) => (i > 104 && i < 112 ? 0.8 : 0)), lupfen = Float64Array.from(voll, (_, i) => (i > 107 && i < 112 ? 0.3 : 1));
+  assert.deepEqual([P.kurveAnfang(bremse, lupfen, { start: 80, scheitel: 115 }), P.kurveAnfang(new Float64Array(1001), lupfen, { start: 80, scheitel: 115 }), P.kurveAnfang(new Float64Array(1001), voll, { start: 80, scheitel: 115 })], [105, 108, 80]);
+  const tag = new Date(2026, 11, 25);
+  assert.equal(P.videoName("Autódromo José Carlos Pace", "Kurve 4 und 5", tag), "gsra-autodromo-jose-carlos-pace-kurve-4-und-5-2026-12-25.mp4");
+  assert.equal(P.videoName("..\\..\\<script>", null, tag), "gsra-script-2026-12-25.mp4");
+  assert.equal(P.videoName(null, null, new Date(NaN)), "gsra-runde.mp4");
+});
+test("Runde als Video: Einblendungen und Abspann ohne Namen, gekürzt, ohne Referenz ohne Abstand", async () => {
+  const B = await import("../src/video-bild.ts"), texte: string[] = [];
+  const c = new Proxy({} as Record<string | symbol, unknown>, {
+    get: (z, n) => (n === "fillText" ? (s: string) => texte.push(s) : n === "measureText" ? (s: string) => ({ width: s.length * 11 }) : n in z ? z[n] : () => undefined),
+    set: (z, n, w) => { z[n] = w; return true; },
+  }) as unknown as CanvasRenderingContext2D;
+  const kopf = { strecke: "<img src=x onerror=alert(1)>" + " Interlagos".repeat(20), fahrzeug: "FIA F4", stueck: "Kurve 4", logo: null };
+  const stand = { zeit: 34.5124, anteil: 0.35, abstand: 0.214, tempo: 143.6, einheit: "km/h", gang: "4", gas: [null, 0.2, 1], bremse: [null, 0, 0], kurve: { text: "Kurve 3", diff: -0.051, vorbei: true } };
+  for (const f of ["quer", "hoch"] as const) {
+    texte.length = 0;
+    B.videoEinblenden(c, f, kopf, stand, "sans-serif");
+    for (const s of ["0:34,512", "+0,214 s", "zur Referenz", "4", "144", "km/h", "Kurve 3", "−0,05 s"]) assert.ok(texte.includes(s), `${f}: ${s} fehlt in ${texte.join(" | ")}`);
+    assert.ok(texte.every((s) => s.length <= 60), "lange Namen gekürzt");
+    // alles liegt im Bild und nichts überdeckt sich
+    const [b, h] = f === "quer" ? [1280, 720] : [720, 1280], fl = Object.values(B.videoFlaechen(f));
+    for (const [i, p] of fl.entries()) {
+      assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.w <= b && p.y + p.h <= h);
+      for (const q of fl.slice(i + 1)) assert.ok(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y, "überdeckt");
+    }
+  }
+  texte.length = 0;
+  B.videoEinblenden(c, "quer", kopf, { ...stand, abstand: null, tempo: NaN }, "sans-serif");
+  assert.ok(!texte.includes("zur Referenz") && !texte.includes("−0,05 s") && texte.includes("–"));
+  texte.length = 0;
+  B.videoAbspann(c, "quer", kopf, { duZeit: 97.578, refZeit: 97.089, kurveDiff: -0.121 }, 1, "sans-serif");
+  assert.ok(texte.includes("1:37,578") && texte.includes("1:37,089") && texte.includes("Kurve 4: −0,121 s"));
+  texte.length = 0;
+  B.videoAbspann(c, "hoch", { ...kopf, stueck: null }, { duZeit: 97.578, refZeit: null, kurveDiff: null }, 1, "sans-serif");
+  assert.ok(texte.includes("1:37,578") && !texte.includes("REFERENZ") && !texte.some((s) => /[+−±]/.test(s)));
+  texte.length = 0;
+  B.videoAbspann(c, "quer", kopf, { duZeit: 97.578, refZeit: null, kurveDiff: null }, 0, "sans-serif");
+  assert.equal(texte.length, 0, "während der Fahrt kein Abspann");
+});
+test("Runde als Video: nichts wird hochgeladen, die Bibliothek kommt erst bei Bedarf und in derselben Fassung wie auf der Webseite", async () => {
+  const { readFileSync } = await import("node:fs"), lies = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  for (const f of ["video-plan", "video-bild", "video-dialog", "video-export"]) assert.doesNotMatch(lies(`../src/${f}.ts`), /fetch\(|supabase|\bsb\(|innerHTML/);
+  assert.equal(JSON.parse(lies("../package.json")).dependencies.mediabunny, JSON.parse(lies("../../package.json")).dependencies.mediabunny);
+  for (const f of ["main", "video-dialog"]) assert.doesNotMatch(lies(`../src/${f}.ts`), /from "\.\/video-export\.ts"|from "mediabunny"/);
+  assert.match(lies("../src/main.ts"), /if \(!c \|\| !d \|\| filmLaeuft\) return/);
+});
 test("Setup-Speicher: liest Kaputtes nicht, behält das Tagebuch über Neustarts, vergisst das Live-Setup", async () => {
   const { setupAusYaml } = await import("../src/ibt.ts"), { SetupBuch, setupFuerKi, setupSatz, tagebuchFuerKi, wirkungAntwort } = await import("../src/setup-ansicht.ts");
   const g = globalThis as Record<string, unknown>, vorher = g.localStorage, speicher = new Map<string, string>([["gsra_setups", "{kaputt"]]);

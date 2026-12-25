@@ -149,6 +149,7 @@
       <li>Deine Einstellungen für Funk, Karte und Farben (nur in dieser App).</li>
           <li>Fortschritt und Erfolge: je Runde ein kleiner Eintrag (Datum, Strecke, Auto, Zeit) und deine Platzierungen in Rennen.</li>
            <li>Dein Setup: Die App liest es aus iRacing und führt damit das Setup-Tagebuch („Vergleich“ › „Setup“). Es steht nie in geteilten Links, Aufzeichnungen, Referenzrunden oder im Konto.</li>
+      <li>Videos deiner Runden: entstehen nur auf diesem PC und werden nicht hochgeladen. Die App legt sie in den Download-Ordner; ihr Zwischenspeicher wird beim nächsten Video oder App-Start geleert.</li>
       <li>Sprechtaste: Beim Halten und Antippen läuft das Mikrofon nur während deiner Frage (höchstens 30 Sekunden). Bei „Signalwort“ hört es dauerhaft mit, solange du diese Art gewählt hast – links unten steht dann „Mikro an“; Sätze ohne Signalwort werden sofort verworfen. Die Spracherkennung läuft auf deinem PC; dein Ton wird nie gespeichert und nie gesendet. Weiter geht – wie bei einer getippten Frage – nur der erkannte Text. Modelle: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0) und Silero VAD (MIT), ausgeführt mit sherpa-onnx.</li>
       <li>Knopf am Lenkrad: Die App liest nur, welcher Knopf gedrückt wird (keine Achsen, keine Tastatur) und nur, um deine Sprechtaste zu erkennen.</li>
       <li>Welche Simulation läuft, erkennt die App am Namen des laufenden Programms. Die Liste deiner Programme verlässt den PC nie.</li>
@@ -181,6 +182,7 @@
       <li>Angezeigt werden nur Seiten der GSRA und – zum Bezahlen – die Seiten unseres Zahlungsdienstleisters; oben siehst du immer, wo du gerade bist. Links zu anderen Seiten öffnen sich in deinem normalen Browser.</li>
     </ul>
     <p class="hinweis">Ausführlich: Datenschutzerklärung auf der GSRA-Webseite.</p>
+    <p class="hinweis">Videos schreibt der freie Baustein Mediabunny (Mozilla Public License 2.0). Sein Quelltext: github.com/Vanilagy/mediabunny</p>
     <div class="dialog-knoepfe"><button type="button" class="knopf" id="dsZu">Verstanden</button></div>
   </dialog>
   <!-- Anzeige: Einheiten, Lackierung, Grafik (Wunsch 07.12.) – nur in dieser App gespeichert, nichts wird gesendet -->
@@ -553,6 +555,37 @@
           <button type="button" class="knopf leise" id="teilenZu">Schließen</button>
         </div>
       </dialog>
+      <!-- Runde als Video (Wunsch 24.12.) – src/video-dialog.ts -->
+      <dialog id="videoDialog" class="dialog video-dialog" aria-labelledby="videoTitel">
+        <h2 id="videoTitel">Runde als Video</h2>
+        <p>Aus der 3D-Ansicht, mit Zeit, Abstand, Gang und Pedalen. Das Video entsteht nur auf deinem PC.</p>
+        <div class="video-vorschau" id="videoVorschau">
+          <canvas id="videoLeinwand" width="1280" height="720" role="img" aria-label="Vorschau des Videos"></canvas>
+          <video id="videoFertig" controls playsinline hidden aria-label="Fertiges Video"></video>
+        </div>
+        <div class="video-wahl" id="videoWahl">
+          <label class="video-feld"><span class="video-titel">Ausschnitt</span><select id="videoStueck"></select></label>
+          <div class="video-feld" role="group" aria-label="Kamera"><span class="video-titel">Kamera</span><span class="segment">
+            <button type="button" data-video="kamera:verfolger" data-titel="Hinter dem Auto">Hinten</button><button type="button" data-video="kamera:cockpit" data-titel="Aus dem Auto">Cockpit</button><button type="button" data-video="kamera:oben" data-titel="Von oben">Oben</button></span></div>
+          <div class="video-feld" role="group" aria-label="Format"><span class="video-titel">Format</span><span class="segment">
+            <button type="button" data-video="format:quer" data-titel="16:9 für PC und Fernseher">Quer</button><button type="button" data-video="format:hoch" data-titel="9:16 für Handy und Kurzvideos">Hochkant</button></span></div>
+          <div class="video-feld" role="group" aria-label="Schärfe"><span class="video-titel">Schärfe</span><span class="segment">
+            <button type="button" data-video="schaerfe:hd" data-titel="30 Bilder je Sekunde, kleine Datei">720p</button><button type="button" data-video="schaerfe:fullhd" data-titel="60 Bilder je Sekunde">1080p</button></span></div>
+          <label class="video-schalter"><input type="checkbox" id="videoRef" checked> <span>Referenz fährt mit</span></label>
+        </div>
+        <div id="videoPole" hidden></div>
+        <p class="ibt-stand" id="videoInfo"></p>
+        <div class="balken" id="videoBalken" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+        <p class="ibt-stand" id="videoStand" aria-live="polite"></p>
+        <div class="teilen-knoepfe">
+          <button type="button" class="knopf" id="videoStart">Video erstellen</button>
+          <button type="button" class="knopf" id="videoSpeichern" hidden>Als Datei speichern</button>
+          <button type="button" class="knopf leise" id="videoSystem" hidden>Teilen …</button>
+          <button type="button" class="knopf leise" id="videoNeu" hidden>Neues Video</button>
+          <button type="button" class="knopf leise" id="videoAbbrechen" hidden>Abbrechen</button>
+          <button type="button" class="knopf leise video-zu" id="videoZu">Schließen</button>
+        </div>
+      </dialog>
       <!-- Geteilte Vergleiche (SQL 069): Link öffnen, eigene verwalten -->
       <dialog id="geteiltDialog" class="dialog ibt-dialog geteilt-dialog" aria-labelledby="geteiltTitel">
         <h2 id="geteiltTitel">Geteilte Vergleiche</h2>
@@ -640,6 +673,7 @@
         </div>
         <div class="ebenen-aktionen">
           <button type="button" class="knopf" id="vKi" title="Vom Renningenieur erklären lassen">Renningenieur erklärt</button>
+          <button type="button" class="knopf leise" id="vVideo" title="Runde oder Kurve als Video speichern">Video</button>
           <button type="button" class="knopf leise" id="vTeilen" title="Als Bild oder Link teilen">Teilen</button>
         </div>
       </div>

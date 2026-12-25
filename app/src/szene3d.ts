@@ -58,12 +58,17 @@ export type Strecke3d = {
   /** echte Höhen (aus einer Telemetrie-Datei oder gemessen) */
   mitHoehe: boolean;
 };
-export type Pfad = { x: Float64Array; y: Float64Array };
+/** offen = Anfang und Ende liegen nicht an derselben Stelle: so ist es bei jeder echten Runde, man überfährt die Linie
+ *  selten zweimal gleich. Fund 25.12.: Vorher wurde sie zum Kreis geschlossen, das Auto stand auf der Ziellinie quer */
+export type Pfad = { x: Float64Array; y: Float64Array; offen?: boolean };
+/** Nachbarpunkt auf einer Linie: im Kreis weiter, bei einer offenen Linie am Ende stehen bleiben */
+const nachbar = (p: { offen?: boolean } | null | undefined, i: number, n: number) => (p?.offen ? Math.max(0, Math.min(n, i)) : wrap(i, n));
 
-/** Catmull-Rom durch eine geschlossene Folge (m Abschnitte, Punkt m = Punkt 0) → m·FEIN+1 Punkte */
-function fein(w: ArrayLike<number>, m: number): Float64Array {
+/** Catmull-Rom durch eine geschlossene Folge (m Abschnitte, Punkt m = Punkt 0) → m·FEIN+1 Punkte; offen = Punkt m ist ein
+ *  eigener Punkt, an den Enden geht es geradeaus weiter */
+function fein(w: ArrayLike<number>, m: number, offen = false): Float64Array {
   const out = new Float64Array(m * FEIN + 1);
-  const p = (i: number) => w[wrap(i, m)];
+  const p = offen ? (i: number) => (i < 0 ? 2 * w[0] - w[1] : i > m ? 2 * w[m] - w[m - 1] : w[i]) : (i: number) => w[wrap(i, m)];
   for (let i = 0; i < m; i++) {
     for (let s = 0; s < FEIN; s++) {
       const t = s / FEIN, t2 = t * t, t3 = t2 * t;
@@ -71,7 +76,7 @@ function fein(w: ArrayLike<number>, m: number): Float64Array {
       out[i * FEIN + s] = 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
     }
   }
-  out[m * FEIN] = out[0];
+  out[m * FEIN] = offen ? w[m] : out[0];
   return out;
 }
 
@@ -122,7 +127,8 @@ export function pfadAusLinie(linie: Float32Array, s: Strecke3d): Pfad | null {
     x[i] = linie[i * 3];
     y[i] = linie[i * 3 + 1];
   }
-  return { x: fein(x, RASTER), y: fein(y, RASTER) };
+  const offen = Math.hypot(x[RASTER] - x[0], y[RASTER] - y[0]) > 0.02;
+  return { x: fein(x, RASTER, offen), y: fein(y, RASTER, offen), offen };
 }
 
 // ---------------------------------------------------------------- Runde ohne Fahrlinie
@@ -171,7 +177,7 @@ export const ueberFarbe = () => messfarben().ueber, unterFarbe = () => messfarbe
 function linienGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number[], pedale: Pedale | null, hoeher: number, balance: ArrayLike<number> | null = null): Float32Array {
   const g = new Gitter();
   const px = pfad.x, py = pfad.y;
-  const richtung = (i: number) => Math.atan2(px[wrap(i + 1, s.n)] - px[wrap(i - 1, s.n)], py[wrap(i + 1, s.n)] - py[wrap(i - 1, s.n)]);
+  const richtung = (i: number) => { const a = nachbar(pfad, i - 1, s.n), b = nachbar(pfad, i + 1, s.n); return Math.atan2(px[b] - px[a], py[b] - py[a]); };
   const P = (i: number, h: number, q: number, dz: number) => { const x = px[i] + Math.cos(h) * q, y = py[i] - Math.sin(h) * q; return [x, y, hoeheBei(s, i, x, y) + hoeher + dz]; };
   const pedal = (i: number) => {
     if (!pedale) return farbe;
@@ -206,7 +212,7 @@ function linienGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number
 function strichGeometrie(s: Strecke3d, pfad: Pfad, breite: number, farbe: number[], hoeher: number): Float32Array {
   const g = new Gitter(), px = pfad.x, py = pfad.y, takt = Math.max(3, (2 * s.laenge) / s.n);
   const P = (i: number, q: number) => {
-    const a = wrap(i - 1, s.n), b = wrap(i + 1, s.n), h = Math.atan2(px[b] - px[a], py[b] - py[a]);
+    const a = nachbar(pfad, i - 1, s.n), b = nachbar(pfad, i + 1, s.n), h = Math.atan2(px[b] - px[a], py[b] - py[a]);
     const x = px[i] + Math.cos(h) * q, y = py[i] - Math.sin(h) * q;
     return [x, y, hoeheBei(s, i, x, y) + hoeher];
   };
@@ -296,6 +302,29 @@ const drehY = (t: number): M4 => new Float32Array([Math.cos(t), 0, -Math.sin(t),
 const drehZ = (t: number): M4 => new Float32Array([Math.cos(t), Math.sin(t), 0, 0, -Math.sin(t), Math.cos(t), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const strecken = (x: number, y: number, z: number): M4 => new Float32Array([x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1]);
 type Lage = { x: number; y: number; z: number; h: number; steigung: number; quer: number };
+/** Lage eines Autos: Punkt auf seinem Pfad, Richtung, Steigung, Querneigung der Fahrbahn (stelle in Rasterpunkten) */
+export function lageAuf(s: Strecke3d, a: { stelle: number; pfad: Pfad | null; versatz?: number }): Lage {
+  const p = a.pfad;
+  if (p?.offen && (a.stelle < 0 || a.stelle > RASTER)) {
+    // hinter dem Ziel und vor dem Start gibt es von dieser Runde keine Linie: gleicher Abstand zur Mitte, entlang der Strecke
+    const e = a.stelle < 0 ? 0 : s.n;
+    return lageAuf(s, { stelle: a.stelle, pfad: null, versatz: (p.x[e] - s.x[e]) * Math.cos(s.h[e]) - (p.y[e] - s.y[e]) * Math.sin(s.h[e]) });
+  }
+  const f = p?.offen ? a.stelle * FEIN : ((a.stelle * FEIN) % s.n + s.n) % s.n, i = Math.min(s.n - 1, Math.floor(f)), t = f - i, j = i + 1;
+  const px = p?.x ?? s.x, py = p?.y ?? s.y;
+  const ds = s.laenge / s.n, k = Math.max(1, Math.round(1.5 / ds)), va = nachbar(p, i - k, s.n), vb = nachbar(p, i + k, s.n);
+  const h = Math.atan2(px[vb] - px[va], py[vb] - py[va]);
+  const v = p ? 0 : a.versatz ?? 0;
+  const x = px[i] + (px[j] - px[i]) * t + Math.cos(h) * v, y = py[i] + (py[j] - py[i]) * t - Math.sin(h) * v;
+  const z0 = hoeheBei(s, i, x, y), z1 = hoeheBei(s, j, x, y);
+  return {
+    x, y,
+    z: z0 + (z1 - z0) * t,
+    h,
+    steigung: Math.atan2(hoeheBei(s, vb, px[vb], py[vb]) - hoeheBei(s, va, px[va], py[va]), (p?.offen ? vb - va : 2 * k) * ds),
+    quer: s.quer ? s.quer[i] + (s.quer[j] - s.quer[i]) * t : 0,
+  };
+}
 const ort = (l: { x: number; y: number; z: number }): V3 => [l.x, l.y, l.z + 0.6];
 /** Auto auf der Fahrbahn: Richtung, Steigung und Querneigung (rechte Seite höher = gegen den Uhrzeigersinn gekippt) */
 const aufStrasse = (l: Lage): M4 => { const m = autoMatrix(l.x, l.y, l.z, l.h, l.steigung); return l.quer ? mal(m, drehY(-Math.atan(l.quer))) : m; };
@@ -420,6 +449,10 @@ export type Bild3d = {
   zoom?: number;
   /** frei gedreht/verschoben (Wunsch 06.12., nicht im Cockpit) */
   blick?: Blick;
+  /** Gang, Tempo und Balance unten im Bild (Standard: an) */
+  anzeigen?: boolean;
+  /** Flächen, die für eigene Einblendungen frei bleiben (Video) */
+  frei?: ReadonlyArray<{ x: number; y: number; w: number; h: number }>;
 };
 /** Klickbare Stellen im letzten Bild (CSS-Pixel): Kurvennummern und die Minikarte */
 type Treffer = { marken: Array<{ x: number; y: number; w: number; h: number; i: number }>; karte: { x: number; y: number; groesse: number } | null };
@@ -507,6 +540,9 @@ export class Szene3d {
   /** Drehen der Räder je Auto: zurückgelegter Weg im letzten Bild und ob die Felge verwischt gezeigt wird */
   private dreh: Array<{ weg: number; unscharf: boolean }> = [];
   private drehZeit = 0;
+  /** Video (video-export.ts): feste Größe (b × h Zeichenpunkte, mass Bildpunkte je Zeichenpunkt) und eigene Uhr in ms statt
+   *  Bildschirm und Rechneruhr – so sind Räder und Bewegungsunschärfe richtig, egal wie lange ein Bild rechnet */
+  private film: { b: number; h: number; mass: number; zeit: number } | null = null;
   /** ruckelt es trotz kleinster Schärfe dauerhaft (für „Automatisch“: eine Stufe herunter) */
   zuLangsam: (() => void) | null = null;
 
@@ -777,9 +813,27 @@ export class Szene3d {
     this.schattenVersatz = (3.2 * 2 * halbMax) / F;
   }
 
+  private uhr(): number {
+    return this.film ? this.film.zeit : performance.now();
+  }
+  /** Video beginnen bzw. das nächste Bild stellen; null = zurück zur normalen Ansicht */
+  filmSetzen(f: { b: number; h: number; mass: number; zeit: number } | null) {
+    if (!f !== !this.film) {
+      this.altBlick = [];
+      this.dreh = [];
+      this.drehZeit = -1e6;
+      this.letztesZiel = null;
+    }
+    this.film = f;
+  }
+  /** Ist der Himmel fertig gerechnet? */
+  get himmelFertig(): boolean {
+    return !this.himmel || this.himmel.fertig;
+  }
+
   /** Weg der Räder fürs Drehen: einmal je Bild (nicht für die kleine Kurvenansicht im selben Bild) */
   private raederBewegen(autos: Auto3d[]) {
-    const s = this.strecke!, jetzt = performance.now();
+    const s = this.strecke!, jetzt = this.uhr();
     if (jetzt - this.drehZeit < 6) return;
     this.drehZeit = jetzt;
     autos.forEach((a, k) => {
@@ -1036,23 +1090,9 @@ export class Szene3d {
     return p;
   }
 
-  /** Lage eines Autos: Punkt auf seinem Pfad, Richtung, Steigung, Querneigung der Fahrbahn */
+  /** Lage eines Autos auf der gezeigten Strecke */
   lage(a: Auto3d): Lage {
-    const s = this.strecke!;
-    const f = ((a.stelle * FEIN) % s.n + s.n) % s.n, i = Math.floor(f), t = f - i, j = wrap(i + 1, s.n);
-    const px = a.pfad?.x ?? s.x, py = a.pfad?.y ?? s.y;
-    const ds = s.laenge / s.n, k = Math.max(1, Math.round(1.5 / ds));
-    const h = Math.atan2(px[wrap(i + k, s.n)] - px[wrap(i - k, s.n)], py[wrap(i + k, s.n)] - py[wrap(i - k, s.n)]);
-    const v = a.pfad ? 0 : a.versatz ?? 0;
-    const x = px[i] + (px[j] - px[i]) * t + Math.cos(h) * v, y = py[i] + (py[j] - py[i]) * t - Math.sin(h) * v;
-    const z0 = hoeheBei(s, i, x, y), z1 = hoeheBei(s, j, x, y), va = wrap(i - k, s.n), vb = wrap(i + k, s.n);
-    return {
-      x, y,
-      z: z0 + (z1 - z0) * t,
-      h,
-      steigung: Math.atan2(hoeheBei(s, vb, px[vb], py[vb]) - hoeheBei(s, va, px[va], py[va]), 2 * k * ds),
-      quer: s.quer ? s.quer[i] + (s.quer[j] - s.quer[i]) * t : 0,
-    };
+    return lageAuf(this.strecke!, a);
   }
 
   /** Lage des Wagens als Matrix (Wunsch 07.12.: die echte Bewegung): Richtung der Linie plus Schwimmwinkel (Heck kommt),
@@ -1397,6 +1437,7 @@ export class Szene3d {
       if (kraft <= 0 || v < 4 || !a.pfad) return;
       const weg = (a.stelle / RASTER) * s.laenge, schritt = Math.max(1.1, (v * DAUER) / 36), halb = halbeLaenge(a);
       for (let j = Math.floor(weg / schritt); j * schritt > weg - v * DAUER; j--) {
+        if (j < 0 && a.pfad.offen) break;
         const alter = (weg - j * schritt) / v, st = ((((j * schritt) / s.laenge) * RASTER) % RASTER + RASTER) % RASTER, i = Math.round(st);
         const g = a.balance?.grad[i] ?? 0, rutsch = Math.max(0, (balanceStaerke(g) - 0.5) / 0.5);
         const f = Math.min(s.n - 1, Math.round(st * FEIN)), q = (a.pfad.x[f] - s.x[f]) * Math.cos(s.h[f]) - (a.pfad.y[f] - s.y[f]) * Math.sin(s.h[f]);
@@ -1640,7 +1681,8 @@ export class Szene3d {
     const start = performance.now();
     window.clearTimeout(this.nachholen);
     // halbe Bildrate (Bildregler): dieses Bild auslassen; bleibt es das letzte, wird es gleich nachgeholt
-    if (!this.regler.faellig(start) && this.letztesZiel === ziel) {
+    const film = this.film;
+    if (!film && !this.regler.faellig(start) && this.letztesZiel === ziel) {
       this.nachholen = window.setTimeout(() => this.neuZeichnen?.(), 45);
       this.ausgelassen = true;
       return true;
@@ -1648,11 +1690,12 @@ export class Szene3d {
     this.ausgelassen = false;
     this.letztesZiel = ziel;
     // fertiges Bild (bw × bh) in der Auflösung des Bildschirms, gerechnet wird je Qualitätsstufe
-    const mass = bildmasse(this.profil, ziel.clientWidth, ziel.clientHeight, window.devicePixelRatio || 1), dpr = mass.aus;
-    const bw = Math.max(1, Math.round(ziel.clientWidth * dpr)), bh = Math.max(1, Math.round(ziel.clientHeight * dpr));
+    const zb = film ? film.b : ziel.clientWidth, zh = film ? film.h : ziel.clientHeight;
+    const mass = film ? { aus: film.mass, rechnen: film.mass } : bildmasse(this.profil, zb, zh, window.devicePixelRatio || 1), dpr = mass.aus;
+    const bw = Math.max(1, Math.round(zb * dpr)), bh = Math.max(1, Math.round(zh * dpr));
     if (ziel.width !== bw || ziel.height !== bh) { ziel.width = bw; ziel.height = bh; }
     // gerechnet wird mit rw × rh Bildpunkten (Schärfe), ins sichtbare Bild hochskaliert; rp = Bildpunkte je CSS-Pixel
-    const q = this.schaerfe * (mass.rechnen / mass.aus), rw = Math.max(1, Math.round(bw * q)), rh = Math.max(1, Math.round(bh * q)), rp = dpr * (rw / bw);
+    const q = (film ? 1 : this.schaerfe) * (mass.rechnen / mass.aus), rw = Math.max(1, Math.round(bw * q)), rh = Math.max(1, Math.round(bh * q)), rp = dpr * (rw / bw);
     // die Zeichenfläche wächst nur (die kleine Kurvenansicht nutzt sie mit – kein Neuanlegen in jedem Bild)
     const LH = this.flaecheMindestens(bw, bh);
     const gl = this.gl;
@@ -1715,7 +1758,7 @@ export class Szene3d {
     gl.bindVertexArray(null);
 
     if (this.hdr) {
-      const jetzt = performance.now();
+      const jetzt = this.uhr();
       const nachBereiche: NachBereich[] = projektionen.map((p, i) => {
         // Bewegungsunschärfe nur bei weich laufendem Bild: kein Sprung (Klick in die Zeitleiste) und kein Standbild
         const alt = this.altBlick[i], d = alt ? Math.hypot(alt.auge[0] - p.auge[0], alt.auge[1] - p.auge[1], alt.auge[2] - p.auge[2]) : 0;
@@ -1755,9 +1798,10 @@ export class Szene3d {
     const kartenGroesse = o.karte !== false ? Math.round(Math.max(78, Math.min(180, W * 0.2))) : 0;
     if (kartenGroesse) belegt.push({ x: W - kartenGroesse - 14, y: 6, w: kartenGroesse + 14, h: kartenGroesse + 8 });
     if (o.text) belegt.push({ x: 0, y: H - 34, w: W, h: 34 });
+    if (o.frei) belegt.push(...o.frei);
     // unten in jedem Bild: Gang mit Tempo und „Untersteuern – neutral – Übersteuern“ – Platz freihalten. Im Cockpit links
     // unten, dort steht beides schon groß im Lenkrad (das man nicht verdecken will)
-    const anzeigen = projektionen.flatMap(({ b }) => {
+    const anzeigen = o.anzeigen === false ? [] : projektionen.flatMap(({ b }) => {
       const a = autos[b.folgen], bx = b.x / rp, bw2 = b.w / rp, gangB = a.gang == null ? 0 : a.tempo != null && bw2 >= 320 ? 118 : 30, luecke = gangB ? 6 : 0;
       const breite = a.balance ? Math.min(250, bw2 - 28 - gangB - luecke) : 0;
       if (!gangB && !breite) return [];
@@ -1839,7 +1883,7 @@ export class Szene3d {
     if (kartenGroesse) this.minikarte(c, W, lagen, autos, bereiche[0].folgen, kartenGroesse);
     if (o.text) schrift(o.text, W / 2, H - 12, "rgba(10,14,20,0.82)", "#fff", W < 420 ? 11.5 : 13, true);
     this.treffer = { marken, karte: kartenGroesse ? { x: W - kartenGroesse - 10, y: 10, groesse: kartenGroesse } : null };
-    if (this.regler.bild(start)) this.zuLangsam?.();
+    if (!film && this.regler.bild(start)) this.zuLangsam?.();
     return true;
   }
 

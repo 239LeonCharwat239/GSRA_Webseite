@@ -126,6 +126,8 @@ export class Himmel {
   textur: WebGLTexture | null = null;
   /** ruft, sobald das volle Bild fertig ist (dann neu zeichnen) */
   bereit: (() => void) | null = null;
+  /** steht das volle Bild? (Ein Video wartet darauf, sonst zögen die Wolken erst mitten im Film auf) */
+  fertig = true;
   private breite = 0;
   private gl: WebGL2RenderingContext;
   private prog: WebGLProgram;
@@ -212,13 +214,15 @@ export class Himmel {
       this.textur = t;
     }
     // stückweise nebenher; steht das Bild, wird getauscht
+    this.fertig = false;
     const neu = this.neu(breite, h), F = 128, felder: Array<[number, number]> = [];
     for (let y = 0; y < h; y += F) for (let x = 0; x < breite; x += F) felder.push([x, y]);
     const weiter = () => {
-      if (lauf !== this.lauf || gl.isContextLost()) { gl.deleteTexture(neu); return; }
+      if (lauf !== this.lauf) { gl.deleteTexture(neu); return; }
+      if (gl.isContextLost()) { this.fertig = true; return; }
       const f = felder.pop();
       if (f) {
-        if (!this.feld(neu, breite, h, f[0], f[1], F, F, schritte)) { gl.deleteTexture(neu); return; }
+        if (!this.feld(neu, breite, h, f[0], f[1], F, F, schritte)) { gl.deleteTexture(neu); this.fertig = true; return; }
         gl.flush();
         setTimeout(weiter, 14);
         return;
@@ -227,6 +231,7 @@ export class Himmel {
       gl.generateMipmap(gl.TEXTURE_2D);
       if (this.textur) gl.deleteTexture(this.textur);
       this.textur = neu;
+      this.fertig = true;
       this.bereit?.();
     };
     setTimeout(weiter, 60);

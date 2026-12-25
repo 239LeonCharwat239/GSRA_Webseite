@@ -122,6 +122,9 @@ import { kontoAutoAn, kontoRundenEinrichten } from "./konto-runden-ansicht.ts";
 import { fremdeEinrichten } from "./fremde-ansicht.ts";
 import { herkunft, ohneLenkung, referenzHolen, refSchluessel, type Geladen } from "./fremde-runden.ts";
 import { webAnsicht, webseitenZiel } from "./web-ansicht.ts";
+import { gangText } from "./lenkrad-anzeige.ts";
+import { videoEinrichten, type VideoQuelle } from "./video-dialog.ts";
+import { kurveAnfang, kurveRaus, pedalVerlauf, videoMasse } from "./video-plan.ts";
 import { autosBauen, flaggeAus, kartenBild, platzBauen, rangBauen, restText, spritBauen, umfeldBauen, type AnzeigeStand, type KartenBild } from "./anzeigen.ts";
 import { anzeigenEinrichten, type Anzeigen } from "./anzeigen-seite.ts";
 
@@ -4700,6 +4703,8 @@ const v3d: Optionen3d = (() => {
   return o;
 })();
 let szene: Szene3d | null | undefined;
+/** ein Video wird gerechnet: solange zeichnet die Ansicht dahinter nicht */
+let filmLaeuft = false;
 let kurveTakt = 0;
 function szeneHolen(): Szene3d | null {
   if (szene === undefined || szene?.verloren) {
@@ -4928,6 +4933,37 @@ function liveKarte(punkt: number | null) {
   karteZeichnen(c, karte, { verlust: letzterVerlust, marken: kurvenMarken, punkt });
 }
 
+/** Strecke, Wetter, Gummispur und beide Autos für ein Bild (Referenz an der Stelle ir, du an ix) – für die 3D-Ansicht und
+ *  für das Video */
+function dreiAufbauen(d: NonNullable<typeof vKarteDaten>, sz: Szene3d, s3: Strecke3d, ir: number, ix: number, paar: { ref: Runde | null; x: Runde | null }): Auto3d[] {
+  const sr = d.sr!, sx = d.sx!;
+  sz.streckeSetzen(s3);
+  // Sonnenstand, Himmel und Nässe deiner Runde (sonst der Referenz)
+  // Regen und Nässe so, wie iRacing sie an dieser Stelle der Runde gemeldet hat
+  const wetterRunde = [paar.x, paar.ref].find((r) => r?.bedingungen?.sonne || r?.bedingungen?.himmel != null);
+  sz.wetterSetzen(wetterRunde ? { ...wetterRunde.bedingungen, ...wetterBei(wetterRunde.bedingungen, (wetterRunde === paar.x ? ix : ir) / RASTER) } : null);
+  sz.spurenSetzen(gummiLinien(d, s3));
+  // jedes Auto fährt auf seiner eigenen, wirklich gefahrenen Linie (Wunsch 04.12., Fund 21.12.): GPS aus der
+  // Telemetrie-Datei, sonst aus den Fahrdaten; nur wenn das nicht geht, die Mitte (Referenz links, du rechts)
+  const [lr, lx] = d.linien ?? [null, null];
+  const echtR = pfadFuer(lr?.l, s3), echtX = pfadFuer(lx?.l, s3);
+  const pr = echtR ?? ersatzlinie(s3, -0.75), px = echtX ?? ersatzlinie(s3, 0.75);
+  const cockpit = (sp: Spur, i: number) => ({ lenkung: wertBei(sp.l, i) || 0, /* unbekannt (GSRA-Referenz): Lenkrad gerade */ tempo: wertBei(sp.v, i) * 3.6, gang: gangBei(sp.gang, i), zeit: wertBei(sp.t, i) });
+  // Winkel des Autos zur Fahrspur (Wunsch 07.12.: „dass man sieht, dass man das Heck verliert“): gemessen aus der
+  // Querbewegung, sonst aus GPS-Linie gegen Kompass, sonst aus Lenkung gegen Drehung gerechnet
+  const balR = balanceFuer(paar.ref), balX = balanceFuer(paar.x);
+  const schwimm = (r: Runde | null, b: Balance | null, l: typeof lr, p: Pfad | null, i: number) => {
+    if (!r) return 0;
+    const w = b?.gemessen ? b.schwimm : (l?.art === "gps" && p ? schwimmFuer(r, p) : null) ?? b?.schwimm;
+    return w ? wertBei(w, i) : 0;
+  };
+  const hinten = (i: number) => abstandBei(sr, sx, i); // + = du bist hinten
+  return [
+    { stelle: ir, farbe: messfarben().ref, name: namenMitAuto()[0], typ: d.typen?.[0] ?? "gt", bau: d.bau?.[0], pfad: pr, pedale: sr, ...cockpit(sr, ir), abstand: -hinten(ir), schwimm: schwimm(paar.ref, balR, lr, echtR, ir), balance: balR, lack: lackFuer3d("referenz", paar.ref) },
+    { stelle: ix, farbe: messfarben().du, name: namenMitAuto()[1], typ: d.typen?.[1] ?? "gt", bau: d.bau?.[1], pfad: px, pedale: sx, ...cockpit(sx, ix), abstand: hinten(ix), schwimm: schwimm(paar.x, balX, lx, echtX, ix), balance: balX, lack: lackFuer3d("du", paar.x) },
+  ];
+}
+
 /** GSRA-Ladeanzeige über der 3D-Ansicht (Wunsch 22.12.: „der GSRA-Ladevorgang … kann überall eingebaut werden“); null = weg */
 let buehneLade: HTMLElement | null = null;
 function buehneLaedt(text: string | null) {
@@ -4953,7 +4989,7 @@ function vKarteZeichnen() {
   const h = $("vStreckeHinweis");
   const c3 = document.getElementById("vStrecke3d") as HTMLCanvasElement | null;
   const d = vKarteDaten;
-  if (!c || !d) return;
+  if (!c || !d || filmLaeuft) return; // die 3D-Szene gehört gerade dem Video
   if (!d.karte) {
     c.hidden = true;
     if (c3) c3.hidden = true;
@@ -5019,31 +5055,7 @@ function vKarteZeichnen() {
       return;
     }
     if (sz && s3) {
-      sz.streckeSetzen(s3);
-      // Sonnenstand, Himmel und Nässe deiner Runde (sonst der Referenz)
-      // Regen und Nässe so, wie iRacing sie an dieser Stelle der Runde gemeldet hat
-      const wetterRunde = [auswahl.x, auswahl.ref].find((r) => r?.bedingungen?.sonne || r?.bedingungen?.himmel != null);
-      sz.wetterSetzen(wetterRunde ? { ...wetterRunde.bedingungen, ...wetterBei(wetterRunde.bedingungen, (wetterRunde === auswahl.x ? ix : ir) / RASTER) } : null);
-      sz.spurenSetzen(gummiLinien(d, s3));
-      // jedes Auto fährt auf seiner eigenen, wirklich gefahrenen Linie (Wunsch 04.12., Fund 21.12.): GPS aus der
-      // Telemetrie-Datei, sonst aus den Fahrdaten; nur wenn das nicht geht, die Mitte (Referenz links, du rechts)
-      const [lr, lx] = d.linien ?? [null, null];
-      const echtR = pfadFuer(lr?.l, s3), echtX = pfadFuer(lx?.l, s3);
-      const pr = echtR ?? ersatzlinie(s3, -0.75), px = echtX ?? ersatzlinie(s3, 0.75);
-      const cockpit = (sp: Spur, i: number) => ({ lenkung: wertBei(sp.l, i) || 0, /* unbekannt (GSRA-Referenz): Lenkrad gerade */ tempo: wertBei(sp.v, i) * 3.6, gang: gangBei(sp.gang, i), zeit: wertBei(sp.t, i) });
-      // Winkel des Autos zur Fahrspur (Wunsch 07.12.: „dass man sieht, dass man das Heck verliert“): gemessen aus der
-      // Querbewegung, sonst aus GPS-Linie gegen Kompass, sonst aus Lenkung gegen Drehung gerechnet
-      const balR = balanceFuer(auswahl.ref), balX = balanceFuer(auswahl.x);
-      const schwimm = (r: Runde | null, b: Balance | null, l: typeof lr, p: Pfad | null, i: number) => {
-        if (!r) return 0;
-        const w = b?.gemessen ? b.schwimm : (l?.art === "gps" && p ? schwimmFuer(r, p) : null) ?? b?.schwimm;
-        return w ? wertBei(w, i) : 0;
-      };
-      const hinten = (i: number) => abstandBei(d.sr!, d.sx!, i); // + = du bist hinten
-      const autos: Auto3d[] = [
-        { stelle: ir, farbe: messfarben().ref, name: namenMitAuto()[0], typ: d.typen?.[0] ?? "gt", bau: d.bau?.[0], pfad: pr, pedale: d.sr, ...cockpit(d.sr, ir), abstand: -hinten(ir), schwimm: schwimm(auswahl.ref, balR, lr, echtR, ir), balance: balR, lack: lackFuer3d("referenz", auswahl.ref) },
-        { stelle: ix, farbe: messfarben().du, name: namenMitAuto()[1], typ: d.typen?.[1] ?? "gt", bau: d.bau?.[1], pfad: px, pedale: d.sx, ...cockpit(d.sx, ix), abstand: hinten(ix), schwimm: schwimm(auswahl.x, balX, lx, echtX, ix), balance: balX, lack: lackFuer3d("du", auswahl.x) },
-      ];
+      const autos = dreiAufbauen(d, sz, s3, ir, ix, auswahl), [lr, lx] = d.linien ?? [null, null];
       const zoom = v3d.kamera === "cockpit" ? 1 : zoom3d[v3d.kamera];
       const blick = v3d.kamera === "cockpit" ? undefined : blick3d[v3d.kamera];
       blickKnopfZeigen();
@@ -5821,6 +5833,84 @@ teilenEinrichten(() => {
     bilder: { strecke: sichtbar("vStrecke3d") ?? sichtbar("vStrecke"), logo: document.querySelector<HTMLImageElement>("img.app-logo") },
   };
 }, hinweis);
+
+// Runde als Video (Wunsch 24.12.): Bild für Bild aus derselben 3D-Ansicht, mit Zeit, Abstand, Gang, Tempo und Pedalen.
+// Solange gerechnet wird, steht die Ansicht dahinter still. Keine Namen.
+/** warten, bis Strecke, Autos, Grafikprogramme und Himmel da sind; null = keine 3D-Grafik */
+async function szeneFuerFilm(d: NonNullable<typeof vKarteDaten>, stelle: () => void): Promise<{ sz: Szene3d; s3: Strecke3d } | null> {
+  const bis = performance.now() + 40_000, kurz = () => new Promise<void>((w) => window.setTimeout(w, 60));
+  const sz = szeneHolen(), s3 = sz ? strecke3dFuer(d) : null;
+  if (!sz || !s3) return null;
+  while (!sz.bereitFuer(d.typen ?? ["gt"], d.bau) && performance.now() < bis) await kurz();
+  if (sz.verloren) return null;
+  stelle(); // erst mit dem ersten Bild stehen Sonne und Wolken der Runde fest
+  while (!sz.himmelFertig && performance.now() < bis) await kurz();
+  return sz.verloren ? null : { sz, s3 };
+}
+function videoQuelle(): VideoQuelle | null {
+  const d = vKarteDaten, { ref, x } = auswahl;
+  if (!d?.sr || !d.sx || !(d.profil ?? d.karte) || !ref || !x || ref === x) return null;
+  const sr = d.sr, sx = d.sx, paar = { ref, x }, n = sx.t.length - 1, proM = n / Math.max(500, d.laengeM ?? vLaenge());
+  if (vAbspieler.laeuft) vAbspieler.pause();
+  const diff = new Map((d.alle ?? []).map((b) => [b.kurve.nr, b.verlust])), kurven = d.kurven ?? [];
+  const teuerste = kurven.reduce((best, k, i) => ((diff.get(k.nr) ?? 0) > (diff.get(kurven[best]?.nr ?? -1) ?? 0) ? i : best), 0);
+  const aktiv = vKurveAktiv ? kurven.findIndex((k) => k.nr === vKurveAktiv!.nr) : -1;
+  const [refN, duN] = namenMitAuto(), namen = [refN, duN.replace(/^Du/, "Meine Runde")];
+  return {
+    duZeit: x.zeit, refZeit: ref.zeit, strecke: archiv.info.get(x)?.strecke ?? sitzung?.strecke ?? null, fahrzeug: autoDerRunde(x),
+    kurven: kurven.map((k) => ({ text: kurveText(k), von: zeitBeiStelle(sx, kurveAnfang(sx.b, sx.g, k)), raus: zeitBeiStelle(sx, kurveRaus(sx.l, k, proM)), bis: zeitBeiStelle(sx, k.ende), diff: diff.get(k.nr) ?? null })),
+    vorschlag: aktiv >= 0 ? aktiv : teuerste, kamera: v3d.kamera,
+    film: async (leinwand, w) => {
+      filmLaeuft = true;
+      const { zb, zh, mass } = videoMasse(w.format, w.schaerfe), ideal = v3d.ideal === "an", linie = v3d.linie;
+      let szf: Szene3d | null = null;
+      const bild = (t: number, uhrMs: number): boolean => {
+        const sz = szf ?? szeneHolen(), s3 = sz ? strecke3dFuer(d) : null;
+        if (!sz || !s3 || sz.verloren) return false;
+        const ir = stelleBeiZeit(sr, t), ix = stelleBeiZeit(sx, t);
+        sz.filmSetzen({ b: zb, h: zh, mass, zeit: uhrMs });
+        const autos = dreiAufbauen(d, sz, s3, ir, ix, paar);
+        autos.forEach((a, i) => { a.name = namen[i]; });
+        return sz.zeichnen(leinwand, w.mitRef ? autos : [autos[1]], {
+          kamera: w.kamera, geteilt: false, folgen: w.mitRef ? 1 : 0, linie, ideal: ideal ? pfadFuer(d.ideal ?? undefined, s3) : null,
+          marken: d.marken.map((m) => ({ ...m, wichtig: w.mitRef && m.wichtig })), anzeigen: false, frei: w.frei,
+          zoom: w.kamera === "cockpit" ? 1 : zoom3d[w.kamera], blick: w.kamera === "cockpit" ? undefined : blick3d[w.kamera],
+        });
+      };
+      const ende = () => {
+        szf?.filmSetzen(null);
+        filmLaeuft = false;
+        vKarteZeichnen();
+      };
+      try {
+        const da = await szeneFuerFilm(d, () => { bild(0, -1000); });
+        if (!da) { ende(); return null; }
+        szf = da.sz;
+      } catch (e) {
+        ende();
+        throw e;
+      }
+      return {
+        bild, ende,
+        stand: (t) => {
+          const ix = stelleBeiZeit(sx, t);
+          return {
+            zeit: t, anteil: ix / n, abstand: w.mitRef ? abstandBei(sr, sx, ix) : null, tempo: wertBei(sx.v, ix) * tempoFaktor(), einheit: tempoName(),
+            gang: gangText(gangBei(sx.gang, ix)), gas: pedalVerlauf(sx.t, sx.g, t, 5, 100), bremse: pedalVerlauf(sx.t, sx.b, t, 5, 100),
+          };
+        },
+      };
+    },
+  };
+}
+if (webAnsicht) $("vVideo").hidden = true;
+else {
+  videoEinrichten({
+    holen: videoQuelle, melden: hinweis, pole, poleKasten: (was) => poleKasten(was, () => { $<HTMLDialogElement>("videoDialog").close(); aboOeffnen(); }, true),
+    faehrt: () => status?.verbunden === true && !demo.laeuft && !wiedergabe.laeuft && zaehler.jetzt?.aufStrecke === true,
+  });
+  window.setTimeout(() => void import("./video-export.ts").then((m) => m.videoResteLoeschen()).catch(() => undefined), 20_000);
+}
 
 // Vergleich als Link (SQL 069, Wunsch 07.12.): Coach öffnet genau diesen Vergleich, hinterlässt Notizen an Stellen der
 // Runde, beide können ihn gemeinsam abspielen. Die geteilten Runden zeigt der Vergleich wie gespeicherte – ohne echte
