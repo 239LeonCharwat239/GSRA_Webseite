@@ -6030,3 +6030,160 @@ test("Ehrliche Verkäufer-Bewertungen: wer darf wann was (SQL 075, Wunsch 24.12.
   assert.equal(zuverlaessigkeitVon({ anfragen: 9, beantwortet: 9, minuten: 5, gut: 0, schlecht: 2 }).stufe, "ideal");
   assert.deepEqual([5, 30, 70, 300, 1400, 4400].map(dauerText), ["wenigen Minuten", "etwa 30 Minuten", "einer Stunde", "etwa 5 Stunden", "einem Tag", "etwa 3 Tagen"]);
 });
+
+// ---------------------------------------------------------------- Team und GSRA-Referenzen im Vergleich (SQL 078, Wunsch 24.12.)
+const demoRunde = () => {
+  const fahrt = new DemoFahrt(9), z = new Rundenzaehler();
+  while (fahrt.runde < 4) z.aufnehmen(fahrt.weiter(1 / 60));
+  return z.beste!;
+};
+const alsSpalten = (g: { ms: number[]; tempo: number[]; gas: number[]; bremse: number[]; gang: number[] }) => ({ schritt_ms: g.ms, tempo_fein: g.tempo, gas_fein: g.gas, bremse_fein: g.bremse, gang_fein: g.gang });
+
+test("GSRA-Referenz genau (SQL 078): Bremspunkte bleiben auf den Meter, Lenkung bleibt unbekannt statt 0", async () => {
+  const { genaueWerte, punkteAusGenau } = await import("../src/referenz.ts");
+  const r = demoRunde(), s = abtasten(r.punkte), g = genaueWerte(s);
+  assert.equal(g.ms.length, RASTER);
+  assert.ok(Math.abs(g.ms.reduce((a, b) => a + b, 0) / 1000 - (s.t[RASTER] - s.t[0])) < 0.0011, "über die Runde kein Rundungsfehler");
+  for (const [reihe, min, max] of [[g.ms, 0, 32767], [g.tempo, 0, 5000], [g.gas, 0, 100], [g.bremse, 0, 100], [g.gang, -1, 12]] as const) assert.ok(reihe.every((w) => Number.isInteger(w) && w >= min && w <= max));
+  // so, wie es aus der Datenbank zurückkommt
+  const p = punkteAusGenau(JSON.parse(JSON.stringify(alsSpalten(g))) as object)!, z = abtasten(p);
+  assert.equal(p.length, RASTER + 1);
+  for (let i = 0; i <= RASTER; i++) {
+    assert.ok(Math.abs(z.t[i] - (s.t[i] - s.t[0])) < 0.002, `Zeit an ${i}`);
+    assert.ok(Math.abs(z.v[i] - s.v[i]) < 0.03 && Math.abs(z.b[i] - s.b[i]) < 0.0051 && Math.abs(z.g[i] - s.g[i]) < 0.0051);
+  }
+  assert.ok(z.l.every(Number.isNaN) && p.every((q) => Number.isNaN(q.r)));
+  // gegen sich selbst: nirgends ein Verlust, kein erfundener Unterschied beim Bremspunkt
+  const v = vergleichen(z, s, DEMO_LAENGE);
+  assert.ok(v.alle.every((b) => Math.abs(b.verlust) < 0.004 && Math.abs(b.bremsDiffM ?? 0) <= DEMO_LAENGE / RASTER + 0.01), JSON.stringify(v.alle.map((b) => [b.verlust, b.bremsDiffM])));
+  // Lenkung: „–“ statt 0°, kein Merkmal, keine Haftung
+  const k = v.kurven[0], zeilen = checkZeilen(kurvenWerte(z, k, DEMO_LAENGE), kurvenWerte(s, k, DEMO_LAENGE)), text = JSON.stringify(zeilen);
+  assert.ok(!/NaN/.test(text) && /"ref":"–"/.test(text), text);
+  const sv = setupVergleich(z, s, v.kurven, DEMO_LAENGE);
+  assert.ok(!sv.merkmale.some((m) => m.id === "lenkung") && sv.merkmale.every((m) => Number.isFinite(m.ref) && Number.isFinite(m.du)));
+  assert.equal((await import("../src/haftung.ts")).kraefte(p), null);
+  assert.equal((await import("../src/fahrverhalten.ts")).lenkModell([p]), null);
+});
+
+test("GSRA-Referenz genau: kaputte oder fremde Werte ergeben keine Runde", async () => {
+  const { genaueWerte, punkteAusGenau } = await import("../src/referenz.ts");
+  const gut = alsSpalten(genaueWerte(abtasten(demoRunde().punkte)));
+  assert.ok(punkteAusGenau(gut));
+  for (const [name, falsch] of Object.entries({
+    kurz: { tempo_fein: gut.tempo_fein.slice(1) }, fehlt: { gas_fein: null }, text: { bremse_fein: gut.bremse_fein.map(String) }, negativ: { schritt_ms: gut.schritt_ms.map(() => -1) },
+    zuviel: { bremse_fein: gut.bremse_fein.map(() => 101) }, unendlich: { tempo_fein: gut.tempo_fein.map(() => Number.POSITIVE_INFINITY) }, gang: { gang_fein: gut.gang_fein.map(() => 99) },
+  })) assert.equal(punkteAusGenau({ ...gut, ...falsch } as object), null, name);
+  assert.equal(punkteAusGenau({}), null);
+  // Rundenzeit und Zeitverlauf passen immer zusammen; weit daneben ist es keine echte Runde
+  const zeit = gut.schritt_ms.reduce((a, b) => a + b, 0) / 1000;
+  assert.ok(Math.abs(punkteAusGenau(gut, zeit * 1.01)![RASTER].t - zeit * 1.01) < 1e-9);
+  for (const z of [zeit * 1.1, 0, Number.NaN]) assert.equal(punkteAusGenau(gut, z), null);
+});
+
+test("Schnellste im Feld: trocken, feucht und nass getrennt – die nasseste Stufe der Runde zählt", () => {
+  const ref = new Feldrunden(4000);
+  let versatz = 0;
+  const runde = (dauer: number, naesse: number | null, regenAb = Infinity) => {
+    // eine ganze Runde samt Anlauf und Auslauf, danach meldet die Simulation die Zeit
+    for (let k = 0; k <= dauer * 20 + 40; k++) {
+      const t = k * 0.1, gesamt = t / dauer + 0.5;
+      if (gesamt > 2.05) break;
+      ref.aufnehmen({ zeit: versatz + t, ich: 0, anteil: [0.5, gesamt % 1], runde: [1, Math.floor(versatz) * 10 + Math.floor(gesamt)], platz: [1, 2], inBox: [0, 0], letzte: [-1, gesamt > 2 ? dauer : -1] }, gesamt > regenAb ? 6 : naesse);
+    }
+    versatz += dauer * 1.6 + 5;
+  };
+  runde(80, 1);
+  assert.ok(Math.abs(ref.schnellste()!.zeit - 80) < 0.05 && ref.schnellste()!.naesse === 1);
+  runde(100, 6);
+  assert.ok(Math.abs(ref.schnellste()!.zeit - 80) < 0.05, "trocken gilt weiter die trockene Runde");
+  ref.jetzt = "nass";
+  assert.ok(Math.abs(ref.schnellste()!.zeit - 100) < 0.05, "im Regen die nasse – nicht die 80 s von vorhin");
+  runde(95, 1, 1.5);
+  assert.ok(Math.abs(ref.schnellste()!.zeit - 95) < 0.05, "Regen erst ab der Rundenmitte: zählt als nass");
+  ref.jetzt = "feucht";
+  assert.equal(ref.schnellste(), null);
+  ref.zuruecksetzen();
+  assert.equal(ref.jetzt, "trocken");
+  assert.equal(ref.schnellste(), null);
+});
+
+test("Referenz zum Lernen: die nächste vor dir und die schnellste, nur mit genauen Werten", async () => {
+  const { referenzWahl } = await import("../src/referenz.ts");
+  const z = (id: string, zeit: number, genau = true, eigene = false) => ({ id, zeit, quelle: "eigen" as const, eigene, mitPedalen: false, genau, naesse: null, datum: null });
+  const l = [z("a", 90), z("b", 91.2), z("c", 92.4), z("d", 91.9, false), z("e", 92.1, true, true), z("f", 95)];
+  const w = referenzWahl(l, 92.6);
+  assert.deepEqual([w.naechste?.id, w.schnellste?.id], ["c", "a"]);
+  assert.deepEqual([referenzWahl(l, 91).naechste, referenzWahl(l, 91).schnellste?.id], [null, "a"], "nur die Schnellste liegt vor dir: nicht doppelt");
+  assert.deepEqual([referenzWahl(l, 89).naechste, referenzWahl(l, 89).schnellste?.id], [null, "a"]);
+  assert.equal(referenzWahl(l, null).naechste, null);
+  assert.deepEqual(referenzWahl([z("d", 91.9, false)], 95), { naechste: null, schnellste: null });
+});
+
+test("Team-Runden: je Person eine, dein Auto zuerst, nur bei gleicher Nässe; Antworten werden geprüft", async () => {
+  const F = await import("../src/fremde-runden.ts");
+  const P = "11111111-1111-4111-8111-111111111111", Q = "22222222-2222-4222-8222-222222222222", basis = { strecke: "Ring", laenge_m: 4000, datum: "2026-12-24T20:00:00Z", nr: 3 };
+  const roh = [
+    { ...basis, runde_id: 1, person: P, name: "Mia", fahrzeug: "Ferrari", zeit: 90, naesse: null }, { ...basis, runde_id: 2, person: P, name: "Mia", fahrzeug: "Porsche", zeit: 92, naesse: 1 },
+    { ...basis, runde_id: 3, person: P, name: "Mia", fahrzeug: "Porsche", zeit: 91.5, naesse: 2 }, { ...basis, runde_id: 4, person: Q, name: "<img src=x onerror=alert(1)>\u0000", fahrzeug: "Ferrari", zeit: 89, naesse: 1 },
+    { ...basis, runde_id: 5, person: Q, name: "", fahrzeug: "Porsche", zeit: 104, naesse: 6 },
+    { ...basis, runde_id: 6, person: "../fremd", name: "x", fahrzeug: null, zeit: 80, naesse: 1 }, { ...basis, runde_id: "7; drop", person: P, name: "x", fahrzeug: null, zeit: 80, naesse: 1 }, { ...basis, runde_id: 8, person: P, name: "x", fahrzeug: null, zeit: -1, naesse: 1 }, null,
+  ];
+  const l = F.teamRundenLesen(roh);
+  assert.deepEqual(l.map((r) => r.id), [1, 2, 3, 4, 5], "fremder Ordner, erfundene Kennung, unmögliche Zeit: raus");
+  assert.equal(l[3].name, "<img src=x onerror=alert(1)>", "nur Text (textContent), ohne Steuerzeichen");
+  assert.equal(l[4].name, "Ohne Namen");
+  assert.deepEqual(F.teamWahl(l, "Porsche", "trocken").map((r) => r.id), [3, 4], "Mia mit deinem Auto vor ihrer schnelleren Runde im anderen");
+  assert.deepEqual(F.teamWahl(l, "Porsche", "nass").map((r) => r.id), [5]);
+  assert.deepEqual(F.teamWahl(l, null, "feucht"), []);
+  assert.deepEqual(F.teamRundenLesen({ boese: 1 }), []);
+  assert.deepEqual(F.standLesen(null), { team: false, teile: false, mitglieder: [] });
+  assert.deepEqual(F.standLesen({ team: true, teile: "ja", mitglieder: [{ id: P, name: "Mia", teilt: true }, { id: "x", name: "y", teilt: true }, null] }), { team: true, teile: false, mitglieder: [{ id: P, name: "Mia", teilt: true }] });
+});
+
+test("Wetter fremder Runden: ohne Aufzeichnung keine Behauptung „kein Regen“", async () => {
+  const N = await import("../src/naesse.ts");
+  const nur = { sprit: null, streckeTemp: null, luftTemp: null, reifenRunden: null, naesse: 6 }, gemessen = { ...nur, sprit: 30, streckeTemp: 18, luftTemp: 14 };
+  assert.ok(!/Regen/.test(N.rundenWetter(nur)!) && /^Strecke /.test(N.rundenWetter(nur)!));
+  assert.match(N.rundenWetter(gemessen)!, /^kein Regen, Strecke /);
+  const f = fairness(nur, { ...gemessen, verlauf: [[0, 40, 6]] }).zeilen.find((z) => z.id === "regen");
+  assert.equal(f?.ref, "–", "0 % wäre geraten");
+});
+
+test("Referenzrunden laden und teilen: mit Nässe, und ohne SQL 078 trocken wie bisher", async () => {
+  const R = await import("../src/referenz.ts"), { sb } = await import("../src/konto.ts");
+  const client = sb() as unknown as { rpc: (name: string, w: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }> }, echt = client.rpc;
+  const rufe: Array<[string, Record<string, unknown>]> = [], verlauf = Array.from({ length: 201 }, (_, i) => i / 2);
+  let alt = false;
+  const fehlt = { data: null, error: { message: "Could not find the function public.x in the schema cache" } };
+  client.rpc = async (name, w) => {
+    rufe.push([name, w]);
+    if (alt && (/liste|karten|ganz/.test(name) || "_naesse" in w)) return fehlt;
+    if (name === "reference_lap_add") return { data: "33333333-3333-4333-8333-333333333333", error: null };
+    return { data: [{ id: "a", zeit_s: 100, quelle: "eigen", eigene: false, laenge_m: 4000, zeitverlauf: verlauf, bremse: null, naesse: 6, genau: true, gruppe: "nass", strecke: "Ring", fahrzeug: "Auto" }], error: null };
+  };
+  try {
+    const info = { strecke: "Ring", fahrzeug: "Auto", laengeM: 4000 }, s = abtasten(demoRunde().punkte);
+    const l = await R.referenzenLaden(info, 5, "nass");
+    assert.deepEqual([l.length, l[0].naesse, rufe[0][0], rufe[0][1]._gruppe], [1, 6, "reference_laps_liste", "nass"]);
+    await R.eigeneRundeTeilen(info, 100, s, 6);
+    const add = rufe[1][1];
+    assert.equal(add._naesse, 6);
+    assert.equal((add._schritt_ms as number[]).length, RASTER);
+    assert.equal((add._tempo_fein as number[]).length, RASTER + 1);
+    assert.equal((await R.referenzKarten("Ring"))[0].gruppe, "nass");
+    // Datenbank noch ohne 078
+    alt = true;
+    rufe.length = 0;
+    assert.equal((await R.referenzenLaden(info, 5, "trocken")).length, 1);
+    assert.deepEqual(rufe.map((r) => r[0]), ["reference_laps_liste", "reference_laps_get"]);
+    rufe.length = 0;
+    assert.deepEqual(await R.referenzenLaden(info, 5, "nass"), [], "nass gibt es dort nicht – nie eine trockene unterschieben");
+    assert.deepEqual(rufe.map((r) => r[0]), ["reference_laps_liste"]);
+    rufe.length = 0;
+    assert.ok(await R.eigeneRundeTeilen(info, 100, s, 1));
+    assert.ok(rufe.length === 2 && !("_naesse" in rufe[1][1]) && !("_schritt_ms" in rufe[1][1]));
+    await assert.rejects(R.eigeneRundeTeilen(info, 100, s, 6), "nasse Runde nie als trockene speichern");
+  } finally {
+    client.rpc = echt;
+  }
+});

@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL] =
-    Array.from({ length: 77 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 77);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL] =
+    Array.from({ length: 78 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 78);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -6175,6 +6175,141 @@ if (KOSTEN_SQL && PROBE_SQL) {
     await frei();
     await db.exec(`delete from public.race_engineer_daily where tag = ${tag}; delete from auth.mfa_factors where user_id in ('${Z}', '${ADMIN}'); delete from auth.users where id in ('${alle.join("','")}')`);
 } else check("077 fehlt im Ordner supabase/migrations", false);
+
+// --- 078: Vergleich im Team, volle Referenzrunden, nasse Strecke (Wunsch 24.12.) ---
+if (PROBE_SQL && TEAM_NASS_SQL) {
+    const id = (n) => `78000000-0000-4000-8000-0000000078${String(n).padStart(2, "0")}`;
+    const [CHEF, KOLLEGE, STILL, SPERRE, FREMD, ALTTEAM, FREI, POLE, PROBE, ADMIN, Z] = Array.from({ length: 11 }, (_, i) => id(i + 1));
+    const alle = [CHEF, KOLLEGE, STILL, SPERRE, FREMD, ALTTEAM, FREI, POLE, PROBE, ADMIN, Z], T1 = id(80), T2 = id(81), T3 = id(82);
+    await db.exec(`insert into auth.users (id) values ${alle.map((u) => `('${u}')`).join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((u, i) => `('${u}', 'V78 Person${i + 1}')`).join(", ")};
+      update public.profiles set role = 'admin' where id = '${ADMIN}';
+      insert into auth.mfa_factors (user_id, status) values ('${Z}', 'verified'), ('${ADMIN}', 'verified');
+      insert into public.user_plans (user_id, status, current_period_end) values ('${POLE}', 'active', now() + interval '20 days');
+      insert into public.app_proben (user_id, ende, geprueft) values ('${PROBE}', now() + interval '10 days', true);
+      insert into public.teams (id, owner_id, status, current_period_end) values ('${T1}', '${CHEF}', 'active', now() + interval '20 days'), ('${T2}', '${FREMD}', 'active', now() + interval '20 days'), ('${T3}', '${ALTTEAM}', 'canceled', now() - interval '20 days');
+      insert into public.team_members (team_id, user_id) values ('${T1}', '${CHEF}'), ('${T1}', '${KOLLEGE}'), ('${T1}', '${STILL}'), ('${T1}', '${SPERRE}'), ('${T1}', '${Z}'), ('${T2}', '${FREMD}'), ('${T3}', '${ALTTEAM}'), ('${T3}', '${FREI}') on conflict do nothing;`);
+    const verlauf = (zeit) => `array[${Array.from({ length: 201 }, (_, i) => ((i / 200) * zeit).toFixed(3)).join(",")}]::real[]`, reihe = (w) => `array_fill(${w}::real, array[201])`, fein = (w, n = 1001) => `array_fill(${w}::smallint, array[${n}])`;
+    const genau = (zeit, o = {}) => `, _schritt_ms => ${o.schritt ?? fein(Math.round(zeit), 1000)}, _tempo_fein => ${o.tempo ?? fein(1800)}, _gas_fein => ${o.gas ?? fein(60)}, _bremse_fein => ${o.bremse ?? fein(10)}, _gang_fein => ${o.gang ?? fein(4)}`;
+    const add = (wer, { zeit = 100, naesse = "null", quelle = "eigen", strecke = "V78 Ring", auto = "FIA F4", mitFein = "", pedale = true } = {}) => as(wer, () => q(`select public.reference_lap_add(_strecke => '${strecke}', _fahrzeug => '${auto}', _laenge_m => 4223, _zeit_s => ${zeit}, _quelle => '${quelle}', _zeitverlauf => ${verlauf(zeit)}, _naesse => ${naesse}::smallint${pedale ? `, _tempo => ${reihe(180)}, _gas => ${reihe(60)}, _bremse => ${reihe(10)}` : ""}${mitFein}) as id`));
+
+    // Vorher: eine nasse Runde landet zwischen den trockenen, Teamkollegen sehen einander nicht
+    const altNass = await as(KOLLEGE, () => q(`select public.reference_lap_add('V78 Alt', 'FIA F4', 4223, 118.5, 'eigen', ${verlauf(118.5)}) as id`));
+    check("Vor 078: Referenzrunden kennen keine Nässe (nachgewiesen)", altNass.error === null && (await add(KOLLEGE, { naesse: 7 })).error !== null);
+    const konto = (wer, o = {}) => as(wer, () => q(`select * from public.konto_runde_anlegen(${o.strecke ? `'${o.strecke}'` : "'V78 Ring'"}, '${o.auto ?? "FIA F4"}', 4223::real, '2026-12-24T${String(o.stunde ?? 10).padStart(2, "0")}:00:00Z'::timestamptz, ${o.nr ?? 1}, ${o.zeit ?? 97.1}::double precision, ${o.gueltig ?? true}, 5800${"naesse" in o ? `, ${o.naesse}::smallint` : ""})`));
+    const alt1 = (await konto(KOLLEGE)).rows[0]?.runde_id;
+    check("Vor 078: Teamkollegen sehen einander keine Runden (nachgewiesen)", (await as(CHEF, () => q("select id from public.konto_runden"))).rows.length === 0);
+
+    await db.exec(readFileSync(TEAM_NASS_SQL, "utf8"));
+    const ctl = await db.exec(readFileSync(TEAM_NASS_SQL, "utf8")), rows = ctl[ctl.length - 1].rows; // zweiter Lauf
+    console.log("Kontrolle 078:\n  " + rows.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 078: bereit, nichts direkt lesbar", rows.map(r => r.ergebnis).join(",") === "bereit,ja,ja", rows.map(r => r.ergebnis).join(", "));
+
+    // Referenzrunden: trocken, feucht, nass getrennt
+    const trocken = await add(KOLLEGE, { zeit: 97, naesse: 1, mitFein: genau(97) }), nass = await add(KOLLEGE, { zeit: 118.6, naesse: 7, mitFein: genau(119) }), feucht = await add(KOLLEGE, { zeit: 104, naesse: 3 }), feld = await add(FREI, { zeit: 96.5, naesse: 1, quelle: "feld", pedale: false });
+    check("078: Runden bei trockener, feuchter und nasser Strecke lassen sich teilen, mit und ohne genaue Werte", [trocken, nass, feucht, feld].every((r) => r.error === null && r.rows[0]?.id), JSON.stringify([trocken, nass, feucht, feld].map((r) => r.error)));
+    const liste = async (wer, g) => (await as(wer, () => q(`select * from public.reference_laps_liste('V78 Ring', 'FIA F4', '${g}', 10)`)));
+    const [lt, lf, ln] = [await liste(FREI, "trocken"), await liste(FREI, "feucht"), await liste(FREI, "nass")];
+    check("078: jede Nässe hat ihre eigene Bestenliste", lt.rows.map((r) => Number(r.zeit_s)).join() === "96.5,97" && lf.rows.length === 1 && ln.rows.length === 1 && Number(ln.rows[0].naesse) === 7, lt.error || JSON.stringify([lt.rows.length, lf.rows.length, ln.rows.length]));
+    check("078: Liste nennt nie den Hochlader und keine Tempo- oder Gaswerte", lt.rows.every((r) => !("hochgeladen_von" in r) && !("tempo" in r) && !("gas" in r) && !Object.values(r).includes(KOLLEGE)) && lt.rows[1].genau === true && lt.rows[0].genau === false);
+    const kurz = (await as(FREI, () => q("select * from public.reference_laps_liste('V78 Ring', 'FIA F4', 'trocken', 20, true)"))).rows;
+    check("078: Auswahl nur mit Zeiten, ohne Verläufe", kurz.length === 2 && kurz.every((r) => r.zeitverlauf === null && r.bremse === null && Number(r.zeit_s) > 0));
+    const altGet = await as(FREI, () => q("select * from public.reference_laps_get('V78 Ring', 'FIA F4', 10)")), altPole = await as(POLE, () => q("select * from public.reference_laps_get('V78 Ring', 'FIA F4', 10)"));
+    check("078: ältere App bekommt nur trockene Runden, Bremse wie bisher, Tempo und Gas nur mit Pole", altGet.rows.length === 2 && altGet.rows[1].bremse?.length === 201 && altGet.rows[1].tempo === null && altPole.rows[1].tempo?.length === 201, altGet.error || JSON.stringify(altGet.rows.map((r) => r.zeit_s)));
+    const altAdd = await as(KOLLEGE, () => q(`select public.reference_lap_add('V78 Ring', 'FIA F4', 4223, 98, 'eigen', ${verlauf(98)}, ${reihe(180)}, ${reihe(60)}, ${reihe(10)}) as id`));
+    check("078: ältere App teilt weiterhin (gilt als trocken)", altAdd.error === null && (await liste(FREI, "trocken")).rows.length === 3, altAdd.error || "");
+    const karten = (await as(FREI, () => q("select * from public.reference_laps_karten('V78 Ring')"))).rows, alteKarten = (await as(FREI, () => q("select * from public.reference_laps_overview('V78 Ring')"))).rows;
+    check("078: Kärtchen je Nässe, ältere App sieht nur die trockenen", karten.map((k) => k.gruppe).sort().join() === "feucht,nass,trocken" && alteKarten.length === 1 && alteKarten[0].anzahl === 3, JSON.stringify([karten, alteKarten]));
+
+    // Volle Runde: nur mit Pole, Probezeit, Alliance, Admin – oder die eigene
+    const ganz = (wer, was = trocken) => as(wer, () => q(`select * from public.reference_lap_ganz('${was.rows[0].id}')`));
+    for (const [text, wer] of [["Pole", POLE], ["Probezeit", PROBE], ["Alliance", CHEF]]) {
+        const r = await ganz(wer);
+        check(`078: volle Referenzrunde mit ${text}`, r.error === null && r.rows[0]?.schritt_ms?.length === 1000 && r.rows[0].tempo_fein.length === 1001 && r.rows[0].gang_fein.length === 1001 && !("hochgeladen_von" in r.rows[0]), r.error || "");
+    }
+    check("078: volle Referenzrunde als Admin mit Zwei-Faktor", (await mitAnspruch(ADMIN, { aal: "aal2" }, () => q(`select * from public.reference_lap_ganz('${trocken.rows[0].id}')`))).rows.length === 1);
+    const eigenFrei = await add(FREI, { zeit: 99.5, naesse: 1, mitFein: genau(100) });
+    check("078: die eigene Runde sieht man auch ohne Abo ganz", (await ganz(FREI, eigenFrei)).rows[0]?.tempo_fein?.length === 1001, eigenFrei.error || "");
+    for (const [text, wer] of [["ohne Abo", FREI], ["mit abgelaufenem Team", ALTTEAM], ["als Gast", null], ["ohne Zwei-Faktor-Code", Z]]) {
+        const r = text.includes("Code") ? await mitAnspruch(Z, { aal: "aal1" }, () => q(`select * from public.reference_lap_ganz('${trocken.rows[0].id}')`)) : await ganz(wer);
+        check(`078 verboten: volle Referenzrunde ${text}`, r.error !== null, r.error || "durchgelassen!");
+    }
+    for (const [text, o] of [
+        ["Nässe 9", { naesse: 9 }], ["Nässe 0", { naesse: 0 }],
+        ["genaue Werte ohne Gang", { mitFein: genau(100).replace(/, _gang_fein.*$/, "") }],
+        ["genaue Werte mit 900 Stellen", { mitFein: genau(100, { tempo: fein(1800, 900) }) }],
+        ["genaue Werte passen nicht zur Zeit", { mitFein: genau(60) }],
+        ["Gas über 100 %", { mitFein: genau(100, { gas: fein(140) }) }],
+        ["leere Reihe", { mitFein: genau(100, { gang: "'{}'::smallint[]" }) }],
+        ["Reihe mit Lücke", { mitFein: genau(100, { bremse: "array_append(array_fill(1::smallint, array[1000]), null)" }) }],
+        ["zweidimensionale Reihe", { mitFein: genau(100, { tempo: "array_fill(1::smallint, array[1001, 1])" }) }],
+        ["Feld-Runde mit genauen Werten", { quelle: "feld", pedale: false, mitFein: genau(100) }],
+    ]) { const r = await add(CHEF, o); check(`078 verboten: ${text}`, r.error !== null, r.error || "durchgelassen!"); }
+
+    // Plätze: 50 je Nässe, genaue Werte nur für die 10 schnellsten
+    await db.exec(`insert into public.reference_laps (strecke, fahrzeug, zeit_s, quelle, zeitverlauf, naesse, schritt_ms, tempo_fein, gas_fein, bremse_fein, gang_fein, hochgeladen_von)
+      select 'V78 Voll', 'FIA F4', 110 + g, 'eigen', array_fill(1::real, array[201]), 7, ${fein(110, 1000)}, ${fein(1)}, ${fein(1)}, ${fein(1)}, ${fein(1)}, '${CHEF}' from generate_series(1, 50) g;
+      update public.reference_laps set created_at = now() - interval '3 days' where strecke = 'V78 Voll';`);
+    const vollTrocken = await add(KOLLEGE, { strecke: "V78 Voll", zeit: 150, naesse: 1 }), schneller = await add(KOLLEGE, { strecke: "V78 Voll", zeit: 105, naesse: 6, mitFein: genau(105) });
+    const zahlen = await one("select count(*) filter (where naesse = 7 or naesse = 6)::int as nass, count(*) filter (where naesse = 1)::int as trocken, count(schritt_ms)::int as genau, max(zeit_s) filter (where naesse > 4) as langsamste from public.reference_laps where strecke = 'V78 Voll'");
+    check("078: 50 Plätze je Nässe, eine trockene Runde verdrängt keine nasse, genaue Werte nur für die 10 schnellsten", vollTrocken.rows[0]?.id && schneller.rows[0]?.id && zahlen.nass === 50 && zahlen.trocken === 1 && zahlen.genau === 10 && Number(zahlen.langsamste) === 159, JSON.stringify(zahlen));
+
+    // Runden im Konto: Nässe dazu, ältere App weiter möglich
+    const nachtrag = await konto(KOLLEGE, { naesse: 1 });
+    check("078: dieselbe Runde noch einmal trägt nur die Nässe nach", nachtrag.error === null && nachtrag.rows[0].neu === false && String(nachtrag.rows[0].runde_id) === String(alt1) && Number((await one(`select naesse from public.konto_runden where id = ${alt1}`)).naesse) === 1, nachtrag.error || "");
+    check("078 verboten: ungültige Nässe im Konto", (await konto(KOLLEGE, { nr: 77, naesse: 8 })).error !== null);
+    const nassId = (await konto(KOLLEGE, { nr: 2, zeit: 118.6, naesse: 7, stunde: 11 })).rows[0]?.runde_id, ungueltigId = (await konto(KOLLEGE, { nr: 3, zeit: 90, gueltig: false, naesse: 1 })).rows[0]?.runde_id;
+    for (let i = 0; i < 6; i++) await konto(KOLLEGE, { nr: 10 + i, zeit: 98 + i, naesse: 1, stunde: 12 });
+    await konto(STILL, { zeit: 95 }); await konto(FREMD, { zeit: 94 }); const chefId = (await konto(CHEF, { zeit: 99, naesse: 1 })).rows[0]?.runde_id;
+    await db.exec(`insert into public.konto_runden (user_id, strecke, fahrzeug, datum, nr, zeit, gueltig, punkte) values ('${SPERRE}', 'V78 Ring', 'FIA F4', now(), 1, 93, true, 500);
+      insert into storage.objects (bucket_id, name) select 'runden', user_id || '/runde-' || id || '.bin' from public.konto_runden where user_id in ('${alle.join("','")}');`);
+    const teilen = (wer, an = true) => as(wer, () => q(`select public.team_runden_teilen(${an}) as an`)), runden = (wer, s = "'V78 Ring'") => as(wer, () => q(`select * from public.team_runden(${s})`)), stand = async (wer) => (await as(wer, () => q("select public.team_runden_stand() as s"))).rows[0]?.s;
+    const datei = (wer, besitzer, nr) => as(wer, () => q(`select name from storage.objects where bucket_id = 'runden' and name = '${besitzer}/runde-${nr}.bin'`));
+    check("078: ohne Freigabe sieht das Team nichts", (await runden(CHEF)).rows.length === 0 && (await datei(CHEF, KOLLEGE, alt1)).rows.length === 0 && (await stand(CHEF))?.mitglieder.every((m) => m.teilt === false));
+    const an = await teilen(KOLLEGE);
+    const sicht = await runden(CHEF);
+    check("078: nach dem Einschalten sieht das Team die 5 schnellsten gültigen je Nässe", an.rows[0]?.an === true && sicht.rows.length === 6 && sicht.rows.every((r) => r.person === KOLLEGE && r.name === "V78 Person2") && sicht.rows.filter((r) => Number(r.naesse) === 7).length === 1 && !sicht.rows.some((r) => String(r.runde_id) === String(ungueltigId)), sicht.error || JSON.stringify(sicht.rows.map((r) => r.zeit)));
+    check("078: ohne Strecke je Strecke, Auto und Nässe die schnellste", (await runden(CHEF, "null")).rows.map((r) => Number(r.zeit)).join() === "97.1,118.6");
+    const s = await stand(CHEF);
+    check("078: Stand zeigt, wer teilt – und dass man selbst noch nicht teilt", s?.team === true && s.teile === false && s.mitglieder.length === 4 && s.mitglieder.filter((m) => m.teilt).map((m) => m.id).join() === KOLLEGE, JSON.stringify(s));
+    check("078: Teamkollege lädt die Messpunkte einer gültigen Runde", (await datei(CHEF, KOLLEGE, alt1)).rows.length === 1 && (await datei(STILL, KOLLEGE, nassId)).rows.length === 1);
+    check("078: eigene Dateien bleiben lesbar", (await datei(CHEF, CHEF, chefId)).rows.length === 1);
+    for (const [text, wer, was, nr] of [["ungültige Runde eines Kollegen", CHEF, KOLLEGE, ungueltigId], ["Datei von jemandem, der nicht teilt", KOLLEGE, CHEF, chefId], ["Datei als anderes Team", FREMD, KOLLEGE, alt1], ["Datei ohne Abo", FREI, KOLLEGE, alt1], ["Datei mit Pole-Abo", POLE, KOLLEGE, alt1], ["Datei als Gast", null, KOLLEGE, alt1]]) {
+        const r = await datei(wer, was, nr);
+        check(`078 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || "durchgelassen!");
+    }
+    check("078 verboten: Datei im Team ohne bestätigten Code", (await mitAnspruch(Z, { aal: "aal1" }, () => q(`select name from storage.objects where name = '${KOLLEGE}/runde-${alt1}.bin'`))).rows.length === 0 && (await mitAnspruch(Z, { aal: "aal2" }, () => q(`select name from storage.objects where name = '${KOLLEGE}/runde-${alt1}.bin'`))).rows.length === 1);
+    for (const [text, sql] of [["Runde eines Kollegen löschen", `delete from public.konto_runden where id = ${alt1} returning id`], ["Datei eines Kollegen löschen", `delete from storage.objects where name = '${KOLLEGE}/runde-${alt1}.bin' returning name`], ["Datei eines Kollegen ändern", `update storage.objects set name = 'x' where name = '${KOLLEGE}/runde-${alt1}.bin' returning name`], ["Eckdaten der Kollegen direkt lesen", `select id from public.konto_runden where user_id <> '${CHEF}'`], ["Freigaben direkt lesen", "select * from public.team_runden_frei"], ["Freigabe für andere eintragen", `insert into public.team_runden_frei (user_id, team_id) values ('${STILL}', '${T1}') returning user_id`]]) {
+        const r = await as(CHEF, () => q(sql));
+        check(`078 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || "durchgelassen!");
+    }
+    for (const [text, wer] of [["ohne Abo", FREI], ["mit Pole", POLE], ["mit abgelaufenem Team", ALTTEAM], ["als Gast", null]]) {
+        const [r, e] = [await runden(wer), await teilen(wer)];
+        check(`078 verboten: Team-Runden sehen oder freigeben ${text}`, r.error !== null && e.error !== null, `${r.error} / ${e.error}`);
+    }
+    // Ein Gesperrter, der vorher geteilt hat, verschwindet; Teamwechsel und Austritt beenden die Freigabe
+    await db.exec(`insert into public.team_runden_frei (user_id, team_id) values ('${SPERRE}', '${T1}')`);
+    check("078: noch nicht Gesperrter wäre sichtbar", (await runden(CHEF)).rows.some((r) => r.person === SPERRE));
+    await db.exec(`insert into public.user_bans (user_id, reason) values ('${SPERRE}', 'Test')`);
+    check("078: Runden eines Gesperrten verschwinden aus dem Team", !(await runden(CHEF)).rows.some((r) => r.person === SPERRE) && (await runden(SPERRE)).error !== null && (await teilen(SPERRE)).error !== null && (await datei(SPERRE, KOLLEGE, alt1)).rows.length === 0);
+    await db.exec(`update public.team_members set team_id = '${T2}' where user_id = '${KOLLEGE}'`);
+    check("078: nach dem Teamwechsel sieht weder das alte noch das neue Team etwas", (await runden(CHEF)).rows.length === 0 && (await runden(FREMD)).rows.length === 0 && (await datei(CHEF, KOLLEGE, alt1)).rows.length === 0 && (await datei(FREMD, KOLLEGE, alt1)).rows.length === 0 && (await stand(KOLLEGE))?.teile === false);
+    await teilen(KOLLEGE);
+    check("078: im neuen Team neu eingeschaltet – nur das neue Team sieht die Runden", (await runden(FREMD)).rows.length === 6 && (await runden(CHEF)).rows.length === 0);
+    const aus = await teilen(KOLLEGE, false);
+    check("078: ausgeschaltet – sofort nichts mehr zu sehen", aus.rows[0]?.an === false && (await runden(FREMD)).rows.length === 0 && (await datei(FREMD, KOLLEGE, alt1)).rows.length === 0);
+    await teilen(KOLLEGE);
+    await db.exec(`update public.teams set status = 'canceled' where id = '${T2}'`);
+    check("078: Abo beendet – kein Zugriff mehr, ausschalten geht weiterhin", (await runden(FREMD)).error !== null && (await datei(FREMD, KOLLEGE, alt1)).rows.length === 0 && (await teilen(KOLLEGE, false)).error === null);
+
+    // 060, 061 und 068 versehentlich noch einmal: nichts wird offener; 078 danach stellt alles wieder her
+    for (const alt of [REFERENZ_SQL, KARTEN_SQL, KONTO_RUNDEN_SQL]) await db.exec(readFileSync(alt, "utf8"));
+    check("078: nach versehentlichem zweiten Lauf von 068 bleiben fremde Dateien zu", (await datei(CHEF, KOLLEGE, alt1)).rows.length === 0 && (await datei(CHEF, CHEF, chefId)).rows.length === 1);
+    const wieder = await db.exec(readFileSync(TEAM_NASS_SQL, "utf8"));
+    check("078 danach erneut ausgeführt: wieder bereit", wieder[wieder.length - 1].rows.map(r => r.ergebnis).join(",") === "bereit,ja,ja");
+    await db.exec(`delete from storage.objects where bucket_id = 'runden'; delete from public.reference_laps; delete from auth.mfa_factors where user_id in ('${Z}', '${ADMIN}'); delete from auth.users where id in ('${alle.join("','")}')`);
+    check("078: Konto gelöscht – Runden und Freigaben verschwinden mit", Number((await one("select (select count(*) from public.team_runden_frei) + (select count(*) from public.konto_runden) as n")).n) === 0);
+} else check("078 fehlt im Ordner supabase/migrations", false);
 
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---
 // Vergleicht alle Funktionen, Prüfregeln, Zugriffsregeln (RLS) und Rechte vorher und nachher.

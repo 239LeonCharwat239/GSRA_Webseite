@@ -91,10 +91,12 @@ export function wetterBei(b: Bedingungen | null | undefined, anteil: number): { 
   return { ...(p[2] || b?.naesse ? { naesse: p[2] || b!.naesse } : {}), regen: n ? p[1] + (n[1] - p[1]) * f : p[1] };
 }
 
+/** Ist das Wetter der Runde aufgezeichnet? GSRA-Referenzen und die optimale Runde kennen nur die Nässe */
+export const wetterBekannt = (b: Bedingungen | null | undefined): boolean => !!b && (!!b.verlauf?.length || b.luftTemp != null || b.streckeTemp != null);
 /** Wetter einer Runde in Worten: „Regen ab Kurve 7 (bis 40 %), Strecke am Ende leicht nass“; null = keine Angabe */
 export function rundenWetter(b: Bedingungen | null | undefined, stelle: (anteil: number) => string | null = () => null): string | null {
   const l = b?.verlauf;
-  if (!l?.length) return b?.naesse != null ? `kein Regen, Strecke ${STUFE[b.naesse]}` : null;
+  if (!l?.length) return b?.naesse != null ? `${wetterBekannt(b) ? "kein Regen, " : ""}Strecke ${STUFE[b.naesse]}` : null;
   const teile: string[] = [], max = Math.max(...l.map((e) => e[1])), ab = l.findIndex((e) => e[1] >= 2);
   if (ab < 0) teile.push("kein Regen");
   else {

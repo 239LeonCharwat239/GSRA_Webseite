@@ -104,6 +104,8 @@ export type HaftungsKarte = {
   gleich: boolean;
   /** Pole-Abo? sonst steht hier der Kasten dazu */
   gesperrt: HTMLElement | null;
+  /** Referenz ist eine GSRA-Referenz (ohne Fahrtrichtung) */
+  anonym?: boolean;
   waehlen: (k: Kurve) => void;
   nachschlagen: HTMLElement;
 };
@@ -119,7 +121,7 @@ export function haftungKarte(o: HaftungsKarte): HTMLElement {
   }
   const d = o.daten;
   if (!d) {
-    box.append(neu("p", "t-text", "Für das Haftungsdiagramm fehlt in einer der beiden Runden die Fahrtrichtung (ältere Runde). Bei neuen Runden ist sie immer dabei."));
+    box.append(neu("p", "t-text", o.anonym ? "GSRA-Referenzen enthalten keine Fahrtrichtung – das Haftungsdiagramm geht mit deinen eigenen Runden und mit denen deines Teams." : "Für das Haftungsdiagramm fehlt in einer der beiden Runden die Fahrtrichtung (ältere Runde). Bei neuen Runden ist sie immer dabei."));
     return box;
   }
   const innen = neu("div", "haft-innen"), rechts = neu("div", "haft-text");

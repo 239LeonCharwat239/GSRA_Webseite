@@ -13,6 +13,8 @@ type Melden = (text: string, art?: "ok" | "fehler") => void;
 export type GeteiltWirt = {
   /** der gerade gezeigte Vergleich zum Teilen (null = keine zwei Runden gewählt) */
   auftrag(): TeilenAuftrag | null;
+  /** Warum sich dieser Vergleich nicht als Link teilen lässt (fremde Runde als Referenz); null = geht */
+  gesperrt(): string | null;
   angemeldet(): boolean;
   /** beide Runden in den Vergleich legen und zeigen */
   anzeigen(v: GeteilterVergleich): Promise<void>;
@@ -101,7 +103,7 @@ export function geteiltEinrichten(w: GeteiltWirt) {
       const b = knopf(`${z.titel} bei ${z.coach}${z.termin ? ` · ${datumText(z.termin)}` : ""}`, "knopf");
       b.addEventListener("click", async () => {
         const auftrag = w.auftrag();
-        if (!auftrag) return void (coachStand.textContent = "Wähl zuerst zwei Runden für den Vergleich.");
+        if (!auftrag) return void (coachStand.textContent = w.gesperrt() ?? "Wähl zuerst zwei Runden für den Vergleich.");
         for (const k of knoepfe) k.disabled = true;
         coachStand.textContent = "Runden werden gepackt und hochgeladen …";
         try {
@@ -126,7 +128,7 @@ export function geteiltEinrichten(w: GeteiltWirt) {
   });
   erstellen.addEventListener("click", async () => {
     const auftrag = w.auftrag();
-    if (!auftrag) return void (linkStand.textContent = "Wähl zuerst zwei Runden für den Vergleich.");
+    if (!auftrag) return void (linkStand.textContent = w.gesperrt() ?? "Wähl zuerst zwei Runden für den Vergleich.");
     const nur = document.querySelector<HTMLInputElement>('input[name="teilenWer"]:checked')?.value === "mitglieder";
     erstellen.disabled = true;
     linkStand.textContent = "Runden werden gepackt und hochgeladen …";

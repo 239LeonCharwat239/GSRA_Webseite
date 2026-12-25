@@ -7,7 +7,7 @@
 // schreibt die App seit 07.12. je Runde mit; ältere Runden haben sie nicht.
 import type { Kurve, Spur } from "./analyse.ts";
 import type { Bedingungen } from "./runden.ts";
-import { gemischt, nassWort, staerksterRegen } from "./naesse.ts";
+import { gemischt, nassWort, staerksterRegen, wetterBekannt } from "./naesse.ts";
 import { gewichtText, mengeName, mengeText, mengeWert, tempDiffText, tempName, tempoName, tempoText, tempoWert, tempWert, wegName, wegWert } from "./einheiten.ts";
 
 export type MerkmalId = "endtempo" | "langsam" | "schnell" | "traktion" | "bremsen" | "lenkung";
@@ -76,7 +76,7 @@ export function kurveMessen(s: Spur, k: Kurve, schrittM: number): KurvenWerte | 
     l += Math.abs(s.l[i]);
     m++;
   }
-  return { scheitelKmh: vs * KMH, traktionM: gas != null ? (gas - scheitel) * schrittM : null, verzoegerungG, lenkGrad: m ? (l / m) * GRAD : 0 };
+  return { scheitelKmh: vs * KMH, traktionM: gas != null ? (gas - scheitel) * schrittM : null, verzoegerungG, lenkGrad: m ? (l / m) * GRAD : Number.NaN };
 }
 
 function merkmal(id: MerkmalId, titel: string, hilfe: string, einheit: string, stellen: number, ref: number, du: number, hoeherBesser: boolean | null, schwelle: number, auchAnteil = 0): Merkmal {
@@ -122,7 +122,7 @@ export function setupVergleich(ref: Spur, du: Spur, kurven: Kurve[], laengeM: nu
       mittel(bremsen.map((p) => p.r.verzoegerungG!)), mittel(bremsen.map((p) => p.d.verzoegerungG!)), true, SCHWELLE.bremsG));
   }
   // Lenkwinkel nur dort, wo beide ähnlich schnell waren – sonst vergleicht man Tempo, nicht das Auto
-  const lenk = paare.filter((p) => Math.abs(p.r.scheitelKmh - p.d.scheitelKmh) < 4);
+  const lenk = paare.filter((p) => Math.abs(p.r.scheitelKmh - p.d.scheitelKmh) < 4 && Number.isFinite(p.r.lenkGrad) && Number.isFinite(p.d.lenkGrad));
   if (lenk.length >= 2) {
     merkmale.push(merkmal("lenkung", "Lenkwinkel im Scheitel", `Bei ähnlichem Tempo (${anzahl(lenk.length)}) – mehr Lenkung heißt: die Front schiebt`, "°", 0,
       mittel(lenk.map((p) => p.r.lenkGrad)), mittel(lenk.map((p) => p.d.lenkGrad)), null, SCHWELLE.lenkGrad, 0.1));
@@ -212,7 +212,7 @@ export function fairness(ref: Bedingungen | undefined, du: Bedingungen | undefin
   if (nr || nd) zeilen.push({ id: "fahrbahn", titel: "Fahrbahn", hilfe: "Nässe der ganzen Strecke im Schnitt, nasseste Stufe der Runde (iRacing kennt sieben Stufen)", ref: nr ?? "–", du: nd ?? "–", diff: null, auffaellig: !!misch?.sicher });
   if (misch?.sicher) hinweise.push(`${misch.titel}: ${misch.text}`);
   const rr = staerksterRegen(ref), rd = staerksterRegen(du);
-  if (rr >= 2 || rd >= 2) zeilen.push({ id: "regen", titel: "Regen", hilfe: "Stärkster Regen in der Runde, gemessen an Start und Ziel", ref: ref ? `${ganz(rr)} %` : "–", du: du ? `${ganz(rd)} %` : "–", diff: Math.abs(rd - rr) >= 1 ? mitZeichen(rd - rr) : null, auffaellig: Math.abs(rd - rr) >= 20 });
+  if (rr >= 2 || rd >= 2) zeilen.push({ id: "regen", titel: "Regen", hilfe: "Stärkster Regen in der Runde, gemessen an Start und Ziel", ref: wetterBekannt(ref) ? `${ganz(rr)} %` : "–", du: wetterBekannt(du) ? `${ganz(rd)} %` : "–", diff: Math.abs(rd - rr) >= 1 ? mitZeichen(rd - rr) : null, auffaellig: Math.abs(rd - rr) >= 20 });
   if (ref?.regenreifen || du?.regenreifen) {
     const anders = !!ref?.regenreifen !== !!du?.regenreifen;
     zeilen.push({ id: "mischung", titel: "Reifenart", hilfe: "Regenreifen oder normale Reifen", ref: ref?.regenreifen ? "Regenreifen" : "normal", du: du?.regenreifen ? "Regenreifen" : "normal", diff: null, auffaellig: anders });

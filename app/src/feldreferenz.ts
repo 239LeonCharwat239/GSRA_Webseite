@@ -8,7 +8,9 @@
 // Prüfungen gegen falsche Referenzen: nur vollständige Runden ohne Box, ohne Lücken (Auto nicht auf der Strecke,
 // fehlende Daten), ohne Rückwärtssprünge und ohne „Teleport“ (unmögliches Tempo); die Zeit muss zur Rundenzeit der
 // Simulation passen und darf nicht deutlich schneller sein als der Rest des Feldes (Abkürzung, Fehler).
+// Trocken, feucht und nass getrennt (Fund 25.12.: eine nasse Bestzeit wurde mit der trockenen des Feldes verglichen).
 import { RASTER } from "./analyse.ts";
+import { fahrbahnVon, type Fahrbahn } from "./naesse.ts";
 import type { Feld } from "./typen.ts";
 
 export type FeldRunde = {
@@ -18,9 +20,12 @@ export type FeldRunde = {
   zeit: number;
   /** Zeit ab Rundenbeginn an RASTER+1 Punkten (Anteil 0…1) */
   t: Float64Array;
+  /** nasseste Stufe der Strecke in dieser Runde (1…7), null = unbekannt */
+  naesse: number | null;
 };
 
-type Lauf = { runde: number; start: number | null; punkte: Array<{ z: number; a: number }>; kaputt: boolean };
+type Lauf = { runde: number; start: number | null; punkte: Array<{ z: number; a: number }>; kaputt: boolean; naesse: number | null };
+const nasser = (a: number | null, b: number | null) => (a == null ? b : b == null ? a : Math.max(a, b));
 
 const MAX_LUECKE = 1.5; // s zwischen zwei Messungen
 const MAX_TEMPO = 110; // m/s (≈ 400 km/h) – schneller ist ein Sprung, keine Fahrt
@@ -29,8 +34,13 @@ const MAX_ZURUECK = 0.002; // Anteil – kleine Rückschritte sind Messrauschen
 export class Feldrunden {
   private readonly laeufe = new Map<number, Lauf>();
   private readonly offen = new Map<number, { r: FeldRunde; bis: number }>();
-  readonly beste = new Map<number, FeldRunde>();
-  private readonly alle: number[] = [];
+  private readonly je: Record<Fahrbahn, { beste: Map<number, FeldRunde>; alle: number[] }> = { trocken: { beste: new Map(), alle: [] }, feucht: { beste: new Map(), alle: [] }, nass: { beste: new Map(), alle: [] } };
+  /** so nass ist es gerade: nur Runden dieser Gruppe zählen */
+  jetzt: Fahrbahn = "trocken";
+  /** schnellste Runde je Auto bei der jetzigen Nässe */
+  get beste(): ReadonlyMap<number, FeldRunde> {
+    return this.je[this.jetzt].beste;
+  }
 
   /** Streckenlänge für die Tempo-Prüfung (ohne Länge nur die übrigen Prüfungen) */
   private laengeM: number | null;
@@ -46,11 +56,12 @@ export class Feldrunden {
   zuruecksetzen() {
     this.laeufe.clear();
     this.offen.clear();
-    this.beste.clear();
-    this.alle.length = 0;
+    for (const g of Object.values(this.je)) { g.beste.clear(); g.alle.length = 0; }
+    this.jetzt = "trocken";
   }
 
-  aufnehmen(f: Feld): void {
+  /** naesse: gemeldete Stufe der Strecke in diesem Moment */
+  aufnehmen(f: Feld, naesse: number | null = null): void {
     const z = f.zeit;
     if (z == null || !Number.isFinite(z)) return;
     for (let i = 0; i < f.anteil.length; i++) {
@@ -67,21 +78,22 @@ export class Feldrunden {
         if (lauf) lauf.kaputt = true;
       }
       if (!lauf) {
-        this.laeufe.set(i, { runde: r, start: null, punkte: [{ z, a }], kaputt: false });
+        this.laeufe.set(i, { runde: r, start: null, punkte: [{ z, a }], kaputt: false, naesse });
         continue;
       }
+      lauf.naesse = nasser(lauf.naesse, naesse);
       const vorher = lauf.punkte[lauf.punkte.length - 1];
       if (r === lauf.runde + 1 && a < 0.5 && vorher.a > 0.5) {
         // Ziellinie überquert: Zeitpunkt der Überquerung linear einschätzen
         const weg = 1 - vorher.a + a;
         const kreuz = weg > 0 ? vorher.z + ((z - vorher.z) * (1 - vorher.a)) / weg : z;
         if (lauf.start != null && !lauf.kaputt && z - vorher.z <= MAX_LUECKE) this.abschliessen(i, lauf, kreuz, f);
-        this.laeufe.set(i, { runde: r, start: z - vorher.z <= MAX_LUECKE ? kreuz : null, punkte: [{ z, a }], kaputt: false });
+        this.laeufe.set(i, { runde: r, start: z - vorher.z <= MAX_LUECKE ? kreuz : null, punkte: [{ z, a }], kaputt: false, naesse });
         continue;
       }
       if (r !== lauf.runde) {
         // unerwarteter Rundensprung (Zurücksetzen, Verbindungsabbruch): neu anfangen
-        this.laeufe.set(i, { runde: r, start: null, punkte: [{ z, a }], kaputt: false });
+        this.laeufe.set(i, { runde: r, start: null, punkte: [{ z, a }], kaputt: false, naesse });
         continue;
       }
       const dz = z - vorher.z;
@@ -108,7 +120,7 @@ export class Feldrunden {
       t[k] = p.z + (q.z - p.z) * anteil - start;
     }
     // Erst übernehmen, wenn die Rundenzeit der Simulation passt (kommt oft ein paar Zehntel später)
-    this.offen.set(idx, { r: { idx, runde: lauf.runde, zeit, t }, bis: f.zeit! + 3 });
+    this.offen.set(idx, { r: { idx, runde: lauf.runde, zeit, t, naesse: lauf.naesse }, bis: f.zeit! + 3 });
   }
 
   private pruefeOffen(idx: number, f: Feld, z: number) {
@@ -130,13 +142,14 @@ export class Feldrunden {
   }
 
   private uebernehmen(r: FeldRunde) {
-    this.alle.push(r.zeit);
+    const g = this.je[fahrbahnVon(r.naesse) ?? "trocken"];
+    g.alle.push(r.zeit);
     // deutlich schneller als der Rest des Feldes (Abkürzung, Messfehler)? Dann nicht als Referenz
-    const sortiert = [...this.alle].sort((x, y) => x - y);
+    const sortiert = [...g.alle].sort((x, y) => x - y);
     const median = sortiert[Math.floor(sortiert.length / 2)];
     if (sortiert.length >= 3 && r.zeit < median * 0.9) return;
-    const bisher = this.beste.get(r.idx);
-    if (!bisher || r.zeit < bisher.zeit) this.beste.set(r.idx, r);
+    const bisher = g.beste.get(r.idx);
+    if (!bisher || r.zeit < bisher.zeit) g.beste.set(r.idx, r);
   }
 
   /** Die schnellste geprüfte Runde im Feld (null = noch keine) */

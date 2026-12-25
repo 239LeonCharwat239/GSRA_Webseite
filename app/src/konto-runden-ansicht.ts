@@ -5,6 +5,7 @@
 import { alleRunden, einfuegen, streckeLoeschen, type ArchivRunde } from "./rundenarchiv.ts";
 import { hochladeReihenfolge, istDemoRunde, kontoRundeHochladen, kontoRundeHolen, kontoRundeLoeschen, kontoRunden, rundenSchluessel, sperrFehler, type KontoRunde } from "./konto-runden.ts";
 import { anmeldeText } from "./konto-ansicht.ts";
+import { gruppe } from "./naesse.ts";
 import { webAnsicht } from "./web-ansicht.ts";
 import { ladeAnzeige } from "../../src/ladeanimation.ts";
 
@@ -12,6 +13,8 @@ const AUTO = "gsra_konto_runden_auto";
 const HOCH = "gsra_konto_runden_hoch"; // schon hochgeladen (Schlüssel), damit nichts doppelt geht
 
 const lesen = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+/** Kommen neue Runden von selbst ins Konto? (Voraussetzung dafür, dass das Team sie sieht) */
+export const kontoAutoAn = () => lesen(AUTO) !== "0";
 const schreiben = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privater Modus */ } };
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
   const e = document.getElementById(id);
@@ -147,13 +150,15 @@ export function kontoRundenEinrichten(o: {
   async function abgleichen(fortschritt: (t: string) => void): Promise<{ neu: number; fehler: number; offen: number; gestoppt: string | null; letzter: string }> {
     const runden = hochladeReihenfolge((await alleRunden()).filter((r) => !istDemoRunde(r)));
     const schon = hochgeladen();
-    const offen = runden.filter((r) => !schon.has(rundenSchluessel(r)));
+    // Runden bei Nässe einmal mehr: So trägt die Datenbank bei älteren Runden im Konto die Nässe nach (SQL 078)
+    const marke = (r: ArchivRunde) => rundenSchluessel(r) + (gruppe(r) === "trocken" ? "" : "|nass");
+    const offen = runden.filter((r) => !schon.has(marke(r)));
     let neuZahl = 0, fehler = 0, gestoppt: string | null = null, letzter = "";
     for (let i = 0; i < offen.length; i++) {
       fortschritt(`Lade hoch … ${i + 1} von ${offen.length}`);
       try {
         if ((await kontoRundeHochladen(offen[i])) === "neu") neuZahl++;
-        merken(rundenSchluessel(offen[i]));
+        merken(marke(offen[i]));
       } catch (e) {
         const m = e instanceof Error ? e.message : "Hochladen hat nicht geklappt.";
         if (sperrFehler(m)) {
@@ -276,7 +281,7 @@ export function kontoRundenEinrichten(o: {
 
   // Web-Ansicht (/telemetrie/): hier entsteht keine Runde – nichts hochladen, nur holen
   if (webAnsicht) {
-    $("krText").textContent = "Deine Runden aus dem Konto – hochgeladen von der GSRA-App am PC. Hier siehst du sie mit Vergleich, Diagrammen und 3D; dafür liegen sie auch im Speicher dieses Browsers. Privat – nur du siehst sie.";
+    $("krText").textContent = "Deine Runden aus dem Konto – hochgeladen von der GSRA-App am PC. Hier siehst du sie mit Vergleich, Diagrammen und 3D; dafür liegen sie auch im Speicher dieses Browsers. Privat – nur du siehst sie, und dein Team nur, wenn du das unter „Vergleich im Team“ einschaltest.";
     $("krAutoZeile").hidden = true;
     hoch.hidden = true;
     holen.textContent = "Neue Runden holen";

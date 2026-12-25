@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–077)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–078)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 298 Funktionen, 86 Tabellen, 0 Spalten-Rechte, 264 Zugriffsregeln,
---          364 Prüfregeln, 54 Trigger, 10 Speicher, 5 Zeitpläne.
+-- Erfasst: 312 Funktionen, 87 Tabellen, 0 Spalten-Rechte, 265 Zugriffsregeln,
+--          370 Prüfregeln, 54 Trigger, 10 Speicher, 5 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -14,6 +14,7 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.admin_report_window(_report_id uuid, _after timestamp with time zone, _limit integer, _only_reported boolean)', 'admin_report_window', '752cb8a90a0fb40730d4ddab38ab2c79', true, 'search_path=public', false, true, true),
     ('public.admin_set_role(_gsra_id bigint, _role text)', 'admin_set_role', 'd18a54a5befecb9d493d31389d2f1c31', true, 'search_path=public', false, true, true),
     ('public.admin_warn_user(_report_id uuid, _text text)', 'admin_warn_user', '13412667ef887554e02c22a77daea1c2', true, 'search_path=public', false, true, true),
+    ('public.app_hat_pole(_user uuid)', 'app_hat_pole', 'a2f224aef74238b941c287492b001740', true, 'search_path=public', false, false, true),
     ('public.app_link_approve(_challenge text, _geraet text)', 'app_link_approve', '281ea6365d361201fd2f6c54199f5e7b', true, 'search_path=public', false, true, true),
     ('public.app_link_take(_code_hash text, _challenge text)', 'app_link_take', '34cc7c9e814f92df52c5af17ef9969fa', true, 'search_path=public', false, false, true),
     ('public.app_probe_iracing(_iracing text)', 'app_probe_iracing', 'd7bb8932f248487d9dba36e781d25d91', true, 'search_path=public', false, true, true),
@@ -107,6 +108,7 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.device_label(_ua text)', 'device_label', '7b1ed7062e5579c1d3dc7f5eff2fcf6c', false, 'search_path=public', false, false, true),
     ('public.eigene_chat_ids(_forum boolean)', 'eigene_chat_ids', 'e042d80cfd9a7651f4fa22e93514174f', true, 'search_path=public', false, true, true),
     ('public.end_session(_id uuid)', 'end_session', '47990864f42e7e80395f7f7e228b1815', true, 'search_path=public', false, true, true),
+    ('public.fahrbahn_gruppe(_naesse smallint)', 'fahrbahn_gruppe', '8fb9e74bf9e198a31259f4150f26ecfa', false, 'search_path=public', false, false, true),
     ('public.freunde_online()', 'freunde_online', '2bf5542a14e5473aff5872ff5fcdf6d1', true, 'search_path=public', false, true, true),
     ('public.group_can_delete(_chat uuid, _sender uuid)', 'group_can_delete', '6fc73489f7417b926b600a8822b1dcbd', true, 'search_path=public', false, true, true),
     ('public.group_member_ban(_chat uuid, _user uuid, _an boolean)', 'group_member_ban', '6399db43ed1db14a0d25d2799ba9201f', true, 'search_path=public', false, true, true),
@@ -145,6 +147,7 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.is_site_admin()', 'is_site_admin', 'fbdc62637f696dcdc0a3e324fbe4a5c4', true, 'search_path=public', false, true, true),
     ('public.join_public_group(_chat_id uuid)', 'join_public_group', '77522f2c94ab0f1f46bd606ea0b22320', true, 'search_path=public', false, true, true),
     ('public.konto_runde_anlegen(_strecke text, _fahrzeug text, _laenge_m real, _datum timestamp with time zone, _nr integer, _zeit double precision, _gueltig boolean, _punkte integer)', 'konto_runde_anlegen', 'f97532a82c1a1c47d31c9cb3cd1425e7', true, 'search_path=public', false, true, true),
+    ('public.konto_runde_anlegen(_strecke text, _fahrzeug text, _laenge_m real, _datum timestamp with time zone, _nr integer, _zeit double precision, _gueltig boolean, _punkte integer, _naesse smallint)', 'konto_runde_anlegen', '975ff4d1f07117c2f744b7e965234191', true, 'search_path=public', false, true, true),
     ('public.konto_runde_datei_erlaubt(_name text)', 'konto_runde_datei_erlaubt', 'a87505675f5e05e1c7d4e059e4e48c83', true, 'search_path=public', false, true, true),
     ('public.konto_runde_hochladen_erlaubt(_name text)', 'konto_runde_hochladen_erlaubt', '8976e041778daa0f2d9635e67c794162', true, 'search_path=public', false, true, true),
     ('public.kosten_uebersicht()', 'kosten_uebersicht', '49b505419dd22f5d8fd84d839c92f046', true, 'search_path=public', false, true, true),
@@ -222,13 +225,18 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.race_engineer_save(_name text, _rufname text, _art text, _gespraechig text, _stimme text, _sprache text, _themen jsonb)', 'race_engineer_save', 'f840ab8cd5f8a2a91f0330f6dab44877', true, 'search_path=public', false, true, true),
     ('public.race_engineer_turn(_art text)', 'race_engineer_turn', 'e6b8e2737fe87e72376922eecfa47051', true, 'search_path=public', false, true, true),
     ('public.rate_seller(_listing_id text, _rating integer, _tags text[], _comment text)', 'rate_seller', '6ce5907cb30e75df9d7cbad6e8776626', true, 'search_path=public', false, true, true),
-    ('public.reference_lap_add(_strecke text, _fahrzeug text, _laenge_m real, _zeit_s real, _quelle text, _zeitverlauf real[], _tempo real[], _gas real[], _bremse real[])', 'reference_lap_add', '3c354c8d685f6acddcec229fff2cec9f', true, 'search_path=public', false, true, true),
+    ('public.reference_lap_add(_strecke text, _fahrzeug text, _laenge_m real, _zeit_s real, _quelle text, _zeitverlauf real[], _naesse smallint, _tempo real[], _gas real[], _bremse real[], _schritt_ms smallint[], _tempo_fein smallint[], _gas_fein smallint[], _bremse_fein smallint[], _gang_fein smallint[])', 'reference_lap_add', '748710e5b8b1ffcda08fdbabc4d1e306', true, 'search_path=public', false, true, true),
+    ('public.reference_lap_add(_strecke text, _fahrzeug text, _laenge_m real, _zeit_s real, _quelle text, _zeitverlauf real[], _tempo real[], _gas real[], _bremse real[])', 'reference_lap_add', '9bb4fe3b755d98cf46eead1ef47f82e3', true, 'search_path=public', false, true, true),
     ('public.reference_lap_admin_delete(_id uuid)', 'reference_lap_admin_delete', 'c900583052ed94ae752f5a0b6998adf3', true, 'search_path=public', false, true, true),
     ('public.reference_lap_delete(_id uuid)', 'reference_lap_delete', '657b5f9ee62d8769ad99524cf35119ae', true, 'search_path=public', false, true, true),
+    ('public.reference_lap_fein_ok(_werte smallint[], _anzahl integer, _min integer, _max integer)', 'reference_lap_fein_ok', '97b11d91d7a7c473678c8d4a1d542d4a', false, 'search_path=public', false, false, true),
+    ('public.reference_lap_ganz(_id uuid)', 'reference_lap_ganz', '31079f48911465c13f8be051322f500b', true, 'search_path=public', false, true, true),
     ('public.reference_lap_reihe_ok(_werte real[], _min real, _max real)', 'reference_lap_reihe_ok', 'b6ae3205662d0c8cb3c7f0b98275cf1e', false, 'search_path=public', false, false, true),
     ('public.reference_laps_darf_loeschen()', 'reference_laps_darf_loeschen', '8b0836a3321dce33a52a555c0bece371', true, 'search_path=public', false, true, true),
-    ('public.reference_laps_get(_strecke text, _fahrzeug text, _anzahl integer)', 'reference_laps_get', 'f9cb16802b3ff6150f3f1cf3cc957a82', true, 'search_path=public', false, true, true),
-    ('public.reference_laps_overview(_strecke text)', 'reference_laps_overview', '8859d95880e8a8a00158aa80001173e1', true, 'search_path=public', false, true, true),
+    ('public.reference_laps_get(_strecke text, _fahrzeug text, _anzahl integer)', 'reference_laps_get', 'f9b846aef7e25d52c5e942ed187b702a', true, 'search_path=public', false, true, true),
+    ('public.reference_laps_karten(_strecke text)', 'reference_laps_karten', '7bb036535089073f06f5b7bd9986c522', true, 'search_path=public', false, true, true),
+    ('public.reference_laps_liste(_strecke text, _fahrzeug text, _gruppe text, _anzahl integer, _nur_zeiten boolean)', 'reference_laps_liste', 'ab71369af1ccf38f88a18b51220ad91f', true, 'search_path=public', false, true, true),
+    ('public.reference_laps_overview(_strecke text)', 'reference_laps_overview', '06302366d0564f1ff717fe69e3f3b5aa', true, 'search_path=public', false, true, true),
     ('public.remove_friend(_other uuid)', 'remove_friend', '910c883d91e218d0a4d496fe2ff61ea4', true, 'search_path=public', false, true, true),
     ('public.remove_group_member(_chat_id uuid, _user_id uuid)', 'remove_group_member', '0d44bc1c261072cee18f7ea1ff7b116e', true, 'search_path=public', false, true, true),
     ('public.report_listing(_listing_id text, _reason text, _details text)', 'report_listing', '1cf6887923f917ffa1dc76abe04b6fcd', true, 'search_path=public', false, true, true),
@@ -271,11 +279,17 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.supporter_badges(_users uuid[])', 'supporter_badges', '0274cb7aa6349260058e2c27e1d524ce', true, 'search_path=public', true, true, true),
     ('public.supporter_wall()', 'supporter_wall', '843c375654540d5925867b5ac241b671', true, 'search_path=public', true, true, true),
     ('public.team_add_member(_gsra_id bigint)', 'team_add_member', 'd6c66e3f39dd009217fe42ed18e894a6', true, 'search_path=public', false, true, true),
+    ('public.team_aktiv(_user uuid)', 'team_aktiv', '5dcbad7b109862a55f1740510de4e163', true, 'search_path=public', false, false, true),
     ('public.team_insert_member(_team uuid, _target uuid, _self boolean)', 'team_insert_member', '800b35364e6a8b9b83feae58a0c63f98', true, 'search_path=public', false, false, true),
     ('public.team_invite_info(_token text)', 'team_invite_info', 'efda64f32e5d0beba9bec0ba5e51698b', true, 'search_path=public', true, true, true),
     ('public.team_invite_link(_renew boolean)', 'team_invite_link', '7539b41ceb5037fc67dbadbe601c414b', true, 'search_path=public', false, true, true),
     ('public.team_join(_token text)', 'team_join', '4d85c557823e01cff81e719e252b15f7', true, 'search_path=public', false, true, true),
     ('public.team_remove_member(_user uuid)', 'team_remove_member', 'e1d3654955d7e649adbe2f371a8102f0', true, 'search_path=public', false, true, true),
+    ('public.team_runde_datei_erlaubt(_name text)', 'team_runde_datei_erlaubt', '36ba856ce546218507f4718f362b2ee2', true, 'search_path=public', false, true, true),
+    ('public.team_runden(_strecke text)', 'team_runden', 'd75f306ab493f2f013e1630525320661', true, 'search_path=public', false, true, true),
+    ('public.team_runden_stand()', 'team_runden_stand', 'd479d3dda78b2aadb1cd19770c3625d6', true, 'search_path=public', false, true, true),
+    ('public.team_runden_teilen(_an boolean)', 'team_runden_teilen', '64b4cbf684cf6168e3e6946a3be0272d', true, 'search_path=public', false, true, true),
+    ('public.team_runden_von()', 'team_runden_von', '9555ccbc81fc2c694ef46e755eb81360', true, 'search_path=public', false, false, true),
     ('public.touch_presence(_game text, _set_game boolean, _offline boolean)', 'touch_presence', '52a603659272a36c98dc85145fa1e31a', true, 'search_path=public', false, true, true),
     ('public.track_profile_add(_strecke text, _ursprung_lat double precision, _ursprung_lon double precision, _laenge_m real, _breite real, _runden integer, _x real[], _y real[], _z real[], _flaechen jsonb)', 'track_profile_add', 'c3d96ea0dd6aa185661831a86c03321a', true, 'search_path=public', false, true, true),
     ('public.track_profile_admin_reset(_strecke text, _variante text)', 'track_profile_admin_reset', '17c160f66c82d897f2bd663e3a834cff', true, 'search_path=public', false, true, true),
@@ -381,6 +395,7 @@ et(name, rls, a_s, a_i, a_u, a_d, m_s, m_i, m_u, m_d, mig) as (values
     ('support_payments', true, false, false, false, false, false, false, false, false, true),
     ('supporters', true, false, false, false, false, false, false, false, false, true),
     ('team_members', true, true, true, true, true, true, true, true, true, true),
+    ('team_runden_frei', true, false, false, false, false, false, false, false, false, true),
     ('teams', true, true, true, true, true, true, true, true, true, true),
     ('track_profile_contributions', true, false, false, false, false, false, false, false, false, true),
     ('track_profiles', true, false, false, false, false, false, false, false, false, true),
@@ -631,7 +646,7 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('storage', 'objects', 'GSRA Konto-Runden Dateien löschen', 'd', true, 'authenticated', 'a216fb26e3ffafea57e9c48beb97c8e8', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Konto-Runden Dateien löschen (Sperre)', 'd', false, 'public', 'bc88c62feea383d5be417ec61f4c6c50', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Konto-Runden Dateien nicht ändern', 'w', false, 'public', '811ec3d1a71561d07b880fb5f1269174', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
-    ('storage', 'objects', 'GSRA Konto-Runden Dateien nur eigene (Sperre)', 'r', false, 'public', 'bc88c62feea383d5be417ec61f4c6c50', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Konto-Runden Dateien nur eigene (Sperre)', 'r', false, 'public', '536450f388212d2db7b7eed861b3ec66', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Liveries und Videos eigene löschen', 'd', true, 'authenticated', 'cb020dc94ab4eadccc74736f54a2a55a', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Liveries und Videos hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', '86d982ad780969008a32bb024bf6c3f8', true, false),
     ('storage', 'objects', 'GSRA Liveries und Videos nur berechtigt', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', '7751a2335bc5a2eda7a879559d4b97de', true, false),
@@ -648,6 +663,7 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('storage', 'objects', 'GSRA Startseite Bilder hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', 'c689175cf98bbf678dca95ca38c42e1e', true, false),
     ('storage', 'objects', 'GSRA Startseite Bilder löschen', 'd', true, 'authenticated', '1b79aeb6d47aa9b7d802c34c8b7a7b71', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Startseite nur Admins', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', '015dac29d67144d5fdf124481a530541', true, false),
+    ('storage', 'objects', 'GSRA Team-Runden Dateien lesen', 'r', true, 'authenticated', '61c57ebfc7201b4488c8c30704c6dcc3', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
     ('storage', 'objects', 'GSRA eigene Bilder löschen', 'd', true, 'authenticated', 'a53573d1d3d0f1b4bd878e912bfc44f9', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA eigene Dateien sehen', 'r', true, 'authenticated', '5a8c76be87881aad26589e9093d22f84', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
@@ -820,6 +836,7 @@ ec(tab, name, typ, h, gueltig) as (values
     ('konto_runden', 'konto_runden_einmal', 'u', '03e50aeeedd167a495b7f8915d5e212d', true),
     ('konto_runden', 'konto_runden_fahrzeug', 'c', 'acaf6467d5a46a47cb1359ce883bad3e', true),
     ('konto_runden', 'konto_runden_laenge', 'c', '071cbe556ede5066136dfa31d02dbd78', true),
+    ('konto_runden', 'konto_runden_naesse', 'c', 'f1735760ee95bb9f92f4b4596e735923', true),
     ('konto_runden', 'konto_runden_nr', 'c', 'e14c7bc3f2b164ff386f8413f0b3cafd', true),
     ('konto_runden', 'konto_runden_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('konto_runden', 'konto_runden_punkte', 'c', '8daac21284deff525ba57231f1e7ca6e', true),
@@ -916,8 +933,10 @@ ec(tab, name, typ, h, gueltig) as (values
     ('race_engineer_usage', 'race_engineer_usage_art_check', 'c', '6edbd4d960f135334ca7df5f683f45c0', true),
     ('race_engineer_usage', 'race_engineer_usage_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('race_engineer_usage', 'race_engineer_usage_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
+    ('reference_laps', 'reference_laps_fein_check', 'c', '1560cac0e04848a443d747f68c43cb5c', true),
     ('reference_laps', 'reference_laps_feld_check', 'c', '9b116635b8026231544c9ac95a626108', true),
     ('reference_laps', 'reference_laps_hochgeladen_von_fkey', 'f', '4ec2d96b4326828e49985c92779ef685', true),
+    ('reference_laps', 'reference_laps_naesse_check', 'c', 'f1735760ee95bb9f92f4b4596e735923', true),
     ('reference_laps', 'reference_laps_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('reference_laps', 'reference_laps_quelle_check', 'c', 'c6ab2c876ffa714e2cff7b73e0e16504', true),
     ('reference_laps', 'reference_laps_sim_check', 'c', '5754dc39772469891969b2f7615eebe2', true),
@@ -980,6 +999,9 @@ ec(tab, name, typ, h, gueltig) as (values
     ('team_members', 'team_members_pkey', 'p', 'c8ba3d051857c5234db3d710f7bfbdbc', true),
     ('team_members', 'team_members_team_id_fkey', 'f', '1156156d77381b048185b958842b59af', true),
     ('team_members', 'team_members_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
+    ('team_runden_frei', 'team_runden_frei_pkey', 'p', '0a0db78b5fb70bf8475b3bd434e6842b', true),
+    ('team_runden_frei', 'team_runden_frei_team_id_fkey', 'f', '1156156d77381b048185b958842b59af', true),
+    ('team_runden_frei', 'team_runden_frei_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
     ('teams', 'teams_owner_id_fkey', 'f', '50d81623a219dd2c5064b1dd59c06929', true),
     ('teams', 'teams_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('teams', 'teams_stripe_subscription_id_key', 'u', '4c452bfc718f42ef4f5e84e50065271a', true),
@@ -1278,7 +1300,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 077' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 078' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

@@ -4,7 +4,9 @@
 // Auf einem anderen Gerät holt die App die Runden in ihr Rundenarchiv – Vergleich, Diagramme und 3D laufen dann genau
 // wie mit Runden vom eigenen PC. Die Datenbank prüft Person, Zwei-Faktor, Grenzen und Dateinamen; hier wird zusätzlich
 // jede geholte Datei streng geprüft (Größe, Aufbau, nur endliche Zahlen), bevor sie ins Archiv kommt.
+import { probeFehlt } from "./abo.ts";
 import { sb, serverMeldung } from "./konto.ts";
+import { nassStufe } from "./naesse.ts";
 import { lackFelder, linieOk, vorfallFeld, type ArchivRunde } from "./rundenarchiv.ts";
 import type { VorfallStelle } from "./ausflug.ts";
 import { bewegungAlsText, bewegungAusText } from "./bewegung.ts";
@@ -190,10 +192,12 @@ export async function kontoRundeHochladen(a: ArchivRunde): Promise<"neu" | "scho
   // erst packen (kann scheitern), dann die Zeile anlegen – sonst bliebe eine Zeile ohne Datei zurück
   const datei = await rundeKodieren(a);
   const laenge = a.laengeM != null && a.laengeM >= 200 && a.laengeM <= 40000 ? a.laengeM : null;
-  const { data, error } = await sb().rpc("konto_runde_anlegen", {
+  const eck = {
     _strecke: a.strecke.slice(0, 120), _fahrzeug: a.fahrzeug?.slice(0, 120) ?? null, _laenge_m: laenge, _datum: new Date(a.datum).toISOString(),
     _nr: Math.max(0, Math.min(100000, Math.round(a.nr) || 0)), _zeit: a.zeit, _gueltig: a.gueltig, _punkte: punkte,
-  });
+  };
+  let { data, error } = await sb().rpc("konto_runde_anlegen", { ...eck, _naesse: nassStufe(a.bedingungen) });
+  if (error && probeFehlt(error.message)) ({ data, error } = await sb().rpc("konto_runde_anlegen", eck)); // SQL 078 fehlt noch
   if (error) throw new Error(await serverMeldung(error.message));
   const zeile = (Array.isArray(data) ? data[0] : data) as { runde_id?: unknown; neu?: unknown } | null;
   const id = Number(zeile?.runde_id);
@@ -210,14 +214,15 @@ export async function kontoRundeHochladen(a: ArchivRunde): Promise<"neu" | "scho
 }
 
 /** Runde aus dem Konto holen – als Eintrag fürs Rundenarchiv */
-export async function kontoRundeHolen(r: KontoRunde): Promise<ArchivRunde> {
-  const uid = await ich();
-  const { data, error } = await sb().storage.from(SPEICHER).download(`${uid}/runde-${r.id}.bin`);
-  if (error || !data) throw new Error("Die Messpunkte dieser Runde fehlen im Konto.");
+export const kontoRundeHolen = async (r: KontoRunde): Promise<ArchivRunde> => rundendateiHolen(await ich(), r, "Konto");
+/** Messpunkte einer Runde laden und streng prüfen; besitzer = Ordner im Speicher (fremde gibt die Datenbank nur im eigenen Team frei) */
+export async function rundendateiHolen(besitzer: string, r: Omit<KontoRunde, "punkte">, sitzung: string): Promise<ArchivRunde> {
+  const { data, error } = await sb().storage.from(SPEICHER).download(`${besitzer}/runde-${r.id}.bin`);
+  if (error || !data) throw new Error(sitzung === "Konto" ? "Die Messpunkte dieser Runde fehlen im Konto." : "Diese Runde ist nicht mehr freigegeben.");
   if (data.size > MAX_DATEI) throw new Error("Die Rundendatei ist zu groß.");
   const d = await rundeDekodieren(new Uint8Array(await data.arrayBuffer()));
   return {
-    strecke: r.strecke, fahrzeug: r.fahrzeug, laengeM: r.laengeM, sitzung: "Konto", datum: new Date(r.datum).toISOString(), nr: r.nr, zeit: r.zeit,
+    strecke: r.strecke, fahrzeug: r.fahrzeug, laengeM: r.laengeM, sitzung, datum: new Date(r.datum).toISOString(), nr: r.nr, zeit: r.zeit,
     gueltig: r.gueltig, grund: d.grund, daten: d.daten, ...bewegungFeld(d.bewegung), flaechen: d.flaechen, ...(d.linie ? { linie: d.linie } : {}), ...(d.bedingungen ? { bedingungen: d.bedingungen } : {}),
     ...(d.quer ? { quer: d.quer } : {}), ...(d.fahrwerk ? { fahrwerk: d.fahrwerk } : {}), ...vorfallFeld(d.vorfaelle), ...lackFelder(d),
   };

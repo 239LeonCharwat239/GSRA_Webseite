@@ -45,7 +45,7 @@ export function kurvenWerte(sp: Spur, k: Kurve, laengeM: number): KurvenWerte {
   const brems = erstes(s.b, s0, s1, 0.15);
   let bremsMax = 0, lenk = 0;
   for (let i = s0; i <= s1; i++) bremsMax = Math.max(bremsMax, s.b[i]);
-  for (let i = s0; i <= s2; i++) lenk = Math.max(lenk, Math.abs(s.l[i]));
+  for (let i = s0; i <= s2; i++) lenk = Math.max(lenk, Math.abs(s.l[i])); // NaN bleibt NaN: GSRA-Referenzen kennen die Lenkung nicht
   const gas = erstes(s.g, minAt, s2, 0.9);
   const gang = Number.isFinite(s.gang[minAt]) ? Math.round(s.gang[minAt]) : null;
   return {
@@ -81,6 +81,7 @@ const kmhT = (kmh: number) => `${zahl(tempoWert(kmh), 0)} ${tempoName()}`;
 const TOL = () => wegWert(3);
 /** innerhalb der Toleranz: genau gleich oder „fast gleich“ (die gerundeten Zahlen unterscheiden sich) */
 const gleich = (d: number) => (d === 0 ? "gleich" : "fast gleich");
+const gradText = (g: number) => (Number.isFinite(g) ? `${Math.round(g)}°` : "–");
 const gangText = (g: number | null) => (g == null ? "–" : g === 0 ? "N" : g < 0 ? "R" : String(g));
 
 /** Zeilen für die Tabelle: Referenz, Du, Unterschied in Worten (aus Sicht „Du“) */
@@ -144,9 +145,9 @@ export function checkZeilen(r: KurvenWerte, x: KurvenWerte): CheckZeile[] {
     const d = Math.round(x.lenkGrad) - Math.round(r.lenkGrad);
     zeilen.push({
       name: "Größter Lenkeinschlag",
-      ref: `${Math.round(r.lenkGrad)}°`,
-      du: `${Math.round(x.lenkGrad)}°`,
-      unterschied: Math.abs(d) < 3 ? gleich(d) : `${Math.round(Math.abs(d))}° ${d > 0 ? "mehr" : "weniger"}`,
+      ref: gradText(r.lenkGrad),
+      du: gradText(x.lenkGrad),
+      unterschied: Number.isNaN(d) ? "" : Math.abs(d) < 3 ? gleich(d) : `${Math.round(Math.abs(d))}° ${d > 0 ? "mehr" : "weniger"}`,
       art: "",
       hilfe: "Mehr Lenkung bei gleichem Tempo heißt meist: Untersteuern",
     });

@@ -439,6 +439,7 @@
               <div class="mehr-liste">
                 <button type="button" id="vIbtKnopf" aria-haspopup="dialog"><strong>Telemetrie-Datei übernehmen</strong><small>echte Fahrlinie, Höhen und Randsteine</small></button>
                 <button type="button" id="vKontoRunden" aria-haspopup="dialog"><strong>Runden im Konto</strong><small>deine Runden auf jedem Gerät</small></button>
+                <button type="button" id="vTeamKnopf" aria-haspopup="dialog"><strong>Vergleich im Team</strong><small>eure Runden nebeneinander</small></button>
                 <button type="button" id="vGeteiltKnopf" aria-haspopup="dialog"><strong>Geteilte Vergleiche</strong><small>Link öffnen, eigene verwalten</small></button>
               </div>
             </details>
@@ -481,7 +482,7 @@
       <!-- Runden im Konto (SQL 068, Wunsch 05.12.): vom Renn-PC ins private Konto, auf Laptop und Handy wieder abholen -->
       <dialog id="kontoRundenDialog" class="dialog ibt-dialog konto-runden-dialog" aria-labelledby="krTitel">
         <h2 id="krTitel">Runden in deinem Konto</h2>
-        <p id="krText">Privat – nur du siehst sie. So hast du deine Runden auch auf dem Laptop und dem Handy (Webseite › Garage › Meine Runden), mit Vergleich, Diagrammen und 3D. Gespeichert werden nur deine eigenen Messwerte (keine Namen anderer Fahrer), höchstens 300 Runden.</p>
+        <p id="krText">Privat – nur du siehst sie, und dein Team nur, wenn du das unter „Vergleich im Team“ einschaltest. So hast du deine Runden auch auf dem Laptop und dem Handy (Webseite › Garage › Meine Runden), mit Vergleich, Diagrammen und 3D. Gespeichert werden nur deine eigenen Messwerte (keine Namen anderer Fahrer), höchstens 300 Runden.</p>
         <label class="ibt-auto" id="krAutoZeile"><input type="checkbox" id="krAuto" checked> <span><strong>Neue Runden automatisch ins Konto</strong><small>nach jeder gespeicherten Runde, solange du angemeldet bist</small></span></label>
         <div class="kr-knoepfe">
           <button type="button" class="knopf leise" id="krHoch">Alle Runden von hier hochladen</button>
@@ -491,6 +492,18 @@
         <div class="kr-liste" id="krListe"></div>
         <div class="dialog-knoepfe">
           <button type="button" class="knopf leise" id="krZu">Schließen</button>
+        </div>
+      </dialog>
+      <!-- Vergleich im Team (SQL 078, Wunsch 24.12., Alliance): Runden freigeben, wer teilt schon – src/fremde-ansicht.ts -->
+      <dialog id="teamDialog" class="dialog ibt-dialog team-dialog" aria-labelledby="teamTitel">
+        <h2 id="teamTitel">Vergleich im Team</h2>
+        <p>Runden aus deinem Team stehen im Vergleich unter „Dein Team“. Ein Klick, und du siehst, wo die andere Person schneller ist und was sie dort anders macht.</p>
+        <label class="ibt-auto" id="teamZeile"><input type="checkbox" id="teamTeilen"> <span><strong>Meine Runden mit dem Team teilen</strong><small>Dein Team sieht deine gültigen Runden aus dem Konto: Zeit, Tempo, Pedale, Lenkung, Fahrlinie und Fahrwerkswerte. Daraus lässt sich auch auf dein Setup schließen. Du kannst das jederzeit wieder ausschalten.</small></span></label>
+        <p class="ibt-stand" id="teamStand" aria-live="polite"></p>
+        <div id="teamAngebot"></div>
+        <ul class="team-liste" id="teamListe"></ul>
+        <div class="dialog-knoepfe">
+          <button type="button" class="knopf" id="teamZu">Schließen</button>
         </div>
       </dialog>
       <!-- Vergleich teilen (Wunsch 07.12.): als Bild kopieren, speichern oder teilen – src/teilen-bild.ts, src/teilen-dialog.ts -->
@@ -577,6 +590,8 @@
       </div>
       <!-- Alle Autos dieser Strecke mit deiner Bestzeit (22.12.), die Klasse deines Autos zuerst -->
       <div class="auto-leiste" id="vAutos" role="group" aria-label="Mit einem anderen Auto vergleichen" hidden></div>
+      <!-- Runden vom Team und GSRA-Referenzen (SQL 078): ein Klick macht sie zur Referenz -->
+      <div class="auto-leiste" id="vFremde" role="group" aria-label="Mit dem Team oder einer GSRA-Referenz vergleichen" hidden></div>
       <!-- Geteilter Vergleich (SQL 069): Herkunft, gemeinsam ansehen, Notizen für den Coach -->
       <div class="geteilt-leiste" id="vGeteilt" hidden>
         <div class="geteilt-kopf">
@@ -782,7 +797,7 @@
         </div>
       </div>      <!-- GSRA-Referenzrunden als Kärtchen (SQL 060/061, Wunsch 28.11.) – src/referenz-ansicht.ts -->
       <div class="karte gsra-referenzen">
-        <h2>GSRA-Referenzrunden <small>je Strecke und Auto · alle ohne Namen</small></h2>
+        <h2>GSRA-Referenzrunden <small>je Strecke, Auto und Nässe · alle ohne Namen</small></h2>
         <p class="hinweis" id="gRefText">Melde dich an, um die Referenzrunden der GSRA zu sehen.</p>
         <div class="strecken-karten" id="gRefKarten"></div>
         <ol class="ref-liste" id="gRefListe" hidden></ol>
