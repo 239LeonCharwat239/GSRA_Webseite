@@ -40,7 +40,7 @@ const hoverPruefung = {
   },
 };
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   root: import.meta.dirname,
   plugins: [privatAufzeichnungen, hoverPruefung],
   clearScreen: false,
@@ -50,5 +50,7 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     assetsInlineLimit: 0, // keine data:-Skripte, passt zur strengen CSP
+    // anzeigen.html = das durchsichtige Fenster über iRacing (anzeigen.rs) – nur in der App, nicht in der Web-Ansicht
+    rollupOptions: { input: ["index.html", ...(mode === "web" ? [] : ["anzeigen.html"])].map((d) => resolve(import.meta.dirname, d)) },
   },
-});
+}));

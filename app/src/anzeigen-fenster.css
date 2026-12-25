@@ -1,0 +1,5 @@
+/* Nur im Fenster über dem Spiel: alles durchsichtig, nichts anklickbar */
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+body { pointer-events: none; user-select: none; cursor: default; }
+#schirm { width: 100vw; height: 100vh; }
+#schirm[hidden] { display: none; }

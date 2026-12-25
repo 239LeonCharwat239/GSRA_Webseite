@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod anmeldung;
+mod anzeigen;
 mod aufnahme;
 mod aufzeichnung;
 mod boxenfunk;
@@ -36,6 +37,7 @@ fn main() {
         )
         .manage(live::Zustand::default())
         .manage(live::Roh::default())
+        .manage(anzeigen::Anzeigen::default())
         .manage(webbereich::Bereiche::default())
         .manage(sprache::Sprache::default())
         .manage(lenkrad::Lenkrad::default())
@@ -45,6 +47,9 @@ fn main() {
             live::status,
             live::telemetrie_alle,
             live::telemetrie_speichern,
+            anzeigen::anzeigen_setzen,
+            anzeigen::anzeigen_ausprobieren,
+            anzeigen::anzeigen_stand,
             aufzeichnung::aufzeichnung_speichern,
             aufzeichnung::aufzeichnungen_ordner,
             anmeldung::anmeldung_starten,
@@ -89,6 +94,12 @@ fn main() {
             telemetriedateien::ibt_datei,
             telemetriedateien::ibt_kopf
         ])
+        // Hauptfenster geschlossen: Das Fenster über iRacing darf die App nicht am Leben halten
+        .on_window_event(|fenster, ereignis| {
+            if fenster.label() == "main" && matches!(ereignis, tauri::WindowEvent::Destroyed) {
+                anzeigen::beenden(tauri::Manager::app_handle(fenster));
+            }
+        })
         .setup(|app| {
             live::starten(app.handle().clone());
             Ok(())

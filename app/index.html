@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GSRA</title>
   <link rel="stylesheet" href="/src/stil.css">
+  <link rel="stylesheet" href="/src/anzeigen.css">
 </head>
 <body>
   <!-- Startbild: das Logo baut sich auf (Klick überspringt) -->
@@ -58,6 +59,7 @@
       <button type="button" data-reiter="sprit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M14 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3M7 7h4"/></svg><span>Sprit &amp; Stint</span></button>
       <button type="button" data-reiter="bericht"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9zM7 4.5H5V21h14V4.5h-2M8 11h8M8 15h8M8 19h5"/></svg><span>Bericht</span></button>
       <button type="button" data-reiter="fortschritt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 14v4M8.5 20h7"/></svg><span>Fortschritt</span></button>
+      <button type="button" data-reiter="anzeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v12H3zM9 21h6M12 17v4M6 8h4v2H6zM14 12h4v2h-4z"/></svg><span>Anzeigen</span></button>
       <button type="button" data-reiter="chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v5H4zM17 14h3v5h-3z"/></svg><span>Renningenieur</span></button>
 
       <p class="navi-gruppe">Garage</p>
@@ -861,6 +863,36 @@
       </div>    </section>
 
     <!-- RENNINGENIEUR (Chat: Rückfragen schreiben – im Rennen und danach) -->
+    <!-- ANZEIGEN ÜBER DEM SPIEL (Wunsch 24.12.): src/anzeigen-seite.ts, das Fenster über iRacing ist anzeigen.html -->
+    <section class="seite" data-seite="anzeigen" id="azSeite" aria-label="Anzeigen">
+      <div class="karte az-kopf">
+        <div>
+          <h2>Anzeigen über dem Spiel</h2>
+          <p class="hinweis" id="azInfo"></p>
+        </div>
+        <div class="az-knoepfe">
+          <label class="schalter"><input type="checkbox" id="azAn"> <span>Über iRacing einblenden</span></label>
+          <button type="button" class="knopf leise" id="azProbe">Kurz ausprobieren</button>
+        </div>
+      </div>
+      <div class="az-teile">
+        <div class="karte az-vorschau">
+          <h2>So sieht es aus <small id="azTipp"></small></h2>
+          <div class="az-rahmen"><div id="azSchirm"></div></div>
+          <div class="az-regler">
+            <label id="azGroesseFeld" hidden><span>Größe <strong id="azGroesseName"></strong></span><input type="range" id="azGroesse" step="5"></label>
+            <label><span>Deckkraft</span><input type="range" id="azDeckkraft" step="5"></label>
+            <button type="button" class="link-knopf" id="azZurueck" hidden>Anordnung zurücksetzen</button>
+          </div>
+        </div>
+        <div class="karte az-auswahl">
+          <h2>Was du sehen willst</h2>
+          <div class="az-liste" id="azListe"></div>
+          <div id="azPole"></div>
+        </div>
+      </div>
+    </section>
+
     <section class="seite" data-seite="chat" aria-label="Renningenieur">
       <div class="karte chat-karte">
         <h2>Frag deinen Renningenieur <small id="cName">Einfaches beantwortet er sofort, Schwieriges schaut er sich kurz an</small></h2>

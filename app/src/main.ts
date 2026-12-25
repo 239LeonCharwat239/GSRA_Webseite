@@ -45,7 +45,7 @@ import { fahrwerkFuellen } from "./fahrwerk-ansicht.ts";
 import { stintEinrichten } from "./reifen-stint-ansicht.ts";
 import { reifenAnsage, reifenMeldung, reifenWechsel, stintAuswerten, stintFuerKi, stintKopf } from "./reifen-stint.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
-import { aufnahmeAbspielen, beiFehlenderStimme, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
+import { aufnahmeAbspielen, beiFehlenderStimme, beiSpruch, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
 import { spracheName, spracheVonText } from "./sprachen.ts";
 import { gedaechtnisVerdichten, kiFragen, kiVerfuegbar, merkenSpeichern, persoenlichkeitLaden, type Persoenlichkeit } from "./ki.ts";
@@ -118,6 +118,8 @@ import { kontoAutoAn, kontoRundenEinrichten } from "./konto-runden-ansicht.ts";
 import { fremdeEinrichten } from "./fremde-ansicht.ts";
 import { herkunft, ohneLenkung, referenzHolen, refSchluessel, type Geladen } from "./fremde-runden.ts";
 import { webAnsicht, webseitenZiel } from "./web-ansicht.ts";
+import { autosBauen, flaggeAus, kartenBild, platzBauen, rangBauen, restText, spritBauen, umfeldBauen, type AnzeigeStand, type KartenBild } from "./anzeigen.ts";
+import { anzeigenEinrichten, type Anzeigen } from "./anzeigen-seite.ts";
 
 startbildZeigen();
 
@@ -187,7 +189,10 @@ function platzJetzt(): number | null {
   }
   return beobachter.platz;
 }
-const typischeRundenzeit = () => rundenzeitSchnitt(zaehler.runden.filter((r) => gruppe(r) === jetztGruppe())) ?? rundenzeitSchnitt(zaehler.runden) ?? zaehler.beste?.zeit ?? 90;
+const eigeneRundenzeit = () => rundenzeitSchnitt(zaehler.runden.filter((r) => gruppe(r) === jetztGruppe())) ?? rundenzeitSchnitt(zaehler.runden) ?? zaehler.beste?.zeit ?? null;
+/** Fund 25.12.: Vor der ersten eigenen Runde galten überall 90 Sekunden – auf der Nordschleife kamen die Abstände damit um ein
+ *  Vielfaches zu klein heraus. iRacing nennt für jedes Auto eine typische Rundenzeit dieser Strecke. */
+const typischeRundenzeit = () => eigeneRundenzeit() ?? sitzung?.rundenzeitTypisch ?? 90;
 /** Sekunden zwischen zwei Autos (Runde + Streckenanteil). Fund 22.12.: „Anteil mal Rundenzeit“ tut so, als wäre man
  *  überall gleich schnell – auf der Geraden kamen zu große, in Kurven zu kleine Abstände heraus. Mit Bestzeit zählt die
  *  Zeit, die du für genau dieses Stück brauchst. */
@@ -958,6 +963,7 @@ function reiterZeigen(name: string) {
     void streckenZeigen(); // neue Runden aus Dateien oder dem Konto nachtragen
   }
   if (name === "live") live();
+  if (name === "anzeigen") anzeigen?.zeigen();
   // Spracherkennung schon laden, wenn der Renningenieur geöffnet wird – dann geht die erste Frage ohne Ladezeit
   if (name === "chat") void sprechtaste.then((s) => s?.vorbereiten());
 }
@@ -1387,6 +1393,7 @@ function proben(liste: Probe[]) {
     mitfahrAnsage(p); // Bremspunkt-Ansagen beim Mitfahren (spricht nur, wenn der Funk frei ist)
   }
   for (const w of [verlauf.tempo, verlauf.gas, verlauf.bremse]) if (w.length > 600) w.splice(0, w.length - 600);
+  anzeigen?.proben(liste); // nicht im Bildtakt: der ruht, sobald iRacing das App-Fenster verdeckt
   if (!geplant) {
     geplant = true;
     requestAnimationFrame(() => {
@@ -1717,6 +1724,7 @@ function funkMelden(vorlage: string, lage: Record<string, unknown>, besonders = 
   // im kleinen Modell, und kostet nichts (Wünsche 24.12.: Klang wie in der Werkstatt, Kosten senken). Fragen beantwortet weiter die KI.
   if (!angemeldet() || ausWiedergabe || !besonders || !funkE.vorlesen || !kiVerfuegbar() || ganzAufgenommen(vorlage, ansageSprache())) {
     if (funkE.vorlesen) void vorlesen(vorlage);
+    else anzeigen?.funk(persoenlichkeit?.name ?? "Renningenieur", vorlage);
     return;
   }
   quelle.textContent = "Renningenieur formuliert …";
@@ -2579,6 +2587,7 @@ function chatEinrichten() {
       }
       // Wichtiges (Crash, Strafe, Schaden) auch ohne „Vorlesen“, sobald in dieser Sitzung per Sprechtaste gefunkt wurde
       if (funkE.vorlesen || perSprache || (wichtig && sprachfrageZeit > 0)) void vorlesen(text);
+      else anzeigen?.funk(persoenlichkeit?.name ?? "Renningenieur", text);
       if (perSprache && aktiverReiter !== "chat") hinweis(`${persoenlichkeit?.name ?? "Renningenieur"}: ${text.slice(0, 220)}`, "ok");
     },
     sparenStarten: () => {
@@ -2687,6 +2696,56 @@ function live() {
   if (c && aktiverReiter === "live") verlaufZeichnen(c, verlauf.tempo, verlauf.gas, verlauf.bremse, 85);
   if (aktiverReiter === "live") liveKarte(l ? l.a * RASTER : null);
   if (aktiverReiter === "sprit") spritKacheln();
+}
+
+// ---------------------------------------------------------------- Anzeigen über dem Spiel (anzeigen.ts, Wunsch 24.12.)
+let anzeigen: Anzeigen | null = null;
+let anzeigeSprit: { bis: number; wert: AnzeigeStand["sprit"] } | null = null;
+let anzeigeKarte: { von: Karte; bild: KartenBild | null } | null = null;
+/** Alles, was die Anzeigen gerade zeigen – nur Messwerte; was fehlt, bleibt leer */
+function anzeigeStand(): AnzeigeStand {
+  const p = zaehler.jetzt, l = zaehler.laufend, f = letztesFeld, fahrer = sitzung?.fahrer ?? [], rennen = istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null));
+  const beste = besteFuer(), t = l && beste && !l.grund ? zeitBei(beste.punkte, l.a) : null, d = l && t != null ? l.t - t : null;
+  // Ohne eigene Runde und ohne Angabe von iRacing gibt es keine Sekunden – lieber ein Strich als eine erfundene Zahl
+  const kennt = mitZeitkurve() || eigeneRundenzeit() != null || sitzung?.rundenzeitTypisch != null;
+  const sekunden = (hinten: number, vorn: number) => (kennt ? sekundenZwischen(hinten, vorn) : NaN);
+  if (!anzeigeSprit || performance.now() > anzeigeSprit.bis) anzeigeSprit = { bis: performance.now() + 1000, wert: spritBauen(p?.sprit, verbrauchStrategie(zaehler.runden) ?? verbrauchProRunde(zaehler.runden), rennen ? strategiePlan() : null) };
+  const x = meineX(), grenze = sitzung?.briefing?.vorfallGrenze ?? null, rest = restText(p?.restZeit), runden = p?.restRunden, bahn = fahrbahnVon(p?.naesse), regen = regenProzent(p?.regen);
+  return {
+    beispiel: false,
+    delta: {
+      wert: d, gegen: beste ? `Bestzeit ${zeitText(beste.zeit)}` : "Noch keine Bestzeit", laufend: l ? zeitText(l.t) : "",
+      ziel: d != null && beste ? `wird ${zeitText(beste.zeit + d).slice(0, -2)}` : "", hinweis: l?.grund ? "Runde zählt nicht" : "",
+    },
+    umfeld: umfeldBauen(f, fahrer, sekunden, rennen),
+    rang: rangBauen(f, fahrer, sekunden, rennen, zeitText),
+    rennen: {
+      ...platzBauen(f, fahrer, rennen), runde: l ? String(l.nr) : p?.runde != null ? String(p.runde) : "",
+      rest: rest || (runden != null && runden >= 0 && runden < 1000 ? `${runden} Rd.` : ""),
+      x: x == null ? "" : grenze ? `${x}/${grenze}` : `${x}`, xTon: x != null && grenze != null && grenze - x <= 4 ? "warn" : "ruhig", flagge: flaggeAus(p?.flaggen),
+    },
+    sprit: anzeigeSprit.wert,
+    wetter: { strecke: p?.streckeTemp != null ? tempText(p.streckeTemp) : "–", luft: p?.luftTemp != null ? tempText(p.luftTemp) : "–", nass: bahn ? FAHRBAHN_NAME[bahn] : "–", regen: regen != null ? `${Math.round(regen)} %` : "–" },
+    seite: p?.inBox ? 1 : letzteSeite ?? 1,
+    autos: autosBauen(f, fahrer, rennen),
+  };
+}
+function anzeigenStarten() {
+  const seite = document.getElementById("azSeite");
+  if (!seite || webAnsicht) return;
+  const name = () => persoenlichkeit?.name ?? "Renningenieur";
+  anzeigen = anzeigenEinrichten(seite, {
+    istApp, hinweis, pole: hatPole, laeuft: () => demo.laeuft || wiedergabe.laeuft || Boolean(status?.verbunden), echt: () => !demo.laeuft && !wiedergabe.laeuft,
+    stand: anzeigeStand,
+    bremse: () => { const v = mitfahrVorlage(false), L = laenge(); return v?.stellen.length && L ? { stellen: v.stellen, laengeM: L, quelle: v.quelle } : null; },
+    karte: () => {
+      if (!karte) return null;
+      if (anzeigeKarte?.von !== karte) anzeigeKarte = { von: karte, bild: kartenBild(karte.x, karte.y) };
+      return anzeigeKarte.bild;
+    },
+    poleKasten: () => poleKasten("Alle elf Anzeigen, dort, wo du sie haben willst: Rangliste, Streckenkarte, Box-Fenster, Bremspunkte und mehr.", aboOeffnen, true),
+  });
+  beiSpruch((text) => anzeigen?.funk(name(), text));
 }
 
 // ---------------------------------------------------------------- Runden
@@ -2953,6 +3012,9 @@ anzeigeEinrichten({ fuellen: extrasWahl.zeigen });
 leisteEinrichten();
 farbsehenEinrichten({ hinweis });
 beiFarbsehen(() => { if (aktiverReiter === "vergleich") vergleichZeigen(); });
+anzeigenStarten();
+beiAboAenderung(() => anzeigen?.auffrischen());
+beiFarbsehen(() => anzeigen?.auffrischen());
 beiKontoWechsel(() => {
   gemeinsam.schluessel = null;
   gemeinsam.laenge = 0;

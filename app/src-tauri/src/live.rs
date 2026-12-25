@@ -149,6 +149,10 @@ fn schleife(app: AppHandle) {
         }
         if !stapel.is_empty() && versand.elapsed() >= Duration::from_millis(50) {
             let _ = app.emit_to("main", "gsra://proben", &stapel);
+            if crate::anzeigen::offen() {
+                // Pedale und Bremspunkt laufen im Fenster über iRacing direkt mit, ohne Umweg über das Hauptfenster
+                let _ = app.emit_to(crate::anzeigen::FENSTER, "gsra://proben", &stapel);
+            }
             stapel.clear();
             versand = Instant::now();
         }

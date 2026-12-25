@@ -40,7 +40,7 @@ pub fn aus_programmen<'a>(programme: impl Iterator<Item = &'a str>) -> Option<Er
 }
 
 #[cfg(windows)]
-fn programme() -> Vec<String> {
+fn programme() -> Vec<(String, u32)> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     let mut liste = Vec::new();
@@ -50,7 +50,7 @@ fn programme() -> Vec<String> {
         if Process32FirstW(bild, &mut eintrag).is_ok() {
             loop {
                 let ende = eintrag.szExeFile.iter().position(|&z| z == 0).unwrap_or(eintrag.szExeFile.len());
-                liste.push(String::from_utf16_lossy(&eintrag.szExeFile[..ende]));
+                liste.push((String::from_utf16_lossy(&eintrag.szExeFile[..ende]), eintrag.th32ProcessID));
                 if Process32NextW(bild, &mut eintrag).is_err() {
                     break;
                 }
@@ -62,15 +62,21 @@ fn programme() -> Vec<String> {
 }
 
 #[cfg(not(windows))]
-fn programme() -> Vec<String> {
+fn programme() -> Vec<(String, u32)> {
     Vec::new()
+}
+
+/// Prozessnummern der genannten Programme (Namen in Kleinbuchstaben) – für die Lage des Spielfensters (anzeigen.rs)
+#[cfg(windows)]
+pub fn pids(namen: &[&str]) -> Vec<u32> {
+    programme().into_iter().filter(|(n, _)| namen.iter().any(|m| n.eq_ignore_ascii_case(m))).map(|(_, p)| p).collect()
 }
 
 /// Welche Simulation läuft? (None = keine bekannte)
 #[tauri::command]
 pub fn simulation_erkennen() -> Option<Erkannt> {
     let p = programme();
-    aus_programmen(p.iter().map(String::as_str))
+    aus_programmen(p.iter().map(|(n, _)| n.as_str()))
 }
 
 #[cfg(test)]

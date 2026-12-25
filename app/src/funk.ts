@@ -267,6 +267,10 @@ let ingenieurPegel: GainNode | null = null;
 let spotterAktiv = false;
 let spotterEnde: Promise<void> = Promise.resolve();
 
+/** Mitlesen (anzeigen.ts, „Funk zum Mitlesen“): meldet jeden Spruch in dem Moment, in dem er beginnt */
+let mitleser: ((text: string) => void) | null = null;
+export const beiSpruch = (f: (text: string) => void): void => { mitleser = f; };
+
 /** Läuft gerade ein Spruch oder wartet einer? */
 export const funkBeschaeftigt = () => Boolean(aktuell) || warteschlange.length > 0;
 
@@ -308,6 +312,7 @@ async function naechster(): Promise<void> {
   const a = warteschlange.shift();
   aktuell = a ?? null;
   if (!a) return;
+  mitleser?.(a.saetze.join(" "));
   try {
     await auftragSprechen(a);
   } catch { /* nächster Spruch trotzdem */ }

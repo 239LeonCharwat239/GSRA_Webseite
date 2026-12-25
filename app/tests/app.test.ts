@@ -6187,3 +6187,139 @@ test("Referenzrunden laden und teilen: mit Nässe, und ohne SQL 078 trocken wie 
     client.rpc = echt;
   }
 });
+
+// ---------------------------------------------------------------- Anzeigen über dem Spiel (Wunsch 24.12.)
+const anzeigeFeld = (o: { ich?: number | null; anteil: number[]; runde: number[]; platz: number[]; inBox?: number[]; beste?: number[]; klassenplatz?: number[] }): Feld => ({
+  zeit: 0, ich: o.ich === undefined ? 0 : o.ich, anteil: o.anteil, runde: o.runde, platz: o.platz, inBox: o.inBox ?? o.anteil.map(() => 0), beste: o.beste, klassenplatz: o.klassenplatz,
+});
+const anzeigeFahrer = (n: number, mehr: (i: number) => object = () => ({})) => Array.from({ length: n }, (_, i) => ({ idx: i, name: `Fahrer ${i}`, nummer: String(i + 1), ...mehr(i) }));
+
+test("Anzeigen: feste Plätze überdecken sich auf keinem Bildschirm und liegen ganz im Bild", async () => {
+  const { ANZEIGEN, geltende, lageAus, mitteBreite, platzAuf, wahlStandard } = await import("../src/anzeigen.ts");
+  const alle = wahlStandard();
+  for (const a of ANZEIGEN) alle.teile[a.art].an = true;
+  for (const [b, h] of [[1920, 1080], [2560, 1440], [3840, 2160], [1920, 1200], [1280, 1024], [1024, 768], [3440, 1440], [5120, 1440], [5760, 1080], [7680, 1440], [640, 360]]) {
+    const plaetze = geltende(alle, true).map((g) => ({ art: g.art, ...platzAuf(g, b, h) }));
+    assert.equal(plaetze.length, ANZEIGEN.length);
+    for (const p of plaetze) assert.ok(p.links >= 0 && p.oben >= 0 && p.links + p.b <= b + 0.01 && p.oben + p.h <= h + 0.01, `${p.art} ragt bei ${b}x${h} hinaus`);
+    for (const p of plaetze) for (const q of plaetze) if (p.art < q.art) {
+      const frei = p.links + p.b <= q.links || q.links + q.b <= p.links || p.oben + p.h <= q.oben || q.oben + q.h <= p.oben;
+      assert.ok(frei, `${p.art} und ${q.art} überdecken sich bei ${b}x${h}`);
+    }
+    // drei Bildschirme und sehr breite: alles auf dem mittleren
+    const m = mitteBreite(b, h);
+    if (b / h > 2.9) for (const p of plaetze) assert.ok(p.links >= (b - m) / 2 - 1 && p.links + p.b <= (b + m) / 2 + 1, `${p.art} liegt bei ${b}x${h} nicht vor dir`);
+  }
+  // Ziehen: gespeicherte Lage führt wieder an dieselbe Stelle, die Mitte zieht an, hinaus geht es nicht
+  const l = lageAus("delta", 500, 300, 1.2, 1920, 1080), r = platzAuf({ art: "delta", g: 1.2, ...l }, 1920, 1080);
+  assert.ok(Math.abs(r.links + r.b / 2 - 500) < 0.01 && Math.abs(r.oben + r.h / 2 - 300) < 0.01);
+  assert.equal(lageAus("delta", 970, 300, 1, 1920, 1080).x, 0);
+  const weg = platzAuf({ art: "karte", g: 1, ...lageAus("karte", 9000, -500, 1, 1920, 1080) }, 1920, 1080);
+  assert.deepEqual([Math.round(weg.links + weg.b), Math.round(weg.oben)], [1920, 0]);
+  // auf drei Bildschirmen darf man auch auf den Seitenschirm
+  const seite = platzAuf({ art: "karte", g: 1, ...lageAus("karte", 400, 300, 1, 5760, 1080) }, 5760, 1080);
+  assert.ok(Math.abs(seite.links + seite.b / 2 - 400) < 1);
+});
+
+test("Anzeigen: Gespeichertes wird geprüft, ohne Pole gelten nur die kostenlosen an festen Plätzen", async () => {
+  const { ANZEIGEN, geltende, wahlPruefen, wahlStandard } = await import("../src/anzeigen.ts");
+  for (const unsinn of [null, undefined, 7, "x", [], { teile: 5 }, { teile: { delta: "<img onerror=1>" } }]) assert.deepEqual(wahlPruefen(unsinn), wahlStandard());
+  const w = wahlPruefen(JSON.parse('{"an":"ja","deckkraft":99,"teile":{"__proto__":{"an":true},"constructor":{"an":true},"delta":{"an":true,"x":1e9,"y":-4,"g":"groß"},"wetter":{"an":true,"x":0.1,"y":0.2,"g":0.01},"fremd":{"an":true}}}'));
+  assert.equal(w.an, false, "nur true schaltet ein");
+  assert.equal(w.deckkraft, 1);
+  assert.deepEqual(w.teile.delta, { an: true, x: 3.2, y: 0, g: 1 });
+  assert.deepEqual(w.teile.wetter, { an: true, x: 0.1, y: 0.2, g: 0.6 });
+  assert.deepEqual(Object.keys(w.teile).sort(), ANZEIGEN.map((a) => a.art).sort());
+  assert.deepEqual(geltende(w, false).map((g) => g.art), ["abstand", "delta", "pedale"]);
+  assert.deepEqual(geltende(w, false)[1], { art: "delta", x: 0, y: 0.17, g: 1 });
+  assert.equal(geltende(w, true).find((g) => g.art === "delta")!.x, 3.2, "mit Pole gilt die eigene Anordnung wieder");
+  assert.ok(geltende(w, true).some((g) => g.art === "wetter"));
+});
+
+test("Anzeigen: Autos um dich herum – über die Linie, überrundet, ohne Pace-Car, nichts erfunden", async () => {
+  const { autosBauen, platzBauen, umfeldBauen } = await import("../src/anzeigen.ts");
+  // ich (0) kurz nach der Linie in Runde 5; 1 kurz vor der Linie noch in Runde 4; 2 vor mir, eine Runde zurück; 3 vor mir, eine Runde voraus; 4 = Pace-Car (nicht in der Liste); 5 in der Garage
+  const f = anzeigeFeld({ anteil: [0.02, 0.99, 0.05, 0.08, 0.03, -1], runde: [5, 4, 4, 6, 5, 0], platz: [2, 3, 5, 1, 0, 4], inBox: [0, 0, 1, 0, 0, 0] });
+  const fahrer = anzeigeFahrer(6, (i) => ({ irating: i === 1 ? 2345 : 0, lizenz: i === 1 ? "A 4.99" : "R 0.00" })).filter((x) => x.idx !== 4);
+  const z = umfeldBauen(f, fahrer, (a, b) => (b - a) * 100, true);
+  assert.deepEqual(z.map((x) => [x.name, x.wert, x.runden, x.platz, x.box]), [
+    ["Fahrer 3", "+6,0", 1, 1, false], ["Fahrer 2", "+3,0", -1, 4, true], ["Fahrer 0", "du", 0, 2, false], ["Fahrer 1", "−3,0", 0, 3, false],
+  ]);
+  assert.deepEqual([z[3].rating, z[3].lizenz, z[0].rating, z[0].lizenz], ["2,3k", "A 4,99", "", ""]);
+  assert.ok(umfeldBauen(f, fahrer, () => NaN, true).every((x) => x.ich || x.wert === "–"), "ohne Rundenzeit keine erfundenen Sekunden");
+  assert.ok(umfeldBauen(f, fahrer, (a, b) => b - a, false).every((x) => x.runden === 0), "im Training gibt es kein Überrunden");
+  assert.deepEqual(umfeldBauen({ ...f, ich: 5 }, fahrer, () => 1, true), [], "in der Garage bleibt die Tafel leer");
+  assert.deepEqual(umfeldBauen(null, [], () => 1, true), []);
+  assert.deepEqual(platzBauen(f, fahrer, true), { platz: "2", von: "von 5" });
+  assert.deepEqual(platzBauen({ ...f, ich: null }, fahrer, true), { platz: "", von: "" });
+  assert.deepEqual(autosBauen(f, fahrer, true).map((x) => [x.platz, x.runden, x.ich, x.box]), [[2, 0, true, false], [3, 0, false, false], [4, -1, false, true], [1, 1, false, false]]);
+  // mehrere Klassen: Platz und Anzahl in der eigenen Klasse, Klasse steht am Namen
+  const zwei = anzeigeFahrer(4, (i) => ({ klasse: i % 2, klasseName: i % 2 ? "LMP2 Class" : "GT3 Class" })), g = anzeigeFeld({ anteil: [0.5, 0.6, 0.7, 0.4], runde: [3, 3, 3, 3], platz: [3, 2, 1, 4], klassenplatz: [2, 1, 1, 2] });
+  assert.deepEqual(platzBauen(g, zwei, true), { platz: "2", von: "von 2" });
+  assert.deepEqual(umfeldBauen(g, zwei, () => 1, true).map((x) => [x.klasse, x.platz]), [["GT3", 1], ["LMP2", 1], ["GT3", 2], ["LMP2", 2]]);
+});
+
+test("Anzeigen: Rangliste im Rennen live, im Training nach Bestzeit, bei Klassen nur die eigene", async () => {
+  const { rangBauen } = await import("../src/anzeigen.ts");
+  const n = 20, zeit = (s: number) => s.toFixed(1), f = anzeigeFeld({
+    ich: 11, anteil: Array.from({ length: n }, (_, i) => (i === 19 ? 0.5 : 0.9 - i * 0.02)), runde: Array.from({ length: n }, (_, i) => (i === 19 ? 8 : 10)), platz: Array.from({ length: n }, (_, i) => i + 1),
+    beste: Array.from({ length: n }, (_, i) => (i === 3 ? -1 : 100 - i)),
+  }), fahrer = anzeigeFahrer(n);
+  const r = rangBauen(f, fahrer, (a, b) => (b - a) * 90, true, zeit);
+  assert.equal(r.length, 9);
+  assert.deepEqual(r.map((x) => x.platz), [1, 2, 3, 9, 10, 11, 12, 13, 14], "Spitze und dein Umfeld");
+  assert.equal(r.find((x) => x.ich)!.platz, 12);
+  assert.deepEqual([r[0].wert, r[1].wert], ["Spitze", "+1,8"]);
+  const letzter = rangBauen({ ...f, ich: 19 }, fahrer, (a, b) => (b - a) * 90, true, zeit).at(-1)!;
+  assert.deepEqual([letzter.platz, letzter.wert], [20, "+2 Runden"]);
+  // Überholt vor der Linie: iRacing meldet den Platz erst an der Linie, die Tafel sofort
+  const ueberholt = { ...f, anteil: f.anteil.map((a, i) => (i === 11 ? 0.705 : a)) };
+  assert.equal(rangBauen(ueberholt, fahrer, () => 1, true, zeit).find((x) => x.ich)!.platz, 11);
+  const training = rangBauen(f, fahrer, () => 1, false, zeit, 5);
+  assert.deepEqual(training.slice(0, 2).map((x) => [x.name, x.wert]), [["Fahrer 19", "81.0"], ["Fahrer 18", "+1,00"]]);
+  assert.ok(!rangBauen(f, fahrer, () => 1, false, zeit, 20).some((x) => x.name === "Fahrer 3"), "ohne Zeit nicht in der Wertung");
+  const klassen = rangBauen(f, anzeigeFahrer(n, (i) => ({ klasse: i % 2 })), () => 1, true, zeit, 20);
+  assert.ok(klassen.length === 10 && klassen.every((x) => Number(x.name.split(" ")[1]) % 2 === 1));
+  assert.deepEqual(rangBauen(null, [], () => 1, true, zeit), []);
+});
+
+test("Anzeigen: Flaggen, Restzeit, Sprit, Bremspunkt und Karte", async () => {
+  const A = await import("../src/anzeigen.ts");
+  assert.deepEqual([0x10 | 0x4000, 0x4000 | 0x20, 0x20 | 0x2, 0x2, 0x4, 0x1, 0x10000, 0, -1, null].map((x) => A.flaggeAus(x)?.art ?? null), ["rot", "gelb", "blau", "weiss", "gruen", "ziel", "schwarz", null, null, null]);
+  assert.deepEqual([5025, 125.9, 0, -1, 604_800, NaN, null].map(A.restText), ["1:23:45", "2:05", "0:00", "", "", "", ""]);
+  const plan = { runden: 10, fehlt: 12, stopps: 1, fensterVon: 15, fensterBis: 19, liter: 14.2, sparenL: null, sparenProzent: null, sparenGrenzeS: null };
+  assert.deepEqual([A.spritBauen(24.6, 3, plan).satz, A.spritBauen(24.6, 3, plan).ton], ["Box Runde 15 bis 19, 15 L tanken", "warn"]);
+  assert.equal(A.spritBauen(24.6, 3, { ...plan, fensterVon: 19 }).satz, "Box spätestens Runde 19, 15 L tanken");
+  assert.equal(A.spritBauen(40, 3, { ...plan, stopps: 0 }).satz, "Reicht bis ins Ziel");
+  assert.equal(A.spritBauen(2, 3, { ...plan, zuSpaet: true, fehltOhneReserve: 1 }).satz, "Letzte Runde: Sprit sparen");
+  assert.equal(A.spritBauen(4, 3, null).satz, "Bald leer");
+  assert.deepEqual([A.spritBauen(null, null, null).menge, A.spritBauen(null, null, null).runden, A.spritBauen(50, null, null).satz], ["–", "", ""]);
+  const v = { stellen: [0.1, 0.5], laengeM: 4000, quelle: "Bestzeit" };
+  assert.deepEqual([0.05, 0.1, 0.3, 0.9].map((a) => Math.round(A.bremsWeg(v, a)!)), [200, 0, 800, 800], "auch über die Ziellinie hinweg");
+  assert.equal(A.bremsWeg({ ...v, stellen: [] }, 0.5), null);
+  assert.equal(A.bremsWeg(null, 0.5), null);
+  const k = A.kartenBild(Array.from({ length: 400 }, (_, i) => 200 * Math.cos((i / 400) * 2 * Math.PI)), Array.from({ length: 400 }, (_, i) => 100 * Math.sin((i / 400) * 2 * Math.PI)))!;
+  assert.ok(k.x.length === 240 && [...k.x, ...k.y].every((w) => w >= 0 && w <= 1));
+  assert.ok(Math.min(...k.y) > 0.24 && Math.max(...k.y) < 0.76, "Seitenverhältnis bleibt");
+  const p = A.kartenPunkt(k, 1.25), q = A.kartenPunkt(k, 0.25);
+  assert.ok(Math.abs(p.x - q.x) < 1e-9 && p.y < 0.3, "ein Viertel nach dem Start oben auf der Karte");
+  assert.equal(A.kartenBild([1, 2], [1, 2]), null);
+  assert.equal(A.kartenBild(new Array(50).fill(1), new Array(50).fill(1)), null);
+});
+
+test("Anzeigen: Das Fenster über dem Spiel darf nur zuhören, und Namen werden nie als HTML eingesetzt", async () => {
+  const { readFileSync } = await import("node:fs"), lies = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const erlaubt = JSON.parse(lies("../src-tauri/capabilities/anzeigen.json")) as { windows: string[]; permissions: string[] };
+  assert.deepEqual(erlaubt.windows, ["anzeigen"]);
+  assert.deepEqual([...erlaubt.permissions].sort(), ["core:event:allow-emit-to", "core:event:allow-listen", "core:event:allow-unlisten"]);
+  for (const d of ["anzeigen-bild", "anzeigen-seite", "anzeigen-fenster"]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(lies(`../src/${d}.ts`)), `${d}: nur textContent`);
+  // Das Fenster lädt weder Konto noch Netz
+  assert.ok(!/konto\.ts|fetch\(|supabase/.test(lies("../src/anzeigen-fenster.ts") + lies("../src/anzeigen-bild.ts") + lies("../src/anzeigen.ts")));
+  // Beispielwerte nie über dem echten Spiel, nur beim Ausprobieren
+  assert.ok(/letzterStand < 95 \|\| nichtsZuZeigen\(\)/.test(lies("../src/anzeigen-seite.ts")));
+  // Befehle, Ereignisse und Kästen heißen auf beiden Seiten gleich
+  const rust = lies("../src-tauri/src/anzeigen.rs"), haupt = lies("../src-tauri/src/main.rs"), seite = lies("../src/anzeigen-seite.ts"), html = lies("../index.html");
+  for (const b of ["anzeigen_setzen", "anzeigen_ausprobieren", "anzeigen_stand"]) assert.ok(rust.includes(`fn ${b}(`) && haupt.includes(`anzeigen::${b}`) && seite.includes(`"${b}"`), b);
+  assert.ok(rust.includes("gsra://anzeigen-stand") && seite.includes("gsra://anzeigen-stand"));
+  for (const [, id] of seite.matchAll(/hol(?:<\w+>)?\("(\w+)"\)/g)) assert.ok(html.includes(`id="${id}"`), id);
+});

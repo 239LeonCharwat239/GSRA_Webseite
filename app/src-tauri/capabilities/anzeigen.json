@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "anzeigen",
+  "description": "Das durchsichtige Fenster über iRacing: nur Ereignisse empfangen und einmal „bereit“ melden. Kein Fenster-, Datei- oder Netzzugriff.",
+  "windows": ["anzeigen"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to"
+  ]
+}

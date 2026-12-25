@@ -1,0 +1,138 @@
+/* Anzeigen über dem Spiel (anzeigen-bild.ts): gelten in der Vorschau der App und im durchsichtigen Fenster über iRacing.
+   Immer hell auf dunkel, egal ob die App hell oder dunkel ist – im Rennen zählt nur, dass man sie sofort lesen kann.
+   Alle Maße in em: 1em = 16 Bildpunkte bei 1080 Zeilen, die Schriftgröße setzt anzeigen-bild.ts je Anzeige. */
+.az-schirm { position: relative; overflow: hidden; color: #ffffff; font-family: "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.az-schirm [hidden] { display: none !important; }
+.az {
+  position: absolute; left: 0; top: 0; box-sizing: border-box; display: flex; padding: 0.5em 0.7em; overflow: hidden; line-height: 1.2; text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 0.55em; background: rgb(9 11 16 / var(--az-deck, 0.8)); text-shadow: 0 0 0.35em rgba(0, 0, 0, 0.85);
+}
+.az p, .az strong, .az b, .az span, .az i { margin: 0; font-style: normal; }
+.az-leer { margin: auto !important; padding: 0 0.6em; text-align: center; font-size: 0.85em; color: #aeb4c0; }
+
+/* Autos um dich herum, Rangliste */
+.az-autos { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.az-auto { flex: 0 1 2.15em; min-height: 0; display: flex; align-items: center; gap: 0.55em; padding: 0 0.45em; border-radius: 0.3em; font-size: 0.94em; }
+.az-auto.ich { background: var(--az-du-zart); box-shadow: inset 0.2em 0 0 var(--az-du); }
+.az-auto.box { opacity: 0.55; }
+.az-platz { flex: 0 0 1.4em; text-align: right; font-weight: 700; }
+.az-nummer { flex: 0 0 2.5em; color: #aeb4c0; font-size: 0.86em; }
+.az-name { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.az-zusatz { flex: none; padding: 0 0.4em; border-radius: 0.25em; font-size: 0.76em; font-weight: 700; background: rgba(255, 255, 255, 0.14); }
+.az-zusatz.vor { background: var(--az-schlecht); color: #0b0c10; text-shadow: none; }
+.az-zusatz.zurueck { background: var(--az-blau); }
+.az-rating { flex: none; color: #c3c9d4; font-size: 0.8em; white-space: pre; }
+.az-wert { flex: 0 0 4.1em; text-align: right; font-weight: 700; white-space: nowrap; }
+.az-auto.ich .az-wert { color: var(--az-du); }
+.az-rangliste .az-wert { flex-basis: 5.2em; }
+
+/* Delta */
+.az-delta { flex-direction: column; justify-content: center; gap: 0.28em; text-align: center; }
+.az-delta-zahl { font-size: 2.1em; font-weight: 700; line-height: 1; }
+.az-delta-balken { position: relative; height: 0.42em; border-radius: 0.2em; background: linear-gradient(90deg, transparent calc(50% - 1px), #fff calc(50% - 1px), #fff calc(50% + 1px), transparent calc(50% + 1px)), rgba(255, 255, 255, 0.14); overflow: hidden; }
+.az-delta-balken i { position: absolute; left: 50%; top: 0; width: 50%; height: 100%; }
+.az-delta-unten { display: flex; justify-content: space-between; gap: 0.8em; font-size: 0.8em; color: #c3c9d4; white-space: nowrap; }
+.az-delta-unten span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.az-delta-unten .warn { color: var(--az-akzent); }
+
+/* Pedale */
+.az-pedale { gap: 0.6em; padding: 0.4em 0.5em; }
+.az-spur { flex: 1; min-width: 0; width: 0; height: 100%; }
+.az-gang { position: relative; flex: 0 0 4.4em; display: flex; flex-direction: column; align-items: center; justify-content: center; border-left: 1px solid rgba(255, 255, 255, 0.12); }
+.az-gang strong { font-size: 2.5em; font-weight: 700; line-height: 1; }
+.az-gang span { font-size: 0.82em; color: #c3c9d4; white-space: nowrap; }
+.az-abs { position: absolute; top: 0; right: 0; padding: 0 0.35em; border-radius: 0.25em; font-size: 0.68em; font-weight: 700; background: var(--az-akzent); color: #0b0c10; text-shadow: none; }
+
+/* Rennen und Wetter: kleine Felder nebeneinander */
+.az-rennen, .az-wetter { align-items: center; justify-content: space-between; gap: 0.7em; }
+.az-feld { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.az-feld strong { font-size: 1.5em; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+.az-feld strong.warn { color: var(--az-akzent); }
+.az-feld span { font-size: 0.74em; color: #aeb4c0; white-space: nowrap; }
+.az-wetter .az-feld strong { font-size: 1.15em; }
+.az-flagge { flex: none; max-width: 48%; padding: 0.45em 0.75em; border-radius: 0.35em; font-weight: 700; font-size: 0.92em; text-shadow: none; text-align: center; }
+.az-flagge.gelb { background: #ffd400; color: #111; }
+.az-flagge.blau { background: #0b5cff; color: #fff; }
+.az-flagge.rot { background: #e02020; color: #fff; }
+.az-flagge.gruen { background: #16a34a; color: #fff; }
+.az-flagge.weiss { background: #fff; color: #111; }
+.az-flagge.ziel { color: #111; background: linear-gradient(#ffffffd9, #ffffffd9), repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / 0.9em 0.9em; }
+.az-flagge.schwarz, .az-flagge.verwarnung { background: #000; color: #fff; box-shadow: inset 0 0 0 2px #fff; }
+.az-flagge.reparatur { background: #000; color: #fff; box-shadow: inset 0 0 0 2px #ff7a00; }
+
+/* Sprit */
+.az-sprit { flex-direction: column; justify-content: center; gap: 0.2em; }
+.az-sprit-oben { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8em; white-space: nowrap; }
+.az-sprit-oben strong { font-size: 1.75em; font-weight: 700; line-height: 1.1; }
+.az-sprit-je { font-size: 0.82em; color: #aeb4c0; }
+.az-sprit-satz { margin-top: 0.25em !important; padding: 0.3em 0.6em; border-radius: 0.3em; font-size: 0.92em; font-weight: 600; background: rgba(255, 255, 255, 0.1); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.az-sprit-satz.gut { box-shadow: inset 0.2em 0 0 var(--az-gut); }
+.az-sprit-satz.warn { box-shadow: inset 0.2em 0 0 var(--az-akzent); }
+
+/* Streckenkarte */
+.az-karte { padding: 0; }
+.az-karte-bild { width: 100%; height: 100%; }
+
+/* Auto neben dir: nur die beiden Seiten leuchten, dazwischen bleibt der Blick frei */
+.az-neben { align-items: stretch; justify-content: space-between; padding: 0; border-color: transparent; background: none; }
+.az-seite { display: flex; align-items: center; gap: 0.6em; padding: 0 0.9em; border-radius: 0.5em; font-size: 1.25em; font-weight: 700; color: #0b0c10; text-shadow: none; background: var(--az-akzent); visibility: hidden; }
+.az-seite.an { visibility: visible; }
+.az-seite i { width: 0; height: 0; border: 0.7em solid transparent; }
+.az-seite.links i { border-right-color: #0b0c10; margin-left: -0.6em; }
+.az-seite.rechts i { border-left-color: #0b0c10; margin-right: -0.6em; }
+
+/* Bremspunkt */
+.az-bremse { align-items: center; gap: 0.8em; }
+.az-bremse strong { flex: 0 0 auto; min-width: 4.4em; font-size: 1.15em; font-weight: 700; white-space: nowrap; }
+.az-brems-schiene { flex: 1; height: 0.8em; border-radius: 0.4em; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.az-brems-schiene i { display: block; height: 100%; background: var(--az-akzent); transform-origin: left center; transform: scaleX(0); }
+.az-bremse.jetzt { background: var(--az-schlecht); }
+.az-bremse.jetzt strong { color: #0b0c10; text-shadow: none; }
+.az-bremse.jetzt .az-brems-schiene i { background: #0b0c10; }
+.az-bremse.ruht .az-brems-schiene { display: none; }
+
+/* Funk zum Mitlesen */
+.az-funk { flex-direction: column; justify-content: center; gap: 0.15em; box-shadow: inset 0.25em 0 0 var(--az-akzent); padding-left: 1em; }
+.az-funk b { font-size: 0.8em; color: var(--az-akzent); }
+.az-funk p { font-size: 1.02em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+/* Über dem Spiel: was gerade nichts zu sagen hat, ist weg. In der Vorschau bleibt es blass stehen, damit man es verschieben kann. */
+.az-schirm.ueber .ruht { visibility: hidden; }
+.az-schirm:not(.ueber) .ruht { opacity: 0.5; }
+
+/* ---------------------------------------------------------------- Einstellseite */
+.az-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+.az-kopf > div { flex: 1 1 340px; min-width: 0; }
+.az-kopf h2 { margin: 0 0 4px; }
+.az-kopf p { margin: 0; }
+.az-kopf .schalter { margin: 0; font-size: 14px; font-weight: 600; }
+.az-kopf > .az-knoepfe { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.az-teile { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 14px; align-items: start; }
+.az-vorschau { min-width: 0; }
+.az-vorschau h2, .az-auswahl h2 { margin-top: 0; }
+.az-rahmen { border-radius: 10px; overflow: hidden; border: 1px solid var(--rand-stark); background: #14171d; }
+/* angedeuteter Blick aus dem Auto: Himmel, Wiese, eine Gerade mit Randstreifen – hell und dunkel, damit man die Lesbarkeit beurteilen kann */
+.az-rahmen .az-schirm { width: 100%; background: linear-gradient(180deg, #55779c 0%, #b9c8d5 44%, #5d7d55 44.2%, #35502f 100%); }
+.az-rahmen .az-schirm::before { content: ""; position: absolute; left: -20%; top: 44%; width: 140%; height: 56%; background: linear-gradient(180deg, #6a6e76, #2c2e33); clip-path: polygon(48.6% 0, 51.4% 0, 88% 100%, 12% 100%); }
+.az-rahmen .az-schirm::after { content: ""; position: absolute; left: -20%; top: 44%; width: 140%; height: 56%; background: #e9ecf0; clip-path: polygon(48.6% 0, 48.7% 0, 14% 100%, 12% 100%, 48.6% 0, 51.4% 0, 88% 100%, 86% 100%, 51.3% 0, 51.4% 0); }
+.az-rahmen .az { z-index: 1; }
+.az-bearbeiten .az { cursor: grab; touch-action: none; user-select: none; }
+.az-bearbeiten .az:active { cursor: grabbing; }
+.az-bearbeiten .az-neben { border: 1px dashed rgba(255, 255, 255, 0.45); }
+.az-bearbeiten .az:is(:hover, :focus-visible) { outline: 2px solid var(--blau-hell); outline-offset: 1px; }
+.az-bearbeiten .az.gewaehlt { outline: 2px solid var(--gelb-d); outline-offset: 1px; }
+.az-regler { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-top: 12px; }
+.az-regler label { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; color: var(--leise); }
+.az-regler label strong { color: var(--text); font-weight: 600; }
+.az-regler input[type="range"] { width: 130px; }
+.az-liste { display: grid; gap: 2px; }
+.az-zeile { display: flex; align-items: flex-start; gap: 11px; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.az-zeile:hover { background: var(--an-flaeche); }
+.az-zeile.schalter { margin: 0; }
+.az-zeile > span { display: grid; gap: 1px; min-width: 0; }
+.az-zeile strong { color: var(--text); font-size: 13.5px; font-weight: 600; }
+.az-zeile small { color: var(--leise); font-size: 12px; line-height: 1.35; }
+.az-zeile .etikett { margin-left: 7px; padding: 1px 8px; font-size: 10.5px; vertical-align: 1px; }
+.az-zeile.gesperrt strong { color: var(--leise); }
+.az-auswahl .pole-kasten { margin-top: 12px; }
+@media (max-width: 1080px) { .az-teile { grid-template-columns: minmax(0, 1fr); } .az-liste { grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); } }
