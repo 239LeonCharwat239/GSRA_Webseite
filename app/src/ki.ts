@@ -67,7 +67,7 @@ export function lageBegrenzen(lage: Record<string, unknown>, max = 11_500): Reco
     lage = { ...lage, verkehr: rest };
   }
   // zuletzt ganze Blöcke, das Entbehrlichste zuerst
-  for (const k of ["veranstaltung", "letzte_runden", "im_schnitt_verlust", "vergleich", "zweikaempfe", "feld"]) {
+  for (const k of ["veranstaltung", "letzte_runden", "im_schnitt_verlust", "fahrwerk", "vergleich", "zweikaempfe", "feld", "uebungsplan"]) {
     if (JSON.stringify(lage).length <= max) break;
     if (k in lage) { const { [k]: _w, ...rest } = lage; lage = rest; }
   }

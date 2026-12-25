@@ -10,7 +10,9 @@ import { kurveText } from "./analyse.ts";
 import { auf5, tempoAnsage, wegAnsage } from "./einheiten.ts";
 import { abstandSatz, type Gegner } from "./vorlagen.ts";
 import { waehle } from "./abwechslung.ts";
+import type { Verhalten } from "./fahrverhalten.ts";
 import type { Fahrbahn } from "./naesse.ts";
+import type { FunkGrund } from "./ursachen.ts";
 
 export type RundenFakten = {
   zeit: string; // fertig geschrieben: 1:43,412
@@ -19,6 +21,8 @@ export type RundenFakten = {
   /** best: so viel schneller als vorher; langsamer: so viel über der Bestzeit (Sekunden) */
   unterschied: number | null;
   stelle: Befund | null;
+  /** gemessener Grund an dieser Stelle (Pole-Abo, ursachen.ts) */
+  grund?: FunkGrund | null;
   rennen: boolean;
   vor: Gegner | null;
   hinter: Gegner | null;
@@ -32,20 +36,59 @@ export type RundenFakten = {
 
 const z = (x: number, stellen: number, en: boolean) => (en ? x.toFixed(stellen) : x.toFixed(stellen).replace(".", ","));
 
+/** Rutscht das Auto dort (und in der Bestzeit nicht), geht das vor: Mehr Tempo würde es nur schlimmer machen */
+const RUTSCHT: Record<"de" | "en", Record<Verhalten["art"], Record<Verhalten["mit"], string>>> = {
+  de: {
+    untersteuern: { bremse: "Das Auto schiebt dort beim Bremsen über die Vorderräder, lös die Bremse früher.", gas: "Das Auto schiebt dort am Gas über die Vorderräder, erst Lenkung auf, dann Gas.", rollen: "Das Auto schiebt dort über die Vorderräder, geh mit etwas weniger Tempo rein." },
+    uebersteuern: { bremse: "Dort kommt dir beim Bremsen das Heck, lös die Bremse sanfter.", gas: "Dort kommt dir am Gas das Heck, geh weicher drauf.", rollen: "Dort kommt dir das Heck, lenk etwas ruhiger." },
+  },
+  en: {
+    untersteuern: { bremse: "The front washes out there on the brakes, release them earlier.", gas: "The front washes out there on throttle, open the wheel first.", rollen: "The front washes out there, take a bit less speed in." },
+    uebersteuern: { bremse: "The rear steps out there on the brakes, release them more gently.", gas: "The rear steps out there on throttle, be smoother with it.", rollen: "The rear steps out there, be calmer with the wheel." },
+  },
+};
+/** Es bleibt Haftung übrig: wo und was damit zu tun ist (haftung.ts, ratArt) */
+const RESERVE: Record<"de" | "en", Record<string, string>> = {
+  de: {
+    "bremsen-fester": "Beim Bremsen halten die Reifen dort mehr aus, brems fester und dafür später.", "einlenken-mitnehmen": "Beim Einlenken ist dort noch Haftung übrig, nimm etwas Bremse mit in die Kurve.",
+    "einlenken-tempo": "Beim Einlenken ist dort noch Haftung übrig, da geht mehr Tempo.", "mitte-tempo": "In der Kurvenmitte ist dort noch Haftung übrig, da geht mehr Tempo.",
+    "ausgang-gas": "Am Ausgang ist dort noch Haftung übrig, geh früher ans Gas.", "ausgang-tempo": "Am Ausgang ist dort noch Haftung übrig, da geht mehr Tempo.",
+  },
+  en: {
+    "bremsen-fester": "The tyres can take more there under braking, brake harder and later.", "einlenken-mitnehmen": "There's grip left there on turn-in, trail a bit of brake into the corner.",
+    "einlenken-tempo": "There's grip left there on turn-in, you can carry more speed.", "mitte-tempo": "There's grip left there mid-corner, you can carry more speed.",
+    "ausgang-gas": "There's grip left there on exit, get on the throttle earlier.", "ausgang-tempo": "There's grip left there on exit, you can carry more speed.",
+  },
+};
+
 /** Was der Fahrer an dieser Stelle ändern soll – ein kurzer Satz aus den Messwerten; null = verteilt sich. Im Deutschen auf 5 Meter
- *  gerundet: Genauer trifft beim Fahren niemand, und diese Sätze gibt es als Aufnahme (aufnahme-liste.ts) */
-export function stellenRat(b: Befund, en = false): string | null {
-  const brems = b.bremsDiffM, mitte = b.scheitelDiffKmh, gas = b.gasDiffM;
-  const weg = (m: number) => wegAnsage(Math.round(Math.abs(m)))[en ? "en" : "de"];
-  const tempo = (v: number) => tempoAnsage(Math.round(Math.abs(v)))[en ? "en" : "de"];
+ *  gerundet: Genauer trifft beim Fahren niemand, und diese Sätze gibt es als Aufnahme (aufnahme-liste.ts). g = gemessener Grund:
+ *  Rutschen geht vor, dann der engere Bogen; bleibt Haftung übrig, sagt der Satz das dazu */
+export function stellenRat(b: Befund, en = false, g: FunkGrund | null = null): string | null {
+  const brems = b.bremsDiffM, mitte = b.scheitelDiffKmh, gas = b.gasDiffM, l = en ? "en" : "de";
+  const weg = (m: number) => wegAnsage(Math.round(Math.abs(m)))[l];
+  const tempo = (v: number) => tempoAnsage(Math.round(Math.abs(v)))[l];
   if (brems != null && brems <= -4.5 && mitte <= -2.5) {
     return en ? "You brake later there but lose the middle of the corner, so brake a touch earlier." : "Du bremst dort später, verlierst aber die Kurvenmitte, also eine Spur früher bremsen.";
   }
+  const rutscht = g?.rutscht ? RUTSCHT[l][g.rutscht.art][g.rutscht.mit] : null, r = rutscht ? null : g?.reserve ?? null;
+  if (rutscht && g?.rutscht?.staerke === "deutlich") return rutscht;
   const rund = (m: number) => `rund ${wegAnsage(auf5(m)).de}`;
-  if (brems != null && brems >= 4.5) return en ? `You're braking ${weg(brems)} earlier than on your best lap.` : `Du bremst dort ${rund(brems)} früher als auf deiner Bestzeit.`;
-  if (mitte <= -2.5) return en ? `You're ${tempo(mitte)} slower mid-corner, so release the brake more gently.` : `In der Kurvenmitte fehlen dir ${tempo(mitte)}, lös die Bremse weicher.`;
-  if (gas != null && gas >= 8.5) return en ? `You're ${weg(gas)} later on the throttle, open the wheel sooner.` : `Du gehst ${rund(gas)} später aufs Gas, mach die Lenkung früher auf.`;
-  return null;
+  if (brems != null && brems >= 4.5) {
+    const dazu = r?.rat === "fester" ? (en ? ", and you can brake harder" : ", und du kannst fester bremsen") : "";
+    return en ? `You're braking ${weg(brems)} earlier than on your best lap${dazu}.` : `Du bremst dort ${rund(brems)} früher als auf deiner Bestzeit${dazu}.`;
+  }
+  if (g?.eng) return en ? "Your line is tighter there than on your best lap, use the full width of the track." : "Dein Bogen ist dort enger als auf deiner Bestzeit, nutz die ganze Breite der Strecke.";
+  const uebrig = en ? "and there's still grip left" : "dabei ist dort noch Haftung übrig";
+  if (mitte <= -2.5) {
+    const was = r?.rat === "mitnehmen" ? (en ? "trail a bit of brake into the corner" : "nimm etwas Bremse mit in die Kurve") : r?.rat === "tempo" && r.phase !== "ausgang" ? uebrig : en ? "so release the brake more gently" : "lös die Bremse weicher";
+    return en ? `You're ${tempo(mitte)} slower mid-corner, ${was}.` : `In der Kurvenmitte fehlen dir ${tempo(mitte)}, ${was}.`;
+  }
+  if (gas != null && gas >= 8.5) {
+    const was = r?.phase === "ausgang" ? uebrig : en ? "open the wheel sooner" : "mach die Lenkung früher auf";
+    return en ? `You're ${weg(gas)} later on the throttle, ${was}.` : `Du gehst ${rund(gas)} später aufs Gas, ${was}.`;
+  }
+  return rutscht ?? (r ? RESERVE[l][`${r.phase}-${r.rat}`] ?? null : null);
 }
 
 /** Hinter mir drängt einer, oder der Vordermann ist nah genug – dann geht es um den Zweikampf, nicht um Kurven */
@@ -83,7 +126,7 @@ export function rundenFunk(f: RundenFakten, art = "kumpel", en = false): string 
     s.push(knapp ? `${ort}: ${z(b.verlust, 2, en)}${en ? "" : " s"}.`
       : en ? waehle("stelle-en", [`Most of it is in ${ort}, ${z(b.verlust, 2, en)}.`, `${ort} costs you the most, ${z(b.verlust, 2, en)}.`])
         : waehle("stelle-de", [`Die meiste Zeit liegt hier: ${ort}, ${z(b.verlust, 2, en)} Sekunden.`, `Größter Verlust: ${ort}, ${z(b.verlust, 2, en)} Sekunden.`]));
-    const rat = stellenRat(b, en);
+    const rat = stellenRat(b, en, f.grund ?? null);
     if (rat && !knapp) s.push(rat);
     return s.join(" ");
   }

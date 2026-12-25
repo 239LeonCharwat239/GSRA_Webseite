@@ -7,7 +7,7 @@ import type { Verhalten } from "./fahrverhalten.ts";
 import { AUS_WORT } from "./mitfahren.ts";
 import { auf5, tempoAnsage, wegAnsage } from "./einheiten.ts";
 
-export type CoachArt = "spaeter-bremsen" | "sauber-bremsen" | "tempo" | "gas" | "untersteuern" | "uebersteuern";
+export type CoachArt = "spaeter-bremsen" | "sauber-bremsen" | "tempo" | "gas" | "linie" | "untersteuern" | "uebersteuern";
 export type CoachHinweis = {
   kurve: Kurve;
   art: CoachArt;
@@ -29,25 +29,42 @@ export type CoachOptionen = {
   vorlaufS?: number;
   /** spätestens so viele Sekunden vor dem Bremspunkt (Zeit zum Sprechen und Umsetzen) */
   mindestS?: number;
+  /** Kurven (nr), in denen dein Bogen enger ist als in deiner schnellsten Runde und du deshalb langsamer bist (haftung.ts) */
+  eng?: ReadonlySet<number>;
 };
 
 const name = (k: Kurve) => k.name ?? String(k.nr);
 const kurveDe = (k: Kurve) => `Kurve ${name(k)}`;
 const kurveEn = (k: Kurve) => `Turn ${name(k).replace(/ und /g, " and ").replace(/ bis /g, " to ")}`;
 
-/** Ein Satz je Kurve: das Wichtigste zuerst (dieselben Schwellen wie im Vergleich, analyse.ts) */
-export function coachSatz(b: Befund, vh: Verhalten | undefined): { art: CoachArt; de: string; en: string } | null {
+/** Das Auto rutscht: was dagegen hilft */
+function rutschSatz(vh: Verhalten, K: string, T: string): { art: CoachArt; de: string; en: string } {
+  if (vh.art === "untersteuern") {
+    const de = vh.mit === "bremse" ? "Front schiebt, Bremse früher lösen." : vh.mit === "gas" ? "Front schiebt, erst Lenkung öffnen, dann Gas." : "Front schiebt, etwas weniger Tempo rein, weniger Lenkung.";
+    const en = vh.mit === "bremse" ? "front washing out, release the brake earlier." : vh.mit === "gas" ? "front washing out, open the wheel before the throttle." : "front washing out, a bit less entry speed, less steering.";
+    return { art: "untersteuern", de: `${K}: ${de}`, en: `${T}: ${en}` };
+  }
+  const de = vh.mit === "bremse" ? "Heck kommt, Bremse sanfter lösen beim Einlenken." : vh.mit === "gas" ? "Heck kommt, Gas gefühlvoller." : "Heck kommt, ruhiger einlenken.";
+  const en = vh.mit === "bremse" ? "rear stepping out, release the brake more gently on turn-in." : vh.mit === "gas" ? "rear stepping out, smoother on the throttle." : "rear stepping out, turn in more calmly.";
+  return { art: "uebersteuern", de: `${K}: ${de}`, en: `${T}: ${en}` };
+}
+
+/** Ein Satz je Kurve: das Wichtigste zuerst (dieselben Schwellen wie im Vergleich, analyse.ts). eng = dein Bogen ist dort enger */
+export function coachSatz(b: Befund, vh: Verhalten | undefined, eng = false): { art: CoachArt; de: string; en: string } | null {
   const K = kurveDe(b.kurve), T = kurveEn(b.kurve);
   const bd = b.bremsDiffM, sd = b.scheitelDiffKmh, gd = b.gasDiffM;
   if (bd != null && bd <= -4.5 && sd <= -2.5) {
     return { art: "sauber-bremsen", de: `${K}: etwas früher und sauber bremsen, mehr Tempo durch die Mitte.`, en: `${T}: brake a touch earlier and clean, carry more speed through the middle.` };
   }
+  // Rutscht das Auto dort deutlich, in der Referenz aber nicht, wäre „mehr Tempo“ oder „früher aufs Gas“ genau das Falsche
+  if (vh?.staerke === "deutlich" && vh.referenz === "nicht") return rutschSatz(vh, K, T);
   if (bd != null && bd >= 4.5) {
     // in kleinen Schritten: die Hälfte des Unterschieds, auf 5 m gerundet, 5 bis 15 m
     const m = Math.min(15, auf5(bd / 2));
     const w = wegAnsage(m);
     return { art: "spaeter-bremsen", de: `${K}: ${w.de} später bremsen.`, en: `${T}: brake ${w.en} later.` };
   }
+  if (eng) return { art: "linie", de: `${K}: weiter ausholen, die ganze Breite nutzen.`, en: `${T}: open up the line, use the full width.` };
   if (sd <= -2.5) {
     const kmh = Math.max(2, Math.round(-sd));
     const t = tempoAnsage(kmh);
@@ -57,17 +74,7 @@ export function coachSatz(b: Befund, vh: Verhalten | undefined): { art: CoachArt
     return { art: "gas", de: `${K}: Lenkung öffnen, früher aufs Gas.`, en: `${T}: open the wheel, get on the throttle earlier.` };
   }
   // Fahrverhalten nur, wenn es an der Fahrweise liegt (Referenz an derselben Stelle ruhig) – sonst ist es Auto/Setup
-  if (vh && vh.referenz !== "auch") {
-    if (vh.art === "untersteuern") {
-      const de = vh.mit === "bremse" ? "Front schiebt, Bremse früher lösen." : vh.mit === "gas" ? "Front schiebt, erst Lenkung öffnen, dann Gas." : "Front schiebt, etwas weniger Tempo rein, weniger Lenkung.";
-      const en = vh.mit === "bremse" ? "front washing out, release the brake earlier." : vh.mit === "gas" ? "front washing out, open the wheel before the throttle." : "front washing out, a bit less entry speed, less steering.";
-      return { art: "untersteuern", de: `${K}: ${de}`, en: `${T}: ${en}` };
-    }
-    const de = vh.mit === "bremse" ? "Heck kommt, Bremse sanfter lösen beim Einlenken." : vh.mit === "gas" ? "Heck kommt, Gas gefühlvoller." : "Heck kommt, ruhiger einlenken.";
-    const en = vh.mit === "bremse" ? "rear stepping out, release the brake more gently on turn-in." : vh.mit === "gas" ? "rear stepping out, smoother on the throttle." : "rear stepping out, turn in more calmly.";
-    return { art: "uebersteuern", de: `${K}: ${de}`, en: `${T}: ${en}` };
-  }
-  return null;
+  return vh && vh.referenz !== "auch" ? rutschSatz(vh, K, T) : null;
 }
 
 /** Streckenanteil zur Zeit ziel (Sekunden ab Rundenbeginn; negativ = Ende der Runde davor) – zwischen Stützstellen genau */
@@ -91,7 +98,7 @@ function anteilBeiZeit(t: Float64Array, ziel: number): number {
  * verhalten = erkanntes Unter-/Übersteuern dieser Runde.
  */
 export function coachingPlan(alle: Befund[], verhalten: Verhalten[], x: Spur, opt: CoachOptionen = {}): CoachHinweis[] {
-  const { max = 3, abVerlust = 0.05, vorlaufS = 5, mindestS = 3 } = opt;
+  const { max = 3, abVerlust = 0.05, vorlaufS = 5, mindestS = 3, eng } = opt;
   const n = x.t.length - 1;
   const T = x.t[n];
   if (n < 10 || !(T > 0) || !alle.length) return [];
@@ -103,7 +110,7 @@ export function coachingPlan(alle: Befund[], verhalten: Verhalten[], x: Spur, op
   const plan: CoachHinweis[] = [];
   for (const b of kandidaten) {
     if (plan.length >= max) break;
-    const satz = coachSatz(b, verhalten.find((v) => v.kurve.nr === b.kurve.nr));
+    const satz = coachSatz(b, verhalten.find((v) => v.kurve.nr === b.kurve.nr), eng?.has(b.kurve.nr));
     if (!satz) continue;
     const k = b.kurve;
     // dein Bremspunkt: erste Bremse über 15 % zwischen Kurvenbeginn und Scheitel, sonst der Kurvenbeginn (schnellster Punkt)

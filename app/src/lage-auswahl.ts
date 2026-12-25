@@ -12,10 +12,10 @@ const THEMEN: Array<[Thema, RegExp]> = [
   ["strategie", /strategie|stopp|\bbox|boxen|reifen|fenster|\bpit|tyre|tire|stint/i],
   ["schaden", /schaden|kaputt|beschädigt|reparatur|fast\s*repair|crash|unfall|einschlag|abgerissen|gebrochen|damage|repair|\bzieht\b|lenkung/i],
   ["gegner", /vor\s+mir|hinter\s+mir|vordermann|hintermann|gegner|i-?\s?rating|lizenz|safety|abstand|überhol|zweikampf|angreif|attack|einhol|verteidig|\bplatz\b|position|führ|spitze|leader|\bx\b|vorfall|strafe|ahead|behind|\bgap\b|penalt/i],
-  ["zeit", /rundenzeit|runde|zeit|schneller|langsam|kurve|brems|verlier|bestzeit|delta|sektor|\blap\b|faster|slower|corner|brak|line|linie|konstan/i],
+  ["zeit", /rundenzeit|runde|zeit|schneller|langsam|kurve|brems|verlier|bestzeit|delta|sektor|\blap\b|faster|slower|corner|brak|line|linie|konstan|übung|üben|trainier|practi[cs]|exercise/i],
   ["wetter", /wetter|regen|regnet|nass|trocken|temperatur|wind(?!schatten)|wolken|sonne|weather|rain|wet\b|dry\b|temperature|cloud|slicks?|wets/i],
   // Unter-/Übersteuern (Wunsch 06.12.): „schiebt“, „Heck kommt“, Balance, Setup
-  ["fahrverhalten", /untersteu|übersteu|uebersteu|understeer|oversteer|\bheck\b|schiebt|rutsch|balance|setup|grip|haftung|\brear\b|front/i],
+  ["fahrverhalten", /untersteu|übersteu|uebersteu|understeer|oversteer|\bheck\b|schiebt|rutsch|balance|setup|grip|haftung|\brear\b|front|fahrwerk|dämpfer|fahrhöhe|bodenfreiheit|aufsetz|feder|stabi|suspension|damper|ride\s*height/i],
   ["auto", /motor|\böl|wasser|temperatur|bremsbalance|bias|\babs\b|traktion|\btc\b|reifen|profil|verschlei|abschlepp|engine|\boil\b|water|tyre|tire/i],
   ["ablauf", /wie\s+lange|wie\s+viele\s+runden|noch\s+(zu\s+)?fahren|ende|dauert|quali|ablauf|grenze|boxentempo|start|how\s+(long|many\s+laps)|limit|schedule/i],
 ];
@@ -28,6 +28,11 @@ const GROSS: Record<string, Thema[]> = {
   letzte_runde_groesster_verlust: ["zeit", "fahrverhalten"],
   vergleich: ["zeit", "fahrverhalten"],
   fahrverhalten: ["zeit", "fahrverhalten", "auto"],
+  // aus den eigenen Fahrdaten (Wunsch 24.12.): warum Zeit liegt, Fahrwerk, Reifen über den Stint, Übungsplan
+  ursachen: ["zeit", "fahrverhalten", "auto"],
+  fahrwerk: ["fahrverhalten", "auto"],
+  reifen_stint: ["auto", "strategie", "fahrverhalten", "zeit"],
+  uebungsplan: ["zeit", "fahrverhalten"],
   zweikaempfe: ["gegner"],
   letzte_runden: ["zeit", "sprit", "strategie", "gegner"],
   auto_zustand: ["auto", "fahrverhalten", "strategie", "schaden", "wetter"],

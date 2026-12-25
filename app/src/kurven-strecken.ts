@@ -10,11 +10,12 @@ import type { Runde } from "./runden.ts";
 
 /** Je Kurve: Beginn, Scheitel, Ende (Promille der Runde) und Richtungsänderung in Grad (+ rechts, − links) */
 type Zeile = readonly [von: number, scheitel: number, bis: number, grad: number];
-const GEPRUEFT: { strecke: string; laengeM: number; kurven: readonly Zeile[] }[] = [
+/** offiziell = Zählung mit dem Streckenplan verglichen */
+const GEPRUEFT: { strecke: string; laengeM: number; offiziell?: true; kurven: readonly Zeile[] }[] = [
   // Gemessen an 16 gültigen Runden vom 24.12. (12 trocken, 4 nass). Zählung laut Streckenplan, 15 Kurven: 1–2 Senna-S, 3 Curva do
   // Sol, 4–5 Descida do Lago, 6–7 Ferradura, 8 Laranjinha, 9 Pinheirinho, 10 Bico de Pato, 11 Mergulho, 12 Junção, 13 Café,
   // 14 Subida dos Boxes, 15 Arquibancadas
-  { strecke: "autodromo jose carlos pace", laengeM: 4222.6, kurven: [[66, 82, 92, -106], [96, 104, 115, 58], [121, 130, 173, -84], [314, 327, 348, -88], [351, 361, 387, -57], [458, 478, 491, 70], [492, 505, 517, 55],
+  { strecke: "autodromo jose carlos pace", laengeM: 4222.6, offiziell: true, kurven: [[66, 82, 92, -106], [96, 104, 115, 58], [121, 130, 173, -84], [314, 327, 348, -88], [351, 361, 387, -57], [458, 478, 491, 70], [492, 505, 517, 55],
     [530, 542, 556, 125], [560, 574, 597, -158], [606, 637, 656, 185], [661, 685, 714, -102], [743, 755, 788, -120], [803, 843, 881, -62], [902, 930, 946, -18], [958, 966, 985, -5]] },
   // Gemessen am Rennen vom 29.11. (9 Runden). Zählung nach dem Hinweis des Fahrers: Das S vor den letzten beiden Kurven beginnt mit Kurve 8
   { strecke: "motorsport arena oschersleben", laengeM: 3610.4, kurven: [[106, 120, 131, -34], [138, 160, 201, 206], [261, 282, 308, -168], [378, 430, 455, -113], [461, 487, 517, 194], [539, 551, 555, 23], [573, 588, 610, 79],
@@ -59,8 +60,8 @@ export const kurvenVergessen = () => { buch = []; };
 
 const geprueft = (strecke: string, laengeM: number) => { const e = GEPRUEFT.find((x) => passt(x, strecke, laengeM)); return e ? ausZeilen(e.kurven) : null; };
 
-/** Zählung an dieser Strecke geprüft (wie auf dem offiziellen Plan)? */
-export const zaehlungGeprueft = (strecke: string | null | undefined, laengeM: number | null | undefined) => Boolean(strecke && laengeM && geprueft(strecke, laengeM));
+/** Zählung an dieser Strecke mit dem offiziellen Plan verglichen? */
+export const zaehlungGeprueft = (strecke: string | null | undefined, laengeM: number | null | undefined) => Boolean(strecke && laengeM && GEPRUEFT.some((e) => e.offiziell && passt(e, strecke, laengeM)));
 
 /** Kurven dieser Strecke: geprüft oder gemerkt; null = noch unbekannt */
 export function kurvenDerStrecke(strecke: string | null | undefined, laengeM: number | null | undefined): OffizielleKurve[] | null {

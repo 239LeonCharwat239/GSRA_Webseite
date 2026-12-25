@@ -96,7 +96,7 @@ export function begriffFuer(v: Verhalten): { id: string; name: string } {
 export const BEGRIFFE: readonly { id: string; name: string }[] = [{ id: "untersteuern", name: "Untersteuern" }, { id: "uebersteuern", name: "Übersteuern" }];
 
 /** kurzer Rat (höchstens 60 Zeichen – so viel nimmt der Renningenieur-Server je Text) */
-export function kurzRat(v: Verhalten, en = false): string {
+export function kurzRat(v: Pick<Verhalten, "art" | "phase" | "mit">, en = false): string {
   if (v.art === "untersteuern") {
     if (v.phase === "ausgang" || v.mit === "gas") return en ? "Open the wheel first, then full throttle" : "Erst Lenkung öffnen, dann voll aufs Gas";
     if (v.mit === "bremse") return en ? "Less brake pressure while turning in" : "Weniger Bremsdruck beim Einlenken";

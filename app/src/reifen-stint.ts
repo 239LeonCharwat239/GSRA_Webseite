@@ -15,6 +15,7 @@ import { kurveText, RASTER, zahl, zeitBei, type Kurve } from "./analyse.ts";
 import { tempText } from "./einheiten.ts";
 import type { LenkModell } from "./fahrverhalten.ts";
 import { querVorzeichen } from "./fahrspur.ts";
+import { reifenSatz } from "./funksaetze.ts";
 import { HF, HN, kraefte } from "./haftung.ts";
 import { da, leer4, profilJeRunde, RAD_NAMEN, type Reifenstand, type ReifenMessung, type RundenReifen, type Vier } from "./reifen-messung.ts";
 import type { Punkt, Runde } from "./runden.ts";
@@ -363,6 +364,31 @@ export function stintSaetze(b: StintBild, s: Stint): string[] {
   if (s.regenreifen && langsamer) aus.push("Regenreifen bauen auf abtrocknender Strecke besonders schnell ab.");
   return aus.slice(0, 4);
 }
+// ---------------------------------------------------------------- Funk
+/** Eine Meldung während der Fahrt muss sitzen: erst ab acht gezählten Runden, klar messbar und in der Rundenzeit spürbar. achse = welche
+ *  Reifen zuerst nachgeben („alle“, wenn sich das nicht trennen lässt). null = nichts zu melden */
+export function reifenMeldung(b: StintBild): { achse: "vorn" | "hinten" | "alle"; kostet: number } | null {
+  if (!b.tempo?.deutlich || b.tempo.gesamt > -0.6 || b.gezaehlt < 8 || b.naesse || !b.kostet || b.kostet < 0.1) return null;
+  return { achse: b.achse === "vorn" || b.achse === "hinten" ? b.achse : "alle", kostet: b.kostet };
+}
+/** Lohnen sich neue Reifen? Jede Restrunde wäre damit etwa um „kostet“ schneller, weil der Abbau von vorn beginnt. stoppS = was ein
+ *  Stopp hier gemessen kostet. lohnt = klar mehr, als er kostet; gewinn = was davon übrig bleibt (Sekunden) */
+export function reifenWechsel(b: StintBild, restRunden: number | null, stoppS: number | null): { bringt: number; stopp: number; gewinn: number; lohnt: boolean } | null {
+  const m = reifenMeldung(b);
+  if (!m || restRunden == null || !(restRunden > 0) || stoppS == null || !(stoppS > 0)) return null;
+  const bringt = m.kostet * restRunden;
+  return { bringt, stopp: stoppS, gewinn: bringt - stoppS, lohnt: bringt > stoppS * 1.2 + 2 };
+}
+/** Der Funkspruch dazu: 28 Sprachen für die Reifen, die Zahlen nur deutsch und englisch */
+export function reifenAnsage(m: { achse: "vorn" | "hinten" | "alle"; kostet: number }, gewinn: number | null, code = "de"): string {
+  const erst = reifenSatz(code, m.achse), z = Math.round(m.kostet * 10), en = code === "en";
+  if (code !== "de" && !en) return erst;
+  const was = en ? (z < 1.5 ? "about a tenth" : z < 10 ? `about ${z} tenths` : z < 15 ? "about a second" : "well over a second") : z < 1.5 ? "rund ein Zehntel" : z < 10 ? `rund ${z} Zehntel` : z < 15 ? "rund eine Sekunde" : "deutlich über eine Sekunde";
+  const s = Math.min(60, Math.max(5, Math.round((gewinn ?? 0) / 5) * 5));
+  return [erst, en ? `That's costing you ${was} a lap in the corners.` : `Das kostet dich in den Kurven ${was} pro Runde.`,
+    gewinn == null ? "" : en ? `On paper a stop for new tyres pays off, that's about ${s} seconds by the finish.` : `Rein rechnerisch lohnt sich ein Stopp für neue Reifen, das bringt bis ins Ziel rund ${s} Sekunden.`].filter(Boolean).join(" ");
+}
+
 /** Satz zum Profil: welcher Reifen am weitesten ist und wie lange es so weiterginge */
 export function profilSatz(b: ReifenBild): string | null {
   const l = b.raeder.map((r, i) => ({ ...r, i })).filter((r) => r.rest != null).sort((x, y) => (y.jeRunde ?? 0) - (x.jeRunde ?? 0) || x.rest! - y.rest!), r = l[0];

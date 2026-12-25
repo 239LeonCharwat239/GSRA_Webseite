@@ -2,16 +2,19 @@
 //  * Optimale Runde: die besten Abschnitte aller gültigen Runden zu EINER Runde zusammengesetzt – im Vergleich als
 //    Referenz wählbar und in 3D als Geist (das Referenz-Auto fährt die optimale Runde)
 //  * Konstanz je Kurve: wie stark Kurvenzeit und Bremspunkt von Runde zu Runde schwanken
-//  * Übungsplan mit Abzeichen: drei Aufgaben aus deinen Runden, Fortschritt aus den neuen Runden, Abzeichen fürs Schaffen
+//  * Übungsplan mit Abzeichen: drei Aufgaben aus deinen Runden, Fortschritt aus den neuen Runden, Abzeichen fürs Schaffen. Seit
+//    25.12. mit dem gemessenen Grund (ursachen.ts) und „Kurve sauber“, wenn es an einer Stelle wiederholt Vorfallpunkte gibt
 //
 // Alles reine Rechnung (ohne Oberfläche) – getestet in tests/app.test.ts. Abschnitte sind die Kurven (Bremsbeginn bis
 // Ausgang) und die Geraden dazwischen; die Grenzen liegen an den schnellsten Stellen, dort passen Runden gut aneinander.
 
 import { abtasten, kurveText, zahl, RASTER, type Kurve, type Spur } from "./analyse.ts";
+import type { VorfallStelle } from "./ausflug.ts";
 import type { Punkt } from "./runden.ts";
+import { grundSatz, type KurvenGrund } from "./ursachen.ts";
 
 /** Was das Training von einer Runde braucht */
-export type TrainingsRunde = { punkte: Punkt[]; zeit: number; gueltig: boolean; linie?: Float32Array; datum?: string };
+export type TrainingsRunde = { punkte: Punkt[]; zeit: number; gueltig: boolean; linie?: Float32Array; datum?: string; vorfaelle?: VorfallStelle[] };
 
 const SCHWELLE_BREMSE = 0.15;
 
@@ -169,14 +172,14 @@ export function konstanzSatz(k: KurvenKonstanz): string {
 
 export type Aufgabe = {
   id: string;
-  art: "kurve" | "konstanz" | "runde";
+  art: "kurve" | "konstanz" | "runde" | "sauber";
   /** Raster-Anfang und -Ende der Kurve (für die Prüfung), Name für den Text */
   kurve?: { start: number; ende: number; name: string };
   titel: string;
   text: string;
-  /** Sekunden: Kurvenzeit höchstens (kurve), Schwankung höchstens ± (konstanz), Rundenzeit höchstens (runde) */
+  /** Sekunden: Kurvenzeit höchstens (kurve), Schwankung höchstens ± (konstanz), Rundenzeit höchstens (runde); sauber: 0 Vorfälle */
   ziel: number;
-  /** so viele Runden (kurve, runde) bzw. so viele Runden in Folge (konstanz) */
+  /** so viele Runden (kurve, runde) bzw. so viele Runden in Folge (konstanz, sauber) */
   noetig: number;
 };
 
@@ -188,12 +191,45 @@ const zeitKurz = (s: number) => {
   return `${m}:${(s - m * 60).toFixed(2).padStart(5, "0").replace(".", ",")}`;
 };
 
+/** Kurve, in der es in den letzten Runden immer wieder Vorfallpunkte gab; bis = Ende samt Auslauf (Raster), warum = Ursache mit Rat */
+export type Unsauber = { kurve: Kurve; bis: number; runden: number; von: number; warum: string | null };
+/** Auslauf nach der Kurve, der noch zu ihr zählt: Wer am Ausgang hinausgetragen wird, hat den Fehler in der Kurve gemacht */
+const AUSLAUF_M = 100;
+const gewertet = (r: TrainingsRunde) => (r.vorfaelle ?? []).filter((v) => v.x > 0);
+
 /**
- * Drei Aufgaben aus deinen Runden: die Kurve mit dem meisten Potenzial (Mittel gegen beste), die Kurve, die am meisten
- * schwankt, und eine Rundenzeit nah an deiner optimalen Runde. Ohne genug Runden: null.
+ * Die Kurve mit den meisten Runden mit Vorfallpunkten unter den letzten 20 (ab zwei Runden); null = keine auffällig.
+ * warum(Runde, Stelle) liefert die gemessene Ursache samt Rat (ursachen.ts, vorfallGrund) – genommen wird die jüngste.
  */
-export function planErstellen(schluessel: string, konstanz: KurvenKonstanz[], optimal: OptimaleRunde | null, jetzt: Date): Plan | null {
+export function unsaubereKurve(runden: readonly TrainingsRunde[], kurven: readonly Kurve[], laengeM: number, warum: (r: TrainingsRunde, v: VorfallStelle) => string | null): Unsauber | null {
+  const letzte = runden.filter((r) => r.zeit > 0 && r.datum && (r.gueltig || r.vorfaelle)).sort((a, b) => Date.parse(b.datum!) - Date.parse(a.datum!)).slice(0, 20);
+  const rand = (AUSLAUF_M / Math.max(500, laengeM)) * RASTER;
+  let beste: Unsauber | null = null;
+  for (const [i, k] of kurven.entries()) {
+    const bis = Math.min(RASTER, k.ende + rand, (kurven[i + 1]?.start ?? Infinity) - 1);
+    const hier = letzte.map((r) => ({ r, v: gewertet(r).find((v) => v.a != null && v.a * RASTER >= k.start && v.a * RASTER <= bis) ?? null })).filter((x) => x.v);
+    if (hier.length < 2 || hier.length <= (beste?.runden ?? 0)) continue;
+    let grund: string | null = null;
+    for (const x of hier) { grund = warum(x.r, x.v!); if (grund) break; }
+    beste = { kurve: k, bis, runden: hier.length, von: letzte.length, warum: grund };
+  }
+  return beste;
+}
+
+/** gemessener Grund an dieser Kurve: über die Lage zugeordnet, weil die Kurven aus einer anderen Runde stammen können */
+const grundBei = (k: Kurve, gruende: readonly KurvenGrund[]): string => {
+  const g = gruende.find((x) => k.scheitel >= x.kurve.start && k.scheitel <= x.kurve.ende), s = g && grundSatz(g);
+  return s ? `${s} ` : "";
+};
+
+/**
+ * Drei Aufgaben aus deinen Runden: die Kurve mit dem meisten Potenzial (Mittel gegen beste) samt gemessenem Grund, die Kurve mit
+ * wiederholten Vorfallpunkten – sonst die, die am meisten schwankt – und eine Rundenzeit nah an deiner optimalen Runde. Ohne genug
+ * Runden: null.
+ */
+export function planErstellen(schluessel: string, konstanz: KurvenKonstanz[], optimal: OptimaleRunde | null, jetzt: Date, dazu: { gruende?: readonly KurvenGrund[]; unsauber?: Unsauber | null } = {}): Plan | null {
   if (konstanz.length < 2 || !optimal) return null;
+  const { gruende = [], unsauber = null } = dazu;
   const aufgaben: Aufgabe[] = [];
   const potenzial = [...konstanz].sort((a, b) => (b.mittel - b.beste) - (a.mittel - a.beste))[0];
   const zielKurve = potenzial.beste + Math.max(0.02, (potenzial.mittel - potenzial.beste) * 0.35);
@@ -201,18 +237,29 @@ export function planErstellen(schluessel: string, konstanz: KurvenKonstanz[], op
     id: `kurve-${Math.round(potenzial.kurve.start)}`, art: "kurve",
     kurve: { start: potenzial.kurve.start, ende: potenzial.kurve.ende, name: kurveText(potenzial.kurve) },
     titel: `${kurveText(potenzial.kurve)} schneller`,
-    text: `Im Schnitt ${zahl(potenzial.mittel, 2)} s, deine beste ${zahl(potenzial.beste, 2)} s – hier liegt am meisten. Ziel: dreimal höchstens ${zahl(zielKurve, 2)} s.`,
+    text: `Im Schnitt ${zahl(potenzial.mittel, 2)} s, deine beste ${zahl(potenzial.beste, 2)} s – hier liegt am meisten. ${grundBei(potenzial.kurve, gruende)}Ziel: dreimal höchstens ${zahl(zielKurve, 2)} s.`,
     ziel: zielKurve, noetig: 3,
   });
-  const wackelig = konstanz.find((k) => k !== potenzial) ?? konstanz[0];
-  const zielStreu = Math.max(0.03, wackelig.streuung * 0.5);
-  aufgaben.push({
-    id: `konstanz-${Math.round(wackelig.kurve.start)}`, art: "konstanz",
-    kurve: { start: wackelig.kurve.start, ende: wackelig.kurve.ende, name: kurveText(wackelig.kurve) },
-    titel: `${kurveText(wackelig.kurve)} konstant`,
-    text: `Schwankt um ±${zahl(wackelig.streuung, 2)} s${wackelig.bremsStreuungM != null && wackelig.bremsStreuungM >= 3 ? `, Bremspunkt ±${Math.round(wackelig.bremsStreuungM)} m – nimm dir einen festen Bremspunkt (Schild, Randstein)` : ""}. Ziel: drei Runden in Folge innerhalb ±${zahl(zielStreu, 2)} s.`,
-    ziel: zielStreu, noetig: 3,
-  });
+  if (unsauber) {
+    const k = unsauber.kurve;
+    aufgaben.push({
+      id: `sauber-${Math.round(k.start)}`, art: "sauber",
+      kurve: { start: k.start, ende: unsauber.bis, name: kurveText(k) },
+      titel: `${kurveText(k)} sauber`,
+      text: `In ${unsauber.runden} der letzten ${unsauber.von} Runden gab es hier Vorfallpunkte.${unsauber.warum ? ` Zuletzt gemessen: ${unsauber.warum}` : ""} Ziel: fünf Runden in Folge ohne Vorfall in dieser Kurve.`,
+      ziel: 0, noetig: 5,
+    });
+  } else {
+    const wackelig = konstanz.find((k) => k !== potenzial) ?? konstanz[0];
+    const zielStreu = Math.max(0.03, wackelig.streuung * 0.5);
+    aufgaben.push({
+      id: `konstanz-${Math.round(wackelig.kurve.start)}`, art: "konstanz",
+      kurve: { start: wackelig.kurve.start, ende: wackelig.kurve.ende, name: kurveText(wackelig.kurve) },
+      titel: `${kurveText(wackelig.kurve)} konstant`,
+      text: `Schwankt um ±${zahl(wackelig.streuung, 2)} s${wackelig.bremsStreuungM != null && wackelig.bremsStreuungM >= 3 ? `, Bremspunkt ±${Math.round(wackelig.bremsStreuungM)} m – nimm dir einen festen Bremspunkt (Schild, Randstein)` : ""}. ${grundBei(wackelig.kurve, gruende)}Ziel: drei Runden in Folge innerhalb ±${zahl(zielStreu, 2)} s.`,
+      ziel: zielStreu, noetig: 3,
+    });
+  }
   const zielRunde = optimal.zeit + Math.max(0.1, optimal.gewinn * 0.5);
   aufgaben.push({
     id: "runde", art: "runde",
@@ -231,6 +278,19 @@ function kurvenZeit(r: TrainingsRunde, start: number, ende: number, n = RASTER):
   return e > s && Number.isFinite(d) && d > 0 ? d : null;
 }
 
+/** Runden in Folge ohne Vorfall in dieser Kurve. Ungültige Runden zählen mit, wenn bekannt ist, wo es Punkte gab: Ein Fehler an
+ *  anderer Stelle bricht die Folge nicht. Fehlt die Angabe, wird die Runde übersprungen */
+function sauberInFolge(runden: readonly TrainingsRunde[], seit: number, k: { start: number; ende: number }): number {
+  let folge = 0, beste = 0;
+  const nach = runden.filter((r) => r.zeit > 0 && r.datum && Date.parse(r.datum) > seit && (r.gueltig || r.vorfaelle)).sort((a, b) => Date.parse(a.datum!) - Date.parse(b.datum!));
+  for (const r of nach) {
+    const v = gewertet(r);
+    if (v.some((x) => x.a != null && x.a * RASTER >= k.start && x.a * RASTER <= k.ende)) folge = 0;
+    else if (!v.some((x) => x.a == null)) beste = Math.max(beste, ++folge);
+  }
+  return beste;
+}
+
 /** Fortschritt: zählt nur gültige Runden, die NACH dem Erstellen des Plans gefahren wurden (in zeitlicher Folge) */
 export function planPruefen(plan: Plan, runden: TrainingsRunde[]): Fortschritt[] {
   const seit = Date.parse(plan.erstellt);
@@ -241,6 +301,8 @@ export function planPruefen(plan: Plan, runden: TrainingsRunde[]): Fortschritt[]
     let geschafft = 0;
     if (a.art === "runde") {
       geschafft = neu.filter((r) => r.zeit <= a.ziel).length;
+    } else if (a.art === "sauber" && a.kurve) {
+      geschafft = sauberInFolge(runden, seit, a.kurve);
     } else if (a.kurve) {
       const zeiten = neu.map((r) => kurvenZeit(r, a.kurve!.start, a.kurve!.ende));
       if (a.art === "kurve") geschafft = zeiten.filter((z) => z != null && z <= a.ziel).length;
@@ -266,7 +328,7 @@ export function planPruefen(plan: Plan, runden: TrainingsRunde[]): Fortschritt[]
 
 export type Abzeichen = { id: string; titel: string; text: string; datum: string };
 
-const ABZEICHEN_TITEL: Record<Aufgabe["art"], string> = { kurve: "Kurvenjäger", konstanz: "Uhrwerk", runde: "Optimal" };
+const ABZEICHEN_TITEL: Record<Aufgabe["art"], string> = { kurve: "Kurvenjäger", konstanz: "Uhrwerk", runde: "Optimal", sauber: "Blitzsauber" };
 
 /**
  * Neue Abzeichen aus dem Fortschritt (jedes nur einmal – „vorhanden“ sind die schon verdienten ids):
@@ -306,7 +368,7 @@ export function planLesen(roh: unknown): Plan | null {
   if (!roh || typeof roh !== "object") return null;
   const p = roh as Plan;
   if (typeof p.schluessel !== "string" || typeof p.erstellt !== "string" || Number.isNaN(Date.parse(p.erstellt)) || !Array.isArray(p.aufgaben)) return null;
-  const aufgaben = p.aufgaben.filter((a) => a && typeof a === "object" && typeof a.id === "string" && ["kurve", "konstanz", "runde"].includes(a.art)
+  const aufgaben = p.aufgaben.filter((a) => a && typeof a === "object" && typeof a.id === "string" && ["kurve", "konstanz", "runde", "sauber"].includes(a.art)
     && typeof a.titel === "string" && typeof a.text === "string" && Number.isFinite(a.ziel) && Number.isInteger(a.noetig) && a.noetig > 0 && a.noetig <= 10
     && (a.art === "runde" || (a.kurve && Number.isFinite(a.kurve.start) && Number.isFinite(a.kurve.ende) && typeof a.kurve.name === "string")));
   if (aufgaben.length !== p.aufgaben.length || !aufgaben.length) return null;
@@ -316,7 +378,7 @@ export function planLesen(roh: unknown): Plan | null {
     aufgaben: aufgaben.slice(0, 3).map((a): Aufgabe => ({
       id: a.id.slice(0, 60), art: a.art,
       ...(a.kurve ? { kurve: { start: a.kurve.start, ende: a.kurve.ende, name: a.kurve.name.slice(0, 40) } } : {}),
-      titel: a.titel.slice(0, 80), text: a.text.slice(0, 300), ziel: a.ziel, noetig: a.noetig,
+      titel: a.titel.slice(0, 80), text: a.text.slice(0, 420), ziel: a.ziel, noetig: a.noetig,
     })),
   };
 }

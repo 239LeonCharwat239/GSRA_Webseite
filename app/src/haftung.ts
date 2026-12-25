@@ -182,27 +182,32 @@ export function kurvenHaftung(k: Kurve, ref: Kraefte, du: Kraefte, gRef: Grenze,
 const prozent = (x: number) => `${Math.round(x * 100)} %`;
 /** ab diesem Unterschied lohnt ein Satz */
 const DEUTLICH = 0.07;
-const WANN: Record<Phase, string> = { bremsen: "Beim Bremsen", einlenken: "Beim Einlenken", mitte: "In der Kurvenmitte", ausgang: "Am Ausgang" };
-/** Was tun, wenn du in einer Phase weniger Haftung nutzt? Nur, was die Messwerte zeigen; null = nichts zu holen */
-function rat(w: PhasenWert): string | null {
-  const { ref, du } = w, wenigerGas = du.laengs < ref.laengs - 0.04, langsamer = du.kmh < ref.kmh - 0.5;
-  if (w.phase === "bremsen") return du.laengs > ref.laengs + 0.05 ? "Du kannst fester bremsen und dafür später anfangen." : null;
-  if (w.phase === "einlenken" && ref.laengs < -0.15 && du.laengs > ref.laengs + 0.08) return "Nimm etwas Bremse mit in die Kurve und lass sie langsam los – so haben die Vorderräder mehr Halt.";
-  if (w.phase === "ausgang" && wenigerGas) return "Geh früher ans Gas, während du die Lenkung öffnest.";
-  if (!langsamer) return null; // gleich schnell mit weniger Kraft: dein Bogen ist weiter – das ist gut
-  return { einlenken: "Du kannst mit mehr Tempo einlenken.", mitte: "Hier trägt das Auto mehr Tempo.", ausgang: "Nimm mehr Tempo aus der Kurve mit hinaus." }[w.phase];
+export const WANN: Record<Phase, string> = { bremsen: "Beim Bremsen", einlenken: "Beim Einlenken", mitte: "In der Kurvenmitte", ausgang: "Am Ausgang" };
+/** Was du in einer Phase anders machen kannst, wenn du weniger Haftung nutzt – Funk, Übungsplan und KI bauen darauf auf (ursachen.ts) */
+export type RatArt = "fester" | "mitnehmen" | "gas" | "tempo";
+/** Nur, was die Messwerte zeigen; null = nichts zu holen */
+export function ratArt(w: PhasenWert): RatArt | null {
+  const { ref, du } = w;
+  if (w.phase === "bremsen") return du.laengs > ref.laengs + 0.05 ? "fester" : null;
+  if (w.phase === "einlenken" && ref.laengs < -0.15 && du.laengs > ref.laengs + 0.08) return "mitnehmen";
+  if (w.phase === "ausgang" && du.laengs < ref.laengs - 0.04) return "gas";
+  return du.kmh < ref.kmh - 0.5 ? "tempo" : null; // gleich schnell mit weniger Kraft: dein Bogen ist weiter – das ist gut
 }
+const MEHR_TEMPO: Record<Phase, string> = { bremsen: "", einlenken: "Du kannst mit mehr Tempo einlenken.", mitte: "Hier trägt das Auto mehr Tempo.", ausgang: "Nimm mehr Tempo aus der Kurve mit hinaus." };
+export const ratText = (r: RatArt, phase: Phase): string => (r === "fester" ? "Du kannst fester bremsen und dafür später anfangen."
+  : r === "mitnehmen" ? "Nimm etwas Bremse mit in die Kurve und lass sie langsam los – so haben die Vorderräder mehr Halt."
+    : r === "gas" ? "Geh früher ans Gas, während du die Lenkung öffnest." : MEHR_TEMPO[phase]);
 /** Was der Unterschied in einer Phase heißt; null = praktisch gleich. gleich = selbes Auto bei gleicher Nässe (nur dann
  *  lassen sich Tempo und Bogen direkt vergleichen) */
-export function phasenSatz(w: PhasenWert, gleich = true): { art: "reserve" | "eng"; text: string } | null {
+export function phasenSatz(w: PhasenWert, gleich = true): { art: "reserve" | "eng"; rat: RatArt | null; text: string } | null {
   const { ref, du } = w, d = du.anteil - ref.anteil;
   if (d <= -DEUTLICH) {
-    const was = rat(w);
-    return was ? { art: "reserve", text: `${WANN[w.phase]} nutzt du ${prozent(du.anteil)} der Haftung, die Referenz ${prozent(ref.anteil)}: ${was}` } : null;
+    const rat = ratArt(w);
+    return rat ? { art: "reserve", rat, text: `${WANN[w.phase]} nutzt du ${prozent(du.anteil)} der Haftung, die Referenz ${prozent(ref.anteil)}: ${ratText(rat, w.phase)}` } : null;
   }
   // mehr Querkraft bei weniger Tempo: Der Bogen ist enger (Kraft = Tempo² durch Halbmesser)
   if (gleich && d >= DEUTLICH && w.phase !== "bremsen" && du.quer > ref.quer * 1.05 && ref.kmh - du.kmh >= 2)
-    return { art: "eng", text: `${WANN[w.phase]} forderst du die Reifen mehr als die Referenz (${prozent(du.anteil)} statt ${prozent(ref.anteil)}) und bist trotzdem ${tempoText(ref.kmh - du.kmh)} langsamer: Dein Bogen ist enger. Nutz die ganze Breite der Strecke.` };
+    return { art: "eng", rat: null, text: `${WANN[w.phase]} forderst du die Reifen mehr als die Referenz (${prozent(du.anteil)} statt ${prozent(ref.anteil)}) und bist trotzdem ${tempoText(ref.kmh - du.kmh)} langsamer: Dein Bogen ist enger. Nutz die ganze Breite der Strecke.` };
   return null;
 }
 
@@ -212,27 +217,32 @@ export type HaftungsBild = {
   phasen: Array<{ phase: Phase; ref: number; du: number; kurven: number }>;
   /** Kurven, in denen am meisten Haftung übrig bleibt (größte zuerst): fehlt = Anteil im Schnitt der Kurve */
   reserve: Array<{ kurve: Kurve; fehlt: number; phase: Phase; ref: number; du: number }>;
+  /** Kurven, in denen dein Bogen enger ist und du deshalb langsamer bist (größter Tempoverlust zuerst) */
+  eng: Array<{ kurve: Kurve; phase: Phase; kmh: number }>;
 };
-export function haftungsBild(kurven: readonly Kurve[], ref: Kraefte, du: Kraefte, gRef: Grenze, gDu: Grenze): HaftungsBild | null {
-  const summe = new Map<Phase, { ref: number; du: number; n: number }>(), reserve: HaftungsBild["reserve"] = [];
+export function haftungsBild(kurven: readonly Kurve[], ref: Kraefte, du: Kraefte, gRef: Grenze, gDu: Grenze, gleich = true): HaftungsBild | null {
+  const summe = new Map<Phase, { ref: number; du: number; n: number }>(), reserve: HaftungsBild["reserve"] = [], eng: HaftungsBild["eng"] = [];
   for (const k of kurven) {
     const werte = kurvenHaftung(k, ref, du, gRef, gDu);
-    let fehlt = 0, laenge = 0, groesste: PhasenWert | null = null;
+    let fehlt = 0, laenge = 0, groesste: PhasenWert | null = null, enger: PhasenWert | null = null;
     for (const w of werte) {
       const s = summe.get(w.phase) ?? { ref: 0, du: 0, n: 0 };
       s.ref += w.ref.anteil; s.du += w.du.anteil; s.n++;
       summe.set(w.phase, s);
       const l = w.bis - w.von;
       laenge += l;
-      if (phasenSatz(w)?.art !== "reserve") continue;
+      const art = phasenSatz(w, gleich)?.art;
+      if (art === "eng" && (!enger || w.ref.kmh - w.du.kmh > enger.ref.kmh - enger.du.kmh)) enger = w;
+      if (art !== "reserve") continue;
       fehlt += (w.ref.anteil - w.du.anteil) * l;
       if (!groesste || w.ref.anteil - w.du.anteil > groesste.ref.anteil - groesste.du.anteil) groesste = w;
     }
     if (groesste) reserve.push({ kurve: k, fehlt: fehlt / laenge, phase: groesste.phase, ref: groesste.ref.anteil, du: groesste.du.anteil });
+    if (enger) eng.push({ kurve: k, phase: enger.phase, kmh: enger.ref.kmh - enger.du.kmh });
   }
   if (!summe.size) return null;
   const phasen = (Object.keys(PHASEN) as Phase[]).flatMap((phase) => { const s = summe.get(phase); return s ? [{ phase, ref: s.ref / s.n, du: s.du / s.n, kurven: s.n }] : []; });
-  return { phasen, reserve: reserve.sort((x, y) => y.fehlt - x.fehlt) };
+  return { phasen, reserve: reserve.sort((x, y) => y.fehlt - x.fehlt), eng: eng.sort((x, y) => y.kmh - x.kmh) };
 }
 
 /** „bei 100 km/h 1,8 g, bei 200 km/h 2,3 g“ – nur für Tempo, bei dem wirklich gemessen wurde */
@@ -250,5 +260,6 @@ export function haftungFuerKi(b: HaftungsBild | null): Record<string, unknown> |
     was: "genutzte Reifenhaftung in Prozent (100 = mehr hat dieses Auto hier bei diesem Tempo nie gezeigt)",
     ...Object.fromEntries(b.phasen.map((x) => [x.phase === "mitte" ? "kurvenmitte" : x.phase, { du: p(x.du), referenz: p(x.ref) }])),
     groesste_reserve: b.reserve.slice(0, 3).map((r) => `${kurveText(r.kurve)}, ${PHASEN[r.phase]}: ${p(r.du)} statt ${p(r.ref)} %`),
+    ...(b.eng.length ? { bogen_enger: b.eng.slice(0, 3).map((e) => `${kurveText(e.kurve)}, ${PHASEN[e.phase]}: ${tempoText(e.kmh)} langsamer`) } : {}),
   };
 }

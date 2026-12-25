@@ -43,4 +43,40 @@ export function schnellsteSatz(code: string, wer: string, zeit: string, schnelle
   return satz;
 }
 
+/** „Deine Vorderreifen lassen nach.“ (reifen-stint.ts): vorn | hinten | alle | Rest des Satzes */
+export const REIFENSAETZE: Record<string, string> = {
+  de: "Deine Vorderreifen|Deine Hinterreifen|Deine Reifen| lassen nach.",
+  en: "Your front tyres|Your rear tyres|Your tyres| are going off.",
+  es: "Tus neumáticos delanteros|Tus neumáticos traseros|Tus neumáticos| pierden agarre.",
+  fr: "Tes pneus avant|Tes pneus arrière|Tes pneus| perdent de l'adhérence.",
+  it: "Le tue gomme anteriori|Le tue gomme posteriori|Le tue gomme| stanno perdendo aderenza.",
+  pt: "Os teus pneus dianteiros|Os teus pneus traseiros|Os teus pneus| estão a perder aderência.",
+  nl: "Je voorbanden|Je achterbanden|Je banden| verliezen grip.",
+  pl: "Twoje przednie opony|Twoje tylne opony|Twoje opony| tracą przyczepność.",
+  ru: "Твои передние шины|Твои задние шины|Твои шины| теряют сцепление.",
+  uk: "Твої передні шини|Твої задні шини|Твої шини| втрачають зчеплення.",
+  sv: "Dina framdäck|Dina bakdäck|Dina däck| tappar grepp.",
+  da: "Dine fordæk|Dine bagdæk|Dine dæk| mister greb.",
+  fi: "Eturenkaasi|Takarenkaasi|Renkaasi| menettävät pitoa.",
+  cs: "Tvé přední pneumatiky|Tvé zadní pneumatiky|Tvé pneumatiky| ztrácejí přilnavost.",
+  sk: "Tvoje predné pneumatiky|Tvoje zadné pneumatiky|Tvoje pneumatiky| strácajú priľnavosť.",
+  sl: "Tvoje sprednje pnevmatike|Tvoje zadnje pnevmatike|Tvoje pnevmatike| izgubljajo oprijem.",
+  hr: "Tvoje prednje gume|Tvoje stražnje gume|Tvoje gume| gube prianjanje.",
+  hu: "Az első gumijaid|A hátsó gumijaid|A gumijaid| veszítik a tapadást.",
+  ro: "Anvelopele tale din față|Anvelopele tale din spate|Anvelopele tale| pierd aderență.",
+  bg: "Предните ти гуми|Задните ти гуми|Гумите ти| губят сцепление.",
+  el: "Τα μπροστινά σου λάστιχα|Τα πίσω σου λάστιχα|Τα λάστιχά σου| χάνουν πρόσφυση.",
+  et: "Sinu esirehvid|Sinu tagarehvid|Sinu rehvid| kaotavad haardumist.",
+  lv: "Tavas priekšējās riepas|Tavas aizmugurējās riepas|Tavas riepas| zaudē saķeri.",
+  lt: "Tavo priekinės padangos|Tavo galinės padangos|Tavo padangos| praranda sukibimą.",
+  mt: "It-tajers ta' quddiem|It-tajers ta' wara|It-tajers| qed jitilfu l-grip.",
+  tr: "Ön lastiklerin|Arka lastiklerin|Lastiklerin| tutuşunu kaybediyor.",
+  zh: "你的前轮胎|你的后轮胎|你的轮胎|抓地力在下降。",
+  ja: "フロントタイヤ|リアタイヤ|タイヤ|のグリップが落ちてきている。",
+};
+export function reifenSatz(code: string, achse: "vorn" | "hinten" | "alle"): string {
+  const t = (REIFENSAETZE[code] ?? REIFENSAETZE.de).split("|");
+  return t[achse === "vorn" ? 0 : achse === "hinten" ? 1 : 2] + t[3];
+}
+
 export const funksatz = (code: string, k: keyof Satz, name = ""): string => (FUNKSAETZE[code] ?? FUNKSAETZE.de)[k].replace("{name}", name);
