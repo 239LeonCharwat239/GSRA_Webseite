@@ -838,69 +838,14 @@ body.gross-offen { overflow: hidden; }
 .check-rat p { margin: 0; line-height: 1.5; }
 .check-verhalten { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid var(--rand); }
 .check-verhalten .t-art { justify-self: start; }
-/* Haftungsdiagramm (24.12.): Kreis = Grenze des Autos */
-.haft-karte { display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--rand); background: var(--flaeche); }
-.haft-karte h3 { margin: 0; font-size: 15px; }
-.haft-karte h3 small { color: var(--leise); font-weight: 400; font-size: 12.5px; }
-.haft-innen { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; }
-.haft-figur { margin: 0; flex: 0 1 300px; min-width: 220px; }
-.haft-bild { display: block; width: 100%; height: auto; touch-action: pan-y; cursor: crosshair; }
+/* Haftung und Fahrwerk stehen in auswertung.css; hier nur, was „Reifen über den Stint“ mitbenutzt */
 .haft-stelle { min-height: 32px; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--leise); text-align: center; font-variant-numeric: tabular-nums; }
-.haft-grenze { fill: rgb(var(--hell) / 0.03); stroke: rgb(var(--hell) / 0.5); stroke-width: 1.5; }
-.haft-ring { fill: none; stroke: rgb(var(--hell) / 0.13); }
-.haft-achse { stroke: rgb(var(--hell) / 0.13); }
-.haft-zahl { font-size: 8.5px; fill: var(--leise); }
-.haft-name { font-size: 11px; font-weight: 600; fill: var(--leise); }
-.haft-wolke { fill: none; stroke-width: 2.6; stroke-linecap: round; opacity: 0.62; }
-.haft-weg { fill: none; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
-:is(.haft-wolke, .haft-weg).ref { stroke: var(--ref); }
-:is(.haft-wolke, .haft-weg).du { stroke: var(--du); }
-.haft-mitte { stroke: var(--flaeche); stroke-width: 1.5; }
-.haft-mitte.ref { fill: var(--ref); }
-.haft-mitte.du { fill: var(--du); }
-.haft-zeiger { fill: none; stroke: var(--text-stark); stroke-width: 2; }
 /* Gelb auf Weiß wäre kaum zu sehen */
-:root[data-modus="hell"]:not([data-sehen="mono"]) :is(.haft-karte, .fw-kachel, .rs-karte) { --du: #c79a00; }
-.haft-text { flex: 1 1 260px; min-width: 0; display: grid; gap: 9px; }
+:root[data-modus="hell"]:not([data-sehen="mono"]) :is(.aw-karte, .fw-kachel, .rs-karte) { --du: #c79a00; }
 .haft-legende { margin: 0; font-size: 12px; color: var(--leise); }
 .haft-legende .punkt:first-child { margin-left: 0; }
-.haft-zeile { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
-.haft-balken { display: grid; gap: 3px; }
-.haft-balken > span { height: 6px; border-radius: 3px; background: rgb(var(--hell) / 0.08); overflow: hidden; }
-.haft-balken i { display: block; height: 100%; border-radius: 3px; }
-.haft-balken i.ref { background: var(--ref); }
-.haft-balken i.du { background: var(--du); }
-.haft-werte { display: flex; gap: 8px; font-variant-numeric: tabular-nums; }
-.haft-werte > * { min-width: 40px; text-align: right; }
-.haft-werte .ref { color: var(--ref-schrift); }
-.haft-werte .du { color: var(--du-schrift); }
 .haft-saetze { margin: 0; padding-left: 18px; display: grid; gap: 5px; line-height: 1.5; font-size: 13.5px; }
-.haft-zwischen { margin: 4px 0 -3px; font-size: 13px; font-weight: 600; }
-/* Fahrwerk (24.12.): Auto von der Seite mit dem Unterboden beider Runden, je Rad ein kleines Balkenbild */
-.fw-kachel { grid-column: 1 / -1; }
-.fw-innen { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 14px 32px; align-items: start; }
-.fw-spalte { display: grid; gap: 8px; min-width: 0; }
-.fw-staende, .fw-raeder { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
-.fw-stand, .fw-rad-bild { margin: 0; min-width: 0; }
-.fw-stand figcaption, .fw-rad-bild figcaption { font-size: 12.5px; font-weight: 600; }
-.fw-rad-bild figcaption { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
-.fw-rad-bild figcaption::first-letter { text-transform: uppercase; }
-:is(.fw-stand, .fw-rad-bild) small { color: var(--leise); font-weight: 400; font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.fw-seite, .fw-kurve { display: block; width: 100%; height: auto; }
-.fw-strasse { fill: none; stroke: rgb(var(--hell) / 0.45); stroke-width: 2; }
-.fw-umriss { fill: none; stroke: rgb(var(--hell) / 0.2); stroke-width: 1.6; stroke-linejoin: round; }
-.fw-rad { fill: var(--flaeche); stroke: rgb(var(--hell) / 0.2); stroke-width: 1.6; }
-.fw-boden { fill: none; stroke-width: 3; stroke-linecap: round; }
-.fw-boden.ref { stroke: var(--ref); }
-.fw-boden.du { stroke: var(--du); }
-.fw-werte { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--leise); font-variant-numeric: tabular-nums; }
-.fw-werte .ref { color: var(--ref-schrift); }
-.fw-werte .du { color: var(--du-schrift); }
-.fw-langsam { fill: rgb(var(--hell) / 0.07); }
-.fw-balken { fill: var(--du); }
-.fw-linie { fill: none; stroke: var(--ref); stroke-width: 1.6; stroke-linejoin: round; }
-.fw-achse { fill: none; stroke: rgb(var(--hell) / 0.28); }
-/* Reifen über den Stint (24.12.): Punkte je Runde mit Trend, daneben die vier Reifen */
+/* Reifen über den Stint (24.12.)/* Reifen über den Stint (24.12.): Punkte je Runde mit Trend, daneben die vier Reifen */
 .rs-satz { margin: 2px 0 0; max-width: 74ch; font-size: 17px; font-weight: 600; line-height: 1.4; color: var(--text-stark); text-wrap: pretty; }
 .rs-wahl .feld-klein { min-width: 0; }
 .rs-wahl select { min-width: 0; max-width: min(420px, 100%); }
@@ -951,13 +896,7 @@ body.gross-offen { overflow: hidden; }
 .rs-rolle .blass td { color: var(--leise); }
 .rs-rolle .t-begriff { margin-top: 8px; }
 .rs-karte .t-begriff { margin-top: 12px; }
-.staerke-chip.reserve { border-color: var(--rand-stark); background: rgb(var(--hell) / 0.04); }
-.staerke-chip.reserve:hover, .staerke-chip.reserve:focus-visible { border-color: var(--gelb-schrift); background: rgb(var(--hell) / 0.08); }
-.staerke-chip.reserve strong { color: var(--du-schrift); }
-.staerke-chip.reserve small { color: var(--leise); }
 @media (max-width: 560px) {
-  .haft-figur { flex-basis: 100%; max-width: 300px; margin: 0 auto; }
-  .haft-zeile { grid-template-columns: 84px 1fr auto; gap: 8px; font-size: 12.5px; }
   .check-tabelle { font-size: 12px; }
   .check-tabelle th, .check-tabelle td { padding: 5px 4px; }
   .check-tabelle tbody th { white-space: normal; }

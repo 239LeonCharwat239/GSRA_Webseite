@@ -8,6 +8,7 @@ export type HilfeArtikel = { id: string; thema: string; frage: string; antwort: 
 
 export const HILFE_THEMEN = [
   { key: "start", label: "Erste Schritte und Konto", icon: "fa-flag-checkered" },
+  { key: "app", label: "GSRA-App und Auswertung", icon: "fa-chart-line" },
   { key: "messenger", label: "Messenger", icon: "fa-comments" },
   { key: "setups", label: "Setup Hub", icon: "fa-sliders" },
   { key: "markt", label: "Marktplatz", icon: "fa-store" },
@@ -71,6 +72,18 @@ export const HILFE: HilfeArtikel[] = [
       "Ein Klick auf das Vorschaubild öffnet das Video in einem neuen Tab auf der Plattform des Kanals; die Adresse siehst du vorher unten rechts im Bild. Die GSRA bettet keine fremden Player ein – solange du nicht klickst, gehen keine Daten an andere Dienste.",
       "Veröffentlichen können nur Pro-Fahrer, die das GSRA-Team auswählt, und Admins."],
     links: [{ label: "Zu den Videos", href: "videos.html" }] },
+
+  // ---------- GSRA-App und Auswertung ----------
+  { id: "haftung-lesen", thema: "app", frage: "Wie lese ich „Haftung der Reifen“?",
+    antwort: ["Ein Reifen hat nur eine begrenzte Menge Halt. Er teilt sie auf Bremsen, Lenken und Gasgeben auf. Die App misst, wie viel davon du nutzt, und stellt es neben die Referenzrunde.",
+      "Oben steht in einem Satz, was herauskommt. Darunter siehst du eine Kurve mit vier Abschnitten: Bremsen, Einlenken, Kurvenmitte und Ausgang. „passt“ heißt: Du forderst die Reifen wie die Referenz. „etwas Luft“ ist ein kleiner Unterschied. „mehr drin“ zeigt dir, wo sich Üben lohnt. Die nummerierten Karten sagen dir, was du dort tun kannst.",
+      "Der Reifenkreis zeigt dasselbe als Bild. Der Ring ist die Grenze des Autos: unten Bremsen, oben Gas, links und rechts Kurven. Klicke in der Tafel auf einen Wert, um die Kurve zu öffnen, und dann auf „Kurve abspielen“.",
+      "Du findest die Auswertung in der GSRA-App unter „Vergleich“. Sie gehört zu Pole."] },
+  { id: "fahrwerk-lesen", thema: "app", frage: "Wie lese ich „Fahrwerk“?",
+    antwort: ["Das Bild zeigt dein Auto von der Seite. Zwischen „Langsam“ und „Schnell“ siehst du, wie weit es der Fahrtwind nach unten drückt. Die Höhe ist im Bild stark vergrößert, die Zahlen darunter stimmen genau.",
+      "„Luft bis zur Strecke“ ist die tiefste Stelle deiner Runde. Steht dort „setzt auf“ oder „sehr knapp“, verlierst du an dieser Stelle plötzlich Haftung. Mehr Fahrhöhe oder härtere Federn schaffen Luft.",
+      "Bei den Dämpfern sollte jedes Rad etwa gleich lange ein- und ausfedern. Braucht eine Richtung viel länger, ist der Dämpfer dort zu straff. Unter „Das kannst du am Setup probieren“ stehen höchstens drei Vorschläge. Ändere immer nur eine Sache und fahr dann wieder.",
+      "Die Fahrhöhe nennt iRacing am vollständigsten in der Telemetrie-Datei. Schalte sie im Auto mit Alt und L ein, die App übernimmt sie nach der Fahrt von selbst. Die Auswertung gehört zu Pole."] },
 
   // ---------- Messenger ----------
   { id: "chat-starten", thema: "messenger", frage: "Wie beginne ich einen Chat?",
@@ -195,7 +208,7 @@ export const HILFE: HilfeArtikel[] = [
     antwort: ["Paddock ist kostenlos und umfasst die GSRA-App mit Live-Telemetrie, Spotter, Rundenvergleich und drei Anzeigen über dem Spiel, dazu Messenger, Marktplatz und den Setup Hub. Pole richtet sich an ambitionierte Fahrer: Es schaltet Live-Coaching, Tipps je Kurve, den Übungsplan, die Auswertung von Haftung, Fahrwerk und Reifen, Setup-Vorschläge, alle 15 Anzeigen über dem Spiel, Pro Setups und den Stint-Planer frei, und der KI-Renningenieur bespricht deine Runden ausführlich; zudem entfällt die Servicegebühr beim Coaching. Alliance bietet alle Pole-Vorteile für Teams mit bis zu sieben Personen, dazu den Vergleich mit den Runden der Teamkollegen – jede Person nutzt dabei ihr eigenes Konto.",
       "Abos werden monatlich abgerechnet und lassen sich jederzeit zum Ende des laufenden Monats kündigen."],
     links: [{ label: "Zu den Abos", href: "abo.html" }] },
-  { id: "anzeigen", thema: "abo", frage: "Wie blende ich Anzeigen über dem Spiel ein?",
+  { id: "anzeigen", thema: "app", frage: "Wie blende ich Anzeigen über dem Spiel ein?",
     antwort: ["Öffne in der GSRA-App den Bereich „Anzeigen“ und schalte „Über iRacing einblenden“ ein. Mit „Kurz ausprobieren“ siehst du die Anzeigen zwölf Sekunden lang mit Beispielwerten, auch ohne iRacing. Klicks gehen durch die Anzeigen hindurch ins Spiel.",
       "Stelle iRacing dafür auf „Randloses Fenster“ statt auf Vollbild, sonst kann kein anderes Programm etwas darüber zeigen.",
       "Autos um dich herum, Delta und Rundenzeit sowie die Pedale sind kostenlos, sie tragen dann das GSRA-Logo. Mit Pole kommen Lenkrad, Schaltlichter, Rangliste, Sprit und Box-Fenster, Streckenkarte, Bremspunkt, Wetter und weitere dazu, du ordnest alles an, wie du willst, und kannst das Logo ausschalten."],

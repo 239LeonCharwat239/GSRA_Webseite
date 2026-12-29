@@ -1,0 +1,218 @@
+/* Haftung und Fahrwerk (29.12., „sehr modern, alles im GSRA-Look, für Anfänger direkt klar“). Bausteine: auswertung-bausteine.ts (aw-),
+   Haftung: haftung-ansicht.ts (hf-), Fahrwerk: fahrwerk-ansicht.ts (fw-). Farben nur über Variablen aus stil.css:
+   --du/--ref = du und Referenz, --gruen/--rot = passt / hier ist mehr drin (passen sich „Farben sehen“ an), dazu immer Zeichen und Wort. */
+.aw-karte { position: relative; display: grid; gap: 16px; min-width: 0; padding: 16px 18px 14px; border-radius: 16px; border: 1px solid var(--rand); overflow: hidden;
+  background: radial-gradient(120% 90% at 0% 0%, rgb(from var(--blau) r g b / 0.13), transparent 55%), var(--flaeche); }
+.aw-karte::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: linear-gradient(90deg, var(--blau), var(--gelb) 38%, transparent 72%); }
+.aw-kopf { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 18px; }
+.aw-kopf h3 { margin: 0; font-size: 15px; letter-spacing: 0.02em; }
+.aw-kopf h3 small { margin-left: 4px; font-size: 12.5px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--leise); }
+.aw-titel { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-2); }
+.aw-legende { display: flex; gap: 14px; margin: 0; font-size: 12.5px; color: var(--text-2); }
+.aw-legende span { display: inline-flex; align-items: center; gap: 6px; }
+.aw-legende i, .hf-werte i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+:is(.aw-legende, .hf-werte) i.du { background: var(--du); }
+:is(.aw-legende, .hf-werte) i.ref { background: var(--ref); }
+
+/* Wertung: Zeichen und Wort, die Farbe kommt nur dazu */
+.aw-karte .gut, .fw-kachel .gut { --w: var(--gruen); --w-schrift: var(--gruen-schrift); }
+.aw-karte .etwas, .fw-kachel .etwas { --w: rgb(var(--hell) / 0.62); --w-schrift: var(--text-2); }
+.aw-karte .mehr, .fw-kachel .mehr { --w: var(--rot); --w-schrift: var(--rot-schrift); }
+.aw-zeichen { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.aw-marke { display: inline-flex; align-items: center; gap: 4px; width: fit-content; padding: 2px 8px 2px 6px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; color: var(--w-schrift); background: color-mix(in srgb, var(--w) 15%, transparent); }
+.aw-aussage { display: flex; align-items: center; gap: 14px; }
+.aw-aussage strong { display: block; font-size: 20px; line-height: 1.25; font-weight: 700; color: var(--text-stark); text-wrap: balance; }
+.aw-aussage p { margin: 4px 0 0; max-width: 74ch; font-size: 14px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
+.aw-kreis { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; font-size: 24px; color: var(--w-schrift); background: color-mix(in srgb, var(--w) 16%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--w) 55%, transparent); }
+
+/* Tipps als Karten */
+.aw-tipps { display: grid; gap: 8px; min-width: 0; }
+.aw-tipp-reihe { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 10px; }
+.aw-tipp { display: flex; align-items: flex-start; gap: 11px; min-width: 0; padding: 12px 14px 12px 12px; border-radius: 12px; border: 1px solid var(--rand); background: rgb(var(--hell) / 0.035); color: var(--text); font: inherit; text-align: left; }
+button.aw-tipp { cursor: pointer; transition: border-color 0.15s, background 0.15s, transform 0.15s; }
+button.aw-tipp:is(:hover, :focus-visible) { border-color: var(--an-kante); background: var(--an-flaeche); outline: none; transform: translateY(-1px); }
+.aw-nr { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; font-size: 14px; font-weight: 700; background: var(--gelb); color: var(--auf-gelb); }
+.aw-tipp-text { display: grid; gap: 3px; min-width: 0; }
+.aw-tipp-text small { font-size: 11.5px; color: var(--leise); font-variant-numeric: tabular-nums; }
+.aw-tipp-text strong { font-size: 14.5px; line-height: 1.3; color: var(--text-stark); }
+.aw-tipp-satz { font-size: 13px; line-height: 1.45; color: var(--text-2); }
+
+/* Aufklapper */
+.aw-mehr { border-top: 1px solid var(--rand); padding-top: 10px; }
+.aw-mehr summary { width: fit-content; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.aw-mehr summary:is(:hover, :focus-visible) { color: var(--text-stark); }
+.aw-mehr-innen { display: grid; gap: 10px; margin-top: 10px; }
+
+/* runde Anzeige */
+.aw-rund { position: relative; flex: none; display: grid; place-items: center; width: 74px; height: 74px; }
+.aw-rund svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.aw-rund circle { fill: none; stroke-width: 6; stroke-linecap: round; }
+.aw-rund .grund { stroke: rgb(var(--hell) / 0.13); }
+.aw-rund .du { stroke: var(--du); }
+.aw-rund .ref { fill: none; stroke: var(--ref); stroke-width: 3.6; stroke-linecap: round; }
+.aw-rund strong { position: relative; font-size: 21px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text-stark); }
+.aw-rund strong small { margin-left: 1px; font-size: 11px; font-weight: 600; color: var(--leise); }
+
+/* ---------------------------------------------------------------- Fahrwerk */
+.fw-kachel { container-type: inline-size; grid-column: 1 / -1; position: relative; gap: 16px; padding: 16px 18px 14px; border-radius: 16px; overflow: hidden;
+  background: radial-gradient(110% 70% at 0% 0%, rgb(from var(--blau) r g b / 0.13), transparent 55%), var(--flaeche); }
+.fw-kachel::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: linear-gradient(90deg, var(--blau), var(--gelb) 38%, transparent 72%); }
+.fw-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.fw-kopf .aw-aussage { flex: 1 1 380px; }
+.fw-mitte { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 14px; }
+.fw-mitte.ohne-bild { grid-template-columns: minmax(0, 1fr); }
+.fw-buehne { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--rand); background: radial-gradient(62% 58% at 50% 46%, rgb(from var(--blau-hell) r g b / 0.34), rgb(from var(--blau) r g b / 0.1) 62%, transparent 88%), rgb(var(--hell) / 0.025); }
+.fw-buehne-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.fw-tempo button { font-variant-numeric: tabular-nums; }
+.fw-flaeche { min-width: 0; }
+.fw-seite { display: block; width: 100%; height: auto; }
+.fw-schatten { fill: #000; opacity: 0.28; }
+.fw-strasse { fill: none; stroke: rgb(var(--hell) / 0.5); stroke-width: 2.5; }
+.fw-wagen, .fw-boden { transition: transform 0.55s var(--kurve); transform-box: view-box; transform-origin: 0 0; }
+.fw-kasten { fill: #06080d; }
+.fw-boden { fill: none; stroke-width: 4; stroke-linecap: round; }
+.fw-boden.ref { stroke: var(--ref); stroke-dasharray: 12 8; stroke-width: 3; }
+.fw-boden.du { stroke: var(--du); }
+.fw-hoehen { display: flex; justify-content: space-between; gap: 12px; padding: 0 6%; }
+.fw-hoehen > div { display: grid; justify-items: center; min-width: 96px; }
+.fw-hoehen span { font-size: 12px; color: var(--leise); }
+.fw-hoehen strong { font-size: 24px; line-height: 1.15; color: var(--du-schrift); font-variant-numeric: tabular-nums; }
+.fw-hoehen em, .fw-kennwert em { font-style: normal; font-size: 0.55em; font-weight: 600; color: var(--leise); }
+.fw-hoehen small { font-size: 12px; color: var(--ref-schrift); font-variant-numeric: tabular-nums; }
+.fw-satz { margin: 0; max-width: 90ch; font-size: 13px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
+/* vier Kennwerte */
+.fw-kennwerte { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fw-kennwert strong { white-space: nowrap; }
+.fw-mitte.ohne-bild .fw-kennwerte { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.fw-kennwert { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 6px 10px; min-width: 0; padding: 12px; border-radius: 12px; border: 1px solid var(--rand); background: rgb(var(--hell) / 0.03); }
+.fw-kennwert > p, .fw-kennwert-fuss { grid-column: 1 / -1; }
+.fw-kennwert > p { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--text-2); }
+.fw-kennwert-name { display: block; font-size: 12.5px; line-height: 1.25; color: var(--text-2); }
+.fw-kennwert strong { font-size: 23px; line-height: 1.15; color: var(--text-stark); font-variant-numeric: tabular-nums; }
+.fw-kennwert-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.fw-kennwert-fuss small { font-size: 12px; color: var(--ref-schrift); font-variant-numeric: tabular-nums; }
+.fw-zeichnung { display: block; width: 56px; height: 36px; fill: none; stroke: var(--blau-schrift); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Dämpfer: vier Räder um das Auto von oben */
+.fw-daempfer { display: grid; gap: 8px; min-width: 0; }
+.fw-raeder { display: grid; grid-template-columns: minmax(0, 1fr) 124px minmax(0, 1fr); gap: 10px 14px; align-items: center; }
+.fw-oben-feld { grid-row: 1 / 3; grid-column: 2; display: grid; justify-items: center; gap: 4px; }
+.fw-oben-feld small { font-size: 11.5px; color: var(--leise); }
+.fw-oben { display: block; width: 124px; height: auto; filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35)); }
+.fw-radkarte { display: grid; gap: 7px; min-width: 0; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--rand); background: rgb(var(--hell) / 0.03); }
+.fw-radkarte-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.fw-radkarte-kopf b { font-size: 13.5px; color: var(--text-stark); }
+.fw-verlauf { display: block; width: 100%; height: auto; }
+.fw-langsam { fill: rgb(var(--hell) / 0.07); }
+.fw-berg { fill: rgb(from var(--du) r g b / 0.24); }
+.fw-kontur { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.fw-kontur.du { stroke: var(--du); }
+.fw-kontur.ref { stroke: var(--ref); stroke-dasharray: 5 4; }
+.fw-achse { fill: none; stroke: rgb(var(--hell) / 0.3); }
+.fw-waage { position: relative; height: 8px; border-radius: 4px; background: rgb(var(--hell) / 0.16); overflow: hidden; }
+.fw-waage i { display: block; height: 100%; background: var(--du); }
+.fw-waage::after { content: ""; position: absolute; left: calc(50% - 1px); top: 0; bottom: 0; width: 2px; background: var(--text-stark); }
+.fw-waage-zahlen { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+@container (max-width: 760px) { .fw-mitte { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 520px) {
+  .fw-raeder { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .fw-oben-feld { display: none; }
+  .fw-radkarte { padding: 9px 10px; }
+  .fw-hoehen { padding: 0; }
+}
+@container (max-width: 380px) { .fw-kennwerte { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------------------------------------------------------------- Haftung */
+.hf-karte { container-type: inline-size; }
+.hf-buehne { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.hf-strecke, .hf-figur { min-width: 0; margin: 0; border-radius: 14px; border: 1px solid var(--rand); background: rgb(var(--hell) / 0.025); }
+/* gemalte Kurve: außen die vier runden Anzeigen, dort, wo der Abschnitt liegt */
+.hf-strecke { position: relative; overflow: hidden; background: radial-gradient(70% 90% at 38% 34%, rgb(from var(--blau) r g b / 0.16), transparent 70%), rgb(var(--hell) / 0.025); }
+.hf-strecke::before { content: ""; display: block; padding-bottom: 67.8%; }
+.hf-strecke > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hf-rand { fill: none; stroke: rgb(var(--hell) / 0.42); stroke-width: 66; }
+.hf-asphalt { fill: none; stroke: color-mix(in srgb, var(--flaeche-3) 86%, #000); stroke-width: 61; }
+:root[data-modus="hell"] .hf-asphalt { stroke: #c9cfd9; }
+.hf-kerb { fill: none; stroke: var(--rot); stroke-width: 6; stroke-dasharray: 11 11; }
+.hf-kerb.weiss { stroke: #ffffff; stroke-dasharray: none; }
+.hf-linie { fill: none; stroke: rgb(var(--hell) / 0.3); stroke-width: 2.5; stroke-dasharray: 3 7; stroke-linecap: round; }
+.hf-band, .hf-schein { fill: none; stroke: var(--w); stroke-width: 7; stroke-linecap: round; }
+.hf-schein { stroke-width: 19; opacity: 0.2; }
+.hf-zeig { fill: none; stroke: rgb(var(--hell) / 0.4); stroke-width: 1.5; }
+.hf-wagen circle { fill: var(--du); stroke: var(--grund); stroke-width: 2; }
+.hf-wagen .hof { stroke: none; opacity: 0.35; }
+.hf-station { position: absolute; display: flex; align-items: center; gap: 9px; }
+.hf-station-text { display: grid; gap: 2px; }
+.hf-station b { font-size: 13.5px; line-height: 1.2; color: var(--text-stark); }
+.hf-station small { font-size: 11.5px; color: var(--leise); font-variant-numeric: tabular-nums; }
+.hf-station.bremsen { left: 2.5%; bottom: 3.5%; flex-direction: column; align-items: flex-start; gap: 4px; }
+.hf-station.einlenken { left: 2.5%; top: 4%; flex-direction: column; align-items: flex-start; gap: 4px; }
+.hf-station.mitte { left: 45.5%; top: 57%; }
+.hf-station.ausgang { left: 66.5%; top: 34%; }
+.hf-strecke.links :is(.bremsen, .einlenken) { left: auto; right: 2.5%; align-items: flex-end; text-align: right; }
+.hf-strecke.links :is(.bremsen, .einlenken) .aw-marke { justify-self: end; }
+.hf-strecke.links .mitte { left: auto; right: 45.5%; flex-direction: row-reverse; text-align: right; }
+.hf-strecke.links .ausgang { left: auto; right: 66.5%; flex-direction: row-reverse; text-align: right; }
+.hf-strecke.links :is(.mitte, .ausgang) .aw-marke { justify-self: end; }
+/* Reifenkreis */
+.hf-figur { display: grid; align-content: start; justify-items: center; gap: 4px; padding: 12px 12px 10px; }
+.hf-figur .aw-titel { justify-self: start; }
+.hf-kreis { display: block; width: 100%; max-width: 330px; height: auto; touch-action: pan-y; cursor: crosshair; }
+.hf-kreis .innen { stop-color: rgb(var(--hell)); stop-opacity: 0.02; }
+.hf-kreis .aussen { stop-color: var(--blau-hell); stop-opacity: 0.22; }
+.hf-grenze { fill: none; stroke: var(--blau-hell); stroke-width: 2.5; }
+.hf-ring, .hf-achse { fill: none; stroke: rgb(var(--hell) / 0.15); stroke-width: 1; }
+.hf-flaeche { stroke-width: 2.5; stroke-linejoin: round; }
+.hf-flaeche.ref { fill: rgb(from var(--ref) r g b / 0.16); stroke: var(--ref); stroke-dasharray: 6 5; }
+.hf-flaeche.du { fill: rgb(from var(--du) r g b / 0.2); stroke: var(--du); }
+.hf-weg { fill: none; stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+.hf-weg.ref { stroke: var(--ref); stroke-width: 2.6; opacity: 0.85; }
+.hf-weg.du { stroke: var(--du); }
+.hf-strahl { fill: none; stroke-width: 1.5; opacity: 0.65; }
+.hf-strahl.ref { stroke: var(--ref); }
+.hf-strahl.du { stroke: var(--du); }
+.hf-punkt { stroke: var(--flaeche); stroke-width: 2; }
+.hf-punkt.ref { fill: var(--ref); }
+.hf-punkt.du { fill: var(--du); }
+.hf-name { font-size: 14px; font-weight: 600; fill: var(--text-2); }
+.hf-zahl { font-size: 11px; fill: var(--leise); }
+.hf-werte { width: 100%; min-height: 40px; font-size: 12.5px; line-height: 1.4; color: var(--text-2); }
+.hf-werte p { margin: 0; text-align: center; text-wrap: balance; }
+.hf-werte-zeilen { display: grid; gap: 3px; }
+.hf-werte-zeilen p { display: flex; align-items: center; gap: 6px; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hf-werte-zeilen b { overflow: hidden; text-overflow: ellipsis; }
+.hf-abspielen { margin-top: 2px; }
+/* alle Kurven */
+.hf-alle { display: grid; gap: 8px; min-width: 0; }
+.hf-alle-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.hf-alle-legende { display: flex; flex-wrap: wrap; gap: 6px; }
+.hf-tafel { overflow: auto hidden; }
+.hf-tafel table { width: 100%; border-collapse: separate; border-spacing: 4px; margin: -4px 0; font-variant-numeric: tabular-nums; }
+.hf-tafel th { padding: 3px 6px; font-size: 12px; font-weight: 600; color: var(--leise); text-align: center; white-space: nowrap; }
+.hf-tafel tr > th:first-child { position: sticky; left: 0; z-index: 1; width: 1%; padding-left: 0; text-align: left; background: var(--flaeche); }
+.hf-tafel td { padding: 0; text-align: center; color: var(--leise); }
+.hf-tafel button { display: block; width: 100%; min-width: 40px; min-height: 34px; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--w) 34%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--w) 15%, transparent); color: var(--text-stark); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.hf-tafel button.etwas { border-color: var(--rand); background: rgb(var(--hell) / 0.07); }
+.hf-tafel button.mehr { font-weight: 800; background: color-mix(in srgb, var(--w) 30%, transparent); }
+.hf-tafel button:is(:hover, :focus-visible) { border-color: var(--an-kante); outline: none; box-shadow: 0 0 0 1px var(--an-kante); }
+.hf-lesen { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px 22px; }
+.hf-lesen p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.hf-lesen b { color: var(--text-stark); }
+@container (max-width: 760px) {
+  .hf-buehne { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 520px) {
+  .hf-strecke { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; padding: 0 10px 12px; }
+  .hf-strecke::before { display: none; }
+  .hf-strecke > svg { position: static; grid-column: 1 / -1; margin: 0 -10px; width: calc(100% + 20px); height: auto; aspect-ratio: 560 / 300; }
+  .hf-strecke .hf-zeig { display: none; }
+  .hf-strecke .hf-station:is(.bremsen, .einlenken, .mitte, .ausgang) { position: static; flex-direction: row; align-items: center; gap: 8px; text-align: left; transform: none; }
+  .hf-strecke .hf-station .aw-marke { justify-self: start; }
+  .hf-station .aw-rund { width: 58px; height: 58px; }
+  .hf-station .aw-rund strong { font-size: 17px; }
+  .aw-aussage strong { font-size: 17px; }
+}
+@container (max-width: 360px) {
+  .hf-strecke .hf-station:is(.bremsen, .einlenken, .mitte, .ausgang) { flex-direction: column; gap: 3px; text-align: center; }
+  .hf-strecke .hf-station-text { justify-items: center; }
+  .aw-aussage { align-items: flex-start; }
+}

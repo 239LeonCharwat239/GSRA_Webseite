@@ -40,7 +40,7 @@ import { checkZeilen, kurveImBereich, kurvenWerte } from "./kurven-check.ts";
 import { grenze, haftungFuerKi, haftungsBild, kraefte, type Grenze, type Kraefte } from "./haftung.ts";
 import { haftungKarte, type HaftungsDaten } from "./haftung-ansicht.ts";
 import { funkGrund, gruendeFuerKi, gruendeJeKurve, grundSatz, haftungsSchnitt, vorfallGrund, type FunkGrund, type KurvenGrund, type Paar } from "./ursachen.ts";
-import { achsLinien, fahrwerkFuerKi, fahrwerkSaetze, fahrwerkWerte, schnelleKurven, type Worte } from "./fahrwerk.ts";
+import { achsLinien, fahrwerkFuerKi, fahrwerkHinweise, fahrwerkWerte, schnelleKurven, type Worte } from "./fahrwerk.ts";
 import { fahrwerkFuellen } from "./fahrwerk-ansicht.ts";
 import { stintEinrichten } from "./reifen-stint-ansicht.ts";
 import { setupKennung, type Setup } from "./fahrzeug-setup.ts";
@@ -115,7 +115,7 @@ import { ibtDialogEinrichten, ergebnisText } from "./ibt-ansicht.ts";
 import { IbtAuto, type TelemetrieDatei } from "./ibt-auto.ts";
 import { ersatzlinie, pfadAusLinie, streckeAusKarte, streckeAusProfil, Szene3d, ueberFarbe, unterFarbe, type Auto3d, type Kamera3d, type Pfad, type Strecke3d } from "./szene3d.ts";
 import { ausschnittFolgen, gangBei, GRUPPEN_NAME, SpurLeiste, wertBei, ZEILEN_VORLAGEN, ZEILEN_WAHL, zeilenErgaenzen, zeilenLesen, type ZeilenId } from "./spur-leiste.ts";
-import { autoFoto, autoForm, type AutoForm } from "./auto-datei.ts";
+import { autoFoto, autoOben, autoSeite, autoForm, type AutoForm } from "./auto-datei.ts";
 import { autoTyp, type AutoTyp } from "./automodelle.ts";
 import { kurveBei, TippSpalte } from "./tipps-spalte.ts";
 import { kontoAutoAn, kontoRundenEinrichten } from "./konto-runden-ansicht.ts";
@@ -4105,7 +4105,7 @@ function kurvenCheckZeigen(k: Kurve | null) {
   const haftung = () => haftungKarte({
     daten: pole() ? haftungFuer(c.ref, c.x) : null, kurven, kurve: k, refName: refName(), gleich: haftungGleich(c.ref, c.x), waehlen,
     anonym: ohneLenkung(c.ref),
-    gesperrt: pole() ? null : poleKasten("Wie viel Halt der Reifen nutzt du beim Bremsen, Einlenken, in der Kurvenmitte und am Ausgang – und wo lässt du welchen liegen? Pole zeigt es dir im Haftungsdiagramm.", aboOeffnen, true),
+    gesperrt: pole() ? null : poleKasten("Wie viel Halt der Reifen nutzt du beim Bremsen, Einlenken, in der Kurvenmitte und am Ausgang – und wo lässt du welchen liegen? Pole zeigt es dir im Reifenkreis.", aboOeffnen, true),
     nachschlagen: begriffVerweis("g-g-diagramm", "Im Nachschlagewerk"),
   });
   if (!k) teile.push(haftung());
@@ -4280,7 +4280,8 @@ function fahrwerkFuer(ref: Runde, x: Runde, kurven: Kurve[], l: number) {
   const refWerte = r && fahrwerkWerte(r, spur(ref)), duWerte = d && fahrwerkWerte(d, sx), gleich = haftungGleich(ref, x);
   const worte: Worte = { ort: (a) => ortText(a, kurven, l, false) ?? `bei ${meterText(a * l)}`, tempo: (kmh) => tempoText(kmh) };
   const schnell = duWerte && schnelleKurven(duWerte, verhaltenFuer(x, kurven, ref).kurven.map((k) => ({ kmh: sx.v[k.kurve.scheitel] * 3.6, art: k.art })));
-  return { ref: r, du: d, refWerte, duWerte, gleich, worte, saetze: duWerte ? fahrwerkSaetze(duWerte, refWerte, gleich, schnell, worte) : [] };
+  const hinweise = duWerte ? fahrwerkHinweise(duWerte, refWerte, gleich, schnell, worte) : [];
+  return { ref: r, du: d, refWerte, duWerte, gleich, worte, hinweise, saetze: hinweise.map((h) => h.text) };
 }
 const verhaltenCache = new WeakMap<Runde, { zeichen: string; ref: Runde | null; m: LenkModell | null; f: Lenkverhalten }>();
 /** Unter-/Übersteuern einer Runde für die Kurven des Vergleichs, mit der Referenz daneben (einmal je Paar und Kurvenliste) */
@@ -4526,7 +4527,8 @@ function setupZeigen(sr: Spur, sx: Spur, v: Vergleich, ref: Runde, x: Runde, lae
   } else if (!fw) {
     fk.append(neu("p", "t-text", "Zu diesen Runden gibt es keine Fahrwerksdaten. Sie kommen mit jeder neuen Runde, soweit das Auto sie nennt – am vollständigsten aus der Telemetrie-Datei von iRacing: im Auto mit Alt + L einschalten, die App übernimmt die Datei nach der Fahrt von selbst."));
   } else {
-    fahrwerkFuellen(fk, { ...fw, kopf: setupKopf, zeile: setupZeile, verweise: [begriffVerweis("rake", "Anstellung"), begriffVerweis("daempfer-histogramm", "Dämpfer lesen"), begriffVerweis("bodenfreiheit-verlauf", "Fahrhöhe")] });
+    const auto = autoDerRunde(x), typ = autoTyp(auto), form = autoForm(auto, typ);
+    fahrwerkFuellen(fk, { ...fw, bauform: typ === "formel" ? "formel" : "gt", foto: autoSeite(form), oben: autoOben(form), refName: refName(), kopf: setupKopf, zeile: setupZeile, verweise: [begriffVerweis("rake", "Anstellung"), begriffVerweis("daempfer-histogramm", "Dämpfer lesen"), begriffVerweis("bodenfreiheit-verlauf", "Fahrhöhe")] });
   }
 
   const f = fairness(ref.bedingungen, x.bedingungen);

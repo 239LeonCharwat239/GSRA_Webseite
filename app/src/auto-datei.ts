@@ -122,6 +122,10 @@ export function autoForm(name: string | null | undefined, typ: AutoTyp): AutoFor
 
 /** kleines Bild des Autos (gerechnet aus demselben Modell: app/werkzeuge/autobilder.ts) */
 export const autoFoto = (form: AutoForm): string => new URL(`./autos/${form}.png`, import.meta.url).href;
+/** dasselbe Auto von der Seite in GSRA-Farben: oben die Karosserie, darunter die Räder (app/werkzeuge/autoseiten.ts) */
+export const autoSeite = (form: AutoForm): string => new URL(`./autos/seite-${form}.webp`, import.meta.url).href;
+/** … und von oben, vorn ist oben */
+export const autoOben = (form: AutoForm): string => new URL(`./autos/oben-${form}.webp`, import.meta.url).href;
 
 /** angehängte Maße (Reihenfolge: masse_zahlen in werkzeuge/autos/bauen.py); null = unbrauchbar */
 function masseLesen(z: Float32Array): AutoMasse | null {

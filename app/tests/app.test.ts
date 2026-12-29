@@ -4581,6 +4581,11 @@ test("Fahrwerk: Fahrhöhe, Anstellung, tiefster Punkt und Dämpfer – in jeder 
   assert.match(f.fahrwerkSaetze(flacher, w, true, null, worte).join(" "), /Anstellung 6 mm kleiner als in der Referenz/);
   assert.ok(!f.fahrwerkSaetze(flacher, w, false, null, worte).some((x) => /Referenz/.test(x)), "anderes Auto: kein Vergleich");
   assert.ok(JSON.stringify(f.fahrwerkFuerKi(w, flacher, saetze, worte)).length < 2200, "kurz genug für den Renningenieur");
+  // Überschrift: Aufsetzen geht vor, danach schiefe Dämpfer, sonst unauffällig; jeder Hinweis hat einen Titel
+  assert.deepEqual([f.fahrwerkTitel(tief, [], worte).titel, f.fahrwerkTitel(straff, [], worte).titel, f.fahrwerkTitel(w, [], worte).art], ["Vorn kommt dein Auto der Strecke sehr nah.", "Deine Dämpfer arbeiten ungleich.", "gut"]);
+  assert.match(f.fahrwerkTitel({ ...tief, tief: [tief.tief![1], { mm: -1, bei: 0.4, kmh: 200 }] }, [], worte).titel, /^Hinten setzt dein Auto auf/);
+  assert.equal(f.fahrwerkHinweise(tief, null, false, null, worte)[0].titel, "Vorn mehr Luft geben");
+  assert.equal(f.fahrwerkHinweise(straff, null, false, null, worte)[0].titel, "Zugstufe weicher probieren");
   // nichts erfinden: eingefrorene Werte, fehlendes Rad, große Lücke, zu kurz
   assert.equal(f.fahrwerkRechnen(fahrwerkRunde({ mitHoehe: false, weg: 0 })), undefined);
   assert.equal(f.fahrwerkRechnen(fahrwerkRunde({ mitHoehe: false, aendern: (q) => { q[11] = NaN; } })), undefined);
@@ -4955,7 +4960,7 @@ test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sit
 });
 
 test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat Bild und Felge", async () => {
-  const { existsSync } = await import("node:fs");
+  const { existsSync, readFileSync } = await import("node:fs");
   const { EINZELAUTOS, autoForm } = await import("../src/auto-datei.ts");
   const namen: Record<string, string> = {
     "Porsche 911 GT3 R (992)": "porsche-992-gt3r", "Ferrari 296 GT3": "ferrari-296-gt3",
@@ -4986,7 +4991,10 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
   for (const [name, form] of Object.entries(namen)) assert.equal(autoForm(name, "gt"), form, name);
   assert.equal(autoForm(null, "formel"), "formel");
   for (const form of EINZELAUTOS) assert.ok(Object.values(namen).includes(form), `${form}: kein Name im Test`);
-  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS]) assert.ok(existsSync(new URL(`../src/autos/${form}.png`, import.meta.url)), `${form}: Bild fehlt (node werkzeuge/autobilder.ts)`);
+  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS]) {
+    assert.ok(existsSync(new URL(`../src/autos/${form}.png`, import.meta.url)), `${form}: Bild fehlt (node werkzeuge/autobilder.ts)`);
+    for (const art of ["seite", "oben"]) assert.equal(readFileSync(new URL(`../src/autos/${art}-${form}.webp`, import.meta.url)).toString("latin1", 8, 12), "WEBP", `${form}: Bild ${art} fehlt (werkzeuge/autoseiten.ts, dann webp.py)`);
+  }
   for (const form of EINZELAUTOS) {
     const m = (await autoDateiLesen(form)).m!, rad = (await autoDateiLesen(m.masse!.felge)).m;
     assert.ok(rad && rad.haube < rad.folge.length, `${form}: Felge ${m.masse!.felge}`);
@@ -5477,6 +5485,46 @@ test("Rennkalender: Renndauer nur, wenn sie eindeutig dasteht", async () => {
   assert.equal(rennenAusZeile({ id, title: "Lauf 3", description: "Renndauer 90 Minuten" })?.dauerMin, 90);
   assert.equal(rennenAusZeile({ id, title: "Lauf 3", dauer_min: -5 })?.dauerMin, null);
   assert.equal(rennenAusZeile(null), null);
+});
+
+test("Haftung in einfachen Worten: Überschrift, Wertung, Tipps und Kurvenbild (29.12.)", async () => {
+  const { grenze, haftungsBild, HN, kraefte, kurvenHaftung } = await import("../src/haftung.ts"), h = await import("../src/haftung-lesen.ts");
+  const kurve = (bremse: number, richtung = 1): Array<[number, number, number]> => [[3, 0.2, 0], [2.2, -bremse, 0], [0.5, -0.8, 0.8 * richtung], [0.5, -0.4, 1.3 * richtung], [2, 0, 1.6 * richtung], [0.6, 0.6, 1.1 * richtung], [0.6, 0.78, 0.6 * richtung], [4, 0.35, 0]];
+  const p = kraftRunde(kurve(1.6), 65), ref = kraefte(p)!, g = grenze([ref])!, stelle = (z: number) => p.find((x) => x.t >= z)!.a * RASTER;
+  const k = { nr: 1, start: stelle(0.02), scheitel: stelle(7.2), ende: RASTER - 1 }, sanfteRunde = kraefte(kraftRunde([[1.85, 0.2, 0], [3.35, -1.05, 0], ...kurve(1).slice(2)], 65))!;
+  // Wertung: die Grenzen 3 und 7 Prozentpunkte
+  assert.deepEqual([[0.8, 0.8], [0.8, 0.9], [0.8, 0.775], [0.8, 0.76], [0.8, 0.72]].map(([r, d]) => h.urteil(r, d).art), ["gut", "gut", "gut", "etwas", "mehr"]);
+  // gleiche Runde: nichts zu verbessern, keine erfundenen Tipps
+  const gleich = kurvenHaftung(k, ref, ref, g, g), sanft = kurvenHaftung(k, ref, sanfteRunde, g, g);
+  assert.equal(h.titelKurve(gleich, true).art, "gut");
+  assert.deepEqual(h.kurvenTipps(gleich, true), []);
+  assert.equal(h.titelRunde(haftungsBild([k], ref, ref, g, g)!).art, "gut");
+  // zu sanft gebremst: Überschrift, Wertung und Tipp nennen dieselbe Stelle
+  assert.match(h.titelKurve(sanft, true).titel, /beim Bremsen/);
+  assert.equal(h.phasenUrteil(sanft[0], true).art, "mehr");
+  assert.equal(h.kurvenTipps(sanft, true)[0].titel, "Fester bremsen");
+  assert.match(h.titelRunde(haftungsBild([k], ref, sanfteRunde, g, g)!).titel, /beim Bremsen/);
+  // weniger Kraft bei gleichem Tempo ist ein weiterer Bogen, kein Fehler; mehr Kraft bei weniger Tempo ist ein zu enger
+  const wert = (r: [number, number, number, number], d: [number, number, number, number]) => { const s = ([anteil, kmh, laengs, quer]: typeof r) => ({ anteil, kmh, laengs, quer }); return { phase: "mitte" as const, von: 0, bis: 10, ref: s(r), du: s(d) }; };
+  assert.deepEqual(h.phasenUrteil(wert([0.9, 100, 0, 1.5], [0.75, 101, 0, 1.2]), true), { art: "gut", text: "weiter Bogen" });
+  const eng = wert([0.8, 100, 0, 1.4], [0.95, 94, 0, 1.6]);
+  assert.equal(h.phasenUrteil(eng, true).text, "Bogen zu eng");
+  assert.equal(h.kurvenTipps([eng], true)[0].titel, "Weiter ausholen");
+  assert.equal(h.titelKurve([], true).art, "gut");
+  // Fläche im Reifenkreis: bremsen (unten) reicht weiter als Gas (oben); eine einzelne Spitze zählt nicht
+  const f = h.huelle(ref, g), viertel = h.RICHTUNGEN / 4;
+  assert.equal(f.length, h.RICHTUNGEN);
+  assert.ok(f.every((x) => x >= 0 && x <= 1.1) && f[3 * viertel] > f[viertel] + 0.3, JSON.stringify([f[viertel], f[3 * viertel]]));
+  const spitze = { ...sanfteRunde, laengs: Float32Array.from(sanfteRunde.laengs) };
+  spitze.laengs[Math.round(HN / 4)] = -4;
+  assert.ok(Math.abs(h.huelle(spitze, g)[3 * viertel] - h.huelle(sanfteRunde, g)[3 * viertel]) < 0.05);
+  // Links oder rechts, und das Auto im Bild fährt nie rückwärts
+  const links = kraefte(kraftRunde(kurve(1.6, -1), 65))!;
+  assert.deepEqual([h.linkskurve(k, ref), h.linkskurve(k, links)], [false, true]);
+  const ort = h.bildStelle(gleich, 0, HN), weg = Array.from({ length: 200 }, (_, i) => ort((i / 199) * HN));
+  assert.ok(weg[0] === 0 && weg[199] === 100 && weg.every((x, i) => !i || x >= weg[i - 1]));
+  const mitte = ort((gleich[2].von + gleich[2].bis) / 2);
+  assert.ok(mitte >= h.BILD.mitte[0] && mitte <= h.BILD.mitte[1], String(mitte));
 });
 
 /** Runde aus Abschnitten für das Haftungsdiagramm: jede Zeile = Dauer (s), Längs- und Querkraft (g, + = Gas / rechts) */

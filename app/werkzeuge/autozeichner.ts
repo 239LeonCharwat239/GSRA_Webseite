@@ -17,8 +17,10 @@ const punkt = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const lang1 = (a: V3): V3 => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
 /** dreh: 0 = von vorn, 90 = rechte Seite, 180 = von hinten (Grad); hoch: Blick von oben (Grad); weit: Abstand in Metern;
- *  massstab: Punkte je Meter in der Wagenmitte (sonst füllt das Auto die Breite), hoehe: feste Bildhöhe */
-export type Blick = { dreh: number; hoch: number; weit: number; breite: number; fein: number; lack?: V3; farben?: Farbgebung; boden?: boolean; massstab?: number; hoehe?: number; ziel?: V3 };
+ *  massstab: Punkte je Meter in der Wagenmitte (sonst füllt das Auto die Breite), hoehe: feste Bildhöhe;
+ *  decke: Helligkeit der Lichtdecke (von genau oben gesehen spiegelt sie sich in jeder Fläche);
+ *  nur: Karosserie oder Räder allein; weg: diese Stellen der Karosserie bleiben frei (autoseiten.ts) */
+export type Blick = { dreh: number; hoch: number; weit: number; breite: number; fein: number; lack?: V3; farben?: Farbgebung; boden?: boolean; massstab?: number; hoehe?: number; ziel?: V3; decke?: number; nur?: "koerper" | "raeder"; weg?: (p: V3) => boolean };
 /** Bild für Listen: von schräg vorn rechts, leicht von oben */
 export const LISTE: Blick = { dreh: 50, hoch: 8, weit: 8.5, breite: 420, fein: 3, boden: true };
 export type Bild = { breit: number; hoch: number; daten: Uint8Array };
@@ -26,12 +28,12 @@ const SONNE = lang1([0.35, 0.42, 0.84]), KANTE = lang1([-0.6, 0.55, 0.5]);
 const weich = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** Fotostudio, das sich im Klarlack spiegelt: dunkler Raum, heller Boden, Lichtdecke über dem Auto und Lichtwände an den
  *  Seiten – erst diese klaren Lichtkanten lassen eine Karosserie wie Blech statt wie Knete aussehen */
-function studio(d: V3): number {
+function studio(d: V3, decke = 7.5): number {
   const boden = d[2] < 0 ? 0.2 + 0.5 * weich(0.02, 0.75, -d[2]) : 0, wand = d[2] >= 0 ? 0.1 + 0.16 * weich(0.0, 0.5, d[2]) : 0;
   let l = d[2] < 0 ? 0.1 + (boden - 0.1) * weich(0, 0.05, -d[2]) : wand;
   if (d[2] > 0.05) {
     const x = (d[0] / d[2]) * 3.6, y = (d[1] / d[2]) * 3.6;
-    l += 7.5 * weich(1.5, 1.05, Math.abs(x)) * weich(6.2, 4.8, Math.abs(y));
+    l += decke * weich(1.5, 1.05, Math.abs(x)) * weich(6.2, 4.8, Math.abs(y));
   }
   if (Math.abs(d[0]) > 0.1) {
     const h = (d[2] / Math.abs(d[0])) * 5, y = (d[1] / Math.abs(d[0])) * 5;
@@ -43,7 +45,7 @@ function studio(d: V3): number {
 const LACK: V3 = [0.66, 0.69, 0.75];
 
 /** ein Auto mit Rädern als Liste von Dreiecken in Auto-Maßen */
-function* dreiecke(a: AutoDatei, felge: AutoDatei, typ: AutoTyp): Generator<{ p: V3[]; n: V3[]; farbe: V3; stoff: number; licht: number[] }> {
+function* dreiecke(a: AutoDatei, felge: AutoDatei, typ: AutoTyp, nur?: Blick["nur"]): Generator<{ p: V3[]; n: V3[]; farbe: V3; stoff: number; licht: number[] }> {
   const teil = function* (d: AutoDatei, lage: (p: V3) => V3, dreh: (n: V3) => V3) {
     for (let i = 0; i < d.folge.length; i += 3) {
       const p: V3[] = [], n: V3[] = [], licht: number[] = [], e = d.ecken;
@@ -57,7 +59,8 @@ function* dreiecke(a: AutoDatei, felge: AutoDatei, typ: AutoTyp): Generator<{ p:
       yield { p, n, licht, farbe: [e[o + 6], e[o + 7], e[o + 8]] as V3, stoff: Math.floor(e[o + 9] + 0.002) };
     }
   };
-  yield* teil(a, (p) => p, (n) => n);
+  if (nur !== "raeder") yield* teil(a, (p) => p, (n) => n);
+  if (nur === "koerper") return;
   const raeder: RadMass[] = [a.masse?.vorn ?? VORDERRAD[typ], a.masse?.hinten ?? HINTERRAD[typ]];
   for (const r of raeder) for (const s of [1, -1]) {
     const q = r.breite / FELGE_MASS.breite, h = r.r / FELGE_MASS.r;
@@ -71,7 +74,7 @@ export function malen(a: AutoDatei, felge: AutoDatei, typ: AutoTyp, wie: Blick =
   const rechts: V3 = lang1([-zumAuge[1], zumAuge[0], 0]), oben: V3 = [-zumAuge[2] * zumAuge[0] / Math.cos(HOCH), -zumAuge[2] * zumAuge[1] / Math.cos(HOCH), Math.cos(HOCH)];
   const mitte: V3 = wie.ziel ?? [0, 0, 0.55], W = BREIT * FEIN;
   const blick = (p: V3): V3 => { const d: V3 = [p[0] - mitte[0], p[1] - mitte[1], p[2] - mitte[2]], t = WEIT - punkt(d, zumAuge); return [punkt(d, rechts) / t, punkt(d, oben) / t, t]; };
-  const liste = [...dreiecke(a, felge, typ)].map((d) => ({ ...d, b: d.p.map(blick) }));
+  const liste = [...dreiecke(a, felge, typ, wie.nur)].map((d) => ({ ...d, b: d.p.map(blick) }));
   let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
   for (const d of liste) for (const [x, y] of d.b) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   if (wie.boden) { const q = (x1 - x0) * 0.018; x0 -= q; x1 += q; y0 -= q * 1.2; }
@@ -92,6 +95,7 @@ export function malen(a: AutoDatei, felge: AutoDatei, typ: AutoTyp, wie: Blick =
       if (u < 0 || v < 0 || w < 0) continue;
       const t = u * d.b[0][2] + v * d.b[1][2] + w * d.b[2][2], i = y * W + x;
       if (t >= tiefe[i]) continue;
+      if (wie.weg?.([0, 1, 2].map((k) => u * d.p[0][k] + v * d.p[1][k] + w * d.p[2][k]) as V3)) continue;
       const klar = d.stoff === 4 && d.farbe[0] < 0.3 && bild[i * 4 + 3] > 0;
       tiefe[i] = t;
       let n = lang1([0, 1, 2].map((k) => u * d.n[0][k] + v * d.n[1][k] + w * d.n[2][k]) as V3);
@@ -102,7 +106,7 @@ export function malen(a: AutoDatei, felge: AutoDatei, typ: AutoTyp, wie: Blick =
       const c: V3 = d.stoff !== 1 ? d.farbe : hinten ? [0.1, 0.1, 0.12] : wie.farben ? farbgebung(wie.farben, p, n) : farbe;
       // Klarlack und Glas spiegeln von vorn wenig, flach fast alles; Metall in seiner Farbe; alles andere kaum
       const flach = Math.pow(1 - nv, 5), lackiert = d.stoff === 1 || d.stoff === 4, frei = lackiert ? 0.05 + 0.75 * flach : d.stoff === 9 ? 0.55 : d.stoff === 11 ? 0.022 + 0.1 * flach : 0.01 + 0.06 * flach;
-      const diff = Math.max(0, punkt(n, SONNE)) * 0.5 + Math.max(0, punkt(n, KANTE)) * 0.12 + (0.07 + 0.17 * (n[2] + 1) / 2 + 0.1 * Math.max(0, n[0])) * licht, glanz = (d.stoff === 9 ? Math.min(2.2, studio(spiegel)) : d.stoff === 4 ? Math.min(3.2, studio(spiegel)) : studio(spiegel)) * frei * (0.15 + 0.85 * licht) * (d.stoff === 12 ? 0.3 : 1);
+      const diff = Math.max(0, punkt(n, SONNE)) * 0.5 + Math.max(0, punkt(n, KANTE)) * 0.12 + (0.07 + 0.17 * (n[2] + 1) / 2 + 0.1 * Math.max(0, n[0])) * licht, glanz = (d.stoff === 9 ? Math.min(2.2, studio(spiegel, wie.decke)) : d.stoff === 4 ? Math.min(3.2, studio(spiegel, wie.decke)) : studio(spiegel, wie.decke)) * frei * (0.15 + 0.85 * licht) * (d.stoff === 12 ? 0.3 : 1);
       const hell = d.stoff === 5 ? 1.7 : d.stoff === 9 ? diff * 0.35 : diff * (0.35 + 0.65 * licht);
       for (let k = 0; k < 3; k++) bild[i * 4 + k] = (klar ? bild[i * 4 + k] * 0.34 : Math.pow(c[k], 2.2) * hell) + glanz * (d.stoff === 9 ? Math.pow(c[k], 1.6) : 1);
       bild[i * 4 + 3] = 1;

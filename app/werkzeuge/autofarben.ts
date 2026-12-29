@@ -3,10 +3,8 @@
 type V3 = [number, number, number];
 /** haupt = Grundfarbe, zweit = große Fläche, linie = schmaler Streifen dazwischen; muster siehe farbgebung() */
 export type Farbgebung = { haupt: V3; zweit: V3; linie: V3; muster: "flanke" | "keil" | "streifen" | "bug" };
-const f = (haupt: string, zweit: string, linie: string, muster: Farbgebung["muster"]): Farbgebung => {
-  const v = (h: string) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as V3;
-  return { haupt: v(haupt), zweit: v(zweit), linie: v(linie), muster };
-};
+export const farbeAusHex = (h: string) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as V3;
+const f = (haupt: string, zweit: string, linie: string, muster: Farbgebung["muster"]): Farbgebung => ({ haupt: farbeAusHex(haupt), zweit: farbeAusHex(zweit), linie: farbeAusHex(linie), muster });
 const SCHWARZ = "15161a", WEISS = "eef0f2";
 /** Farbe an einer Stelle der Karosserie (Meter: x quer, y nach vorn, z hoch; n = Richtung der Fläche) */
 export function farbgebung(g: Farbgebung, [x, y, z]: V3, n: V3): V3 {

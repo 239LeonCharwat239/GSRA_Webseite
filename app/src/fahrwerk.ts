@@ -300,51 +300,68 @@ export function schnelleKurven(w: FahrwerkWerte, kurven: ReadonlyArray<{ kmh: nu
 }
 
 /** So nah an der Strecke wird es eng (mm) */
-const ENG = 5;
-/** Höchstens drei Sätze, das Wichtigste zuerst – nur, was die Messwerte hergeben. gleich = selbes Auto, gleiche Nässe;
+export const ENG = 5;
+/** ab diesem Unterschied zwischen Aus- und Einfedern (Anteil der Zeit) arbeitet ein Dämpfer ungleich */
+export const SCHIEF = 0.12;
+export type FahrwerkHinweis = { titel: string; text: string };
+export const fahrwerkSaetze = (du: FahrwerkWerte, ref: FahrwerkWerte | null, gleich: boolean, schnell: "schiebt" | "heck" | null, w: Worte): string[] => fahrwerkHinweise(du, ref, gleich, schnell, w).map((h) => h.text);
+/** Höchstens drei Hinweise, das Wichtigste zuerst – nur, was die Messwerte hergeben. gleich = selbes Auto, gleiche Nässe;
  *  schnell = was das Auto in schnellen Kurven tut (nur zusammen mit der Fahrhöhe ist es ein Hinweis auf die Federn) */
-export function fahrwerkSaetze(du: FahrwerkWerte, ref: FahrwerkWerte | null, gleich: boolean, schnell: "schiebt" | "heck" | null, w: Worte): string[] {
-  const s: string[] = [];
+export function fahrwerkHinweise(du: FahrwerkWerte, ref: FahrwerkWerte | null, gleich: boolean, schnell: "schiebt" | "heck" | null, w: Worte): FahrwerkHinweis[] {
+  const hinweise: FahrwerkHinweis[] = [], s = { push: (titel: string, text: string) => { hinweise.push({ titel, text }); } };
   if (du.tief) {
     const nah = du.tief.map((t, i) => ({ t, wo: i ? "Hinten" : "Vorn" })).filter((x) => x.t.mm <= ENG).sort((a, b) => a.t.mm - b.t.mm);
     if (nah.length) {
       const { t, wo } = nah[0], h = Math.max(0, Math.round(t.mm));
-      s.push(`${wo} kommt dein Auto bis auf ${h} mm an die Strecke (${tiefText(t, w)}). Setzt es auf, fehlt dort plötzlich Haftung – ${wo === "Vorn" ? "vorn" : "hinten"} etwas höher oder härtere Federn schaffen Luft.`);
+      s.push(wo === "Vorn" ? "Vorn mehr Luft geben" : "Hinten mehr Luft geben", `${wo} kommt dein Auto bis auf ${h} mm an die Strecke (${tiefText(t, w)}). Setzt es auf, fehlt dort plötzlich Haftung – ${wo === "Vorn" ? "vorn" : "hinten"} etwas höher oder härtere Federn schaffen Luft.`);
     }
   }
   if (du.art === "hoehe" && schnell) {
     const l = anstellung("hoehe", du.langsam) - anstellung("hoehe", du.schnell);
-    if (schnell === "schiebt" && l >= 5) s.push(`In schnellen Kurven schiebt dein Auto – und mit dem Tempo drückt es das Heck ${mm(l)} weiter herunter als die Front. Härtere Federn hinten halten die Anstellung und geben der Front Halt.`);
-    else if (schnell === "heck" && l <= -5) s.push(`In schnellen Kurven kommt dein Heck – und mit dem Tempo drückt es die Front ${mm(l)} weiter herunter als das Heck. Härtere Federn vorn halten das Auto ruhiger.`);
+    if (schnell === "schiebt" && l >= 5) s.push("Hinten härtere Federn probieren", `In schnellen Kurven schiebt dein Auto – und mit dem Tempo drückt es das Heck ${mm(l)} weiter herunter als die Front. Härtere Federn hinten halten die Anstellung und geben der Front Halt.`);
+    else if (schnell === "heck" && l <= -5) s.push("Vorn härtere Federn probieren", `In schnellen Kurven kommt dein Heck – und mit dem Tempo drückt es die Front ${mm(l)} weiter herunter als das Heck. Härtere Federn vorn halten das Auto ruhiger.`);
   }
   const beide = gleich && ref && ref.art === du.art && Math.abs(ref.schnell.kmh - du.schnell.kmh) < 0.1 * ref.schnell.kmh ? ref : null;
   if (beide && du.art === "hoehe") {
     const v = unterschied(du.schnell.vorn, beide.schnell.vorn), a = unterschied(anstellung("hoehe", du.schnell), anstellung("hoehe", beide.schnell));
     if (Math.abs(a) >= 3) {
-      s.push(a < 0 ? `Bei Tempo ist deine Anstellung ${mm(a)} kleiner als in der Referenz. Das beruhigt das Heck, nimmt der Front in schnellen Kurven aber Halt.`
+      s.push(a < 0 ? "Dein Heck liegt tiefer als in der Referenz" : "Dein Heck liegt höher als in der Referenz", a < 0 ? `Bei Tempo ist deine Anstellung ${mm(a)} kleiner als in der Referenz. Das beruhigt das Heck, nimmt der Front in schnellen Kurven aber Halt.`
         : `Bei Tempo ist deine Anstellung ${mm(a)} größer als in der Referenz. Das gibt der Front in schnellen Kurven Halt, macht das Heck aber nervöser.`);
     } else if (Math.abs(v) >= 3) {
-      s.push(v > 0 ? `Bei Tempo liegt dein Auto vorn ${mm(v)} höher als in der Referenz. Tiefer bringt meist mehr Abtrieb, solange es nicht aufsetzt.`
+      s.push(v > 0 ? "Vorn tiefer probieren" : "Vorn liegst du tiefer als die Referenz", v > 0 ? `Bei Tempo liegt dein Auto vorn ${mm(v)} höher als in der Referenz. Tiefer bringt meist mehr Abtrieb, solange es nicht aufsetzt.`
         : `Bei Tempo liegt dein Auto vorn ${mm(v)} tiefer als in der Referenz – meist mehr Abtrieb, aber weniger Luft bis zum Aufsetzen.`);
     }
     const n = du.nicken - beide.nicken;
     if (Math.abs(n) >= 4 && Math.abs(n) >= 0.2 * beide.nicken) {
-      s.push(n > 0 ? `Dein Auto kippt zwischen Bremsen und Gasgeben stärker (${mm(du.nicken)} statt ${mm(beide.nicken)}). Das kommt von härterem Bremsen – oder von weicheren Federn und Dämpfern.`
+      s.push(n > 0 ? "Dein Auto kippt mehr als die Referenz" : "Dein Auto liegt ruhiger als die Referenz", n > 0 ? `Dein Auto kippt zwischen Bremsen und Gasgeben stärker (${mm(du.nicken)} statt ${mm(beide.nicken)}). Das kommt von härterem Bremsen – oder von weicheren Federn und Dämpfern.`
         : `Dein Auto kippt zwischen Bremsen und Gasgeben weniger als in der Referenz (${mm(du.nicken)} statt ${mm(beide.nicken)}) – es liegt ruhiger.`);
     }
   }
   if (du.daempfer) {
     // Auf einer ganzen Runde federt ein Rad genauso weit ein wie aus. Braucht eine Richtung mehr Zeit, bremst der Dämpfer dort stärker
     const schief = du.daempfer.map((d, i) => ({ i, d, u: d.aus - d.ein })).sort((a, b) => Math.abs(b.u) - Math.abs(a.u))[0];
-    if (Math.abs(schief.u) >= 0.12) {
+    if (Math.abs(schief.u) >= SCHIEF) {
       const ebenso = du.daempfer.map((d) => Math.sign(d.aus - d.ein) === Math.sign(schief.u) && Math.abs(d.aus - d.ein) >= 0.08);
       const wo = ebenso.every(Boolean) ? "An allen vier Rädern" : ebenso[schief.i ^ 1] ? (schief.i < 2 ? "Vorn" : "Hinten") : RAEDER[schief.i].replace(/^./, (c) => c.toUpperCase());
       const aus = Math.round(schief.d.aus * 100), ein = 100 - aus;
-      s.push(schief.u > 0 ? `${wo} braucht das Ausfedern mehr Zeit als das Einfedern (${aus} zu ${ein} %). Die Zugstufe ist dort im Verhältnis straff – Faustregel: beides etwa gleich.`
+      s.push(schief.u > 0 ? "Zugstufe weicher probieren" : "Druckstufe weicher probieren", schief.u > 0 ? `${wo} braucht das Ausfedern mehr Zeit als das Einfedern (${aus} zu ${ein} %). Die Zugstufe ist dort im Verhältnis straff – Faustregel: beides etwa gleich.`
         : `${wo} braucht das Einfedern mehr Zeit als das Ausfedern (${ein} zu ${aus} %). Die Druckstufe ist dort im Verhältnis straff – Faustregel: beides etwa gleich.`);
     }
   }
-  return s.slice(0, 3);
+  return hinweise.slice(0, 3);
+}
+
+/** Was herauskommt, in einem Satz – die Überschrift der Kachel */
+export function fahrwerkTitel(du: FahrwerkWerte, hinweise: readonly FahrwerkHinweis[], w: Worte): { art: "gut" | "etwas" | "mehr"; titel: string; text: string } {
+  const nah = du.tief?.map((t, i) => ({ t, wo: i ? "Hinten" : "Vorn" })).sort((a, b) => a.t.mm - b.t.mm)[0];
+  if (nah && nah.t.mm <= ENG) {
+    const h = Math.max(0, Math.round(nah.t.mm));
+    return { art: "mehr", titel: h === 0 ? `${nah.wo} setzt dein Auto auf.` : `${nah.wo} kommt dein Auto der Strecke sehr nah.`, text: `${h === 0 ? "Keine Luft mehr" : `Nur noch ${h} mm Luft`}: ${tiefText(nah.t, w)}. Setzt es auf, fehlt dort plötzlich Haftung.` };
+  }
+  const luft = nah ? "Genug Luft bis zur Strecke. " : "";
+  if (du.daempfer?.some((d) => Math.abs(d.aus - d.ein) >= SCHIEF)) return { art: "etwas", titel: "Deine Dämpfer arbeiten ungleich.", text: `${luft}Mindestens ein Rad braucht in eine Richtung deutlich länger als in die andere.` };
+  if (hinweise.length) return { art: "etwas", titel: "Dein Fahrwerk passt, eine Sache fällt auf.", text: `${luft}${hinweise[0].titel}.` };
+  return { art: "gut", titel: "Dein Fahrwerk arbeitet unauffällig.", text: `${luft}${du.daempfer ? "Die Räder federn in beide Richtungen etwa gleich." : "An den Messwerten fällt nichts auf."}` };
 }
 
 const r0 = (x: number) => Math.round(x);
