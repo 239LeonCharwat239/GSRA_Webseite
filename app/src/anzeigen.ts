@@ -266,6 +266,13 @@ export function spritBauen(liter: number | null | undefined, verbrauch: number |
   return { ...aus, satz: [fenster, plan.liter != null && plan.liter > 0 ? `${mengeText(Math.ceil(plan.liter))} tanken` : ""].filter(Boolean).join(", ") || `Es fehlen ${mengeText(plan.fehlt)}`, ton: "warn" };
 }
 
+/** Messpunkte eines Stapels gleichmäßig auf die Zeit davor verteilen (60 je Sekunde), nie vor den letzten Punkt: so läuft die Spur ohne
+ *  Stufen und nie rückwärts, auch wenn Stapel zu früh kommen oder die Demo im Zeitraffer läuft */
+export function spurZeiten(n: number, letzte: number | null, jetzt: number): number[] {
+  const von = Math.min(jetzt, Math.max(letzte ?? -Infinity, jetzt - (n * 1000) / 60));
+  return Array.from({ length: n }, (_, i) => von + ((jetzt - von) * (i + 1)) / n);
+}
+
 /** Meter bis zum nächsten Bremspunkt (über die Ziellinie hinweg); null ohne Bremspunkte */
 export function bremsWeg(v: BremsVorlage | null, anteil: number): number | null {
   if (!v?.stellen.length || !(v.laengeM > 0) || !Number.isFinite(anteil)) return null;

@@ -6332,6 +6332,23 @@ test("Anzeigen: Flaggen, Restzeit, Sprit, Bremspunkt und Karte", async () => {
   assert.equal(A.kartenBild(new Array(50).fill(1), new Array(50).fill(1)), null);
 });
 
+test("Anzeigen: Die Pedalspur läuft nie rückwärts, auch wenn Messpunkte dichter kommen als 60 je Sekunde", async () => {
+  const A = await import("../src/anzeigen.ts");
+  const nah = (ist: number[], soll: number[]) => assert.ok(ist.length === soll.length && ist.every((w, i) => Math.abs(w - soll[i]) < 0.01), JSON.stringify(ist));
+  nah(A.spurZeiten(3, null, 1000), [966.67, 983.33, 1000]);
+  nah(A.spurZeiten(3, 950, 1000), [966.67, 983.33, 1000]);
+  assert.deepEqual(A.spurZeiten(0, 5, 10), []);
+  // 12-facher Zeitraffer, Stapel zu früh, Uhr steht still oder springt zurück
+  let letzte: number | null = null;
+  for (const [n, jetzt] of [[36, 50], [36, 100], [2, 101], [4, 101], [3, 90], [6, 400]]) {
+    for (const t of A.spurZeiten(n, letzte, jetzt)) {
+      assert.ok(t <= jetzt && (letzte === null || t >= Math.min(letzte, jetzt)), `${t} nach ${letzte}`);
+      letzte = t;
+    }
+    assert.equal(letzte, jetzt, "der neueste Punkt ist immer jetzt");
+  }
+});
+
 test("Anzeigen: Das Fenster über dem Spiel darf nur zuhören, und Namen werden nie als HTML eingesetzt", async () => {
   const { readFileSync } = await import("node:fs"), lies = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
   const erlaubt = JSON.parse(lies("../src-tauri/capabilities/anzeigen.json")) as { windows: string[]; permissions: string[] };

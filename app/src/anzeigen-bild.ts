@@ -3,7 +3,7 @@
 //  * Was sich nicht geändert hat, wird nicht neu geschrieben; nur Pedale, Karte und Bremspunkt laufen je Bild mit.
 //  * Farbe nie allein: Flagge, Sprit und Delta tragen immer auch ein Wort oder ein Zeichen.
 import type { Probe } from "./typen.ts";
-import { bremsWeg, kartenPunkt, platzAuf, type AnzeigeArt, type AnzeigeStand, type AutoZeile, type BremsVorlage, type Geltend, type KartenBild } from "./anzeigen.ts";
+import { bremsWeg, kartenPunkt, platzAuf, spurZeiten, type AnzeigeArt, type AnzeigeStand, type AutoZeile, type BremsVorlage, type Geltend, type KartenBild } from "./anzeigen.ts";
 import { messfarben, mitDeckkraft } from "./farbsehen.ts";
 import { bildFarben } from "./farbwelt.ts";
 import { tempoFaktor, tempoName, wegText } from "./einheiten.ts";
@@ -131,10 +131,9 @@ export class AnzeigenBild {
     this.letzter = s;
     for (const t of this.teile.values()) t.stand?.(s);
   }
-  /** Messpunkte eines Stapels gleichmäßig auf die Zeit seit dem letzten verteilen – so läuft die Spur ohne Stufen */
   probenDa(liste: readonly Probe[], jetzt: number): void {
-    const n = liste.length;
-    liste.forEach((p, i) => this.spur.push({ t: jetzt - ((n - 1 - i) * 1000) / 60, g: p.gas ?? 0, b: p.bremse ?? 0 }));
+    const n = liste.length, zeiten = spurZeiten(n, this.spur.at(-1)?.t ?? null, jetzt);
+    liste.forEach((p, i) => this.spur.push({ t: zeiten[i], g: p.gas ?? 0, b: p.bremse ?? 0 }));
     if (n) this.probe = { p: liste[n - 1], t: jetzt };
     const alt = jetzt - (SPUR_S + 0.5) * 1000;
     let k = 0;
