@@ -55,7 +55,11 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     preferred_time: null, message: "Ich verliere in schnellen Kurven Zeit.", status, scheduled_at: in_(2880), created_at: vor(n * 300), updated_at: vor(n * 300), ...mehr });
   if (!leer) Object.assign(tabellen, {
     marketplace: anzeigen,
-    setups: [setup(1, "Porsche 911 GT3 R", "Autodromo Nazionale Monza"), setup(2, "Ferrari 296 GT3", "Spa-Francorchamps", { is_pro: true }), setup(3, `BMW M4 ${BOESE}`, "Motorsport Arena Oschersleben", { simulation: "ACC" }), setup(4, "Dallara P217", "Road Atlanta", { setup_type: "Qualifying", uploader_id: ICH })],
+    setups: [setup(1, "Porsche 911 GT3 R", "Autodromo Nazionale Monza"), setup(2, "Ferrari 296 GT3", "Spa-Francorchamps", { is_pro: true }), setup(3, `BMW M4 ${BOESE}`, "Motorsport Arena Oschersleben", { simulation: "ACC" }), setup(4, "Dallara P217", "Road Atlanta", { setup_type: "Qualifying", uploader_id: ICH }),
+      setup(5, "Porsche 911 GT3 R (992)", "Autodromo Nazionale di Monza - Grand Prix", { wetter: "trocken" }), setup(6, "Porsche 911 GT3 R (992)", "Autodromo Nazionale di Monza - Junior", { wetter: "nass" }),
+      setup(7, "BMW M4 GT3 EVO", "Silverstone Circuit - Grand Prix", { wetter: "heiss" }), setup(8, "BMW M4 GT3", "Silverstone Circuit", { simulation: "ACC", file_name: "setup.json", wetter: "regen" }),
+      setup(9, "Ferrari 296 GT3", "Northampton (Silverstone) - GP", { simulation: "Project Motor Racing", file_url: null, file_name: null, wetter: "kuehl" }), setup(10, "Ferrari 499P", "Circuit de la Sarthe (Le Mans) - 24h", { simulation: "Le Mans Ultimate", file_name: "lm.svm", setup_type: "Nass" }),
+      setup(11, "Cadillac V-Series.R GTP", `Strecke ${BOESE} - Layout ${BOESE}`, { wetter: BOESE }), setup(12, "Hyundai i20 N", "Rallye Schweden", { simulation: "EA SPORTS WRC", file_url: null, file_name: null, wetter: "schnee" })],
     coaching_offers: [angebot(1, ID(3), "Bremspunkte und Trailbraking", "Fahrtechnik", 60, 3500), angebot(2, ID(2), `Setup verstehen ${BOESE}`, "Setup", 45, 2500), angebot(3, ID(3), "Stint-Strategie für Langstrecke", "Rennstrategie", 90, 5900)],
     coaching_offer_variants: [{ offer_id: ID(601), duration_minutes: 60, price_cents: 3500 }, { offer_id: ID(601), duration_minutes: 90, price_cents: 4900 }],
     coaching_bookings: [buchung(1, "angefragt"), buchung(2, "bezahlt"), buchung(3, "erledigt"), buchung(4, "angenommen", { coach_id: ICH, buyer_id: ID(2) })],
@@ -478,6 +482,10 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
   };
   PRUEFEN.like = PRUEFEN.ilike;
 
+  // ?ohne083=1: Setups haben in der Datenbank noch keine Wetterstufe
+  if (new URLSearchParams(location.search).get("ohne083")) sessionStorage.setItem("attrappe-ohne083", new URLSearchParams(location.search).get("ohne083"));
+  const ohne083 = sessionStorage.getItem("attrappe-ohne083") === "1";
+
   /** Abfrage wie bei supabase-js: verkettbar, wird beim Warten (await) ausgeführt */
   function abfrage(tabelle) {
     const filter = [];
@@ -488,6 +496,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       if (art === "insert" || art === "upsert") {
         const neu = [daten].flat().map((z) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...z })), abgelehnt = tabelle === "messages" && neu.map(stickerPruefen).find(Boolean);
         if (abgelehnt) return { data: null, error: { message: abgelehnt }, count: null, status: 400 };
+        if (ohne083 && tabelle === "setups" && neu.some((z) => "wetter" in z)) return { data: null, error: { code: "PGRST204", message: "Could not find the 'wetter' column of 'setups' in the schema cache" }, count: null, status: 400 };
         alle.push(...neu);
         neu.forEach((z) => melden(tabelle, "INSERT", z));
         return { data: einzeln ? neu[0] : neu, error: null, count: neu.length, status: 201 };
@@ -557,7 +566,8 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     realtime: { setAuth: () => {}, connect: () => {}, disconnect: () => {}, isConnected: () => true },
     functions: { invoke: nichts },
     storage: { from: (bereich) => (bereich === "chat_attachments" ? chatDateien : bereich === "sticker" ? stickerSpeicher : bereich === "lackierungen" ? lackSpeicher : { getPublicUrl: (p) => ({ data: { publicUrl: `/GSRA_Logo_ohne Hintergrund.png?${encodeURIComponent(p)}` } }), createSignedUrl: nichts, createSignedUrls: async () => ({ data: [], error: null }),
-      upload: nichts, download: nichts, remove: nichts, list: async () => ({ data: [], error: null }) }) },
+      // Setups wie im echten Speicher: nur im eigenen Ordner
+      upload: async (pfad) => (bereich.startsWith("setups") && pfad.startsWith(`${ICH}/`) ? (aufrufe.push("speicher Setup hochladen"), { data: { path: pfad }, error: null }) : nichts()), download: nichts, remove: nichts, list: async () => ({ data: [], error: null }) }) },
     auth: {
       getSession: async () => ({ data: { session: sitzung }, error: null }), getUser: async () => ({ data: { user: sitzung?.user ?? null }, error: null }),
       onAuthStateChange: (f) => { setTimeout(() => f("INITIAL_SESSION", sitzung), 0); return { data: { subscription: { unsubscribe: () => {} } } }; },

@@ -9007,6 +9007,34 @@ button.dash-avatar {
     color: var(--auf-blau);
 }
 
+/* Filter: Simulation → Fahrzeug → Strecke → Layout → Wetter (29.12.) */
+.sh-weg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0 6px; padding: 14px; border: 1px solid rgba(var(--h-schleier, 255, 255, 255), 0.08); border-radius: 12px; background: linear-gradient(180deg, rgba(var(--gsra-blue-rgb), 0.07), transparent 60%), var(--h-mulde, #0f1116); }
+.sh-feld { display: block; min-width: 0; }
+.sh-feld > span { display: block; margin: 0 0 6px 2px; font-size: 12px; font-weight: 700; color: var(--text-muted); }
+.sh-feld > span i { width: 16px; margin-right: 4px; color: var(--blau-hell, #6da0ff); text-align: center; }
+.sh-feld select { width: 100%; height: 44px; padding: 0 14px; border: 1px solid rgba(var(--h-schleier, 255, 255, 255), 0.12); border-radius: 10px; background-color: var(--h-karte, #15161a); color: var(--h-text, #fff); font-family: inherit; font-size: 14px; text-overflow: ellipsis; }
+.sh-feld select:hover:not(:disabled) { border-color: rgba(var(--gsra-blue-rgb), 0.6); }
+.sh-feld select:disabled { opacity: 0.5; cursor: not-allowed; }
+.sh-feld.gesetzt select { border-color: var(--gsra-blue); box-shadow: inset 0 0 0 1px var(--gsra-blue); font-weight: 700; }
+.sh-wetter-zeile { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.sh-wetter { display: flex; flex: 1; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.sh-wetter::-webkit-scrollbar { display: none; }
+.sh-wetter button { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border: 1px solid rgba(var(--h-schleier, 255, 255, 255), 0.1); border-radius: 999px; background: var(--h-karte, #15161a); color: var(--h-text2, #cfd3dc); font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease; }
+.sh-wetter button i { color: var(--blau-hell, #6da0ff); }
+.sh-wetter button:hover { border-color: var(--gsra-blue); color: var(--h-text, #fff); }
+.sh-wetter button.active { border-color: var(--gsra-blue); background: var(--gsra-blue); color: var(--auf-blau, #fff); }
+.sh-wetter button.active i { color: inherit; }
+.sh-wetter button:focus-visible, .sh-filter-weg:focus-visible { outline: 2px solid var(--gsra-yellow); outline-offset: 2px; }
+.sh-filter-weg { flex: 0 0 auto; height: 38px; padding: 0 12px; border: none; border-radius: 8px; background: none; color: var(--text-muted); font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.sh-filter-weg:hover { color: var(--gelb-schrift); }
+.sh-filter-weg[hidden] { display: none; }
+.sh-wetter-marke i { margin-right: 3px; color: var(--blau-hell, #6da0ff); }
+.sh-empty .sh-btn { margin-top: 8px; }
+.sh-form #wetterHinweis { margin-left: 6px; }
+.sh-form input:disabled { opacity: 0.5; }
+@media (max-width: 900px) { .sh-weg { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 480px) { .sh-weg { gap: 10px; padding: 12px; } .sh-feld select { height: 42px; padding: 0 10px; font-size: 13px; } .sh-wetter-zeile { flex-wrap: wrap; } .sh-wetter { flex-basis: 100%; } }
+
 .sh-list-head {
     margin: 8px 0 10px;
     font-size: 13px;
@@ -9550,6 +9578,14 @@ select option {
     font-size: 12px;
     color: var(--gelb-schrift);
 }
+
+.gsra-select-option b { flex-shrink: 0; margin-left: auto; padding: 1px 8px; border-radius: 999px; background: rgba(var(--gsra-blue-rgb), 0.22); color: var(--h-text, #fff); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gsra-select-option[hidden], .gsra-select-group[hidden] { display: none; }
+.gsra-select-suche { position: sticky; top: -6px; z-index: 1; display: flex; align-items: center; gap: 10px; margin: -6px -6px 6px; padding: 12px 14px; border-bottom: 1px solid rgba(var(--h-schleier, 255, 255, 255), 0.1); background: var(--h-karte, #15161a); color: var(--text-muted); font-size: 13px; }
+.gsra-select-suche i { color: var(--blau-hell, #6da0ff); font-size: 12px; }
+.gsra-select-suche.tippt span { color: var(--h-text, #fff); font-weight: 700; }
+.gsra-select-suche.tippt span::after { content: ""; display: inline-block; width: 2px; height: 1em; margin-left: 2px; background: var(--gsra-yellow); vertical-align: -0.15em; }
+.gsra-select-suche.leer::after { content: "Kein Treffer"; margin-left: auto; color: var(--gelb-schrift); font-weight: 700; }
 
 .gsra-select-option.disabled {
     opacity: 0.45;

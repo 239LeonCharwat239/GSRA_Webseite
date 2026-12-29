@@ -5251,6 +5251,14 @@ test("Passende Setups: Link aus der App, Autos und Strecken trotz anderer Schrei
   assert.match(anker, /^fuer=[A-Za-z0-9_-]+$/);
   assert.deepEqual(setupAnkerLesen(`#${anker}`), w);
   assert.equal(setupAnker("", "Monza"), null);
+  // seit 29.12. auch Layout und Wetter; unbekanntes Wetter fällt weg
+  assert.deepEqual(setupAnkerLesen(`#${setupAnker(w.auto, w.strecke, "Grand Prix", "nass")}`), { ...w, layout: "Grand Prix", wetter: "nass" });
+  assert.deepEqual(setupAnkerLesen(`#${setupAnker(w.auto, w.strecke, null, "sturm" as never)}`), w);
+  const g = { ...w, layout: "Grand Prix", wetter: "nass" as const }, h = "Lamborghini Huracán GT3 EVO", m = "Autodromo Nazionale di Monza";
+  const reihe = [passung(g, h, `${m} - GP`, "nass"), passung(g, h, `${m} - Grand Prix`, "feucht"), passung(g, h, `${m} - Junior`, "nass"), passung(g, h, m), passung(g, h, "Red Bull Ring - Grand Prix", "nass")];
+  assert.deepEqual(reihe, [...reihe].sort((a, b) => b - a));
+  assert.equal(new Set(reihe).size, reihe.length);
+  assert.ok(reihe[3] >= 2 && reihe[4] === 1);
   for (const s of ["", "#fuer=", "#fuer=%%%%%%%%%", "#fuer=AbCdEfGhIj", `#fuer=${"a".repeat(601)}`, "#messwerte=AbCdEfGh"]) assert.equal(setupAnkerLesen(s), null, s);
   // Schadcode im Link: spitze Klammern fallen weg, zu lange Texte werden gekürzt
   assert.deepEqual(setupAnkerLesen(`#${setupAnker("<img src=x>", "x".repeat(300))}`), { auto: "img src=x", strecke: "x".repeat(80) });
@@ -5273,6 +5281,36 @@ test("Passende Setups: Link aus der App, Autos und Strecken trotz anderer Schrei
     ["Autodromo Nazionale Monza", "Autodromo Internazionale Enzo e Dino Ferrari (Imola)", false], ["Nürburgring Combined", "Red Bull Ring", false], ["Suzuka International Racing Course", "Okayama International Circuit", false],
   ] as const) assert.equal(gleicheStrecke(a, b), gleich, `${a} / ${b}`);
   assert.deepEqual([passung(w, "Lamborghini Huracán GT3 EVO", "Autodromo Nazionale di Monza"), passung(w, "Lamborghini Huracán GT3 EVO", "Red Bull Ring"), passung(w, "Audi R8 LMS EVO II GT3", "Autodromo Nazionale di Monza")], [2, 1, 0]);
+});
+
+test("Strecken: Listen aller Simulationen vollständig, eindeutig und ohne Sonderzeichen-Fehler (29.12.)", async () => {
+  const { SIMS_MIT_STRECKEN, streckenVon, ortVon, zerlegen, gleichesLayout, wetterAus, wetterPasst } = await import("../../src/strecken-daten.ts");
+  assert.ok(SIMS_MIT_STRECKEN.length >= 21);
+  for (const sim of SIMS_MIT_STRECKEN) {
+    const l = streckenVon(sim);
+    assert.ok(l.length >= 6, sim);
+    assert.equal(new Set(l.map((s) => s.name)).size, l.length, `${sim}: Strecke doppelt`);
+    for (const s of l) {
+      assert.ok(s.name === s.name.trim() && s.name.length >= 3 && s.name.length <= 80 && !/[|;<>]/.test(s.name), `${sim}: ${s.name}`);
+      for (const [i, a] of s.layouts.entries()) for (const b of s.layouts.slice(i + 1)) assert.ok(!gleichesLayout(a, b), `${sim}, ${s.name}: ${a} = ${b}`);
+      // „Strecke - Layout“ lässt sich immer wieder trennen
+      for (const a of ["", ...s.layouts]) assert.deepEqual(zerlegen(a ? `${s.name} - ${a}` : s.name, sim), { strecke: s.name, layout: a });
+    }
+  }
+  assert.ok(streckenVon("iRacing").length >= 150 && streckenVon("RaceRoom").length >= 75);
+  assert.deepEqual(streckenVon("gibt es nicht"), []);
+  assert.deepEqual(streckenVon("constructor"), []);
+  // derselbe Ort in allen Simulationen, trotz anderer Namen
+  for (const [a, b, gleich] of [
+    ["Northampton (Silverstone)", "Silverstone Circuit 2008", true], ["Brianza (Monza)", "Autodromo Nazionale Monza", true], ["CM.com Circuit Zandvoort", "Circuit Zandvoort", true],
+    ["Nürburgring Nordschleife", "Nürburgring Combined", true], ["Nürburgring Nordschleife", "Nürburgring Grand-Prix-Strecke", false], ["Lucas Oil Indianapolis Raceway Park", "Indianapolis Motor Speedway", false],
+    ["Michelin Raceway Road Atlanta", "EchoPark Speedway (Atlanta)", false], ["Circuit Ricardo Tormo (Valencia)", "Circuit Paul Ricard", false], ["Rallye Monte Carlo", "Circuit de Monaco", false],
+    ["Rally Scandia", "Circuit de Spa-Francorchamps", false], ["Derby Arenas", "Donington Park", false], ["Derby (Donington Park)", "Donington Park Racing Circuit", true],
+  ] as const) assert.equal(ortVon(a) === ortVon(b), gleich, `${a} / ${b}`);
+  assert.deepEqual(zerlegen("Unbekannter Kurs - Nord", "iRacing"), { strecke: "Unbekannter Kurs", layout: "Nord" });
+  assert.deepEqual(zerlegen("Circuito de Jerez - Ángel Nieto", "iRacing"), { strecke: "Circuito de Jerez - Ángel Nieto", layout: "" });
+  assert.deepEqual([wetterAus(1, 30), wetterAus(2, 18), wetterAus(null, 45), wetterAus(3, 20), wetterAus(5, 20), wetterAus(7, 20), wetterAus(null, null)], ["trocken", "kuehl", "heiss", "feucht", "nass", "regen", "trocken"]);
+  assert.deepEqual([wetterPasst("nass", "nass"), wetterPasst("nass", "regen"), wetterPasst("nass", "trocken"), wetterPasst("nass", null, "Nass"), wetterPasst("trocken", null), wetterPasst("trocken", "<b>")], [2, 1, 0, 2, 0, 0]);
 });
 
 test("Farbsehen: Farben mit Bedeutung bleiben bei jeder Farbschwäche klar verschieden", async () => {

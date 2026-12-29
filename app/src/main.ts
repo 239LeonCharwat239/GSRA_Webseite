@@ -3499,7 +3499,8 @@ function letzteFahrtZeigen() {
   ansehen.addEventListener("click", () => rundeOeffnen(x));
   bericht.addEventListener("click", () => reiterZeigen("bericht"));
   knoepfe.append(ansehen, bericht);
-  const anker = setupAnker(f.fahrzeug ?? "", f.strecke);
+  // Layout nur, wenn es noch dieselbe Strecke wie in der letzten Sitzung ist; Nässe der letzten Runde
+  const anker = setupAnker(f.fahrzeug ?? "", f.strecke, sitzung?.strecke === f.strecke ? sitzung.variante : null, f.runden[0]?.nass ?? "trocken");
   if (anker) {
     const setups = neu("button", "knopf leise", "Passende Setups");
     setups.type = "button";

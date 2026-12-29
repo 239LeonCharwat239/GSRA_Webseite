@@ -367,11 +367,14 @@ function renderSocialLinks(container, links) {
    Auswahllisten im GSRA-Design
    Das <select> bleibt das echte Bedienelement (Formulare, Tastatur und Skripte funktionieren unverändert);
    ersetzt wird nur die aufklappende Liste des Browsers. Auf Touch-Geräten bleibt die Auswahl des Geräts,
-   weil sie dort am besten bedienbar ist.
+   weil sie dort am besten bedienbar ist. Ab 13 Einträgen filtert Tippen die Liste (Wunsch 29.12.: Strecken finden).
+   option.dataset.name/zahl: Name und Anzahl getrennt anzeigen.
 ========================================= */
 (() => {
     const desktop = window.matchMedia("(hover: hover) and (pointer: fine)");
-    let state = null; // { select, list, items: [{ el, option }], active }
+    let state = null; // { select, list, items: [{ el, option }], active, suche, feld, alt }
+    const SUCHE_AB = 13;
+    const flach = (text) => String(text).normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
     const usable = (select) => select && desktop.matches && !select.multiple && !(select.size > 1) && !select.disabled;
 
@@ -396,14 +399,14 @@ function renderSocialLinks(container, links) {
     function step(direction) {
         if (!state) return;
         let i = state.active;
-        do { i += direction; } while (state.items[i] && state.items[i].option.disabled);
+        do { i += direction; } while (state.items[i] && (state.items[i].option.disabled || state.items[i].el.hidden));
         if (state.items[i]) setActive(i);
     }
 
     function choose(index) {
         if (!state) return;
         const item = state.items[index];
-        if (!item || item.option.disabled) return;
+        if (!item || item.option.disabled || item.el.hidden) return;
         const select = state.select;
         const changed = select.value !== item.option.value || select.selectedIndex !== item.option.index;
         close(true);
@@ -430,6 +433,28 @@ function renderSocialLinks(container, links) {
         list.classList.toggle("up", openUp);
     }
 
+    // Suchtext geändert: passende Zeilen zeigen, leere Gruppen ausblenden, ersten Treffer markieren
+    function filtern(text) {
+        if (!state?.feld) return;
+        state.suche = text.slice(0, 40);
+        const woerter = flach(state.suche).split(/\s+/).filter(Boolean);
+        state.items.forEach(item => { item.el.hidden = !woerter.every(w => item.text.includes(w)); });
+        state.list.querySelectorAll(".gsra-select-group").forEach(gruppe => {
+            let zeile = gruppe.nextElementSibling;
+            while (zeile && zeile.hidden && !zeile.classList.contains("gsra-select-group")) zeile = zeile.nextElementSibling;
+            gruppe.hidden = !zeile || zeile.classList.contains("gsra-select-group");
+        });
+        const erster = state.items.findIndex(item => !item.el.hidden && !item.option.disabled);
+        const wort = state.feld.querySelector("span");
+        wort.textContent = state.suche || "Tippen zum Suchen";
+        state.feld.classList.toggle("tippt", Boolean(state.suche));
+        state.feld.classList.toggle("leer", erster < 0);
+        state.active = -1;
+        state.items.forEach(item => item.el.classList.remove("active"));
+        if (erster >= 0) setActive(erster, false);
+        state.list.scrollTop = 0;
+    }
+
     function open(select) {
         close();
         const list = document.createElement("div");
@@ -445,14 +470,19 @@ function renderSocialLinks(container, links) {
             if (option.disabled) el.classList.add("disabled");
             if (option.selected) el.classList.add("selected");
             const label = document.createElement("span");
-            label.textContent = option.label || option.textContent;
+            label.textContent = option.dataset.name || option.label || option.textContent;
             el.appendChild(label);
+            if (option.dataset.zahl) {
+                const zahl = document.createElement("b");
+                zahl.textContent = option.dataset.zahl;
+                el.appendChild(zahl);
+            }
             if (option.selected) el.insertAdjacentHTML("beforeend", '<i class="fa-solid fa-check"></i>');
             const index = items.length;
             el.addEventListener("mousemove", () => { if (state && state.active !== index && !option.disabled) setActive(index, false); });
             el.addEventListener("click", () => choose(index));
             list.appendChild(el);
-            items.push({ el, option });
+            items.push({ el, option, text: flach(label.textContent) });
         };
         [...select.children].forEach(child => {
             if (child.tagName === "OPTGROUP") {
@@ -464,10 +494,17 @@ function renderSocialLinks(container, links) {
             } else if (child.tagName === "OPTION") addOption(child);
         });
         if (!items.length) return;
+        let feld = null;
+        if (items.length >= SUCHE_AB) {
+            feld = document.createElement("div");
+            feld.className = "gsra-select-suche";
+            feld.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i><span aria-live="polite">Tippen zum Suchen</span>';
+            list.prepend(feld);
+        }
         // Klicks in der Liste lassen den Fokus auf dem Auswahlfeld
         list.addEventListener("mousedown", (e) => e.preventDefault());
         document.body.appendChild(list);
-        state = { select, list, items, active: -1 };
+        state = { select, list, items, active: -1, suche: "", feld };
         select.classList.add("gsra-select-open");
         place(select, list);
         const selected = items.findIndex(item => item.option.selected);
@@ -504,8 +541,10 @@ function renderSocialLinks(container, links) {
         else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
         else if (e.key === "Home") { e.preventDefault(); state.active = -1; step(1); }
         else if (e.key === "End") { e.preventDefault(); state.active = state.items.length; step(-1); }
-        else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(state.active); }
+        else if (state.feld && e.key === "Backspace") { e.preventDefault(); filtern(state.suche.slice(0, -1)); }
+        else if (e.key === "Enter" || (e.key === " " && !state.suche)) { e.preventDefault(); choose(state.active); }
         else if (e.key === "Tab") choose(state.active);
+        else if (state.feld && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); filtern(state.suche + e.key); }
         else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
             // Tippen springt zum ersten passenden Eintrag
             e.preventDefault();

@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–082)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–083)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
 -- Erfasst: 397 Funktionen, 101 Tabellen, 0 Spalten-Rechte, 281 Zugriffsregeln,
---          439 Prüfregeln, 70 Trigger, 12 Speicher, 8 Zeitpläne.
+--          441 Prüfregeln, 70 Trigger, 12 Speicher, 8 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -327,7 +327,7 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.send_friend_request(_target uuid)', 'send_friend_request', 'd20e446b670803f557702d4e9e464234', true, 'search_path=public', false, true, true),
     ('public.set_group_member_role(_chat_id uuid, _user_id uuid, _role text)', 'set_group_member_role', '31f6d04a6c49a1bf4f151c1c05bffac9', true, 'search_path=public', false, true, true),
     ('public.set_supporter_visibility(_show boolean)', 'set_supporter_visibility', '480807bbde00a4f663cfced278ef9756', true, 'search_path=public', false, true, true),
-    ('public.setup_allowed_ext(_sim text)', 'setup_allowed_ext', '3f81c9d5cbc2d78751aa9925065b0dec', false, 'search_path=public, extensions', true, true, true),
+    ('public.setup_allowed_ext(_sim text)', 'setup_allowed_ext', 'e61cde9876a842cd81aaf407f9cd7c82', false, 'search_path=public', true, true, true),
     ('public.setup_register_download(_setup_id text)', 'setup_register_download', '94c651ef8d44ffaad3a6b7cf66d2b327', true, 'search_path=public', false, true, true),
     ('public.setups_https_only()', 'setups_https_only', '8d85dcba759e6f7745afc92f1e3f5641', false, 'search_path=public', true, true, true),
     ('public.setups_protect_counters()', 'setups_protect_counters', 'e5af30ab0bd07937f6d16d87cd209198', false, 'search_path=public', false, false, true),
@@ -1147,6 +1147,8 @@ ec(tab, name, typ, h, gueltig) as (values
     ('setup_votes', 'setup_votes_setup_id_fkey', 'f', 'cbcada0c710345fe9d254b9b65ddc69c', true),
     ('setup_votes', 'setup_votes_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
     ('setup_votes', 'setup_votes_vote_check', 'c', '133ed1465a56283cf9780d3439268339', true),
+    ('setups', 'setups_laengen_check', 'c', 'ca909210a69e2892e5adf9abf6e83e75', false),
+    ('setups', 'setups_wetter_check', 'c', '0bd3f5a565c6b45be51ee3fe0f55cd42', true),
     ('sticker', 'sticker_art_check', 'c', '047c0a4121826f46c7e4822d1c457437', true),
     ('sticker', 'sticker_breite_check', 'c', '8d17ce5e51f3b3664f61f30bc7db6682', true),
     ('sticker', 'sticker_hoehe_check', 'c', 'e5a4101f2cc4d688acf13914992aa095', true),
@@ -1505,7 +1507,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 082' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 083' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

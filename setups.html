@@ -43,7 +43,7 @@
     <section class="sh-hero">
         <div>
             <h1 class="hero-title">Setup <span class="text-blue">Hub</span></h1>
-            <p class="hero-subtitle">Setups für 17 Simulationen – geteilt von der Community, bewertet von euch. Pro Setups von Profis gibt es mit Pole und Alliance.</p>
+            <p class="hero-subtitle">Setups für 21 Simulationen – geteilt von der Community, bewertet von euch. Pro Setups von Profis gibt es mit Pole und Alliance.</p>
         </div>
         <button type="button" id="openUploadBtn" class="mk-create-btn"><i class="fa-solid fa-file-arrow-up"></i> Setup hochladen</button>
     </section>
@@ -72,7 +72,16 @@
             <option value="downloads">Meiste Downloads</option>
         </select>
     </section>
-    <div id="simChips" class="sh-chips" role="group" aria-label="Simulation"></div>
+    <section class="sh-weg" aria-label="Setups filtern">
+        <label class="sh-feld"><span><i class="fa-solid fa-gamepad"></i> Simulation</span><select id="shSim"><option value="">Alle Simulationen</option></select></label>
+        <label class="sh-feld"><span><i class="fa-solid fa-car-side"></i> Fahrzeug</span><select id="shAuto"><option value="">Alle Fahrzeuge</option></select></label>
+        <label class="sh-feld"><span><i class="fa-solid fa-flag-checkered"></i> Strecke</span><select id="shStrecke"><option value="">Alle Strecken</option></select></label>
+        <label class="sh-feld"><span><i class="fa-solid fa-route"></i> Layout</span><select id="shLayout" disabled><option value="">Erst Strecke wählen</option></select></label>
+        <div class="sh-wetter-zeile">
+            <div id="shWetter" class="sh-wetter" role="group" aria-label="Wetter"></div>
+            <button type="button" id="shFilterWeg" class="sh-filter-weg" hidden><i class="fa-solid fa-rotate-left"></i> Zurücksetzen</button>
+        </div>
+    </section>
 
     <div id="setupWunsch" class="sh-wunsch" hidden></div>
     <div class="sh-list-head"><span id="setupCount"></span></div>
@@ -106,12 +115,25 @@
                     <div id="carDropdown" class="combo-box-dropdown"></div>
                 </div>
             </div>
-            <div>
-                <label for="trackInput">Strecke &amp; Layout*</label>
-                <div class="combo-box-container">
-                    <input type="text" id="trackInput" class="combo-box-input" placeholder="Strecke oder Layout suchen …" required autocomplete="off" maxlength="120">
-                    <div id="trackDropdown" class="combo-box-dropdown"></div>
+            <div class="sh-row">
+                <div>
+                    <label for="trackInput">Strecke*</label>
+                    <div class="combo-box-container">
+                        <input type="text" id="trackInput" class="combo-box-input" placeholder="Strecke suchen …" required autocomplete="off" maxlength="120">
+                        <div id="trackDropdown" class="combo-box-dropdown"></div>
+                    </div>
                 </div>
+                <div>
+                    <label for="layoutInput" id="layoutLabel">Layout</label>
+                    <div class="combo-box-container">
+                        <input type="text" id="layoutInput" class="combo-box-input" placeholder="Erst Strecke wählen" autocomplete="off" maxlength="80" disabled>
+                        <div id="layoutDropdown" class="combo-box-dropdown"></div>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <label for="wetterSelect">Wetter <span id="wetterHinweis"></span></label>
+                <select id="wetterSelect"></select>
             </div>
 
             <div id="fileField">
@@ -155,6 +177,7 @@
 <script src="ui-dialogs.js"></script>
     <script src="datei-auswahl.js"></script>
 <script src="setups.js"></script>
+    <script type="module" src="src/setup-filter.ts"></script>
     <script type="module" src="src/setup-passend-seite.ts"></script>
 <script type="module" src="src/suche.ts"></script>
     <script type="module" src="src/hinweise.ts"></script>

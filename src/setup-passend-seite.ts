@@ -3,13 +3,13 @@ import { passung, setupAnkerLesen } from "./setup-passend.ts";
 
 declare global {
   interface Window {
-    gsraSetupWunsch?: { auto: string; strecke: string; passung: (auto: string, strecke: string) => 0 | 1 | 2 } | null;
+    gsraSetupWunsch?: { auto: string; strecke: string; layout?: string; wetter?: string; passung: (auto: string, strecke: string, wetter?: string) => number } | null;
   }
 }
 
 function lesen() {
   const w = setupAnkerLesen(location.hash);
-  window.gsraSetupWunsch = w && { ...w, passung: (auto, strecke) => passung(w, auto, strecke) };
+  window.gsraSetupWunsch = w && { ...w, passung: (auto, strecke, wetter) => passung(w, auto, strecke, wetter) };
   document.dispatchEvent(new Event("gsra-setup-wunsch"));
 }
 window.addEventListener("hashchange", lesen);

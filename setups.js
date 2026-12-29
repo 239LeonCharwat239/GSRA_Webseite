@@ -86,295 +86,81 @@ const IRACING_CARS = [
     "Volkswagen Beetle / Beetle Lite", "Volkswagen Jetta TDI", "Williams FW31"
 ];
 
-// VOLLSTÄNDIGE IRACING STRECKENLISTE MIT OFFIZIELLEN LAYOUTS
-const IRACING_TRACKS = [
-    { track: "Acura Grand Prix of Long Beach", layout: "Grand Prix" },
-    { track: "Atlanta Motor Speedway", layout: "Oval" },
-    { track: "Atlanta Motor Speedway", layout: "Legends" },
-    { track: "Atlanta Motor Speedway", layout: "Road Course" },
-    { track: "Auto Club Speedway", layout: "Oval" },
-    { track: "Auto Club Speedway", layout: "Competition" },
-    { track: "Auto Club Speedway", layout: "Interior" },
-    { track: "Autodromo Internazionale Enzo e Dino Ferrari (Imola)", layout: "Grand Prix" },
-    { track: "Autódromo José Carlos Pace (Interlagos)", layout: "Grand Prix" },
-    { track: "Autodromo Nazionale di Monza", layout: "Grand Prix" },
-    { track: "Autodromo Nazionale di Monza", layout: "Junior" },
-    { track: "Autodromo Nazionale di Monza", layout: "Combined" },
-    { track: "Autodromo Nazionale di Monza", layout: "GP without Chicanes" },
-    { track: "Barber Motorsports Park", layout: "Full Course" },
-    { track: "Barber Motorsports Park", layout: "Short Course" },
-    { track: "Bark River International Raceway", layout: "Full Course" },
-    { track: "Brands Hatch Circuit", layout: "Grand Prix" },
-    { track: "Brands Hatch Circuit", layout: "Indy" },
-    { track: "Bristol Motor Speedway", layout: "Oval" },
-    { track: "Bristol Motor Speedway", layout: "Dirt" },
-    { track: "Canadian Tire Motorsport Park (Mosport)", layout: "Grand Prix" },
-    { track: "Cedar Lake Speedway", layout: "Full Course" },
-    { track: "Chicagoland Speedway", layout: "Oval" },
-    { track: "Chicago Street Course", layout: "Grant Park" },
-    { track: "Chili Bowl", layout: "Full Course" },
-    { track: "Circuit de Barcelona-Catalunya", layout: "Grand Prix" },
-    { track: "Circuit de Barcelona-Catalunya", layout: "National" },
-    { track: "Circuit de Barcelona-Catalunya", layout: "Club" },
-    { track: "Circuit de Barcelona-Catalunya", layout: "Historic" },
-    { track: "Circuit de Barcelona-Catalunya", layout: "Rallycross" },
-    { track: "Circuit de Lédenon", layout: "Full Course" },
-    { track: "Circuit de Nevers Magny-Cours", layout: "Grand Prix" },
-    { track: "Circuit de Spa-Francorchamps", layout: "Grand Prix" },
-    { track: "Circuit de Spa-Francorchamps", layout: "Endurance" },
-    { track: "Circuit de Spa-Francorchamps", layout: "Piquette" },
-    { track: "Circuit des 24 Heures du Mans", layout: "24 Heures" },
-    { track: "Circuit des 24 Heures du Mans", layout: "Historic" },
-    { track: "Circuit Gilles Villeneuve", layout: "Grand Prix" },
-    { track: "Circuit of the Americas", layout: "Grand Prix" },
-    { track: "Circuit of the Americas", layout: "National" },
-    { track: "Circuit of the Americas", layout: "Club" },
-    { track: "Circuito de Jerez - Ángel Nieto", layout: "Grand Prix" },
-    { track: "Circuito de Jerez - Ángel Nieto", layout: "Moto" },
-    { track: "Circuito de Navarra", layout: "Speed Circuit" },
-    { track: "Circuito de Navarra", layout: "Speed Circuit Medium" },
-    { track: "Circuito de Navarra", layout: "Speed Circuit Short" },
-    { track: "CM.com Circuit Zandvoort", layout: "Grand Prix" },
-    { track: "CM.com Circuit Zandvoort", layout: "Chicane" },
-    { track: "CM.com Circuit Zandvoort", layout: "Club" },
-    { track: "CM.com Circuit Zandvoort", layout: "National" },
-    { track: "Circuit Zolder", layout: "Grand Prix" },
-    { track: "Circuit Zolder", layout: "Alternate" },
-    { track: "Crandon International Off-Road Raceway", layout: "Full Course" },
-    { track: "Crandon International Off-Road Raceway", layout: "Short Course" },
-    { track: "Darlington Raceway", layout: "Oval" },
-    { track: "Daytona International Speedway", layout: "Oval" },
-    { track: "Daytona International Speedway", layout: "Road Course" },
-    { track: "Daytona International Speedway", layout: "Moto" },
-    { track: "Daytona International Speedway", layout: "NASCAR Road Course" },
-    { track: "Daytona International Speedway", layout: "Rallycross" },
-    { track: "Detroit Grand Prix at Belle Isle", layout: "Full Course" },
-    { track: "Donington Park Racing Circuit", layout: "Grand Prix" },
-    { track: "Donington Park Racing Circuit", layout: "National" },
-    { track: "Eldora Speedway", layout: "Full Course" },
-    { track: "Fairbury Speedway", layout: "Full Course" },
-    { track: "Federated Auto Parts Raceway at I-55", layout: "Full Course" },
-    { track: "Fuji International Speedway", layout: "Grand Prix" },
-    { track: "Fuji International Speedway", layout: "No Chicane" },
-    { track: "Hockenheimring Baden-Württemberg", layout: "Grand Prix" },
-    { track: "Hockenheimring Baden-Württemberg", layout: "National" },
-    { track: "Hockenheimring Baden-Württemberg", layout: "Short A" },
-    { track: "Hockenheimring Baden-Württemberg", layout: "Short B" },
-    { track: "Hockenheimring Baden-Württemberg", layout: "PEC" },
-    { track: "Homestead-Miami Speedway", layout: "Oval" },
-    { track: "Homestead-Miami Speedway", layout: "Road Course A" },
-    { track: "Homestead-Miami Speedway", layout: "Road Course B" },
-    { track: "Hungaroring", layout: "Grand Prix" },
-    { track: "Huset's Speedway", layout: "Full Course" },
-    { track: "Indianapolis Motor Speedway", layout: "Oval" },
-    { track: "Indianapolis Motor Speedway", layout: "Open Wheel Road Course" },
-    { track: "Indianapolis Motor Speedway", layout: "Road Course" },
-    { track: "Iowa Speedway", layout: "Oval" },
-    { track: "Iowa Speedway", layout: "Infield Legends" },
-    { track: "Iowa Speedway", layout: "Infield Road Course" },
-    { track: "iRacing Superspeedway", layout: "Oval" },
-    { track: "Irwindale Speedway & Event Center", layout: "Outer" },
-    { track: "Irwindale Speedway & Event Center", layout: "Inner" },
-    { track: "Irwindale Speedway & Event Center", layout: "Combined" },
-    { track: "Irwindale Speedway & Event Center", layout: "Figure Eight" },
-    { track: "Kansas Speedway", layout: "Oval" },
-    { track: "Kansas Speedway", layout: "Road Course" },
-    { track: "Kentucky Speedway", layout: "Oval" },
-    { track: "Kentucky Speedway", layout: "Legends" },
-    { track: "Kevin Harvick's Kern Raceway", layout: "Oval" },
-    { track: "Kevin Harvick's Kern Raceway", layout: "Dirt" },
-    { track: "Knockhill Racing Circuit", layout: "International" },
-    { track: "Knockhill Racing Circuit", layout: "Reverse" },
-    { track: "Knockhill Racing Circuit", layout: "National" },
-    { track: "Knockhill Racing Circuit", layout: "Rallycross" },
-    { track: "Kokomo Speedway", layout: "Full Course" },
-    { track: "Lånkebanen (Hell RX)", layout: "Rallycross" },
-    { track: "Las Vegas Motor Speedway", layout: "Oval" },
-    { track: "Las Vegas Motor Speedway", layout: "Infield Legends" },
-    { track: "Las Vegas Motor Speedway", layout: "Bullring" },
-    { track: "Lernerville Speedway", layout: "Full Course" },
-    { track: "Limaland Motorsports Park", layout: "Full Course" },
-    { track: "Lime Rock Park", layout: "Grand Prix" },
-    { track: "Lime Rock Park", layout: "Chicanes" },
-    { track: "Lime Rock Park", layout: "West Bend Chicane" },
-    { track: "Lincoln Speedway", layout: "Full Course" },
-    { track: "Lucas Oil Indianapolis Raceway Park", layout: "Oval" },
-    { track: "Lucas Oil Indianapolis Raceway Park", layout: "Road Course" },
-    { track: "Lucas Oil Speedway", layout: "Off-Road" },
-    { track: "Martinsville Speedway", layout: "Oval" },
-    { track: "Michelin Raceway Road Atlanta", layout: "Full Course" },
-    { track: "Michelin Raceway Road Atlanta", layout: "Short" },
-    { track: "Michelin Raceway Road Atlanta", layout: "Club" },
-    { track: "Michigan International Speedway", layout: "Oval" },
-    { track: "Mid-Ohio Sports Car Course", layout: "Full Course" },
-    { track: "Mid-Ohio Sports Car Course", layout: "Chicane" },
-    { track: "Mid-Ohio Sports Car Course", layout: "Short Course" },
-    { track: "Millbridge Speedway", layout: "Full Course" },
-    { track: "MotorLand Aragón", layout: "Grand Prix" },
-    { track: "MotorLand Aragón", layout: "National" },
-    { track: "MotorLand Aragón", layout: "West" },
-    { track: "MotorLand Aragón", layout: "Outer" },
-    { track: "Motorsport Arena Oschersleben", layout: "Grand Prix" },
-    { track: "Motorsport Arena Oschersleben", layout: "Alternate" },
-    { track: "Motorsport Arena Oschersleben", layout: "B-Course" },
-    { track: "Motorsport Arena Oschersleben", layout: "C-Course" },
-    { track: "Mount Panorama Motor Racing Circuit (Bathurst)", layout: "Full Course" },
-    { track: "Mount Washington Auto Road", layout: "Climb to the Clouds" },
-    { track: "Mount Washington Auto Road", layout: "Descent" },
-    { track: "Myrtle Beach Speedway", layout: "Oval" },
-    { track: "Nashville Fairgrounds Speedway", layout: "Oval" },
-    { track: "Nashville Fairgrounds Speedway", layout: "1/4 Mile" },
-    { track: "Nashville Superspeedway", layout: "Oval" },
-    { track: "New Hampshire Motor Speedway", layout: "Oval" },
-    { track: "New Hampshire Motor Speedway", layout: "Road Course" },
-    { track: "New Jersey Motorsports Park", layout: "Thunderbolt" },
-    { track: "North Wilkesboro Speedway", layout: "Oval" },
-    { track: "Nürburgring", layout: "Grand-Prix-Strecke (GP, BES, Sprint)" },
-    { track: "Nürburgring", layout: "Nordschleife (Industriefahrten, Touristenfahrt)" },
-    { track: "Nürburgring", layout: "Combined (24h, Gesamtstrecke)" },
-    { track: "Okayama International Circuit", layout: "Full Course" },
-    { track: "Okayama International Circuit", layout: "Short" },
-    { track: "Oran Park Raceway", layout: "Grand Prix" },
-    { track: "Oran Park Raceway", layout: "South" },
-    { track: "Oran Park Raceway", layout: "North" },
-    { track: "Oswego Speedway", layout: "Oval" },
-    { track: "Oulton Park Circuit", layout: "International" },
-    { track: "Oulton Park Circuit", layout: "Fosters" },
-    { track: "Oulton Park Circuit", layout: "Island" },
-    { track: "Phillip Island Circuit", layout: "Full Course" },
-    { track: "Phoenix Raceway", layout: "Oval" },
-    { track: "Phoenix Raceway", layout: "Road Course" },
-    { track: "Pocono Raceway", layout: "Oval" },
-    { track: "Pocono Raceway", layout: "International" },
-    { track: "Port Royal Speedway", layout: "Full Course" },
-    { track: "Red Bull Ring", layout: "Grand Prix" },
-    { track: "Red Bull Ring", layout: "National" },
-    { track: "Red Bull Ring", layout: "North" },
-    { track: "Richmond Raceway", layout: "Oval" },
-    { track: "Road America", layout: "Full Course" },
-    { track: "Road America", layout: "Bend" },
-    { track: "Rockingham Speedway", layout: "Oval" },
-    { track: "Rockingham Speedway", layout: "Infield Road Course" },
-    { track: "Rudskogen Motorsenter", layout: "Full Course" },
-    { track: "Sandown International Motor Raceway", layout: "Full Course" },
-    { track: "Sebring International Raceway", layout: "International" },
-    { track: "Sebring International Raceway", layout: "Club" },
-    { track: "Sebring International Raceway", layout: "Modified" },
-    { track: "Snetterton Circuit", layout: "300" },
-    { track: "Snetterton Circuit", layout: "200" },
-    { track: "Snetterton Circuit", layout: "100" },
-    { track: "Sonoma Raceway", layout: "Cup" },
-    { track: "Sonoma Raceway", layout: "IndyCar" },
-    { track: "Sonoma Raceway", layout: "Historic" },
-    { track: "Southern Ohio Speedway", layout: "Full Course" },
-    { track: "Slinger Speedway", layout: "Oval" },
-    { track: "Stafford Motor Speedway", layout: "Oval" },
-    { track: "Subida al Pikes Peak", layout: "Full Course" },
-    { track: "Talladega Superspeedway", layout: "Oval" },
-    { track: "Texas Motor Speedway", layout: "Oval" },
-    { track: "Texas Motor Speedway", layout: "Legends" },
-    { track: "Texas Motor Speedway", layout: "Road Course" },
-    { track: "The Bullring", layout: "Oval" },
-    { track: "The Dirt Track at Charlotte", layout: "Full Course" },
-    { track: "The Milwaukee Mile", layout: "Oval" },
-    { track: "Thompson Speedway Motorsports Park", layout: "Oval" },
-    { track: "Tsukuba Circuit", layout: "2000" },
-    { track: "Tsukuba Circuit", layout: "1000" },
-    { track: "Twin Ring Motegi", layout: "Grand Prix" },
-    { track: "Twin Ring Motegi", layout: "East" },
-    { track: "Twin Ring Motegi", layout: "West" },
-    { track: "Twin Ring Motegi", layout: "Oval" },
-    { track: "USA International Speedway", layout: "Oval" },
-    { track: "Volusia Speedway Park", layout: "Full Course" },
-    { track: "Watkins Glen International", layout: "Cup" },
-    { track: "Watkins Glen International", layout: "Boot" },
-    { track: "Watkins Glen International", layout: "Classic" },
-    { track: "Weedsport Speedway", layout: "Full Course" },
-    { track: "Wild Horse Pass Motorsports Park", layout: "Off-Road" },
-    { track: "Wild West Motorsports Park", layout: "Off-Road" },
-    { track: "Williams Grove Speedway", layout: "Full Course" },
-    { track: "World Wide Technology Raceway at Gateway", layout: "Oval" },
-    { track: "World Wide Technology Raceway at Gateway", layout: "Road Course" },
-    { track: "Winton Motor Raceway", layout: "National" },
-    { track: "Winton Motor Raceway", layout: "Club" }
-];
-
-// DATEN FÜR ANDERE SIMULATIONEN
-const OTHER_SIMS_DATA = {
-    "ACC": {
-        cars: ["BMW M4 GT3", "Ferrari 296 GT3", "Porsche 911 GT3 R (992)", "Lamborghini Huracán GT3 EVO2", "McLaren 720S GT3 EVO", "Audi R8 LMS GT3 EVO II", "Mercedes-AMG GT3 EVO", "Aston Martin V8 Vantage GT3"],
-        tracks: [{ track: "Spa-Francorchamps", layout: "GP" }, { track: "Monza", layout: "GP" }, { track: "Nürburgring", layout: "GP" }, { track: "Kyalami", layout: "GP" }, { track: "Mount Panorama", layout: "GP" }, { track: "Suzuka", layout: "GP" }, { track: "Misano", layout: "GP" }]
-    },
-    "Assetto Corsa": {
-        cars: ["Formula Hybrid 2023", "RSS GT GT1", "Porsche 911 GT3 R", "BMW M3 E30 Drift", "Mazda MX-5 Cup"],
-        tracks: [{ track: "Nürburgring Nordschleife", layout: "Tourist" }, { track: "Spa-Francorchamps", layout: "GP" }, { track: "Monza", layout: "1966" }, { track: "Imola", layout: "GP" }]
-    },
-    "Le Mans Ultimate": {
-        cars: ["Ferrari 499P", "Toyota GR010 Hybrid", "Porsche 963", "Peugeot 9X8", "Cadillac V-Series.R", "Porsche 911 RSR GTE", "Ferrari 488 GTE EVO", "Aston Martin Vantage GTE"],
-        tracks: [{ track: "Circuit des 24 Heures du Mans", layout: "24h" }, { track: "Spa-Francorchamps", layout: "WEC" }, { track: "Sebring", layout: "WEC" }, { track: "Fuji", layout: "WEC" }, { track: "Portimão", layout: "WEC" }, { track: "Monza", layout: "WEC" }]
-    },
-    "Automobilista 2": {
-        cars: ["Formula Ultimate Gen 2", "Formula USA 2023", "GT3 Gen 2", "LMDh / GTP", "Stock Car Pro Series"],
-        tracks: [{ track: "Interlagos", layout: "GP" }, { track: "Cascavel", layout: "Full" }, { track: "Bathurst", layout: "GP" }, { track: "Nürburgring", layout: "24h" }]
-    }
+// Fahrzeuge weiterer Simulationen (Vorschläge beim Hochladen; eigene Eingaben bleiben möglich).
+// Strecken, Layouts und Wetterstufen stehen in src/strecken-daten.ts.
+/** @type {Record<string, string[]>} */
+const OTHER_SIMS_CARS = {
+    "ACC": ["Alpine A110 GT4", "Aston Martin V12 Vantage GT3", "Aston Martin V8 Vantage GT3", "Aston Martin V8 Vantage GT4", "Audi R8 LMS GT2", "Audi R8 LMS GT3", "Audi R8 LMS GT3 EVO", "Audi R8 LMS GT3 EVO II", "Audi R8 LMS GT4",
+        "Bentley Continental GT3 2015", "Bentley Continental GT3 2018", "BMW M2 CS Racing", "BMW M4 GT3", "BMW M4 GT4", "BMW M6 GT3", "Chevrolet Camaro GT4.R", "Emil Frey Jaguar G3", "Ferrari 296 GT3", "Ferrari 488 Challenge EVO", "Ferrari 488 GT3",
+        "Ferrari 488 GT3 EVO", "Ford Mustang GT3", "Ginetta G55 GT4", "Honda NSX GT3", "Honda NSX GT3 EVO", "KTM X-Bow GT2", "KTM X-Bow GT4", "Lamborghini Huracán GT3", "Lamborghini Huracán GT3 EVO", "Lamborghini Huracán GT3 EVO2",
+        "Lamborghini Huracán Super Trofeo", "Lamborghini Huracán Super Trofeo EVO2", "Lexus RC F GT3", "Maserati MC GT4", "Maserati MC20 GT2", "McLaren 570S GT4", "McLaren 650S GT3", "McLaren 720S GT3", "McLaren 720S GT3 EVO",
+        "Mercedes-AMG GT2", "Mercedes-AMG GT3", "Mercedes-AMG GT3 EVO", "Mercedes-AMG GT4", "Nissan GT-R Nismo GT3 2015", "Nissan GT-R Nismo GT3 2018", "Porsche 718 Cayman GT4 Clubsport", "Porsche 911 GT2 RS CS EVO", "Porsche 911 GT3 Cup (991.2)",
+        "Porsche 911 GT3 Cup (992)", "Porsche 911 GT3 R (991)", "Porsche 911 GT3 R (991.2)", "Porsche 911 GT3 R (992)", "Porsche 935", "Reiter Engineering R-EX GT3"],
+    "Assetto Corsa": ["BMW M3 E30 Drift", "Formula Hybrid 2023", "Mazda MX-5 Cup", "Porsche 911 GT3 R", "RSS GT GT1"],
+    "Le Mans Ultimate": ["Alpine A424", "Aston Martin Valkyrie", "Aston Martin Vantage GT3", "Aston Martin Vantage GTE", "BMW M Hybrid V8", "BMW M4 GT3", "Cadillac V-Series.R", "Chevrolet Corvette C8.R GTE", "Chevrolet Corvette Z06 GT3.R",
+        "Duqueine D09 LMP3", "Ferrari 296 GT3", "Ferrari 488 GTE EVO", "Ferrari 499P", "Ford Mustang GT3", "Genesis GMR-001", "Ginetta G61-LT-P3 EVO", "Glickenhaus SCG 007", "Isotta Fraschini Tipo 6", "Lamborghini Huracán GT3 EVO2", "Lamborghini SC63",
+        "Lexus RC F GT3", "Ligier JS P325", "McLaren 720S GT3 EVO", "Mercedes-AMG GT3", "Oreca 07 LMP2", "Peugeot 9X8", "Porsche 911 GT3 R (992)", "Porsche 911 RSR GTE", "Porsche 963", "Toyota GR010 Hybrid", "Vanwall Vandervell 680"],
+    "Automobilista 2": ["Formula Ultimate Gen 2", "Formula USA 2023", "GT3 Gen 2", "LMDh / GTP", "Stock Car Pro Series"]
 };
 
-let currentTrackList = IRACING_TRACKS;
 let currentCarList = IRACING_CARS;
 
-function setupComboBox(inputId, dropdownId, getListFn, isTrack = false) {
-    const input = document.getElementById(inputId);
+/** Eingabefeld mit Vorschlägen: Tippen filtert (Akzente egal, Wörter in beliebiger Reihenfolge), Pfeiltasten und Enter wählen
+ * @param {string} inputId @param {string} dropdownId @param {() => string[]} getListFn */
+function setupComboBox(inputId, dropdownId, getListFn) {
+    const input = /** @type {HTMLInputElement} */ (document.getElementById(inputId));
     const dropdown = document.getElementById(dropdownId);
     if (!input || !dropdown) return;
-
-    function renderOptions(filterText = '') {
-        dropdown.innerHTML = '';
-        const search = filterText.toLowerCase();
-        const dataList = getListFn();
-
-        const filtered = dataList.filter(item => {
-            if (isTrack) {
-                return item.track.toLowerCase().includes(search) || item.layout.toLowerCase().includes(search);
-            }
-            return item.toLowerCase().includes(search);
-        });
-
-        if (filtered.length === 0) {
-            dropdown.style.display = 'none';
-            return;
-        }
-
-        filtered.slice(0, 12).forEach(item => {
+    const flach = (/** @type {string} */ t) => t.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+    let aktiv = -1;
+    const zu = () => { dropdown.style.display = 'none'; aktiv = -1; };
+    const zeilen = () => /** @type {HTMLElement[]} */ ([...dropdown.children]);
+    const markieren = (/** @type {number} */ i) => {
+        aktiv = Math.max(0, Math.min(zeilen().length - 1, i));
+        zeilen().forEach((z, n) => z.classList.toggle('active', n === aktiv));
+        zeilen()[aktiv]?.scrollIntoView({ block: 'nearest' });
+    };
+    const nehmen = (/** @type {string} */ text) => {
+        input.value = text;
+        zu();
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    function renderOptions() {
+        const liste = getListFn(), woerter = flach(input.value).split(/\s+/).filter(Boolean);
+        // steht schon ein Eintrag der Liste im Feld, alle zeigen – sonst käme man nicht mehr an die anderen
+        const treffer = liste.includes(input.value) ? liste : liste.filter(t => woerter.every(w => flach(t).includes(w)));
+        aktiv = -1;
+        if (!treffer.length) return zu();
+        dropdown.replaceChildren(...treffer.map(text => {
             const opt = document.createElement('div');
             opt.className = 'combo-option select-option-item';
-
-            if (isTrack) {
-                opt.innerHTML = `<span>${item.track}</span><span class="select-option-layout">${item.layout}</span>`;
-                opt.addEventListener('click', () => {
-                    input.value = `${item.track} - ${item.layout}`;
-                    dropdown.style.display = 'none';
-                });
-            } else {
-                opt.textContent = item;
-                opt.addEventListener('click', () => {
-                    input.value = item;
-                    dropdown.style.display = 'none';
-                });
-            }
-            dropdown.appendChild(opt);
-        });
-
+            opt.textContent = text;
+            opt.addEventListener('click', () => nehmen(text));
+            return opt;
+        }));
         dropdown.style.display = 'block';
+        dropdown.scrollTop = 0;
     }
-
-    input.addEventListener('focus', () => renderOptions(input.value));
-    input.addEventListener('input', () => renderOptions(input.value));
-
+    input.addEventListener('focus', renderOptions);
+    input.addEventListener('click', () => { if (dropdown.style.display !== 'block') renderOptions(); });
+    input.addEventListener('input', renderOptions);
+    input.addEventListener('keydown', (e) => {
+        const offen = dropdown.style.display === 'block';
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!offen) return renderOptions();
+            markieren(aktiv + (e.key === 'ArrowDown' ? 1 : -1));
+        } else if (e.key === 'Enter' && offen && aktiv >= 0) {
+            e.preventDefault();
+            nehmen(zeilen()[aktiv].textContent || '');
+        } else if (e.key === 'Escape' && offen) {
+            e.stopPropagation();
+            zu();
+        } else if (e.key === 'Tab') zu();
+    });
     document.addEventListener('click', (e) => {
         const target = /** @type {Node} */ (e.target);
-        if (!input.contains(target) && !dropdown.contains(target)) {
-            dropdown.style.display = 'none';
-        }
+        if (!input.contains(target) && !dropdown.contains(target)) zu();
     });
 }
 
@@ -396,20 +182,24 @@ const SIMS = [
     { key: "Rennsport", label: "Rennsport", ext: "json" },
     { key: "BeamNG.drive", label: "BeamNG.drive", ext: "pc" },
     { key: "Richard Burns Rally", label: "Richard Burns Rally (RSF)", ext: "ini" },
-    { key: "F1 26", label: "F1 26", ext: "" },
+    { key: "F1 26", label: "F1 25: Saison 2026", ext: "" },
     { key: "F1 25", label: "F1 25", ext: "" },
     { key: "F1 24", label: "F1 24", ext: "" },
     { key: "F1 23", label: "F1 23", ext: "" },
     { key: "EA SPORTS WRC", label: "EA SPORTS WRC", ext: "" },
-    { key: "DiRT Rally 2.0", label: "DiRT Rally 2.0", ext: "" }
+    { key: "DiRT Rally 2.0", label: "DiRT Rally 2.0", ext: "" },
+    { key: "Assetto Corsa Rally", label: "Assetto Corsa Rally", ext: "" },
+    { key: "Project Motor Racing", label: "Project Motor Racing", ext: "" },
+    { key: "Gran Turismo 7", label: "Gran Turismo 7", ext: "" },
+    { key: "Forza Motorsport", label: "Forza Motorsport", ext: "" }
 ];
 const simOf = (key) => SIMS.find(s => s.key === key) || null;
 const simLabel = (key) => simOf(key)?.label || key || "iRacing";
-const SETUP_TYPES = ["Allround", "Qualifying", "Rennen", "Nass"];
+const SETUP_TYPES = ["Allround", "Qualifying", "Rennen"];
 const IMAGE_EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const MAX_SCREENSHOTS = 5;
 
-let hubFilter = { sim: "all", kind: "all", sort: "best", search: "" };
+let hubFilter = { kind: "all", sort: "best", search: "" }; // Simulation, Strecke, Layout und Wetter: src/setup-filter.ts
 let canSeePro = false;
 let isProCreator = false;
 let hubReady = true;            // false, solange das SQL „Setup Hub“ fehlt (dann wie bisher, ohne Pro und ohne Werte)
@@ -420,25 +210,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     simSelect.innerHTML = SIMS.map(s => `<option value="${escapeHtml(s.key)}">${escapeHtml(s.label)}</option>`).join('');
     document.getElementById('setupTypeSelect').innerHTML = SETUP_TYPES.map(t => `<option value="${t}">${t}</option>`).join('');
 
+    const trackInput = document.getElementById('trackInput');
     function updateListsForSim(sim) {
-        if (sim === 'iRacing') {
-            currentTrackList = IRACING_TRACKS;
-            currentCarList = IRACING_CARS;
-        } else if (OTHER_SIMS_DATA[sim]) {
-            currentTrackList = OTHER_SIMS_DATA[sim].tracks;
-            currentCarList = OTHER_SIMS_DATA[sim].cars;
-        } else {
-            currentTrackList = [];
-            currentCarList = [];
-        }
+        currentCarList = sim === 'iRacing' ? IRACING_CARS : OTHER_SIMS_CARS[sim] || [];
         document.getElementById('carInput').value = '';
-        document.getElementById('trackInput').value = '';
+        trackInput.value = '';
         updateFormatFields(sim);
+        streckenFelder(true);
     }
     simSelect.addEventListener('change', (e) => updateListsForSim(e.target.value));
-    setupComboBox('trackInput', 'trackDropdown', () => currentTrackList, true);
-    setupComboBox('carInput', 'carDropdown', () => currentCarList, false);
+    setupComboBox('trackInput', 'trackDropdown', () => window.gsraSetupFilter?.strecken(simSelect.value) || []);
+    setupComboBox('layoutInput', 'layoutDropdown', () => window.gsraSetupFilter?.layouts(simSelect.value, trackInput.value) || []);
+    setupComboBox('carInput', 'carDropdown', () => currentCarList);
+    trackInput.addEventListener('input', () => streckenFelder());
+    trackInput.addEventListener('change', () => streckenFelder());
+    document.getElementById('wetterSelect').addEventListener('change', () => streckenFelder());
     updateFormatFields(simSelect.value);
+    streckenFelder(true);
 
     const { data: { user } } = await supabase.auth.getUser();
     currentUser = user;
@@ -458,7 +246,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('proOption').hidden = !(hubReady && isProCreator);
     document.getElementById('proTeaser').hidden = canSeePro || !hubReady;
 
-    renderSimChips();
     bindHubControls();
     bindUpload();
     loadSetups();
@@ -478,21 +265,33 @@ function updateFormatFields(simKey) {
         : `<i class="fa-solid fa-pen-to-square"></i> ${escapeHtml(sim?.label || simKey)} hat keinen Setup-Export: Trage die Werte ein und/oder lade Screenshots der Einstellungen hoch.`;
 }
 
-// Schnellauswahl der Simulationen
-function renderSimChips() {
-    const box = document.getElementById('simChips');
-    const chips = [{ key: 'all', label: 'Alle' }, ...SIMS.map(s => ({ key: s.key, label: s.key }))];
-    box.innerHTML = chips.map(c => `<button type="button" class="sh-chip${hubFilter.sim === c.key ? ' active' : ''}" data-sim="${escapeHtml(c.key)}">${escapeHtml(c.label)}</button>`).join('');
+// Hochladen: Layout nur verlangen, wenn die Strecke mehrere hat; Wetterstufen passend zur Simulation
+/** @param {boolean} [neueSim] */
+function streckenFelder(neueSim = false) {
+    const sim = document.getElementById('simSelect').value;
+    const layoutInput = /** @type {HTMLInputElement} */ (document.getElementById('layoutInput'));
+    const wetterSelect = /** @type {HTMLSelectElement} */ (document.getElementById('wetterSelect'));
+    const strecke = document.getElementById('trackInput').value.trim();
+    const layouts = window.gsraSetupFilter?.layouts(sim, strecke) || [];
+    const stufen = window.gsraSetupFilter?.wetter(sim) || [];
+    if (layoutInput.dataset.strecke !== `${sim}|${strecke}`) {
+        layoutInput.value = layouts.length === 1 ? layouts[0] : '';
+        layoutInput.dataset.strecke = `${sim}|${strecke}`;
+    }
+    layoutInput.required = layouts.length > 1;
+    layoutInput.disabled = !strecke;
+    layoutInput.placeholder = !strecke ? 'Erst Strecke wählen' : layouts.length ? 'Layout wählen …' : 'Nur ein Layout, sonst eintragen';
+    document.getElementById('layoutLabel').textContent = layouts.length > 1 ? 'Layout*' : 'Layout';
+    if (neueSim || !wetterSelect.options.length) {
+        const vorher = wetterSelect.value;
+        wetterSelect.replaceChildren(...stufen.map(w => new Option(w.text, w.wert)));
+        wetterSelect.value = stufen.some(w => w.wert === vorher) ? vorher : 'trocken';
+    }
+    document.getElementById('wetterHinweis').textContent = stufen.find(w => w.wert === wetterSelect.value)?.erklaert || '';
 }
 
 function bindHubControls() {
-    document.getElementById('simChips').addEventListener('click', (e) => {
-        const chip = e.target.closest('[data-sim]');
-        if (!chip) return;
-        hubFilter.sim = chip.dataset.sim;
-        renderSimChips();
-        renderSetups();
-    });
+    document.addEventListener('gsra-setup-filter', () => renderSetups());
     document.querySelectorAll('[data-kind]').forEach(btn => btn.addEventListener('click', () => {
         hubFilter.kind = btn.dataset.kind;
         document.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('active', b === btn));
@@ -579,6 +378,7 @@ async function loadSetups() {
         const { data: profiles } = await supabase.from('profiles').select('id, username').in('id', ids);
         uploaderNames = Object.fromEntries((profiles || []).map(p => [p.id, p.username]));
     }
+    window.gsraSetupFilter?.setzen(data, SIMS);
     renderSetups(false);
 }
 
@@ -592,6 +392,7 @@ function wunschZeigen(wunsch, gesamt, genau) {
     text.append(titel, !gesamt ? 'Für dieses Auto gibt es noch kein Setup.'
         : !wunsch.strecke ? 'Setups für dein Auto.'
         : !genau ? 'Für diese Strecke gibt es noch keins. Hier sind Setups für dein Auto auf anderen Strecken.'
+        : wunsch.layout || wunsch.wetter ? `Ganz oben, was am besten passt${wunsch.layout ? ` (${wunsch.layout})` : ''}, danach die übrigen Setups für dein Auto.`
         : genau === gesamt ? 'Setups für dein Auto auf dieser Strecke.' : 'Zuerst die Setups für diese Strecke, danach die für andere Strecken.');
     alle.type = 'button';
     alle.className = 'sh-btn';
@@ -611,9 +412,10 @@ function renderSetups(resetPaging = true) {
     const score = (s) => (Number(s.likes) || 0) - (Number(s.dislikes) || 0);
     // Aus der App (setup-passend.ts): nur das eigene Auto, die eigene Strecke zuerst
     const wunsch = window.gsraSetupWunsch;
-    const passt = (s) => wunsch && (s.simulation || 'iRacing') === 'iRacing' ? wunsch.passung(s.car_model || '', s.track_name || '') : 0;
+    const passt = (s) => wunsch && (s.simulation || 'iRacing') === 'iRacing' ? wunsch.passung(s.car_model || '', s.track_name || '', s.wetter || '') : 0;
+    const filter = window.gsraSetupFilter;
     let items = loadedSetups.filter(s => {
-        if (hubFilter.sim !== 'all' && (s.simulation || 'iRacing') !== hubFilter.sim) return false;
+        if (filter && !filter.passt(s)) return false;
         if (hubFilter.kind === 'pro' && !s.is_pro) return false;
         if (hubFilter.kind === 'community' && s.is_pro) return false;
         if (wunsch && !passt(s)) return false;
@@ -625,11 +427,14 @@ function renderSetups(resetPaging = true) {
         : hubFilter.sort === 'downloads'
             ? (a, b) => (Number(b.download_count) || 0) - (Number(a.download_count) || 0) || score(b) - score(a)
             : (a, b) => (Number(b.is_pro) - Number(a.is_pro)) || score(b) - score(a));
+    // genau passendes Wetter vor ähnlichem
+    if (filter?.aktiv()) items.sort((a, b) => filter.passt(b) - filter.passt(a));
     if (wunsch) items.sort((a, b) => passt(b) - passt(a));
-    wunschZeigen(wunsch, items.length, items.filter(s => passt(s) === 2).length);
+    wunschZeigen(wunsch, items.length, items.filter(s => passt(s) >= 2).length);
     document.getElementById('setupCount').textContent = `${items.length} ${items.length === 1 ? 'Setup' : 'Setups'}`;
     if (!items.length) {
-        list.innerHTML = `<div class="sh-empty"><i class="fa-solid fa-sliders"></i><strong>Keine passenden Setups</strong><span>${wunsch ? 'Lade dein eigenes hoch oder sieh dir alle Setups an.' : loadedSetups.length ? 'Probiere eine andere Simulation oder Suche.' : 'Sei der Erste und teile dein Setup mit der Community.'}</span></div>`;
+        list.innerHTML = `<div class="sh-empty"><i class="fa-solid fa-sliders"></i><strong>${filter?.aktiv() ? 'Dafür gibt es noch kein Setup' : 'Keine passenden Setups'}</strong><span>${wunsch ? 'Lade dein eigenes hoch oder sieh dir alle Setups an.' : filter?.aktiv() ? 'Lade das erste hoch oder lass Layout oder Wetter weg.' : loadedSetups.length ? 'Probiere eine andere Suche.' : 'Sei der Erste und teile dein Setup mit der Community.'}</span>${filter?.aktiv() ? '<button type="button" class="sh-btn" id="shLeerWeg">Filter zurücksetzen</button>' : ''}</div>`;
+        document.getElementById('shLeerWeg')?.addEventListener('click', () => filter?.loeschen());
         return;
     }
     const rest = items.length - shownSetups;
@@ -656,6 +461,7 @@ function renderSetupCard(item) {
     const downloadUrl = safeDownloadUrl(item.file_url);
     const date = item.created_at ? new Date(item.created_at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
     const uploader = uploaderNames[item.uploader_id] || 'GSRA-Mitglied';
+    const wetter = window.gsraSetupFilter?.wetterMarke(item);
 
     let action;
     if (locked) action = `<a href="abo.html" class="sh-btn locked"><i class="fa-solid fa-lock"></i> Mit Pole freischalten</a>`;
@@ -672,7 +478,8 @@ function renderSetupCard(item) {
         <article class="sh-card${item.is_pro ? ' pro' : ''}${locked ? ' locked' : ''}">
             <div class="sh-card-tags">
                 <span class="sh-sim">${escapeHtml(simLabel(item.simulation))}</span>
-                ${item.setup_type ? `<span class="sh-type">${escapeHtml(item.setup_type)}</span>` : ''}
+                ${item.setup_type && !(wetter && item.setup_type === 'Nass') ? `<span class="sh-type">${escapeHtml(item.setup_type)}</span>` : ''}
+                ${wetter ? `<span class="sh-type sh-wetter-marke"><i class="fa-solid ${wetter.icon}"></i> ${escapeHtml(wetter.text)}</span>` : ''}
                 ${item.is_pro ? '<span class="sh-pro"><i class="fa-solid fa-crown"></i> Pro</span>' : ''}
                 ${manual ? '<span class="sh-type"><i class="fa-solid fa-pen"></i> Werte</span>' : ''}
                 ${isOwner || isAdmin ? `<button type="button" data-action="delete" data-id="${id}" class="btn-delete sh-delete" title="Setup löschen" aria-label="Setup löschen"><i class="fa-solid fa-trash-can"></i></button>` : ''}
@@ -908,7 +715,10 @@ function bindUpload() {
         const simKey = document.getElementById('simSelect').value;
         const sim = simOf(simKey);
         const car = document.getElementById('carInput').value.trim();
-        const track = document.getElementById('trackInput').value.trim();
+        const strecke = document.getElementById('trackInput').value.trim();
+        const layout = document.getElementById('layoutInput').value.trim();
+        const track = layout ? `${strecke} - ${layout}` : strecke;
+        const wetter = document.getElementById('wetterSelect').value || null;
         const setupType = document.getElementById('setupTypeSelect').value;
         const description = document.getElementById('setupDescription').value.trim();
         const isPro = !document.getElementById('proOption').hidden && document.getElementById('proCheck').checked;
@@ -916,7 +726,7 @@ function bindUpload() {
         const values = document.getElementById('manualValues').value.trim();
         const shots = Array.from(document.getElementById('screenshotFiles').files || []);
 
-        if (!car || !track) return showToast('Bitte Fahrzeug und Strecke angeben.', 'error');
+        if (!car || !strecke) return showToast('Bitte Fahrzeug und Strecke angeben.', 'error');
         if (sim.ext) {
             if (!file) return showToast(`Bitte wähle die .${sim.ext}-Datei aus.`, 'error');
             if (!file.name.toLowerCase().endsWith(`.${sim.ext}`)) return showToast(`Für ${sim.label} sind nur .${sim.ext}-Dateien erlaubt.`, 'error');
@@ -940,7 +750,7 @@ function bindUpload() {
         };
         try {
             const row = { simulation: simKey, car_model: car, track_name: track, uploader_id: currentUser.id, likes: 0, dislikes: 0 };
-            if (hubReady) Object.assign(row, { setup_type: setupType, description: description || null, is_pro: isPro });
+            if (hubReady) Object.assign(row, { setup_type: setupType, description: description || null, is_pro: isPro, wetter });
             let filePath = null;
             if (sim.ext) {
                 filePath = `${base}.${sim.ext}`;
@@ -949,7 +759,12 @@ function bindUpload() {
                 row.file_name = file.name;
                 if (!isPro) row.file_url = supabase.storage.from('setups').getPublicUrl(filePath).data.publicUrl;
             }
-            const { data: inserted, error: dbError } = await supabase.from('setups').insert([row]).select('id');
+            let { data: inserted, error: dbError } = await supabase.from('setups').insert([row]).select('id');
+            // SQL 083 noch nicht eingespielt: ohne Wetterstufe speichern statt abbrechen
+            if (dbError && /'?wetter'? column|column .*wetter/i.test(dbError.message)) {
+                delete row.wetter;
+                ({ data: inserted, error: dbError } = await supabase.from('setups').insert([row]).select('id'));
+            }
             if (dbError) {
                 if (filePath) supabase.storage.from(bucket).remove([filePath]);
                 return fail('Fehler beim Speichern: ' + dbError.message);
@@ -981,7 +796,12 @@ function bindUpload() {
         }
     });
     // Formular zurücksetzen setzt auch die Simulation zurück
-    form.addEventListener('reset', () => setTimeout(() => updateFormatFields(document.getElementById('simSelect').value), 0));
+    form.addEventListener('reset', () => setTimeout(() => {
+        const sim = document.getElementById('simSelect').value;
+        currentCarList = sim === 'iRacing' ? IRACING_CARS : OTHER_SIMS_CARS[sim] || [];
+        updateFormatFields(sim);
+        streckenFelder(true);
+    }, 0));
 }
 
 // Eigene Stimmen laden (jede Person sieht nur ihre eigenen)

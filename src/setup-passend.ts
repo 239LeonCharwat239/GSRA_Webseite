@@ -2,16 +2,17 @@
 // Link: …/setups.html#fuer=<base64url(JSON)>. Der Anker geht nie an einen Server; gelesen werden nur zwei kurze Texte.
 // iRacing nennt Autos und Strecken etwas anders als die Auswahllisten im Setup Hub („BMW M4 GT3 EVO“ und
 // „BMW M4 GT3 / GT3 EVO“), deshalb wird nach Wörtern verglichen statt nach dem genauen Text.
+import { gleichesLayout, WETTER, wetterPasst, type Wetter } from "./strecken-daten.ts";
 
-export type SetupWunsch = { auto: string; strecke: string };
+export type SetupWunsch = { auto: string; strecke: string; layout?: string; wetter?: Wetter };
 
 const sauber = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>`]/g, "").replace(/\s+/g, " ").trim().slice(0, 80) : "");
 
 /** Anker für setups.html (ohne „#“); null ohne Auto */
-export function setupAnker(auto: string, strecke: string): string | null {
+export function setupAnker(auto: string, strecke: string, layout?: string | null, wetter?: Wetter | null): string | null {
   const a = sauber(auto);
   if (!a) return null;
-  const b = new TextEncoder().encode(JSON.stringify({ v: 1, a, s: sauber(strecke) }));
+  const b = new TextEncoder().encode(JSON.stringify({ v: 1, a, s: sauber(strecke), ...(sauber(layout) ? { l: sauber(layout) } : {}), ...(wetter ? { w: wetter } : {}) }));
   return `fuer=${btoa(Array.from(b, (x) => String.fromCharCode(x)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
 }
 
@@ -21,7 +22,9 @@ export function setupAnkerLesen(anker: string): SetupWunsch | null {
   try {
     const roh = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)))) as Record<string, unknown> | null;
     const auto = sauber(roh?.a);
-    return roh?.v === 1 && auto ? { auto, strecke: sauber(roh.s) } : null;
+    if (roh?.v !== 1 || !auto) return null;
+    const layout = sauber(roh.l), wetter = WETTER.find((x) => x.wert === roh.w)?.wert;
+    return { auto, strecke: sauber(roh.s), ...(layout ? { layout } : {}), ...(wetter ? { wetter } : {}) };
   } catch {
     return null;
   }
@@ -58,6 +61,10 @@ export function gleicheStrecke(strecke: string, setup: string): boolean {
   return gemeinsam / Math.max(a.size, b.size) > 0.5;
 }
 
-/** 0 = anderes Auto, 1 = dein Auto, 2 = dein Auto auf dieser Strecke */
-export const passung = (w: SetupWunsch, auto: string, strecke: string): 0 | 1 | 2 =>
-  !gleichesAuto(w.auto, auto) ? 0 : w.strecke && gleicheStrecke(w.strecke, strecke) ? 2 : 1;
+/** 0 = anderes Auto, 1 = dein Auto, ab 2 = dein Auto auf dieser Strecke (dazu +0,5 für dasselbe Layout, bis +0,25 für das Wetter) */
+export function passung(w: SetupWunsch, auto: string, strecke: string, wetter = ""): number {
+  if (!gleichesAuto(w.auto, auto)) return 0;
+  if (!w.strecke || !gleicheStrecke(w.strecke, strecke)) return 1;
+  const i = strecke.lastIndexOf(" - "), layout = i > 0 ? strecke.slice(i + 3) : "";
+  return 2 + (w.layout && layout && gleichesLayout(w.layout, layout) ? 0.5 : 0) + (w.wetter ? wetterPasst(w.wetter, wetter) / 8 : 0);
+}

@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL, KANAELE_SQL, STICKER_SQL, ANRUFE_SQL, LACK_SQL] =
-    Array.from({ length: 82 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 82);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL, KANAELE_SQL, STICKER_SQL, ANRUFE_SQL, LACK_SQL, WETTER_SQL] =
+    Array.from({ length: 83 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 83);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -7055,6 +7055,51 @@ if (LACK_SQL) {
     const weg = (await eins("select public.lack_aufraeumen() as n")).n;
     check("082: Abgebrochene Uploads verschwinden nach einem Tag", weg >= 9 && (await eins("select count(*)::int as n from public.lackierungen where not bereit")).n === 0, String(weg));
     await darf("Aufräumen von Hand", FAN, "select public.lack_aufraeumen()", false, /permission denied/);
+}
+
+// --- 083: Setups nach Wetter, weitere Simulationen, Längengrenzen (Wunsch 29.12.) ---
+if (WETTER_SQL) {
+    const id = (n) => `83830000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
+    const [ICH, ANDERE] = [1, 2].map(id);
+    await db.exec(`insert into auth.users (id) values ('${ICH}'), ('${ANDERE}');
+      insert into public.profiles (id, username) values ('${ICH}', 'Wetter1'), ('${ANDERE}', 'Wetter2') on conflict (id) do update set username = excluded.username;
+      alter table public.setups add column if not exists setup_type text;`);
+    const nassId = id(50);
+    await db.exec(`insert into public.setups (id, simulation, car_model, track_name, file_url, file_name, uploader_id, setup_type) values ('${nassId}', 'iRacing', 'Alt nass', 'Spa', 'https://x/a.sto', 'a.sto', '${ICH}', 'Nass')`);
+    await db.exec(readFileSync(WETTER_SQL, "utf8"));
+    const c83 = await db.exec(readFileSync(WETTER_SQL, "utf8")), r83 = c83[c83.length - 1].rows;
+    console.log("Kontrolle 083:\n  " + r83.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 083: bereit, nasse Setups übernommen", r83.map(r => r.ergebnis).join(",") === "bereit,ja");
+    check("083: altes „Nass“-Setup hat jetzt das Wetter nass", (await db.query(`select wetter from public.setups where id = '${nassId}'`)).rows[0].wetter === "nass");
+
+    const neu = (mehr = {}) => {
+        const z = { simulation: "iRacing", car_model: "BMW M4 GT3", track_name: "Circuit de Spa-Francorchamps - Grand Prix Pits", file_url: "https://x/b.sto", file_name: "b.sto", uploader_id: ICH, wetter: "feucht", ...mehr };
+        const text = (v) => v === null ? "null" : `'${String(v).replace(/'/g, "''")}'`;
+        return `insert into public.setups (${Object.keys(z).join(", ")}) values (${Object.values(z).map(text).join(", ")}) returning id`;
+    };
+    const darf = async (label, uid, sql, ok = true, muster = null) => {
+        const r = await as(uid, () => q(sql)), passt = ok ? r.error === null && r.rows.length === 1 : (r.error !== null || r.rows.length === 0) && (!muster || muster.test(r.error || ""));
+        check(`${ok ? "083 erlaubt" : "083 verboten"}: ${label}`, passt, r.error || (ok ? "keine Zeile" : r.rows.length ? "durchgelassen!" : "ohne Meldung"));
+        return r;
+    };
+    const eins = (await darf("eigenes Setup mit Wetter hochladen", ICH, neu())).rows[0]?.id;
+    for (const w of ["trocken", "kuehl", "heiss", "nass", "regen", "schnee", null]) await darf(`Wetter ${w}`, ICH, neu({ wetter: w }));
+    await darf("unbekanntes Wetter", ICH, neu({ wetter: "sturm" }), false, /setups_wetter_check/);
+    await darf("Schadcode als Wetter", ICH, neu({ wetter: "<img src=x onerror=alert(1)>" }), false, /setups_wetter_check/);
+    await darf("überlanger Streckenname", ICH, neu({ track_name: "x".repeat(261) }), false, /setups_laengen_check/);
+    await darf("überlange Beschreibung", ICH, neu({ description: "x".repeat(1001) }), false, /setups_laengen_check/);
+    await darf("Setup für jemand anderen hochladen", ICH, neu({ uploader_id: ANDERE }), false);
+    await darf("Gast lädt hoch", null, neu(), false);
+    for (const sim of ["Project Motor Racing", "Gran Turismo 7", "Forza Motorsport", "Assetto Corsa Rally"]) {
+        await darf(`${sim} mit Werten statt Datei`, ICH, neu({ simulation: sim, file_url: null, file_name: null }));
+        await darf(`${sim} mit Datei`, ICH, neu({ simulation: sim }), false, /keine Setup-Datei/);
+    }
+    await darf("falsche Dateiendung bei iRacing (weiter geprüft)", ICH, neu({ file_name: "b.exe" }), false, /nur \.sto/);
+    await darf("eigenes Wetter ändern", ICH, `update public.setups set wetter = 'nass' where id = '${eins}' returning id`);
+    await darf("fremdes Wetter ändern", ANDERE, `update public.setups set wetter = 'heiss' where id = '${eins}' returning id`, false);
+    const gast = await as(null, () => q(`select wetter from public.setups where id = '${eins}'`));
+    check("083: Gäste sehen das Wetter eines Setups", gast.rows[0]?.wetter === "nass", gast.error || "");
+    await db.exec(`delete from public.setups where uploader_id in ('${ICH}', '${ANDERE}'); delete from public.profiles where id in ('${ICH}', '${ANDERE}'); delete from auth.users where id in ('${ICH}', '${ANDERE}');`);
 }
 
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---
