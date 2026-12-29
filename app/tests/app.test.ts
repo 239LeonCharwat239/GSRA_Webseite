@@ -4907,9 +4907,9 @@ async function autoDateiLesen(name: string) {
 
 test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sitz und bleiben klein", async () => {
   const { EINZELAUTOS, LICHT_ANTEIL } = await import("../src/auto-datei.ts");
-  const { COCKPIT, HALBE_LAENGE } = await import("../src/automodelle.ts");
+  const { COCKPIT, HALBE_LAENGE, autoTyp } = await import("../src/automodelle.ts");
   for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS] as const) {
-    const typ = form === "cup" || form === "prototyp" || form === "formel" ? form : "gt" as const, { roh, m } = await autoDateiLesen(form);
+    const typ = form === "cup" || form === "prototyp" ? form : autoTyp(form) === "formel" ? "formel" as const : "gt" as const, { roh, m } = await autoDateiLesen(form);
     assert.ok(m, `${form}: lesbar`);
     assert.equal(!!m.masse, form === "formel" || (EINZELAUTOS as string[]).includes(form), `${form}: Maße`);
     assert.ok(roh.length < 520_000, `${form}: ${roh.length} Bytes`);
@@ -4932,9 +4932,12 @@ test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sit
     assert.ok(endlich && lichtOk, `${form}: Orte, Normalen und Himmelslicht im Rahmen`);
     assert.equal(imRad, 0, `${form}: ${imRad} Ecken stecken im Rad`);
     assert.ok((typ === "formel" ? [1, 5, 11] : [1, 4, 5, 11]).every((k) => mats.has(k)), `${form}: Lack, Glas (nicht beim offenen Formelwagen), Leuchten, Karbon (${[...mats]})`);
-    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < (/clio|civic/.test(form) ? 1.62 : 1.5) && unten > 0.02 && unten < 0.16, `${form}: Maße ${max} ${unten}`);
+    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < (/clio|civic/.test(form) ? 1.62 : /truck/.test(form) ? 1.66 : 1.5) && unten > 0.02 && unten < 0.16, `${form}: Maße ${max} ${unten}`);
     // Nullpunkt = Mitte des Radstands: beim Formelwagen steht das Heck weiter über als die Nase, die ganze Länge stimmt
-    assert.ok(Math.abs(max[1] - halb) < (typ === "formel" ? 0.2 : 0.12) && Math.abs(max[2] - halb) < 0.25 && Math.abs(max[1] + max[2] - 2 * halb) < 0.25, `${form}: Länge ${max}`);
+    // Trucks und zweite NASCAR-Liga stehen laut Seitenansicht im Handbuch hinten weit über; dafür muss ihre Gesamtlänge genau stimmen
+    const laenge = /^nascar-truck/.test(form) ? 4.877 : /^nascar-oreilly/.test(form) ? 4.953 : 0;
+    if (laenge) assert.ok(Math.abs(max[1] + max[2] - laenge) < 0.08 && max[2] > max[1] && Math.abs(max[2] - halb) < 0.3, `${form}: Länge ${max[1] + max[2]} statt ${laenge}`);
+    else assert.ok(Math.abs(max[1] - halb) < (typ === "formel" ? 0.2 : 0.12) && Math.abs(max[2] - halb) < 0.25 && Math.abs(max[1] + max[2] - 2 * halb) < 0.25, `${form}: Länge ${max}`);
     const mittel = hell / (m.ecken.length / 10);
     assert.ok(mittel > 0.3 && mittel < 0.95, `${form}: Himmelslicht im Mittel ${mittel}`);
     // aus dem Cockpit gesehen steht nichts vor den Augen (die Haube bleibt unter der Blickrichtung)
@@ -4970,8 +4973,12 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
     "Dallara P217": "dallara-p217", "Ligier JS P320": "ligier-js-p320", "Audi RS 3 LMS TCR": "audi-rs3-lms-tcr", "Honda Civic Type R TCR": "honda-civic-tcr", "Hyundai Elantra N TCR": "hyundai-elantra-n-tcr",
     "Toyota GR86": "toyota-gr86", "BMW M2 CS Racing": "bmw-m2-cs-racing", "Renault Clio": "renault-clio-cup",
     "NASCAR Cup Series Next Gen Chevrolet Camaro ZL1": "nascar-camaro-zl1", "NASCAR Cup Series Next Gen Ford Mustang": "nascar-mustang-dark-horse", "NASCAR Cup Series Next Gen Toyota Camry": "nascar-camry-xse",
-    // andere NASCAR-Klassen haben noch kein eigenes Modell
-    "NASCAR XFINITY Chevrolet Camaro": "gt-front", "NASCAR Truck Ford F150": "gt-front", "Audi R18": "gt-front", "Cadillac CTS-V Racecar": "gt-front",
+    // NASCAR Trucks, zweite Liga und Formelwagen (29.12.)
+    "NASCAR Truck Chevrolet Silverado": "nascar-truck-silverado", "NASCAR Truck Ford F150": "nascar-truck-f150", "NASCAR Truck Toyota Tundra TRD Pro": "nascar-truck-tundra", "NASCAR Truck RAM": "nascar-truck-ram",
+    "NASCAR O'Reilly Chevrolet Camaro": "nascar-oreilly-camaro", "NASCAR XFINITY Chevrolet Camaro": "nascar-oreilly-camaro", "NASCAR O’Reilly Ford Mustang": "nascar-oreilly-mustang", "NASCAR O'Reilly Toyota Supra": "nascar-oreilly-supra",
+    "FIA F4": "fia-f4", "Super Formula SF23 - Honda": "super-formula-sf23", "Super Formula SF23 - Toyota": "super-formula-sf23", "Dallara IR18": "dallara-ir18",
+    // ältere Fassungen sehen anders aus: kein falsches Modell
+    "[Legacy] NASCAR Truck Chevrolet Silverado - 2008": "gt-front", "NASCAR XFINITY Chevrolet Camaro - 2018": "gt-front", "[Legacy] NASCAR Cup Chevrolet Camaro ZL1 - 2018": "gt-front", "Audi R18": "gt-front", "Cadillac CTS-V Racecar": "gt-front",
   };
   for (const [name, form] of Object.entries(namen)) assert.equal(autoForm(name, "gt"), form, name);
   assert.equal(autoForm(null, "formel"), "formel");
@@ -5003,11 +5010,12 @@ function zumDreieck(p: [number, number, number], ...ecken: Array<[number, number
 
 test("Spiegel hängen am Auto (Meldung 23.12.): außen auf der Karosserie, innen am Dachrahmen – bei jedem Auto", async () => {
   const { EINZELAUTOS } = await import("../src/auto-datei.ts");
-  const { innenraumNach, innenraumFuer } = await import("../src/automodelle.ts");
+  const { innenraumNach, innenraumFuer, autoTyp } = await import("../src/automodelle.ts");
   type P = [number, number, number];
   const weit = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   // alle, die einen Außenspiegel aus Blender haben: Glas suchen, Arm verfolgen, sein Fuß muss die Karosserie berühren
-  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS]) {
+  // (NASCAR Trucks und die zweite Liga haben auch in echt keine Außenspiegel)
+  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS.filter((f) => !/^nascar-(truck|oreilly)/.test(f))]) {
     const e = (await autoDateiLesen(form)).m!.ecken, alle: Array<{ p: P; mat: number; glas: boolean }> = [];
     for (let i = 0; i < e.length; i += 10) if (e[i] > 0.2 && e[i + 2] > 0.4) alle.push({ p: [e[i], e[i + 1], e[i + 2]], mat: Math.floor(e[i + 9]), glas: Math.abs(e[i + 6] - 0.62) < 0.01 && Math.abs(e[i + 8] - 0.72) < 0.01 });
     const glas = alle.filter((a) => a.glas).map((a) => a.p);
@@ -5039,7 +5047,7 @@ test("Spiegel hängen am Auto (Meldung 23.12.): außen auf der Karosserie, innen
     assert.ok(nah < 0.012, `${form}: aus dem Cockpit hängt der Spiegel ${(nah * 100).toFixed(1)} cm neben der Tür`);
   }
   // Innenspiegel: lückenlos vom Gehäuse bis unter das Dach
-  const innen = [...await Promise.all(EINZELAUTOS.map(async (f) => [f, (await autoDateiLesen(f)).m!.masse!] as const))].map(([f, m]) => ({ name: f as string, daten: innenraumNach(m).daten, dachY: m.innen.dachY, dachZ: m.innen.dachZ, x: Math.min(0.06, m.auge.x + 0.4) }));
+  const innen = [...await Promise.all(EINZELAUTOS.filter((f) => autoTyp(f) !== "formel").map(async (f) => [f, (await autoDateiLesen(f)).m!.masse!] as const))].map(([f, m]) => ({ name: f as string, daten: innenraumNach(m).daten, dachY: m.innen.dachY, dachZ: m.innen.dachZ, x: Math.min(0.06, m.auge.x + 0.4) }));
   innen.push({ name: "GT allgemein", daten: innenraumFuer("gt", false).daten, dachY: 0.1, dachZ: 1.28, x: 0.06 });
   for (const { name, daten, dachY, dachZ, x } of innen) {
     const nah: P[] = [];
@@ -5050,11 +5058,11 @@ test("Spiegel hängen am Auto (Meldung 23.12.): außen auf der Karosserie, innen
 
 test("Innenraum bleibt unter der Karosserie (Fund 23.12.): nichts sticht durch Tür oder Radkasten – bei jedem Auto", async () => {
   const { EINZELAUTOS } = await import("../src/auto-datei.ts");
-  const { innenraumNach } = await import("../src/automodelle.ts");
+  const { innenraumNach, autoTyp } = await import("../src/automodelle.ts");
   const { einpassen, hautRaster } = await import("../src/einpassen.ts");
   const nummern = (n: number) => Uint32Array.from({ length: n }, (_, i) => i);
   let vorher = 0;
-  for (const form of EINZELAUTOS) {
+  for (const form of EINZELAUTOS.filter((f) => autoTyp(f) !== "formel")) { // Formelwagen haben ihr eigenes offenes Cockpit
     const m = (await autoDateiLesen(form)).m!, roh = innenraumNach(m.masse!, true), neu = einpassen(roh, m);
     assert.ok(neu.ecken % 3 === 0 && neu.ecken >= roh.ecken && neu.ecken < 70_000, `${form}: ${neu.ecken} Ecken`);
     for (const seite of [1, -1] as const) {

@@ -29,4 +29,7 @@ export const FARBEN: Record<string, Farbgebung> = {
   "nascar-camaro-zl1": f("23262d", "c9ccd2", "e2a51a", "flanke"), "nascar-mustang-dark-horse": f("1b58c4", WEISS, SCHWARZ, "keil"), "nascar-camry-xse": f(WEISS, "c4161f", SCHWARZ, "flanke"), "hyundai-elantra-n-tcr": f("7fa6de", "d2301f", WEISS, "flanke"),
   "porsche-963": f(WEISS, "c4161f", SCHWARZ, "keil"), "bmw-m-hybrid-v8": f(WEISS, "24306e", "4aa3df", "keil"), "cadillac-v-series-r": f("13439a", SCHWARZ, "f2c811", "flanke"), "acura-arx-06": f("1a1c22", "1f6fd0", WEISS, "keil"),
   "ferrari-499p": f("c8101c", "f2c811", SCHWARZ, "flanke"), "dallara-p217": f("16356f", WEISS, "4aa3df", "flanke"), "ligier-js-p320": f(WEISS, "1f7fd0", SCHWARZ, "keil"),
+  "nascar-truck-silverado": f("c8101c", "23262d", WEISS, "keil"), "nascar-truck-f150": f(WEISS, "1b58c4", "d01f26", "flanke"), "nascar-truck-tundra": f("23262d", "c4161f", WEISS, "keil"), "nascar-truck-ram": f("aeb4bd", "c4161f", SCHWARZ, "flanke"),
+  "nascar-oreilly-camaro": f("f2c811", "1b3f8f", WEISS, "keil"), "nascar-oreilly-mustang": f("12408f", WEISS, "d01f26", "flanke"), "nascar-oreilly-supra": f("e9ebee", "c4161f", SCHWARZ, "keil"),
+  "fia-f4": f("1f7fd0", WEISS, SCHWARZ, "keil"), "super-formula-sf23": f("c8101c", "23262d", WEISS, "keil"), "dallara-ir18": f("ff7a00", "1b3f8f", WEISS, "keil"),
 };

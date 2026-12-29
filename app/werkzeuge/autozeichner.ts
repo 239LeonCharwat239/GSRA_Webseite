@@ -153,4 +153,4 @@ export function png({ breit, hoch, daten }: Bild): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), block("IHDR", kopf), block("IDAT", deflateSync(zeilen, { level: 9 })), block("IEND", Buffer.alloc(0))]);
 }
 
-export const typVon = (name: string, a: AutoDatei): AutoTyp => (["cup", "prototyp", "formel"] as AutoTyp[]).find((t) => name === t) ?? (a.masse ? "gt" : autoTyp(name.replace("gt-", "gt3 ")));
+export const typVon = (name: string, a: AutoDatei): AutoTyp => (["cup", "prototyp", "formel"] as AutoTyp[]).find((t) => name === t) ?? (autoTyp(name) === "formel" ? "formel" : a.masse ? "gt" : autoTyp(name.replace("gt-", "gt3 ")));

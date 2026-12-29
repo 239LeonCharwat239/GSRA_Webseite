@@ -87,6 +87,28 @@ def formel_felge(a):
         speiche(a, [(r, w, x, b, t) for r, x, b, t in ((0.04, 0.082, 0.0125, 0.03), (0.1, 0.085, 0.0095, 0.026), (0.17, 0.095, 0.0088, 0.022), (0.21, 0.104, 0.0115, 0.02), (0.231, 0.11, 0.016, 0.02))], "felge")
 
 
+def formel_schwarz(a, speichen=12, breite=0.72, mutter="k-rot"):
+    """13 Zoll in Schwarz mit zwölf Speichen und roter Zentralmutter (Formel 4, Super Formula)"""
+    a.felge = 0.87
+    gerade(a, speichen, breite, "felgeschwarz")
+    ring(a, [(0.0835, 0.0412), (0.0835, 0.0335), (0.1135, 0.0312), (0.1165, 0.0272), (0.1165, 0.018), (0.1, 0.016)], mutter, 26)
+
+
+def stahlfelge(a):
+    """15 Zoll aus Stahl (NASCAR Trucks und zweite Liga): gewölbte Scheibe mit acht runden Löchern, fünf Radmuttern"""
+    a.felge = 0.87
+    reifen(a, "felgeschwarz")
+    ring(a, [(0.112, 0.2275), (0.098, 0.214), (0.092, 0.2)], "felgeschwarz")
+    ring(a, [(0.0795, 0.121), (0.072, 0.1), (0.074, 0.072), (0.094, 0.05), (0.096, 0.036), (0.07, 0.032), (0.066, 0.0)], "felgeschwarz", 40)
+    for k in range(8):
+        w = 2 * math.pi * k / 8
+        speiche(a, [(r, w, x, b, 0.014) for r, x, b in ((0.112, 0.079, 0.0475), (0.122, 0.0805, 0.034), (0.137, 0.083, 0.0265), (0.155, 0.086, 0.0245), (0.173, 0.0885, 0.0275), (0.188, 0.0905, 0.0385), (0.2, 0.092, 0.08))], "felgeschwarz")
+    for k in range(5):
+        w = 2 * math.pi * (k + 0.25) / 5
+        y, z = math.cos(w) * 0.083 * a.felge, math.sin(w) * 0.083 * a.felge
+        a.rohr([(0.068, y, z), (0.087, y, z)], 0.0095, "k-gelb", 6)
+
+
 def formel1_felge(a):
     """18 Zoll mit geschlossener Kappe, wie seit 2022 in der Formel 1"""
     a.felge = 0.94
@@ -108,4 +130,4 @@ def fuenf_doppel(a, werkstoff="felge"):
             speiche(a, [(0.11, w + s * 0.05, 0.085, 0.0095, 0.026), (0.165, w + s * 0.16, 0.097, 0.0095, 0.023), (0.23, w + s * 0.23, 0.109, 0.0115, 0.021)], werkstoff)
 
 
-FELGEN = {"felge-8": fuenf_doppel, "felge-1": lambda a: zehn_y(a, "felgedunkel"), "felge-2": lambda a: sieben_doppel(a, "felgeschwarz"), "felge-3": lambda a: zehn_y(a, "felgeschwarz"), "felge-4": gerade, "felge-5": lambda a: gerade(a, 14, 0.66, "felgeschwarz"), "felge-6": formel_felge, "felge-7": formel1_felge}
+FELGEN = {"felge-11": lambda a: formel_schwarz(a, 10, 0.95, "metall"), "felge-8": fuenf_doppel, "felge-1": lambda a: zehn_y(a, "felgedunkel"), "felge-2": lambda a: sieben_doppel(a, "felgeschwarz"), "felge-3": lambda a: zehn_y(a, "felgeschwarz"), "felge-4": gerade, "felge-5": lambda a: gerade(a, 14, 0.66, "felgeschwarz"), "felge-6": formel_felge, "felge-7": formel1_felge, "felge-9": formel_schwarz, "felge-10": stahlfelge}

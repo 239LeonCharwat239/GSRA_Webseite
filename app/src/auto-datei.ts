@@ -60,6 +60,18 @@ const EINZELN = {
   "nascar-camaro-zl1": /next ?gen.*camaro/,
   "nascar-mustang-dark-horse": /next ?gen.*mustang/,
   "nascar-camry-xse": /next ?gen.*camry/,
+  // NASCAR Trucks und zweite Liga (O'Reilly, früher Xfinity); ältere Fassungen („Legacy“, Jahreszahl) sehen anders aus
+  "nascar-truck-silverado": /^(?!.*(legacy|20[01]\d)).*silverado/,
+  "nascar-truck-f150": /^(?!.*(legacy|20[01]\d)).*(truck|nascar).*\bf-?150\b/,
+  "nascar-truck-tundra": /^(?!.*(legacy|20[01]\d)).*tundra/,
+  "nascar-truck-ram": /^(?!.*(legacy|20[01]\d)).*(truck|nascar).*\bram\b/,
+  "nascar-oreilly-camaro": /^(?!.*(legacy|20[01]\d)).*(o.?reilly|xfinity).*camaro/,
+  "nascar-oreilly-mustang": /^(?!.*(legacy|20[01]\d)).*(o.?reilly|xfinity).*mustang/,
+  "nascar-oreilly-supra": /^(?!.*(legacy|20[01]\d)).*(o.?reilly|xfinity).*supra/,
+  // Formelwagen
+  "fia-f4": /\bfia f4\b/,
+  "super-formula-sf23": /\bsf ?23\b/,
+  "dallara-ir18": /\bir-?18\b/,
 } as const satisfies Record<string, RegExp>;
 export type Einzelauto = keyof typeof EINZELN;
 export const EINZELAUTOS = Object.keys(EINZELN) as Einzelauto[];
@@ -113,7 +125,7 @@ export const autoFoto = (form: AutoForm): string => new URL(`./autos/${form}.png
 
 /** angehängte Maße (Reihenfolge: masse_zahlen in werkzeuge/autos/bauen.py); null = unbrauchbar */
 function masseLesen(z: Float32Array): AutoMasse | null {
-  if (!z.every((x) => Number.isFinite(x) && Math.abs(x) < 10)) return null;
+  if (!z.every((x, i) => Number.isFinite(x) && Math.abs(x) < (i === MASSE - 1 ? 100 : 10))) return null; // Meter; zuletzt die Nummer der Felge
   const rad = (i: number): RadMass => ({ x: z[i], y: z[i + 1], r: z[i + 2], breite: z[i + 3] }), vier = (i: number): Vier => [z[i], z[i + 1], z[i + 2], z[i + 3]];
   const m: AutoMasse = {
     vorn: rad(0), hinten: rad(4), halb: z[8], auge: { x: z[9], y: z[10], z: z[11] }, lenkrad: { x: z[12], y: z[13], z: z[14], neigung: z[15] },
