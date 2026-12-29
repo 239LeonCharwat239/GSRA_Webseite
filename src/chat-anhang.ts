@@ -10,7 +10,7 @@
 type SimInfo = { key: string; label: string; ext: string; ordner: string; autoOrdner: boolean };
 type SetupMeta = { kind: "setup"; sim: string; size: number; sub?: string };
 type ChatNachricht = { id: string; file_path?: string | null; file_name?: string | null; file_meta?: SetupMeta | null; sender_id?: string };
-type Kontext = { chatId: string | null; userId: string | null; canPost: boolean };
+type Kontext = { chatId: string | null; userId: string | null; canPost: boolean; kanal?: string | null };
 type Rechte = { queryPermission?: (o: { mode: string }) => Promise<string>; requestPermission?: (o: { mode: string }) => Promise<string> };
 type OrdnerHandle = FileSystemDirectoryHandle & Rechte;
 type Waehler = {
@@ -210,14 +210,14 @@ async function setupSenden() {
     [{ label: "Senden", wert: "ja", haupt: true }]);
   if (ok !== "ja") return;
 
-  const pfad = `${k.chatId}/${k.userId}/setup_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+  const pfad: string = w.gsraChatMedia.uploadPath(k.chatId, k.userId, `setup_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`, k.kanal);
   const meta: SetupMeta = { kind: "setup", sim: erkannt.sim.key, size: datei.size, ...(unterordner ? { sub: unterordner } : {}) };
   try {
     const sb = client();
     const hoch = await sb.storage.from("chat_attachments").upload(pfad, datei, { contentType: SETUP_TYP, upsert: false });
     if (hoch.error) throw hoch.error;
     const { data: gesendet, error } = await sb.from("messages").insert([{
-      chat_id: k.chatId, sender_id: k.userId, text: `[Setup] ${datei.name}`, file_path: pfad, file_name: datei.name, file_meta: meta,
+      chat_id: k.chatId, ...(k.kanal ? { channel_id: k.kanal } : {}), sender_id: k.userId, text: `[Setup] ${datei.name}`, file_path: pfad, file_name: datei.name, file_meta: meta,
     }]).select("*");
     if (error) {
       await sb.storage.from("chat_attachments").remove([pfad]); // nichts Verwaistes liegen lassen
@@ -353,7 +353,7 @@ function setupKarte(bubble: HTMLElement, msg: ChatNachricht) {
   bubble.appendChild(karte);
 }
 
-// ---------- Büroklammer: drei Kacheln ----------
+// ---------- Büroklammer: Fotos, Videos, Setups, Umfrage ----------
 function anhangMenue() {
   const knopf = document.getElementById("attachMenuBtn") as HTMLButtonElement | null;
   const eingabe = document.getElementById("imageUploadInput") as HTMLInputElement | null;
@@ -362,11 +362,13 @@ function anhangMenue() {
   menue.className = "gsra-attach-menu";
   menue.hidden = true;
   menue.setAttribute("role", "menu");
-  const kacheln: Array<{ icon: string; titel: string; text: string; aktion: () => void }> = [
+  const kacheln: Array<{ icon: string; titel: string; text: string; aktion: () => void; wenn?: () => boolean }> = [
     { icon: "fa-image", titel: "Fotos", text: "aus deinen Bildern", aktion: () => { eingabe.accept = "image/*"; eingabe.click(); } },
     { icon: "fa-film", titel: "Videos", text: "aus deinen Videos", aktion: () => { eingabe.accept = "video/*"; eingabe.click(); } },
     { icon: "fa-sliders", titel: "Setups", text: "iRacing, ACC, AC …", aktion: () => { setupSenden(); } },
+    { icon: "fa-square-poll-vertical", titel: "Umfrage", text: "alle stimmen ab", aktion: () => w.gsraChatExtras?.umfrageErstellen(), wenn: () => Boolean(w.gsraChatExtras?.bereit()) },
   ];
+  const bedingt: Array<() => void> = [];
   for (const k of kacheln) {
     const b = document.createElement("button");
     b.type = "button";
@@ -376,6 +378,7 @@ function anhangMenue() {
     (b.querySelector("strong") as HTMLElement).textContent = k.titel;
     (b.querySelector("small") as HTMLElement).textContent = k.text;
     b.addEventListener("click", () => { zu(); k.aktion(); });
+    if (k.wenn) bedingt.push(() => { b.hidden = !k.wenn!(); });
     menue.appendChild(b);
   }
   // An die Eingabeleiste hängen, nicht an die Werkzeugleiste: deren abgeschrägte Ecken (clip-path) würden das Menü abschneiden
@@ -385,6 +388,7 @@ function anhangMenue() {
   knopf.addEventListener("click", (e) => {
     e.stopPropagation();
     if (eingabe.disabled) return;
+    bedingt.forEach((f) => f());
     menue.hidden = !menue.hidden;
     knopf.setAttribute("aria-expanded", String(!menue.hidden));
     if (!menue.hidden) (menue.querySelector("button") as HTMLButtonElement | null)?.focus();

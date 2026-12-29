@@ -5,11 +5,42 @@
 let currentUser = null;
 // Für auth-nav.js (läuft auf jeder Seite): angemeldeter Messenger-Nutzer, sonst null
 window.gsraMessengerUserId = () => currentUser?.id || null;
-// Für die TypeScript-Module (src/chat-anhang.ts): geöffneter Chat und „nach dem Senden“
+// Für die TypeScript-Module (src/chat-anhang.ts, src/kanaele.ts, src/chat-extras.ts): geöffneter Chat, Kanal und was sie auslösen
 window.gsraMessenger = {
-    context: () => ({ chatId: activeChatId, userId: currentUser?.id || null, canPost: Boolean(activeChatId && messageInput && !messageInput.disabled) }),
-    afterSend: (zeile) => { if (activeChatId) markChatAsRead(activeChatId); eigeneNachricht("INSERT", zeile); }
+    context: () => ({ chatId: activeChatId, kanal: kanalJetzt(), userId: currentUser?.id || null, istAdmin: isAdminUser, canPost: Boolean(activeChatId && messageInput && !messageInput.disabled) }),
+    afterSend: (zeile) => { if (activeChatId) markChatAsRead(activeChatId); eigeneNachricht("INSERT", zeile); },
+    eigeneNachricht: (zeile) => eigeneNachricht("INSERT", zeile),
+    kann079: () => allChatsCache.some(c => "kanal_stand" in c), // Kanäle, Anpinnen, Umfragen … (SQL 079)
+    istForum: (id) => isOfficialForum(id),
+    istGruppe: (id) => { const c = allChatsCache.find(x => x.id === id); return Boolean(c && c.title !== null && c.user1_id === c.user2_id && !isOfficialForum(c.id)); },
+    name: (id) => userNamesCache[id] || (id === currentUser?.id ? currentUsername : "") || "Fahrer",
+    mitglieder: () => activeGroupMembers,
+    darfLoeschen: () => darfModerieren(),
+    /** Alle Chats, in die man weiterleiten kann – die zuletzt benutzten zuerst */
+    chats: () => allChatsCache.filter(c => !isOfficialForum(c.id) || isAdminUser).map(c => {
+        const direkt = c.user1_id !== c.user2_id, person = direkt ? (c.user1_id === currentUser.id ? c.user2_id : c.user1_id) : null;
+        return { id: c.id, titel: direkt ? getChatAlias(c.id) || c.title || userNamesCache[person] || "Fahrer" : c.title, bild: direkt ? profileCache[person]?.avatar_url : c.image_url, icon: chatIconClass(c) };
+    }),
+    gruppeAuffrischen: () => {
+        clearTimeout(gruppenUhr);
+        gruppenUhr = setTimeout(() => { const c = allChatsCache.find(x => x.id === activeChatId); if (c && c.user1_id === c.user2_id && !isOfficialForum(c.id)) refreshGroupMembers(c); }, 400);
+    },
+    kanalVerlassen: () => { if (typeof gelesenMelden === "function") gelesenMelden(); exitMultiSelectMode(); },
+    kanalGezeigt: async () => {
+        const c = allChatsCache.find(x => x.id === activeChatId);
+        renderGeneration++; // ein noch laufender Aufbau des vorigen Kanals hört sofort auf
+        if (chatMessages) chatMessages.innerHTML = "";
+        if (c) gruppenEingabeZeigen(c);
+        markChatAsRead(activeChatId);
+        renderChatsList();
+        await loadChatMessages(activeChatId);
+    },
+    kanaeleVerwalten: (seite) => {
+        const c = allChatsCache.find(x => x.id === activeChatId);
+        if (c) window.gsraGruppen?.einstellungenOeffnen(c, () => activeGroupMembers, () => refreshGroupMembers(c), seite);
+    }
 };
+let gruppenUhr = null;
 let currentUsername = "";
 let activeChatId = null;
 let messageSubscription = null;   // Live im geöffneten offiziellen Forum: Reaktionen und Änderungen
@@ -31,12 +62,20 @@ let isMultiSelectMode = false;
 let selectedMessageIds = new Set();
 let messagesCacheMap = new Map();
 
-// Das Eingabefeld gehört immer zu genau einem Chat (Fund 22.12.2026: Beim Chatwechsel während des Hochladens landete die
+// Gruppen können Kanäle haben (SQL 079, src/kanaele.ts). „Ort“ = Chat oder „Chat/Kanal“; der Hauptkanal ist der Chat selbst.
+const kanalJetzt = () => window.gsraKanaele?.aktiv(activeChatId) || null;
+const ortVon = (chatId, kanal) => (kanal ? `${chatId}/${kanal}` : chatId || "");
+const ortJetzt = () => ortVon(activeChatId, kanalJetzt());
+// Was der Verlauf gerade zeigt: Hat die Gruppe Kanäle, zeigt „Allgemein“ nur noch, was keinem Kanal gehört
+const sichtJetzt = () => `${ortJetzt()}${window.gsraKanaele?.hatKanaele(activeChatId) ? "#" : ""}`;
+const nurDieserKanal = (abfrage, chatId) => (window.gsraKanaele ? window.gsraKanaele.filter(abfrage, chatId) : abfrage);
+
+// Das Eingabefeld gehört immer zu genau einem Ort (Fund 22.12.2026: Beim Chatwechsel während des Hochladens landete die
 // Nachricht im falschen Chat). Beim Wechsel wird Angefangenes gemerkt – bis die Seite neu geladen wird.
-let eingabeChatId = null;
+let eingabeOrt = null;
 /** @type {Map<string, { text: string, antwort: string | null, autor: string, zitat: string }>} */
 const chatEntwuerfe = new Map();
-/** Laufende Sendungen je Chat: Fortschritt als Text („40%“) oder "" @type {Map<string, string>} */
+/** Laufende Sendungen je Ort: Fortschritt als Text („40%“) oder "" @type {Map<string, string>} */
 const laufendeSendungen = new Map();
 
 let viewerItems = [];
@@ -100,8 +139,10 @@ function escapeHtml(str) {
         .replace(/'/g, "&#039;");
 }
 
+// Einzeilig und ohne Formatzeichen (*fett*, ||verdeckt|| …) für Zitate und die Chatliste
 function sanitizeQuoteText(text) {
     if (!text) return "";
+    if (window.gsraOhneFormat) return window.gsraOhneFormat(text);
     return text.replace(/\s+/g, ' ').trim();
 }
 
@@ -407,6 +448,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             else if (action === "favorites") document.querySelector('.wa-pill[data-filter="favorites"]')?.click();
             else if (action === "read-all") {
                 const offen = allChatsCache.filter(c => c.unread).map(c => c.id);
+                if (window.gsraMessenger.kann079()) window.gsraKanaele?.alleGelesen();
+                allChatsCache.forEach(c => { if (c.erwaehnt) c.erwaehnt = false; });
                 offen.forEach(id => markChatAsRead(id));
                 if (offen.length) chatsGelesenMelden(offen);
                 renderChatsList();
@@ -1110,6 +1153,7 @@ async function direktchatOeffnen(chatId, name, titel = null) {
 // Geöffneten Chat schließen und die Startseite des Messengers zeigen
 function chatSchliessen() {
     activeChatId = null;
+    window.gsraKanaele?.oeffnen(null);
     closeChatInfo();
     if (waWelcomeScreen) waWelcomeScreen.style.display = "flex";
     if (waChatActivePane) waChatActivePane.style.display = "none";
@@ -1150,6 +1194,12 @@ async function checkUrlParameters() {
     const supabase = window.supabaseClient || window.supabase;
     if (!supabase || !currentUser?.id) return;
     const urlParams = new URLSearchParams(window.location.search);
+    const einladung = urlParams.get("einladung"); // Einladungslink einer Gruppe (SQL 079)
+    if (einladung) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        window.gsraGruppen?.einladungZeigen(einladung);
+        return;
+    }
     if (await openFromSearch(urlParams)) return;
     // Aus dem Marktplatz: vollständiges Profil einer Person öffnen (Freundschaft, Melden, Blockieren)
     const profileId = urlParams.get("profil");
@@ -1327,6 +1377,7 @@ function chatEreignis(chat, art, msg) {
     e.bearbeitet = einsortieren(e.bearbeitet, "edited_at");
     if (art !== "INSERT" || String(msg.sender_id) === String(currentUser.id)) return;
     chat.fremdAm = Math.max(chat.fremdAm || 0, zeitwert(msg.created_at));
+    if (window.gsraKanaele?.meintMich(msg)) chat.erwaehnt = true;
     if (chat.id === activeChatId && !document.hidden) markChatAsRead(chat.id);
     else chat.unread = istUngelesen(chat);
 }
@@ -1347,7 +1398,7 @@ function chatVorschau(chat) {
     // Persönliche Willkommensnachricht im offiziellen Forum (Zeitpunkt der Registrierung)
     if (chat.id === officialForumChatId && zeitwert(currentUser?.created_at) > Math.max(nachrichtAm, reaktionAm, bearbeitetAm)) return { zeit: currentUser.created_at, text: WELCOME_PREVIEW_TEXT };
     if (!letzte) return { zeit: chat.created_at, text: "Keine Nachrichten" };
-    const ergebnis = { zeit: letzte.created_at, text: letzte.text || "[Medien]", person: null };
+    const ergebnis = { zeit: letzte.created_at, text: sanitizeQuoteText(letzte.text) || "[Medien]", person: null };
     const wer = (id) => { ergebnis.person = id; return String(id) === String(currentUser.id) ? "Du hast" : `${displayName(id)} hat`; };
     if (bearbeitetAm > nachrichtAm && bearbeitetAm >= reaktionAm) ergebnis.text = `${wer(bearbeitung.sender_id)} ${Number(bearbeitung.edit_count) > 1 ? "die Nachricht erneut" : "eine Nachricht"} bearbeitet`;
     else if (reaktionAm > nachrichtAm) ergebnis.text = `${wer(reaktion.last_reaction_user)} mit ${reaktion.last_reaction_emoji} reagiert`;
@@ -1369,7 +1420,9 @@ async function chatlisteZeigen() {
     renderChatsList();
 }
 
-const hatUngelesenes = () => allChatsCache.some(c => c.unread === true) || openWarnings.length > 0
+// Stummgeschaltete Chats (SQL 079) melden sich nur, wenn man selbst gemeint ist
+const istStumm = (chat) => Boolean(chat.stumm_bis && window.gsraChatExtras?.istStumm(chat));
+const hatUngelesenes = () => allChatsCache.some(c => c.unread === true && (!istStumm(c) || c.erwaehnt)) || openWarnings.length > 0
     || friendshipRows.some(f => f.status === "pending" && f.friend_id === currentUser?.id);
 
 function updateGlobalUnreadState() {
@@ -1416,7 +1469,10 @@ function markChatAsRead(chatId) {
     const bis = chat ? Math.max(neuestesFremdes(chat), getLastReadTime(chatId)) : Date.now();
     if (bis) localStorage.setItem(`gsra_last_read_${currentUser.id}_${chatId}`, new Date(bis).toISOString());
     window.gsraMarkiert?.setzen(currentUser.id, chatId, false);
-    if (chat) chat.unread = false;
+    if (chat) {
+        chat.unread = false;
+        chat.erwaehnt = Boolean(window.gsraKanaele?.erwaehnungOffen(chatId)); // vielleicht wartet noch ein anderer Kanal
+    }
     updateGlobalUnreadState();
 }
 
@@ -1484,6 +1540,7 @@ async function chatlisteLaden() {
     const nachmelden = [];
     for (const chat of allChatsCache) {
         chat.unread = chat.id !== activeChatId && istUngelesen(chat);
+        if (chat.id === activeChatId && chat.erwaehnt) chat.erwaehnt = Boolean(window.gsraKanaele?.erwaehnungOffen(chat.id));
         // Hier gelesen, aber die Datenbank weiß es noch nicht (Stände von früher lagen nur im Browser): einmal nachmelden,
         // damit der rote Punkt auf allen Seiten und Geräten stimmt
         if (!chat.unread && chat.id !== activeChatId && neuestesFremdes(chat) > (chat.gelesenAm || 0)) nachmelden.push(chat.id);
@@ -1572,6 +1629,11 @@ async function renderChatsList() {
 
         item.querySelector(".wa-favorite-btn").addEventListener("click", (e) => toggleFavorite(chat.id, e));
         if (typeof decorateChatItem === "function") decorateChatItem(item, chat);
+        if (istStumm(chat)) {
+            item.classList.add("stumm");
+            item.querySelector(".wa-chat-name").insertAdjacentHTML("afterend", '<i class="fa-solid fa-bell-slash wa-stumm" title="Stummgeschaltet"></i>');
+        }
+        if (chat.erwaehnt) item.querySelector(".wa-chat-msg").insertAdjacentHTML("beforebegin", '<span class="wa-erwaehnt" title="Du wurdest erwähnt">@</span>');
 
         item.addEventListener("click", () => {
             activeChatId = chat.id;
@@ -1931,6 +1993,7 @@ function openForumChat(forumChat = null) {
     if (imageUploadInput) imageUploadInput.disabled = false;
     if (emojiToggleBtn) emojiToggleBtn.disabled = false;
     activeGroupRole = isFounder ? "admin" : null;
+    window.gsraKanaele?.oeffnen(chatObj || null);
     if (!isOfficialAnnouncement && chatObj) refreshGroupMembers(chatObj);
     if (isOfficialAnnouncement && !isAdminUser) {
         if (messageInput) { messageInput.disabled = true; messageInput.placeholder = "Nur Administratoren können im offiziellen Forum schreiben."; }
@@ -1945,16 +2008,16 @@ function openForumChat(forumChat = null) {
     renderChatsList();
 }
 
-// Vor dem Laden eines Chats: Angefangenes des bisherigen Chats merken, das des neuen wieder einsetzen
-function eingabeWechseln(chatId) {
-    if (eingabeChatId !== chatId) {
-        if (eingabeChatId) {
+// Vor dem Laden eines Chats oder Kanals: Angefangenes des bisherigen Orts merken, das des neuen wieder einsetzen
+function eingabeWechseln(ort) {
+    if (eingabeOrt !== ort) {
+        if (eingabeOrt) {
             const text = editingMessageId ? "" : (messageInput?.value || "");
-            if (text.trim() || replyingToId) chatEntwuerfe.set(eingabeChatId, { text, antwort: replyingToId, autor: replyBannerAuthor?.innerText || "", zitat: replyBannerText?.innerText || "" });
-            else chatEntwuerfe.delete(eingabeChatId);
+            if (text.trim() || replyingToId) chatEntwuerfe.set(eingabeOrt, { text, antwort: replyingToId, autor: replyBannerAuthor?.innerText || "", zitat: replyBannerText?.innerText || "" });
+            else chatEntwuerfe.delete(eingabeOrt);
         }
-        eingabeChatId = chatId;
-        eingabeSetzen(chatEntwuerfe.get(chatId));
+        eingabeOrt = ort;
+        eingabeSetzen(chatEntwuerfe.get(ort));
     }
     sendeknopfZeigen();
 }
@@ -1976,16 +2039,16 @@ function eingabeSetzen(entwurf) {
     if (imagePreviewContainer) imagePreviewContainer.style.display = "none";
 }
 
-// Antwort, die gerade zu diesem Chat gehört – auch wenn inzwischen ein anderer offen ist
-function antwortFuer(chatId) {
-    return (eingabeChatId === chatId ? replyingToId : chatEntwuerfe.get(chatId)?.antwort) || null;
+// Antwort, die gerade zu diesem Ort gehört – auch wenn inzwischen ein anderer Chat oder Kanal offen ist
+function antwortFuer(ort) {
+    return (eingabeOrt === ort ? replyingToId : chatEntwuerfe.get(ort)?.antwort) || null;
 }
 
-// Nach dem Senden: nur aufräumen, was zu diesem Chat gehört
-function eingabeErledigt(chatId, nurAntwort = false) {
-    if (eingabeChatId !== chatId) {
-        const rest = chatEntwuerfe.get(chatId);
-        if (nurAntwort && rest?.text) chatEntwuerfe.set(chatId, { ...rest, antwort: null }); else chatEntwuerfe.delete(chatId);
+// Nach dem Senden: nur aufräumen, was zu diesem Ort gehört
+function eingabeErledigt(ort, nurAntwort = false) {
+    if (eingabeOrt !== ort) {
+        const rest = chatEntwuerfe.get(ort);
+        if (nurAntwort && rest?.text) chatEntwuerfe.set(ort, { ...rest, antwort: null }); else chatEntwuerfe.delete(ort);
     } else if (nurAntwort) {
         replyingToId = null;
         if (replyPreviewBanner) replyPreviewBanner.style.display = "none";
@@ -1995,7 +2058,7 @@ function eingabeErledigt(chatId, nurAntwort = false) {
 // Senden-Knopf passend zum offenen Chat: gesperrt nur, solange dort gerade gesendet wird
 function sendeknopfZeigen() {
     if (!sendBtn) return;
-    const stand = laufendeSendungen.get(activeChatId || "");
+    const stand = laufendeSendungen.get(ortJetzt());
     sendBtn.disabled = stand !== undefined || (activeChatId === officialForumChatId && !isAdminUser);
     sendBtn.innerHTML = stand === undefined ? '<i class="fa-solid fa-paper-plane"></i>' : stand ? `<span class="send-progress">${escapeHtml(stand)}</span>` : '<i class="fa-solid fa-spinner fa-spin"></i>';
 }
@@ -2014,6 +2077,7 @@ async function openChat(chatId, recipientName, chatTitle = null) {
     activeGroupMembers = [];
     window.gsraGruppen?.leeren();
     activeGroupRole = null;
+    window.gsraKanaele?.oeffnen(chatObj || null);
     if (typeof updateChatHeaderPresence === "function") updateChatHeaderPresence();
     marktLeisteZeigen(chatId, recipientName);
 
@@ -2042,7 +2106,7 @@ function setChatHeader(iconClass, title, subtitle, avatarUrl = null) {
 // Regeln, Rechte) direkt zeigen; bei Dateien nachfragen, ob die Tages- oder Monatsmenge erreicht ist (SQL 072).
 window.gsraSendeGrund = async (err) => {
     const text = err?.message || "";
-    if (/^(Zu viele|Langsam-Modus|In dieser Gruppe|Du bist in dieser Gruppe)/.test(text)) return text;
+    if (/^(Zu viele|Langsam-Modus|In dieser Gruppe|Du bist in dieser Gruppe|In diesem Kanal|Diesen Kanal|Eine Umfrage|Jede Antwort|Die Frage|Das Ende der Umfrage)/.test(text)) return text;
     if (!/row-level security|violates|unauthorized/i.test(text)) return "";
     const { data } = await (window.supabaseClient || window.supabase).rpc("chat_upload_block").then(r => r, () => ({ data: null }));
     if (data === "tag") return "Für heute hast du sehr viele Dateien gesendet. Morgen geht es weiter – Text kannst du weiterhin schreiben.";
@@ -2082,12 +2146,17 @@ function darfInGruppe(recht) {
     return window.gsraGruppen?.gueltig(activeChatId) ? window.gsraGruppen.darf(recht, sonst) : sonst;
 }
 
+// Beiträge anderer löschen und Umfragen beenden: Recht in der ganzen Gruppe oder „Schreiben und moderieren“ im Kanal
+function darfModerieren() {
+    return Boolean(window.gsraMessenger.istGruppe(activeChatId) && (darfInGruppe("loeschen") || window.gsraKanaele?.moderiert()));
+}
+
 // Eingabefeld in Gruppen: gesperrt mit Grund (stumm, nur bestimmte Rollen) oder frei; Regeln vor dem ersten Beitrag
 function gruppenEingabeZeigen(chat) {
     if (!messageInput || activeChatId !== chat.id) return;
-    const sperre = window.gsraGruppen?.gueltig(chat.id) ? window.gsraGruppen.schreibSperre() : null;
+    const sperre = window.gsraGruppen?.gueltig(chat.id) ? window.gsraGruppen.schreibSperre(window.gsraKanaele?.schreibSperre()) : null;
     messageInput.disabled = Boolean(sperre);
-    messageInput.placeholder = sperre || "Nachricht schreiben …";
+    messageInput.placeholder = sperre || window.gsraKanaele?.platzhalter() || "Nachricht schreiben …";
     if (imageUploadInput) imageUploadInput.disabled = Boolean(sperre) || !darfInGruppe("dateien");
     if (emojiToggleBtn) emojiToggleBtn.disabled = Boolean(sperre);
     sendeknopfZeigen();
@@ -2095,7 +2164,7 @@ function gruppenEingabeZeigen(chat) {
 
 // Lädt die Mitglieder der geöffneten Gruppe und zeigt die Knöpfe passend zur Rolle
 async function refreshGroupMembers(chat) {
-    const [members] = await Promise.all([loadGroupMembers(chat), window.gsraGruppen?.laden(chat.id)]);
+    const [members, stand] = await Promise.all([loadGroupMembers(chat), window.gsraGruppen?.laden(chat.id)]);
     if (activeChatId !== chat.id) return; // inzwischen wurde ein anderer Chat geöffnet
     activeGroupMembers = members;
     const me = members.find(m => m.user_id === currentUser.id);
@@ -2103,11 +2172,16 @@ async function refreshGroupMembers(chat) {
 
     if (addMemberBtn) addMemberBtn.style.display = darfInGruppe("einladen") ? "" : "none";
     if (editChatTitleBtn) editChatTitleBtn.style.display = darfInGruppe("gruppe") ? "" : "none";
+    // Kanäle: Hat die Gruppe jetzt erst welche (oder keine mehr), zeigt der Verlauf etwas anderes
+    const verlaufNeu = Boolean(window.gsraKanaele?.uebernehmen(chat.id, stand));
     gruppenEingabeZeigen(chat);
     rollenFarbenZeigen();
     if (chatSubtitleText) chatSubtitleText.innerText = members.map(m => (m.user_id === currentUser.id ? "Du" : m.username)).join(", ");
     if (chatInfoPanel && chatInfoPanel.classList.contains("open")) renderChatInfo();
     if (typeof updateReadTicks === "function") updateReadTicks(); // Häkchen in Gruppen hängen von allen Mitgliedern ab
+    const inListe = allChatsCache.find(c => c.id === chat.id), erwaehnt = Boolean(window.gsraKanaele?.erwaehnungOffen(chat.id));
+    if (inListe && Boolean(inListe.erwaehnt) !== erwaehnt) { inListe.erwaehnt = erwaehnt; listeBaldZeigen(); }
+    if (verlaufNeu) await loadChatMessages(chat.id);
 }
 
 // Namen über den Nachrichten in der Farbe der höchsten Rolle
@@ -2251,9 +2325,19 @@ function renderChatInfo() {
     if (isDirect) general.appendChild(createInfoRow("fa-solid fa-id-card", `Profil von ${otherName} ansehen`, () => openUserProfile(otherUserId, { chatId: chat.id })));
     if (isDirect) general.appendChild(createInfoRow("fa-solid fa-pen", "Chat umbenennen (nur für dich sichtbar)", () => editChatTitleBtn?.click()));
     if (darfVerwalten) general.appendChild(createInfoRow("fa-solid fa-pen", "Gruppennamen ändern", () => editChatTitleBtn?.click()));
-    // Rollen, Rechte, Langsam-Modus, Regeln und Sperren (SQL 073)
+    if (window.gsraChatExtras && "kanal_stand" in chat) {
+        const stumm = istStumm(chat);
+        general.appendChild(createInfoRow(`fa-solid ${stumm ? "fa-bell-slash" : "fa-bell"}`, window.gsraChatExtras.stummText(chat), async () => {
+            if (!await window.gsraChatExtras.stummschalten(chat)) return;
+            updateGlobalUnreadState();
+            renderChatsList();
+            renderChatInfo();
+        }, stumm ? "favorited" : ""));
+    }
+    if (window.gsraChatExtras) general.appendChild(createInfoRow("fa-solid fa-photo-film", "Medien, Links und Setups", () => window.gsraChatExtras.medienUebersicht(chat)));
+    // Rollen, Rechte, Kanäle, Langsam-Modus, Regeln und Sperren (SQL 073 und 079)
     if (isGroup && window.gsraGruppen?.gueltig(chat.id)) {
-        if (darfVerwalten || darfInGruppe("rollen") || darfInGruppe("entfernen")) {
+        if (window.gsraGruppen.verwaltet()) {
             general.appendChild(createInfoRow("fa-solid fa-user-shield", "Rollen und Einstellungen",
                 () => window.gsraGruppen.einstellungenOeffnen(chat, () => activeGroupMembers, () => refreshGroupMembers(chat))));
         }
@@ -2278,6 +2362,11 @@ function renderChatInfo() {
             const addRow = createPersonRow("Mitglied hinzufügen", { icon: "fa-user-plus", accent: true });
             addRow.addEventListener("click", () => openMemberPicker(chat));
             membersSection.appendChild(addRow);
+        }
+        if (window.gsraGruppen?.gueltig(chat.id) && window.gsraGruppen.kannEinladen()) {
+            const linkRow = createPersonRow("Per Link einladen", { icon: "fa-link", accent: true });
+            linkRow.addEventListener("click", () => window.gsraGruppen.einladen(chat));
+            membersSection.appendChild(linkRow);
         }
         activeGroupMembers.forEach(member => membersSection.appendChild(createMemberRow(chat, member, isAdmin)));
         chatInfoBody.appendChild(membersSection);
@@ -2509,23 +2598,23 @@ async function leaveGroup(chat) {
 //    nicht neu abgefragt – bei vielen Lesern in einem Forum spart das sehr viele Datenbank-Abfragen.
 const MESSAGE_PAGE = 100;
 const PRELOAD_DISTANCE = 20;
-let messageWindow = { chatId: null, hasOlder: false, messages: [], loadingOlder: false, failed: false };
+let messageWindow = { chatId: null, sicht: null, hasOlder: false, messages: [], loadingOlder: false, failed: false };
 let olderObserver = null;
 
 const byCreatedAt = (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 
 // null = inzwischen ist ein anderer Chat offen. Fund 24.12.: Eine späte Antwort zeigte sonst den Verlauf des vorigen Chats an.
 async function fetchMessageWindow(supabase, chatId) {
-    const base = () => supabase.from("messages").select("*").eq("chat_id", chatId);
-    const oldest = messageWindow.chatId === chatId && messageWindow.messages.length ? messageWindow.messages[0].created_at : null;
+    const sicht = sichtJetzt(), base = () => nurDieserKanal(supabase.from("messages").select("*").eq("chat_id", chatId), chatId);
+    const oldest = messageWindow.sicht === sicht && messageWindow.messages.length ? messageWindow.messages[0].created_at : null;
     // Derselbe Chat: den schon geladenen Ausschnitt auffrischen (ältere Seiten bleiben erhalten); erstes Öffnen: die neueste Seite
     const { data } = oldest
         ? await base().gte("created_at", oldest).order("created_at", { ascending: true })
         : await base().order("created_at", { ascending: false }).limit(MESSAGE_PAGE + 1);
-    if (chatId !== activeChatId) return null;
+    if (sicht !== sichtJetzt()) return null;
     if (oldest) return data || messageWindow.messages;
     const rows = data || [];
-    messageWindow = { chatId, hasOlder: rows.length > MESSAGE_PAGE, messages: [], loadingOlder: false, failed: false };
+    messageWindow = { chatId, sicht, hasOlder: rows.length > MESSAGE_PAGE, messages: [], loadingOlder: false, failed: false };
     return rows.slice(0, MESSAGE_PAGE).reverse();
 }
 
@@ -2548,8 +2637,15 @@ let verlaufLaedt = 0, liveWartend = [];
 async function offenenChatLive(meldung) {
     const chatId = meldung.new.chat_id;
     if (chatId !== activeChatId) return;
+    if (window.gsraKanaele && !window.gsraKanaele.passt(meldung.new)) { // aus einem anderen Kanal dieser Gruppe: nur dort den Punkt setzen
+        window.gsraKanaele.anderswo(meldung);
+        const chat = allChatsCache.find(c => c.id === chatId);
+        if (chat) chat.erwaehnt = window.gsraKanaele.erwaehnungOffen(chatId);
+        return;
+    }
     if (verlaufLaedt) liveWartend.push(meldung);
-    if (messageWindow.chatId !== chatId || !applyRealtimeChange(meldung)) return;
+    if (messageWindow.sicht !== sichtJetzt() || !applyRealtimeChange(meldung)) return;
+    if (meldung.eventType === "INSERT") window.gsraKanaele?.hier(meldung.new);
     const eigene = String(meldung.new.sender_id) === String(currentUser?.id), neu = meldung.eventType === "INSERT";
     await showMessageWindow(window.supabaseClient || window.supabase, chatId, messageWindow.messages, eigene && neu ? "bottom" : "live");
     if (neu) window.gsraMarkt?.leisteAuffrischen(chatId); // „Bewerten ab …“, „Verkauft“
@@ -2571,6 +2667,7 @@ async function loadReplyTargets(supabase, messages) {
 // scroll: „bottom“ = ans Ende (Öffnen), „keep“ = Leseposition halten (ältere geladen),
 // „live“ = Echtzeit: unten bleiben, wer unten war – wer weiter oben liest, wird nicht weggerissen
 async function showMessageWindow(supabase, chatId, messages, scroll = "bottom") {
+    const sicht = sichtJetzt();
     messageWindow.chatId = chatId;
     messageWindow.messages = messages;
     messagesCacheMap.clear();
@@ -2578,7 +2675,7 @@ async function showMessageWindow(supabase, chatId, messages, scroll = "bottom") 
     await loadReplyTargets(supabase, messages);
     const before = { height: chatMessages.scrollHeight, top: chatMessages.scrollTop, atBottom: chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight < 120 };
     // Von einem neueren Aufbau überholt: dessen Ansicht nicht verstellen
-    if (await renderMessages(messages, chatId) === false || chatId !== activeChatId) return;
+    if (await renderMessages(messages, chatId) === false || sicht !== sichtJetzt()) return;
     if (scroll === "keep") chatMessages.scrollTop = chatMessages.scrollHeight - before.height + before.top;
     else if (scroll === "live" && !before.atBottom) chatMessages.scrollTop = before.top;
 }
@@ -2586,18 +2683,18 @@ async function showMessageWindow(supabase, chatId, messages, scroll = "bottom") 
 async function loadChatMessages(chatId) {
     const supabase = window.supabaseClient || window.supabase;
     if (!supabase || !chatId) return;
-    eingabeWechseln(chatId);
+    eingabeWechseln(ortJetzt());
     if (typeof onChatOpened === "function") onChatOpened(chatId); // Häkchen & „gelesen“
     forumLiveHoeren(chatId);
 
-    // Anderer Chat: wieder mit der neuesten Seite beginnen; derselbe Chat behält bereits geladene ältere Nachrichten
-    const sameChat = messageWindow.chatId === chatId;
-    if (!sameChat) messageWindow = { chatId: null, hasOlder: false, messages: [], loadingOlder: false, failed: false };
+    // Anderer Chat oder Kanal: wieder mit der neuesten Seite beginnen; derselbe behält bereits geladene ältere Nachrichten
+    const sameChat = messageWindow.sicht === sichtJetzt();
+    if (!sameChat) messageWindow = { chatId: null, sicht: null, hasOlder: false, messages: [], loadingOlder: false, failed: false };
     verlaufLaedt++;
     const messages = await fetchMessageWindow(supabase, chatId).finally(() => { verlaufLaedt--; });
     if (messages) {
         messageWindow.messages = messages;
-        liveWartend.forEach(m => { if (m.new.chat_id === chatId) applyRealtimeChange(m); });
+        liveWartend.forEach(m => { if (m.new.chat_id === chatId && (!window.gsraKanaele || window.gsraKanaele.passt(m.new))) applyRealtimeChange(m); });
         await showMessageWindow(supabase, chatId, messageWindow.messages, sameChat ? "live" : "bottom");
     }
     if (!verlaufLaedt) liveWartend = [];
@@ -2606,16 +2703,16 @@ async function loadChatMessages(chatId) {
 // Ältere Nachrichten: die nächste Seite davor holen und vorne anfügen, Leseposition beibehalten
 async function loadOlderMessages() {
     const supabase = window.supabaseClient || window.supabase;
-    const chatId = activeChatId;
+    const chatId = activeChatId, sicht = sichtJetzt();
     const oldest = messageWindow.messages[0]?.created_at;
-    if (!supabase || !chatId || messageWindow.chatId !== chatId || !messageWindow.hasOlder || !oldest || messageWindow.loadingOlder) return false;
+    if (!supabase || !chatId || messageWindow.sicht !== sicht || !messageWindow.hasOlder || !oldest || messageWindow.loadingOlder) return false;
     messageWindow.loadingOlder = true;
     messageWindow.failed = false;
     setOlderLoaderState();
-    const { data, error } = await supabase.from("messages").select("*").eq("chat_id", chatId)
+    const { data, error } = await nurDieserKanal(supabase.from("messages").select("*").eq("chat_id", chatId), chatId)
         .lt("created_at", oldest).order("created_at", { ascending: false }).limit(MESSAGE_PAGE + 1);
     messageWindow.loadingOlder = false;
-    if (chatId !== activeChatId || messageWindow.chatId !== chatId) return false;
+    if (sicht !== sichtJetzt() || messageWindow.sicht !== sicht) return false;
     if (error) {
         messageWindow.failed = true;
         setOlderLoaderState();
@@ -2660,6 +2757,11 @@ function watchForOlderMessages() {
 // Zitat antippen: liegt die Nachricht weiter oben, wird bis dorthin nachgeladen (höchstens 10 Seiten)
 async function jumpToMessage(id) {
     const chatId = activeChatId;
+    // Liegt sie in einem anderen Kanal, zuerst dorthin wechseln
+    if (window.gsraKanaele?.hatKanaele(chatId) && !document.getElementById(`msg-${id}`)) {
+        const kanal = await window.gsraKanaele.kanalDerNachricht(id);
+        if (chatId === activeChatId && kanal !== undefined && kanal !== kanalJetzt()) await window.gsraKanaele.wechseln(kanal);
+    }
     for (let pages = 0, waits = 0; pages <= 10 && waits < 100 && chatId === activeChatId;) {
         const target = document.getElementById(`msg-${id}`);
         if (target) {
@@ -2736,6 +2838,11 @@ async function renderMessages(messages, chatId = activeChatId) {
     messages = messages.filter(m => !hiddenMessageIds.has(String(m.id)) && !isExpiredMessage(m));
     if (typeof renderWarningBar === "function") renderWarningBar();
     messages = withWelcomeMessage(messages, chatId);
+    const erwaehnte = messages.flatMap(m => m.erwaehnt || []);
+    if (erwaehnte.length) {
+        await fetchProfiles(erwaehnte);
+        if (stale()) return false;
+    }
     if (messages.length === 0) {
         chatMessages.innerHTML = `<p class="chat-placeholder" style="text-align: center; color: var(--text-muted); margin: auto;">Schreibe die erste Nachricht...</p>`;
         return;
@@ -2751,7 +2858,7 @@ async function renderMessages(messages, chatId = activeChatId) {
     }
     const seenSystemTexts = new Set();
     for (const msg of messages) {
-        const isSystem = msg.text && (msg.text.includes("hat den Chat") || msg.text.includes("hat das Forum") || msg.text.includes("zum Forum hinzugefügt") || msg.text.includes("umbenannt") || msg.text.includes("aus der Gruppe entfernt") || msg.text.includes("hat die Gruppe verlassen") || msg.text.includes("ist dem Forum beigetreten")
+        const isSystem = msg.text && (Boolean(msg.system_art) || msg.text.includes("hat den Chat") || msg.text.includes("hat das Forum") || msg.text.includes("zum Forum hinzugefügt") || msg.text.includes("umbenannt") || msg.text.includes("aus der Gruppe entfernt") || msg.text.includes("hat die Gruppe verlassen") || msg.text.includes("ist dem Forum beigetreten")
             || /hat selbstlöschende Nachrichten (ein|aus)geschaltet/.test(msg.text));
         if (isSystem && !msg.image_url && !msg.reply_to && !/öffentlich gemacht|privat gemacht/.test(msg.text)) {
             const formatted = await formatSystemMessage(msg.text, msg.sender_id);
@@ -2804,6 +2911,8 @@ async function formatSystemMessageText(text, senderId) {
     // Selbstlöschende Nachrichten (SQL 047): „Du hast …“ bzw. der aktuelle Name statt des gespeicherten
     const timerMatch = text.match(/hat (selbstlöschende Nachrichten (?:ein|aus)geschaltet.*)$/);
     if (timerMatch) return isOwnAction ? `Du hast ${timerMatch[1]}` : `${actorName} hat ${timerMatch[1]}`;
+
+    if (/hat eine Nachricht angepinnt\.$/.test(text)) return isOwnAction ? "Du hast eine Nachricht angepinnt." : `${actorName} hat eine Nachricht angepinnt.`;
 
     if (text.includes("zum Forum hinzugefügt")) {
         const match = text.match(/^(.+?)\s+hat\s+(.+?)\s+zum Forum hinzugefügt/i);
@@ -2884,6 +2993,22 @@ async function toggleReaction(msg, emoji) {
     eigeneNachricht("UPDATE", updated[0]);
 }
 
+// Text einer Nachricht: Links, *fett*, _kursiv_, Erwähnungen … (src/chat-extras.ts); ohne die Module schlicht als Text
+function nachrichtentext(ziel, text, msg) {
+    if (window.gsraChatExtras) window.gsraChatExtras.text(ziel, text, msg);
+    else if (window.gsraTextMitLinks) window.gsraTextMitLinks(ziel, text);
+    else ziel.innerText = text;
+}
+
+// Einladungslink aus dem Chat: Vorschau gleich hier zeigen, statt den Messenger ein zweites Mal zu öffnen
+chatMessages?.addEventListener("click", (e) => {
+    const a = e.target.closest?.("a[href*='messenger.html?einladung=']");
+    if (!a || isMultiSelectMode || !window.gsraGruppen || new URL(a.href).origin !== window.location.origin) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.gsraGruppen.einladungZeigen(new URL(a.href).searchParams.get("einladung") || "");
+}, true);
+
 async function appendSingleMessage(msg, isSystem = false) {
     if (!chatMessages) return;
     if (msg.is_welcome) {
@@ -2904,6 +3029,7 @@ async function appendSingleMessage(msg, isSystem = false) {
     bubble.id = `msg-${msg.id}`;
     bubble.className = `message-bubble ${isOwn ? 'message-own' : 'message-other'}`;
     if (isSystem && /öffentlich gemacht/.test(msg.text || "")) bubble.classList.add("system-alert");
+    if (!isSystem && window.gsraKanaele?.meintMich(msg)) bubble.classList.add("meint-mich");
 
     const senderName = isOwn ? "Du" : await fetchUserName(msg.sender_id);
     const dateObj = msg.created_at ? new Date(msg.created_at) : new Date();
@@ -3047,7 +3173,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         }
 
         if (isOwn) {
-            if (msg.text && !msg.audio_url && !msg.text.includes("hat den Chat") && !msg.text.includes("hat das Forum")) {
+            if (msg.text && !msg.audio_url && !msg.umfrage && !msg.text.includes("hat den Chat") && !msg.text.includes("hat das Forum")) {
                 const editOption = document.createElement("button");
                 editOption.innerHTML = '<i class="fa-solid fa-pen"></i> Bearbeiten';
                 editOption.addEventListener("click", (e) => {
@@ -3061,7 +3187,7 @@ async function appendSingleMessage(msg, isSystem = false) {
                         messageInput.style.height = Math.min(messageInput.scrollHeight, 140) + "px";
                     }
                     if (editPreviewBanner) {
-                        document.getElementById("editBannerText").innerText = sanitizeQuoteText(msg.text);
+                        document.getElementById("editBannerText").innerText = msg.text.replace(/\s+/g, " ").trim(); // mit Formatzeichen, so wie im Eingabefeld
                         editPreviewBanner.style.display = "flex";
                     }
                 });
@@ -3101,13 +3227,32 @@ async function appendSingleMessage(msg, isSystem = false) {
                 dropdownMenu.appendChild(option);
             };
             addOption('<i class="fa-solid fa-eye-slash"></i> Für mich löschen', () => confirmHideMessage(msg));
-            const activeChat = allChatsCache.find(c => c.id === activeChatId);
-            const inOwnGroup = activeChat && activeChat.user1_id === activeChat.user2_id && !isOfficialForum(activeChat.id);
-            if (inOwnGroup && darfInGruppe("loeschen")) {
-                addOption('<i class="fa-solid fa-trash"></i> Für alle löschen (Admin)', () => deleteMessageForAllAsAdmin(msg), true);
-            }
             addOption('<i class="fa-solid fa-flag"></i> Melden', () => openReportDialog(msg.sender_id, { chatId: activeChatId, messageId: msg.id }), true);
         }
+
+        // Was von Rechten abhängt, entsteht erst beim Öffnen: Beim Zeichnen sind Rollen und Kanäle oft noch nicht geladen
+        const spaeteOptionen = () => {
+            dropdownMenu.querySelectorAll("[data-spaeter]").forEach(b => b.remove());
+            const dazu = (icon, text, vor, tun, danger = false) => {
+                const option = document.createElement("button");
+                option.dataset.spaeter = "1";
+                if (danger) option.style.color = "#ff4d4d";
+                option.innerHTML = `<i class="fa-solid ${icon}"></i> ${text}`;
+                option.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    dropdownMenu.style.display = "none";
+                    tun();
+                });
+                dropdownMenu.insertBefore(option, vor);
+            };
+            const danach = copyOption.nextSibling;
+            if (window.gsraChatExtras?.bereit() && !msg.umfrage) dazu("fa-share", "Weiterleiten", danach, () => window.gsraChatExtras.weiterleiten(msg));
+            if (window.gsraKanaele?.darfAnpinnen()) {
+                const an = window.gsraKanaele.istAngepinnt(msg.id);
+                dazu("fa-thumbtack", an ? "Nicht mehr anpinnen" : "Anpinnen", danach, () => window.gsraKanaele.anpinnen(msg.id, !an));
+            }
+            if (!isOwn && socialReady && msg.sender_id && darfModerieren()) dazu("fa-trash", "Für alle löschen (Admin)", dropdownMenu.lastElementChild, () => deleteMessageForAllAsAdmin(msg), true);
+        };
 
         arrowBtn.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -3117,6 +3262,7 @@ async function appendSingleMessage(msg, isSystem = false) {
             document.querySelectorAll(".message-react-picker-popup").forEach(p => p.style.display = "none");
 
             if (!isOpen) {
+                spaeteOptionen();
                 placeMessagePopup(dropdownMenu, actionsDiv, "wa-msg-dropdown", "dropdown");
             } else {
                 dropdownMenu.style.display = "none";
@@ -3135,6 +3281,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         bubble.addEventListener("contextmenu", (e) => {
             if (isMultiSelectMode || e.target.closest("a")) return;
             e.preventDefault();
+            spaeteOptionen();
             openMessageContextMenu(e.clientX, e.clientY, msg, [...dropdownMenu.children], topEmojis);
         });
 
@@ -3161,6 +3308,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         });
     }
     bubble.appendChild(authorDiv);
+    if (!isDeleted && msg.weitergeleitet) bubble.insertAdjacentHTML("beforeend", '<div class="msg-weitergeleitet"><i class="fa-solid fa-share"></i> Weitergeleitet</div>');
 
     if (!isDeleted && msg.reply_to && messagesCacheMap.has(msg.reply_to)) {
         const quotedMsg = messagesCacheMap.get(msg.reply_to);
@@ -3282,8 +3430,12 @@ async function appendSingleMessage(msg, isSystem = false) {
     const isSetup = Boolean(!isDeleted && msg.file_path && msg.file_meta && window.gsraChatSetups);
     if (isSetup) window.gsraChatSetups.renderCard(bubble, msg);
 
+    // Umfrage (SQL 079): Karte zum Abstimmen statt Text
+    const isUmfrage = Boolean(!isDeleted && msg.umfrage && window.gsraChatExtras);
+    if (isUmfrage) window.gsraChatExtras.umfrageKarte(bubble, msg);
+
     let longTextDiv = null;
-    if (msg.text && msg.text !== "[Medien]" && !isVoice && !(isSetup && msg.text.startsWith("[Setup] "))) {
+    if (msg.text && msg.text !== "[Medien]" && !isVoice && !isUmfrage && !(isSetup && msg.text.startsWith("[Setup] "))) {
         const textDiv = document.createElement("div");
         textDiv.className = "message-text";
         if (isSystem) {
@@ -3298,8 +3450,7 @@ async function appendSingleMessage(msg, isSystem = false) {
             textDiv.style.opacity = "0.7";
         } else {
             // Links anklickbar machen – mit Warnhinweis vor fremden Seiten (src/links.ts)
-            if (window.gsraTextMitLinks) window.gsraTextMitLinks(textDiv, msg.text);
-            else textDiv.innerText = msg.text;
+            nachrichtentext(textDiv, msg.text, msg);
             longTextDiv = textDiv;
         }
         bubble.appendChild(textDiv);
@@ -3478,8 +3629,9 @@ async function chatEntfernen(chatId) {
         showToast("Der Chat konnte nicht gelöscht werden. Bitte versuche es später noch einmal.", "error");
         return false;
     }
-    chatEntwuerfe.delete(chatId);
-    if (eingabeChatId === chatId) { eingabeSetzen(); eingabeChatId = null; }
+    const imChat = (ort) => String(ort || "").split("/")[0] === chatId;
+    for (const ort of [...chatEntwuerfe.keys()]) if (imChat(ort)) chatEntwuerfe.delete(ort);
+    if (imChat(eingabeOrt)) { eingabeSetzen(); eingabeOrt = null; }
     chatSchliessen();
     await loadUserChats();
     return true;
@@ -3545,8 +3697,9 @@ if (chatForm) {
         const files = imageUploadInput ? Array.from(imageUploadInput.files) : [];
 
         // Der Chat und die Antwort zum Zeitpunkt des Sendens – danach darf man in Ruhe den Chat wechseln
-        const zielChat = activeChatId, antwortAuf = replyingToId;
-        if ((!text && files.length === 0) || !zielChat || !currentUser?.id || !supabase || laufendeSendungen.has(zielChat)) return;
+        const zielChat = activeChatId, zielKanal = kanalJetzt(), zielOrt = ortJetzt(), antwortAuf = replyingToId;
+        if ((!text && files.length === 0) || !zielChat || !currentUser?.id || !supabase || laufendeSendungen.has(zielOrt)) return;
+        const zusatz = { ...(zielKanal ? { channel_id: zielKanal } : {}), ...window.gsraChatExtras?.erwaehnungen(text) };
 
         for (const file of files) {
             if (file.size > medienGrenze(file)) {
@@ -3567,7 +3720,7 @@ if (chatForm) {
         }
 
         const sendeStand = (stand) => {
-            if (stand === null) laufendeSendungen.delete(zielChat); else laufendeSendungen.set(zielChat, stand);
+            if (stand === null) laufendeSendungen.delete(zielOrt); else laufendeSendungen.set(zielOrt, stand);
             sendeknopfZeigen();
         };
         sendeStand("");
@@ -3577,14 +3730,14 @@ if (chatForm) {
                 // Erst wenn die Datenbank die Änderung angenommen hat, verschwindet der Text aus dem Eingabefeld
                 const { data: geaendert, error: editError } = await supabase.from("messages").update({ text: text, is_edited: true }).eq("id", editingMessageId).select("*");
                 if (editError || !geaendert?.length) throw editError || new Error("Nachricht nicht geändert");
-                eingabeErledigt(zielChat);
+                eingabeErledigt(zielOrt);
                 eigeneNachricht("UPDATE", geaendert[0]);
                 return;
             }
 
             let mediaUrls = [];
             const storage = supabase.storage.from("chat_attachments");
-            const pathFor = (name) => window.gsraChatMedia ? window.gsraChatMedia.uploadPath(zielChat, currentUser.id, name) : name;
+            const pathFor = (name) => window.gsraChatMedia ? window.gsraChatMedia.uploadPath(zielChat, currentUser.id, name, zielKanal) : name;
             const { mb } = files.length && window.gsraChatMedia ? await window.gsraChatMedia.regeln() : { mb: 50 };
             for (const [index, original] of files.entries()) {
                 // Fotos verkleinern (höchstens 1920 px, ohne Standortdaten)
@@ -3630,13 +3783,14 @@ if (chatForm) {
                 sender_id: currentUser.id,
                 text: text || (finalMediaUrl ? "[Medien]" : ""),
                 image_url: finalMediaUrl,
-                reply_to: antwortAuf || null
+                reply_to: antwortAuf || null,
+                ...zusatz
             }]).select("*");
             // Abgelehnt (z. B. Spam-Limit): Text bleibt im Eingabefeld, Hinweis statt stillem Verschwinden
             if (sendError) throw sendError;
 
-            eingabeErledigt(zielChat);
-            if (emojiPickerWrapper && activeChatId === zielChat) emojiPickerWrapper.style.display = "none";
+            eingabeErledigt(zielOrt);
+            if (emojiPickerWrapper && ortJetzt() === zielOrt) emojiPickerWrapper.style.display = "none";
             markChatAsRead(zielChat);
             eigeneNachricht("INSERT", gesendet?.[0]);
         } catch (err) {

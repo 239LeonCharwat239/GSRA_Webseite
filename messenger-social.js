@@ -955,17 +955,20 @@ function renderWelcomeInfo() {
 // Nicht angemeldet: Hinweis über dem ganzen Bildschirm
 function showLoginRequired() {
     if (document.getElementById("loginRequired")) return;
+    // Einladungslink: nach dem Anmelden geht es genau dort weiter (login.js lässt nur eigene Seiten zu)
+    const code = new URLSearchParams(window.location.search).get("einladung") || "", eingeladen = /^[A-Za-z0-9]{6,40}$/.test(code);
+    const weiter = eingeladen ? `weiter=${encodeURIComponent(`messenger.html?einladung=${code}`)}` : "";
     const overlay = document.createElement("div");
     overlay.id = "loginRequired";
     overlay.className = "gsra-login-required";
     overlay.innerHTML = `
         <div class="gsra-login-card">
             <img src="GSRA_Logo_ohne Hintergrund.png" alt="GSRA" class="gsra-login-logo">
-            <h2>Melde dich an, um den Messenger zu nutzen</h2>
-            <p>Mit deinem GSRA-Konto chattest du mit Freunden, trittst Foren bei und bleibst im offiziellen GSRA-Forum auf dem Laufenden.</p>
+            <h2>${eingeladen ? "Du wurdest in eine Gruppe eingeladen" : "Melde dich an, um den Messenger zu nutzen"}</h2>
+            <p>${eingeladen ? "Melde dich an oder erstelle ein kostenloses Konto, um beizutreten. " : ""}Mit deinem GSRA-Konto chattest du mit Freunden, trittst Foren bei und bleibst im offiziellen GSRA-Forum auf dem Laufenden.</p>
             <div class="gsra-login-actions">
-                <a href="login.html" class="gsra-dialog-btn primary"><i class="fa-solid fa-right-to-bracket"></i> Anmelden</a>
-                <a href="login.html?registrieren=1" class="gsra-dialog-btn secondary"><i class="fa-solid fa-user-plus"></i> Konto erstellen</a>
+                <a href="login.html${weiter ? `?${weiter}` : ""}" class="gsra-dialog-btn primary"><i class="fa-solid fa-right-to-bracket"></i> Anmelden</a>
+                <a href="login.html?registrieren=1${weiter ? `&${weiter}` : ""}" class="gsra-dialog-btn secondary"><i class="fa-solid fa-user-plus"></i> Konto erstellen</a>
             </div>
             <a href="index.html" class="gsra-login-back"><i class="fa-solid fa-arrow-left"></i> Zur Startseite</a>
         </div>`;

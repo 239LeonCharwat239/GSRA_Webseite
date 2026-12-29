@@ -87,14 +87,19 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
   // Rollen und Rechte in Gruppen (SQL 073) – vereinfachter Nachbau. ?gruppe=mitglied|moderator|gruender|stumm|lesen: wer das Testkonto ist
   if (new URLSearchParams(location.search).get("gruppe")) sessionStorage.setItem("attrappe-gruppe", new URLSearchParams(location.search).get("gruppe"));
   const wer = sessionStorage.getItem("attrappe-gruppe") || "moderator", ALLE = ["schreiben", "dateien", "einladen", "loeschen", "stumm", "entfernen", "gruppe", "rollen"];
+  // ?ohne079=1: Kanäle, Anpinnen, Umfragen … gibt es in der Datenbank noch nicht, ?ohne079=0: wieder da
+  if (new URLSearchParams(location.search).get("ohne079")) sessionStorage.setItem("attrappe-ohne079", new URLSearchParams(location.search).get("ohne079"));
+  const kann079 = sessionStorage.getItem("attrappe-ohne079") !== "1" && (new URLSearchParams(location.search).get("alt") ?? sessionStorage.getItem("attrappe-alt")) !== "1";
+  if (kann079) ALLE.push("kanaele", "anpinnen", "alle");
   if (wer === "gruender") { Object.assign(tabellen.chats.find((c) => c.id === ID(103)), { user1_id: ICH, user2_id: ICH }); tabellen.chat_members[0].role = "member"; tabellen.chat_members[1].role = "admin"; }
   const gruppe = { mitglied_rechte: wer === "lesen" ? [] : ["schreiben", "dateien"], langsam: 0, regeln: `Seid nett zueinander.\n${BOESE}`, regeln_offen: wer === "mitglied", gesperrt: [{ user_id: ID(9), username: `Rambo ${BOESE}`, seit: vor(900) }],
-    rollen: [{ id: ID(951), name: "Moderator", color: "#6ea8ff", rechte: ["loeschen", "stumm", "entfernen", "rollen", "einladen"] }, { id: ID(952), name: BOESE.slice(0, 24), color: "#5ddb8f", rechte: ["einladen"] }],
+    rollen: [{ id: ID(951), name: "Moderator", color: "#6ea8ff", rechte: ["loeschen", "stumm", "entfernen", "rollen", "einladen", ...(kann079 ? ["kanaele", "anpinnen", "alle"] : [])] }, { id: ID(952), name: BOESE.slice(0, 24), color: "#5ddb8f", rechte: ["einladen"] }],
     hat: { [ICH]: wer === "moderator" ? [ID(951)] : [], [ID(2)]: [ID(952)], [ID(3)]: [] }, stumm: { [ICH]: wer === "stumm" ? in_(90) : null } };
   const gruppenStand = () => {
     const rang = (r) => 1000 - gruppe.rollen.findIndex((x) => x.id === r), vonWem = (u) => (tabellen.chats.find((c) => c.id === ID(103)).user1_id === u ? 1e6 : Math.max(0, ...(gruppe.hat[u] ?? []).map(rang)));
     const ich = vonWem(ICH), rechte = ich === 1e6 ? ALLE : ALLE.filter((r) => gruppe.mitglied_rechte.includes(r) || gruppe.hat[ICH].some((x) => gruppe.rollen.find((y) => y.id === x)?.rechte.includes(r)));
     return structuredClone({ rang: ich, rechte, stumm_bis: gruppe.stumm[ICH] ?? null, mitglied_rechte: gruppe.mitglied_rechte, langsam: gruppe.langsam, regeln: gruppe.regeln, regeln_offen: gruppe.regeln_offen && ich < 1e5,
+      ...(kann079 ? kanalTeil(ich === 1e6, rechte) : {}),
       rollen: gruppe.rollen.map((r) => ({ ...r, rang: rang(r.id) })), gesperrt: rechte.includes("entfernen") ? gruppe.gesperrt : null,
       mitglieder: Object.fromEntries(tabellen.chat_members.filter((m) => m.chat_id === ID(103)).map((m) => [m.user_id, { rang: vonWem(m.user_id), stumm_bis: gruppe.stumm[m.user_id] ?? null, rollen: gruppe.hat[m.user_id] ?? [] }])) });
   };
@@ -183,7 +188,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
   const ungelesen = () => meineChats().some((c) => (fremd(c.id) ?? "") > (stand(c.id)?.last_read_at ?? ""));
   let probeBis = null;
   const neu076 = {
-    chat_uebersicht: () => structuredClone(meineChats().map((chat) => ({ chat, letzte: verlauf(chat.id)[0] ?? null, reaktionen: neueste(chat.id, "last_reaction_at"), bearbeitet: neueste(chat.id, "edited_at"), fremd_am: fremd(chat.id), gelesen_am: stand(chat.id)?.last_read_at ?? null }))
+    chat_uebersicht: () => structuredClone(meineChats().map((chat) => ({ chat: kann079 ? { ...chat, erwaehnt: chat.id === K && [null, ...kanalListe.map((k) => k.id)].some((k) => ortStand(K, k).erwaehnt) } : chat, letzte: verlauf(chat.id)[0] ?? null, reaktionen: neueste(chat.id, "last_reaction_at"), bearbeitet: neueste(chat.id, "edited_at"), fremd_am: fremd(chat.id), gelesen_am: stand(chat.id)?.last_read_at ?? null }))
       .sort((a, b) => ((a.letzte?.created_at ?? "") < (b.letzte?.created_at ?? "") ? 1 : -1))),
     gsra_puls: () => ({ ungelesen: ungelesen(), freunde: tabellen.friendships.filter((f) => f.user_id === ICH && f.status === "accepted").length, chats: meineChats().length }),
     freunde_online: () => structuredClone(tabellen.user_presence.filter((p) => p.user_id === ICH || tabellen.friendships.some((f) => f.status === "accepted" && [f.user_id, f.friend_id].includes(p.user_id)))),
@@ -199,9 +204,84 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     kosten_uebersicht: () => (als !== "admin" ? { __fehler: "Nur für Admins mit Zwei-Faktor-Anmeldung." } : { konten: 12480, aktiv: 3150, pole: 96, alliance: 7, personen: 41, proben: 58, proben_ende: 212, proben_neu: 126, proben_abo: 9, ki_probe_usd: 7.86, probe_heute: 0.22, probe_topf_heute: 5.74, ki_frei_usd: 9.42, ki_usd: 39.66, ki_heute: 0.41, topf_heute: 3.24,
       dateien: { chat_attachments: 6.4182, avatars: 0.8, setups: 0.31, liveries: 1.02, aufzeichnungen: 0.2, konto_runden: 2.75 }, datenbank_gb: 0.6134 }),
   };
+  // ---------- SQL 079 ----------
+  const K = ID(103), kanalListe = [
+    { id: ID(921), name: "Ankündigungen", thema: "Termine und Wichtiges vom Team", langsam: null, rechte: [{ rolle: null, stufe: 1 }, { rolle: ID(951), stufe: 2 }] },
+    { id: ID(922), name: "Setups <i>x</i>", thema: `Setups teilen ${BOESE}`, langsam: 30, rechte: [{ rolle: null, stufe: 2 }] },
+    { id: ID(923), name: "Rennleitung", thema: null, langsam: null, rechte: [{ rolle: null, stufe: 0 }, { rolle: ID(951), stufe: 3 }] },
+  ];
+  const kanalGelesen = {}, kanalStufe = (k, chef) => {
+    if (chef) return 3;
+    const eigene = k.rechte.filter((r) => r.rolle && gruppe.hat[ICH].includes(r.rolle)).map((r) => r.stufe);
+    return eigene.length ? Math.max(...eigene) : k.rechte.find((r) => !r.rolle)?.stufe ?? 2;
+  };
+  const imKanal = (chat, kanal) => tabellen.messages.filter((m) => m.chat_id === chat && (m.channel_id ?? null) === (kanal ?? null));
+  const ortStand = (chat, kanal) => {
+    const fremde = imKanal(chat, kanal).filter((m) => m.sender_id !== ICH), gelesen = kanalGelesen[kanal ?? chat] ?? vor(25);
+    return { pins: angepinnt.filter((p) => p.chat === chat && (p.kanal ?? null) === (kanal ?? null)).length, neu_am: fremde.map((m) => m.created_at).sort().pop() ?? null, gelesen_am: gelesen,
+      erwaehnt: fremde.some((m) => m.created_at > gelesen && (m.alle_erwaehnt || (m.erwaehnt ?? []).includes(ICH))) };
+  };
+  function kanalTeil(chef, rechte) {
+    const sichtbar = kanalListe.map((k) => ({ k, stufe: kanalStufe(k, chef) })).filter((x) => x.stufe > 0);
+    return { haupt: ortStand(K, null), kanaele: sichtbar.length ? sichtbar.map(({ k, stufe }) => ({ ...k, art: "text", stufe, alle: k.rechte.find((r) => !r.rolle)?.stufe ?? null, ...ortStand(K, k.id), rechte: rechte.includes("kanaele") ? k.rechte : null })) : null };
+  }
+  const angepinnt = [], einladungen = [{ code: "AltEinladung", bis: in_(9000), max: 5, genutzt: 2, von: ID(3), von_name: `Max ${BOESE}` }], stimmen = new Map(), CODE = "TestEinladung";
+  const systemzeile = (text, mehr) => { const z = { id: crypto.randomUUID(), chat_id: K, sender_id: ICH, text, created_at: new Date().toISOString(), ...mehr }; tabellen.messages.push(z); melden("messages", "INSERT", z); };
+  const umfrageStand = (id) => {
+    const m = tabellen.messages.find((x) => String(x.id) === String(id));
+    if (!m?.umfrage) return null;
+    const s = [...(stimmen.get(m.id) ?? new Map())].filter(([, w]) => w.length);
+    return { zahlen: m.umfrage.optionen.map((_, i) => s.filter(([, w]) => w.includes(i)).length), personen: s.length, meine: stimmen.get(m.id)?.get(ICH) ?? [], bis: m.umfrage.bis ?? null };
+  };
+  const protokoll = [
+    ["nachricht_geloescht", ID(3), ID(2), { kanal: "Setups" }], ["kanal_neu", ICH, null, { name: `Neu ${BOESE}` }], ["stumm", ICH, ID(2), { bis: in_(60) }], ["rolle_geaendert", ID(3), null, { name: "Moderator", alt: "Mod", dazu: ["anpinnen"], weg: ["gruppe"] }],
+    ["einladung_neu", ID(3), null, { bis: in_(9000), max: 1 }], ["beigetreten", ID(2), ID(2), { einladung_von: "Max Bremser" }], ["bild", ID(3), null, { weg: true }], ["name", ID(3), null, { alt: "Altes Team", neu: `Rennteam ${BOESE}` }],
+    ...Array.from({ length: 50 }, (_, i) => ["angepinnt", i % 2 ? ICH : ID(3), null, {}]),
+  ].map(([art, wer, ziel, details], i) => ({ id: 5000 - i, art, am: vor(i * 70), wer, wer_name: tabellen.profiles.find((p) => p.id === wer)?.username, ziel, ziel_name: tabellen.profiles.find((p) => p.id === ziel)?.username ?? null, details }));
+  const neu079 = {
+    group_channel_save: (w) => {
+      if (kanalListe.some((k) => k.id !== w._id && k.name.toLowerCase() === w._name.trim().toLowerCase())) return { __fehler: "Diesen Kanal gibt es schon." };
+      const k = kanalListe.find((x) => x.id === w._id), neu = { name: w._name.trim(), thema: w._thema?.trim() || null, langsam: w._langsam, rechte: w._rechte };
+      if (k) Object.assign(k, neu); else kanalListe.push({ id: crypto.randomUUID(), ...neu });
+    },
+    group_channel_move: (w) => { const i = kanalListe.findIndex((x) => x.id === w._id), j = i + (w._hoch ? -1 : 1); [kanalListe[i], kanalListe[j]] = [kanalListe[j], kanalListe[i]]; },
+    group_channel_delete: (w) => { kanalListe.splice(kanalListe.findIndex((x) => x.id === w._id), 1); tabellen.messages = tabellen.messages.filter((m) => m.channel_id !== w._id); },
+    mark_channel_read: (w) => { kanalGelesen[w._channel ?? w._chat] = new Date().toISOString(); lesen(w._chat); },
+    mark_channels_read: () => { for (const k of [K, ...kanalListe.map((x) => x.id)]) kanalGelesen[k] = new Date().toISOString(); },
+    chat_mute: (w) => (tabellen.chats.find((c) => c.id === w._chat).stumm_bis = w._stunden ? in_(w._stunden * 60) : null),
+    message_pin: (w) => {
+      const m = tabellen.messages.find((x) => x.id === w._message), i = angepinnt.findIndex((p) => p.id === w._message);
+      if (!m) return { __fehler: "Diese Nachricht gibt es nicht mehr." };
+      if (!w._an) angepinnt.splice(i, 1);
+      else if (i < 0) { angepinnt.unshift({ id: m.id, chat: m.chat_id, kanal: m.channel_id ?? null, am: new Date().toISOString() }); systemzeile("TestFahrer hat eine Nachricht angepinnt.", { chat_id: m.chat_id, channel_id: m.channel_id ?? null, reply_to: m.id, system_art: "pin" }); }
+    },
+    message_pins_list: (w) => ({ darf: true, liste: angepinnt.filter((p) => p.chat === w._chat && p.kanal === (w._channel ?? null)).map((p) => { const m = tabellen.messages.find((x) => x.id === p.id); return { id: p.id, sender_id: m.sender_id, text: m.text, created_at: m.created_at, bild: Boolean(m.image_url), ton: Boolean(m.audio_url), pinned_by: ICH, pinned_at: p.am }; }) }),
+    group_invite_create: (w) => { const e = { code: `Neu${Math.random().toString(36).slice(2, 11).padEnd(9, "x")}`, bis: in_(w._stunden * 60), max: w._max, genutzt: 0, von: ICH, von_name: "TestFahrer" }; einladungen.unshift(e); return e; },
+    group_invite_list: () => einladungen, group_invite_revoke: (w) => { einladungen.splice(einladungen.findIndex((e) => e.code === w._code), 1); },
+    group_invite_info: (w) => (w._code !== CODE ? { __fehler: "Diese Einladung ist abgelaufen oder ungültig. Bitte lass dir einen neuen Link schicken." }
+      : { chat: ID(104), titel: `Langstrecke ${BOESE}`, bild: "javascript:alert(1)", beschreibung: `Wir fahren 24 h. ${BOESE}`, oeffentlich: false, mitglieder: 12, von: `Lena ${BOESE}`, bis: in_(5000), dabei: tabellen.chats.some((c) => c.id === ID(104)) }),
+    group_invite_join: () => { tabellen.chats.push({ id: ID(104), title: `Langstrecke ${BOESE}`, user1_id: ID(2), user2_id: ID(2), created_at: vor(9000), kanal_stand: null, pins: 0, stumm_bis: null }); tabellen.chat_members.push({ chat_id: ID(104), user_id: ICH, role: "member", joined_at: vor(0) }); return ID(104); },
+    poll_state: (w) => Object.fromEntries(w._messages.map((id) => [id, umfrageStand(id)]).filter(([, s]) => s)),
+    poll_vote: (w) => { const m = tabellen.messages.find((x) => String(x.id) === String(w._message)); if (!stimmen.has(m.id)) stimmen.set(m.id, new Map()); stimmen.get(m.id).set(ICH, w._wahl); return { [m.id]: umfrageStand(m.id) }; },
+    poll_who: (w) => [...(stimmen.get(w._message) ?? new Map())].filter(([, x]) => x.length).map(([user_id, wahl]) => ({ user_id, username: tabellen.profiles.find((p) => p.id === user_id)?.username, wahl })),
+    poll_end: (w) => { tabellen.messages.find((x) => x.id === w._message).umfrage.bis = new Date().toISOString(); },
+    group_log_list: (w) => protokoll.filter((e) => !w._vor || e.id < w._vor).slice(0, 50),
+  };
+  if (kann079) {
+    for (const c of tabellen.chats) Object.assign(c, { kanal_stand: c.id === K ? vor(3000) : null, pins: 0, stumm_bis: null });
+    tabellen.messages.push(
+      { id: ID(211), chat_id: K, channel_id: ID(921), sender_id: ID(3), text: "Training am *Donnerstag* um 20 Uhr, siehe https://example.com/plan – _bitte pünktlich_", created_at: vor(300) },
+      { id: ID(212), chat_id: K, channel_id: ID(922), sender_id: ID(2), text: `@TestFahrer schau dir das an ${BOESE} ||Geheimer Flügelwert 7||`, erwaehnt: [ICH], created_at: vor(12) },
+      { id: ID(213), chat_id: K, channel_id: ID(922), sender_id: ID(2), text: "📊 Welcher Reifen?", umfrage: { frage: `Welcher Reifen? ${BOESE}`, optionen: ["Weich", `Hart ${BOESE.slice(0, 30)}`, "Regen"], mehrfach: false, bis: in_(600) }, created_at: vor(11) },
+    );
+    stimmen.set(ID(213), new Map([[ID(2), [0]], [ID(3), [2]]]));
+    angepinnt.push({ id: ID(211), chat: K, kanal: ID(921), am: vor(200) }, { id: ID(204), chat: K, kanal: null, am: vor(5) });
+  }
+
   const fehlt = (n) => () => ({ __fehler: `Could not find the function public.${n} in the schema cache` });
   Object.assign(rpc, { presence_ping: () => null, messenger_hinweis: ungelesen, mark_chats_delivered: () => null, mark_chat_read: (w) => { lesen(w._chat_id); } },
-    sessionStorage.getItem("attrappe-alt") === "1" ? Object.fromEntries(Object.keys(neu076).map((n) => [n, fehlt(n)])) : neu076);
+    sessionStorage.getItem("attrappe-alt") === "1" ? Object.fromEntries(Object.keys(neu076).map((n) => [n, fehlt(n)])) : neu076,
+    kann079 ? neu079 : Object.fromEntries(Object.keys(neu079).map((n) => [n, fehlt(n)])));
 
   // Live-Verbindungen: Änderungen kommen bei den Kanälen an wie in der echten Datenbank, auch die eigenen
   const kanaele = new Set();
@@ -293,6 +373,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       return { error: null, data: pfade.map((path) => (dateien.has(path) ? { path, signedUrl: URL.createObjectURL(dateien.get(path)), error: null } : { path, signedUrl: null, error: "Either the object does not exist or you do not have access to it" })) };
     },
     upload: async (pfad, datei) => { aufrufe.push("speicher hochladen"); dateien.set(pfad, datei); return { data: { path: pfad }, error: null }; },
+    copy: async (von, nach) => { if (!dateien.has(von)) return { data: null, error: { message: "Object not found" } }; aufrufe.push("speicher kopieren"); dateien.set(nach, dateien.get(von)); return { data: { path: nach }, error: null }; },
     createSignedUrl: nichts, download: nichts, remove: nichts, list: async () => ({ data: [], error: null }),
   };
   const client = {
@@ -309,6 +390,6 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: als === "admin" ? { currentLevel: "aal2", nextLevel: "aal2" } : { currentLevel: "aal1", nextLevel: "aal1" }, error: null }), listFactors: async () => ({ data: { all: [], totp: [] }, error: null }), enroll: nichts, challenge: nichts, verify: nichts, unenroll: nichts },
     },
   };
-  window.__attrappe = { als, tabellen, rpc, aufrufe, client, dateien, kanaele, BOESE, ID };
+  window.__attrappe = { gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, kanaele, BOESE, ID };
   window.supabase = { createClient: () => client };
 })();

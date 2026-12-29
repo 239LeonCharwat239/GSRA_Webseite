@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL] =
-    Array.from({ length: 78 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 78);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL, KANAELE_SQL] =
+    Array.from({ length: 79 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 79);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -6310,6 +6310,299 @@ if (PROBE_SQL && TEAM_NASS_SQL) {
     await db.exec(`delete from storage.objects where bucket_id = 'runden'; delete from public.reference_laps; delete from auth.mfa_factors where user_id in ('${Z}', '${ADMIN}'); delete from auth.users where id in ('${alle.join("','")}')`);
     check("078: Konto gelöscht – Runden und Freigaben verschwinden mit", Number((await one("select (select count(*) from public.team_runden_frei) + (select count(*) from public.konto_runden) as n")).n) === 0);
 } else check("078 fehlt im Ordner supabase/migrations", false);
+
+// --- 079: Kanäle mit eigenen Rechten, Anpinnen, Einladungslinks, Protokoll, Erwähnungen, Umfragen, Stummschalten (Wunsch 29.12.) ---
+if (KANAELE_SQL) {
+    const id = (n) => `79000000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
+    const [CHEF, VIZE, MOD, HELFER, MIT, FREMD, SPERRE, NEU, ADMIN, WART, GEBANNT] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(id);
+    const alle = [CHEF, VIZE, MOD, HELFER, MIT, FREMD, SPERRE, NEU, ADMIN, WART, GEBANNT], GR = id(90), DIREKT = id(91), ANDERE = id(92);
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((x, i) => `('${x}', 'Kanal${i}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      update public.profiles set role = 'admin' where id = '${ADMIN}';
+      insert into public.chats (id, user1_id, user2_id, title) values ('${GR}', '${CHEF}', '${CHEF}', 'Kanal-Test'), ('${ANDERE}', '${FREMD}', '${FREMD}', 'Andere Gruppe'), ('${DIREKT}', '${MIT}', '${FREMD}', null);
+      insert into public.chat_members (chat_id, user_id, role) values ('${GR}', '${VIZE}', 'admin'), ('${GR}', '${MOD}', 'member'), ('${GR}', '${HELFER}', 'member'), ('${GR}', '${MIT}', 'member'),
+        ('${GR}', '${WART}', 'member'), ('${GR}', '${SPERRE}', 'member'), ('${ANDERE}', '${HELFER}', 'member');`);
+    const darf = async (label, uid, sql, ok = true, muster = null) => {
+        const r = await as(uid, () => q(sql)), passt = ok ? r.error === null : (r.error !== null || r.rows.length === 0) && (!muster || muster.test(r.error || ""));
+        check(`${ok ? "079 erlaubt" : "079 verboten"}: ${label}`, passt, r.error || (ok ? "" : r.rows.length ? "durchgelassen!" : muster ? "ohne Meldung" : ""));
+        return r;
+    };
+    const wert = async (uid, sql) => { const r = await as(uid, () => q(`select ${sql} as w`)); return r.error ? { fehler: r.error } : r.rows[0]?.w; };
+    check("Vor 079: Rollen kennen die drei neuen Rechte noch nicht", (await as(CHEF, () => q(`select public.group_role_save('${GR}', null, 'Test', '#ffffff', array['kanaele'])`))).error !== null);
+
+    await db.exec(readFileSync(KANAELE_SQL, "utf8"));
+    const c79 = await db.exec(readFileSync(KANAELE_SQL, "utf8")), r79 = c79[c79.length - 1].rows;
+    console.log("Kontrolle 079:\n  " + r79.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 079: bereit, nur mit Zugang, nichts direkt erreichbar", r79.map(r => r.ergebnis).join(",") === "bereit,ja,ja");
+
+    // Rollen und Kanäle anlegen
+    const stand = (uid) => wert(uid, `public.group_state('${GR}')`);
+    const rolle = (n, rechte) => wert(CHEF, `public.group_role_save('${GR}', null, '${n}', '#ff8800', array[${rechte.map((x) => `'${x}'`).join(",")}]::text[])`);
+    const kanalSql = (n, { kid = null, thema = null, langsam = null, rechte = [], chat = GR } = {}) =>
+        `select public.group_channel_save('${chat}', ${kid ? `'${kid}'` : "null"}, '${n}', ${thema ? `'${thema}'` : "null"}, ${langsam ?? "null"}, '${JSON.stringify(rechte)}'::jsonb) as id`;
+    check("079: ohne Kanäle bleibt die Gruppe wie bisher", (await stand(MIT)).kanaele === null && (await stand(VIZE)).rechte.length === 11 && (await stand(MIT)).rechte.join() === "schreiben,dateien");
+    const R_MOD = await rolle("Moderator", ["loeschen", "stumm", "kanaele", "einladen"]), R_WART = await rolle("Kanalwart", ["kanaele"]), R_TEAM = await rolle("Team", []);
+    for (const [p, r] of [[MOD, R_MOD], [WART, R_WART], [HELFER, R_TEAM]]) await darf(`Rolle vergeben (${p.slice(-2)})`, CHEF, `select public.group_member_role_set('${GR}', '${p}', '${r}', true)`);
+    await darf("Mitglied legt Kanal an", MIT, kanalSql("Meiner"), false, /keine Kanäle verwalten/);
+    await darf("Außenstehender legt Kanal an", FREMD, kanalSql("Meiner"), false);
+    await darf("Gast legt Kanal an", null, kanalSql("Meiner"), false);
+    await darf("Kanal im Einzelchat", MIT, kanalSql("Meiner", { chat: DIREKT }), false);
+    await darf("Kanal im offiziellen Forum", MIT, kanalSql("Meiner", { chat: FORUM }), false);
+    const K_NEWS = (await darf("Moderator legt „Ankündigungen“ an (alle lesen nur)", MOD, kanalSql("Ankündigungen", { thema: "Nur Wichtiges", rechte: [{ rolle: null, stufe: 1 }] }))).rows[0]?.id;
+    const K_TEAM = (await darf("Gründer legt privaten Kanal für „Team“ an", CHEF, kanalSql("Team intern", { rechte: [{ rolle: null, stufe: 0 }, { rolle: R_TEAM, stufe: 2 }] }))).rows[0]?.id;
+    const K_TALK = (await darf("Kanal ohne eigene Rechte, Team moderiert", CHEF, kanalSql("Talk", { rechte: [{ rolle: R_TEAM, stufe: 3 }] }))).rows[0]?.id;
+    const namen = async (uid) => (await stand(uid)).kanaele?.map((k) => `${k.name}:${k.stufe}`).join();
+    check("079: Mitglied sieht den privaten Kanal nicht", await namen(MIT) === "Ankündigungen:1,Talk:2", await namen(MIT));
+    check("079: Moderator mit Recht „kanaele“ auch nicht", await namen(MOD) === "Ankündigungen:1,Talk:2", await namen(MOD));
+    check("079: Team sieht ihn und moderiert „Talk“", await namen(HELFER) === "Ankündigungen:1,Team intern:2,Talk:3", await namen(HELFER));
+    check("079: Gründer und Gruppenadmin dürfen überall alles", await namen(CHEF) === "Ankündigungen:3,Team intern:3,Talk:3" && await namen(VIZE) === await namen(CHEF));
+    check("079: Rechte je Rolle sieht nur, wer Kanäle verwaltet", (await stand(MIT)).kanaele[0].rechte === null && (await stand(MOD)).kanaele[0].rechte?.length === 1);
+    for (const [t, sql] of [["leerer Name", kanalSql("  ")], ["Name „allgemein“", kanalSql("allgemein")], ["Name doppelt (Groß/Klein)", kanalSql("TALK")], ["Name zu lang", kanalSql("x".repeat(33))], ["Pause 7 Sekunden", kanalSql("Neu", { langsam: 7 })],
+        ["Stufe 9", kanalSql("Neu", { rechte: [{ rolle: null, stufe: 9 }] })], ["Rolle einer fremden Gruppe", kanalSql("Neu", { rechte: [{ rolle: id(77), stufe: 1 }] })],
+        ["Rolle doppelt", kanalSql("Neu", { rechte: [{ rolle: R_TEAM, stufe: 1 }, { rolle: R_TEAM, stufe: 2 }] })], ["Rechte ohne Liste", `select public.group_channel_save('${GR}', null, 'Neu', null, null, '{"a": 1}'::jsonb)`],
+        ["Kanal einer anderen Gruppe ändern", kanalSql("Neu", { kid: K_TALK, chat: ANDERE })]]) await darf(`Kanal: ${t}`, CHEF, sql, false);
+    await darf("Moderator ändert den Kanal, den er nicht sieht", MOD, kanalSql("Offen", { kid: K_TEAM, rechte: [] }), false, /gibt es nicht mehr/);
+    await darf("Moderator löscht den Kanal, den er nicht sieht", MOD, `select public.group_channel_delete('${GR}', '${K_TEAM}')`, false, /gibt es nicht mehr/);
+    await darf("Moderator gibt seiner eigenen Rolle Rechte", MOD, kanalSql("Ankündigungen", { kid: K_NEWS, rechte: [{ rolle: null, stufe: 1 }, { rolle: R_MOD, stufe: 3 }] }), false, /unter deiner/);
+    await darf("Moderator sperrt sich selbst aus", MOD, kanalSql("Ankündigungen", { kid: K_NEWS, rechte: [{ rolle: null, stufe: 0 }] }), false, /selbst nicht mehr sehen/);
+    await darf("Kanalwart vergibt Moderation, ohne selbst löschen zu dürfen", WART, kanalSql("Ankündigungen", { kid: K_NEWS, rechte: [{ rolle: null, stufe: 1 }, { rolle: R_TEAM, stufe: 3 }] }), false, /selbst hast/);
+    await darf("Kanalwart lässt das Team schreiben", WART, kanalSql("Ankündigungen", { kid: K_NEWS, thema: "Nur Wichtiges", rechte: [{ rolle: null, stufe: 1 }, { rolle: R_TEAM, stufe: 2 }] }));
+    await darf("Kanalwart nimmt dem Team die vorhandene Moderation nicht versehentlich", WART, kanalSql("Talk", { kid: K_TALK, thema: "Alles rund ums Fahren", rechte: [{ rolle: R_TEAM, stufe: 3 }] }));
+    await darf("Kanal nach oben schieben", CHEF, `select public.group_channel_move('${GR}', '${K_TALK}', true)`);
+    check("079: Reihenfolge getauscht", await namen(CHEF) === "Ankündigungen:3,Talk:3,Team intern:3", await namen(CHEF));
+    await darf("Moderator schiebt an dem unsichtbaren Kanal vorbei", MOD, `select public.group_channel_move('${GR}', '${K_NEWS}', false)`);
+    check("079: Reihenfolge für ihn richtig", await namen(MOD) === "Talk:2,Ankündigungen:1", await namen(MOD));
+
+    // Lesen und Schreiben je Kanal
+    const senden = (uid, kanal, extra = "", werte = "", chat = GR) => `insert into public.messages (chat_id, sender_id, text, channel_id${extra}) values ('${chat}', '${uid}', 'Hallo', ${kanal ? `'${kanal}'` : "null"}${werte}) returning id, system_art, erwaehnt, umfrage, text`;
+    const mid = async (uid, kanal, extra, werte) => { const r = await as(uid, () => q(senden(uid, kanal, extra, werte))); if (r.error) console.log("       " + r.error); return r.rows[0]?.id; };
+    await darf("Mitglied schreibt in „nur lesen“", MIT, senden(MIT, K_NEWS), false, /darfst du nur lesen/);
+    await darf("Team schreibt in „Ankündigungen“", HELFER, senden(HELFER, K_NEWS));
+    await darf("Mitglied schreibt in den privaten Kanal", MIT, senden(MIT, K_TEAM), false, /gibt es nicht mehr/);
+    await darf("Moderator schreibt in den privaten Kanal", MOD, senden(MOD, K_TEAM), false, /gibt es nicht mehr/);
+    await darf("Außenstehender schreibt in den Kanal", FREMD, senden(FREMD, K_TALK), false);
+    await darf("Kanal einer fremden Gruppe unterschieben", HELFER, senden(HELFER, K_TEAM, "", "", ANDERE), false);
+    await darf("Kanal im Einzelchat unterschieben", MIT, senden(MIT, K_TALK, "", "", DIREKT), false);
+    const mTeam = await mid(HELFER, K_TEAM), mTalk = await mid(MIT, K_TALK), mHaupt = await mid(MIT, null), mChef = await mid(CHEF, K_TALK);
+    const sieht = async (uid, m) => (await as(uid, () => q(`select id from public.messages where id = '${m}'`))).rows.length === 1;
+    check("079: private Nachricht sehen nur Team und Gruppenadmins", await sieht(HELFER, mTeam) && await sieht(VIZE, mTeam) && !await sieht(MIT, mTeam) && !await sieht(MOD, mTeam) && !await sieht(FREMD, mTeam) && !await sieht(null, mTeam));
+    check("079: offene Kanäle und Hauptkanal sehen alle Mitglieder, Außenstehende nicht", await sieht(MIT, mTalk) && await sieht(MOD, mTalk) && await sieht(HELFER, mHaupt) && !await sieht(FREMD, mTalk));
+    await darf("Reaktion auf eine Nachricht im unsichtbaren Kanal", MIT, `update public.messages set reactions = '{"${MIT}": "👍"}' where id = '${mTeam}' returning id`, false);
+    await darf("eigene Nachricht in einen anderen Kanal verschieben", HELFER, `update public.messages set channel_id = null where id = '${mTeam}' returning id`, false, /lassen sich nicht ändern/);
+    await darf("Erwähnung nachträglich ändern", MIT, `update public.messages set erwaehnt = array['${HELFER}']::uuid[] where id = '${mHaupt}' returning id`, false, /lassen sich nicht ändern/);
+    const sys = await as(MIT, () => q(senden(MIT, null, ", system_art", ", 'pin'")));
+    check("079: Systemhinweis lässt sich nicht fälschen", sys.rows[0]?.system_art === null, JSON.stringify(sys));
+    check("079: Vorschau der Chatliste zeigt keine Nachricht aus unsichtbaren Kanälen", await (async () => {
+        const m = await mid(HELFER, K_TEAM), l = async (uid) => (await as(uid, () => q("select * from public.chat_uebersicht()"))).rows.find((r) => r.chat.id === GR)?.letzte;
+        return (await l(HELFER))?.id === m && (await l(MIT))?.id !== m && (await l(HELFER))?.channel_id === K_TEAM;
+    })());
+    // Stumm, Langsam-Modus, Moderation je Kanal
+    await darf("Moderator schaltet Mitglied stumm", MOD, `select public.group_member_mute('${GR}', '${MIT}', 60)`);
+    await darf("Stummgeschalteter schreibt in einem Kanal", MIT, senden(MIT, K_TALK), false, /stummgeschaltet/);
+    await darf("Moderator hebt es auf", MOD, `select public.group_member_mute('${GR}', '${MIT}', 0)`);
+    await darf("Talk wird langsam (nur dieser Kanal)", CHEF, kanalSql("Talk", { kid: K_TALK, langsam: 300, rechte: [{ rolle: R_TEAM, stufe: 3 }] }));
+    await darf("zweite Nachricht im langsamen Kanal", MIT, senden(MIT, K_TALK), false, /Langsam-Modus/);
+    await darf("Hauptkanal bleibt normal", MIT, senden(MIT, null));
+    await mid(HELFER, K_TALK); await darf("Kanal-Moderation ist ausgenommen", HELFER, senden(HELFER, K_TALK));
+    await darf("Talk wieder normal", CHEF, kanalSql("Talk", { kid: K_TALK, rechte: [{ rolle: R_TEAM, stufe: 3 }] }));
+    const weg = (m) => `update public.messages set text = 'Diese Nachricht wurde von einem Gruppenadmin gelöscht', image_url = null where id = '${m}' returning id`;
+    await darf("Kanal-Moderation löscht im Hauptkanal", HELFER, weg(mHaupt), false);
+    await darf("Kanal-Moderation löscht Nachricht des Gründers", HELFER, weg(mChef), false);
+    await darf("Kanal-Moderation schreibt fremde Nachricht um", HELFER, `update public.messages set text = 'Ich bin doof' where id = '${mTalk}' returning id`, false);
+    await darf("Kanal-Moderation löscht im eigenen Kanal", HELFER, weg(mTalk));
+    await darf("Nur lesen für alle, Recht „schreiben“ der Rolle zählt weiter", CHEF, `select public.group_settings_save('${GR}', '{}', 0, null)`);
+    check("079: Kanal ohne eigene Rechte folgt der Gruppe", (await namen(MIT)).includes("Talk:1"), await namen(MIT));
+    await darf("wieder schreiben", CHEF, `select public.group_settings_save('${GR}', array['schreiben','dateien'], 0, null)`);
+
+    // Dateien eines Kanals
+    const pfad = (uid, kanal, n = "bild.jpg") => `${GR}/${uid}/${kanal ? `k_${kanal}_` : ""}${n}`;
+    const hoch = (uid, name) => `insert into storage.objects (bucket_id, name) values ('chat_attachments', '${name}') returning name`;
+    const url = (name) => `https://x.supabase.co/storage/v1/object/public/chat_attachments/${name}`;
+    await darf("Team lädt Datei für den privaten Kanal hoch", HELFER, hoch(HELFER, pfad(HELFER, K_TEAM)));
+    await darf("Mitglied lädt Datei für den privaten Kanal hoch", MIT, hoch(MIT, pfad(MIT, K_TEAM)), false);
+    await darf("Mitglied lädt Datei für „nur lesen“ hoch", MIT, hoch(MIT, pfad(MIT, K_NEWS)), false);
+    await darf("Mitglied lädt Datei für den Hauptkanal hoch", MIT, hoch(MIT, pfad(MIT, null)));
+    await darf("Kanal-Datei ohne Kennung anhängen", HELFER, senden(HELFER, K_TEAM, ", image_url", `, '${url(pfad(HELFER, null, "offen.jpg"))}'`), false, /Ungültiger Anhang/);
+    await darf("Kanal-Datei mit fremder Kennung anhängen", HELFER, senden(HELFER, K_TEAM, ", image_url", `, '${url(pfad(HELFER, K_TALK))}'`), false, /Ungültiger Anhang/);
+    await darf("Kanal-Datei richtig anhängen", HELFER, senden(HELFER, K_TEAM, ", image_url", `, '${url(pfad(HELFER, K_TEAM))}'`));
+    const datei = async (uid, name) => (await as(uid, () => q(`select name from storage.objects where bucket_id = 'chat_attachments' and name = '${name}'`))).rows.length === 1;
+    check("079: Datei des privaten Kanals öffnet nur, wer ihn sieht", await datei(HELFER, pfad(HELFER, K_TEAM)) && await datei(CHEF, pfad(HELFER, K_TEAM)) && !await datei(MIT, pfad(HELFER, K_TEAM)) && !await datei(MOD, pfad(HELFER, K_TEAM))
+        && !await datei(null, pfad(HELFER, K_TEAM)) && await datei(HELFER, pfad(MIT, null)));
+    check("079: Video-Vorschaubild wird auch im Kanal gefunden", (await one(`select public.chat_attachment_paths('${url(pfad(HELFER, K_TEAM, "chatv_1_ab.mp4"))}') as p`)).p?.some((p) => p.endsWith("chatv_1_ab.vorschau.jpg")),
+        JSON.stringify((await q(`select public.chat_attachment_paths('${url(pfad(HELFER, K_TEAM, "chatv_1_ab.mp4"))}') as p`))));
+
+    // Meldungen: nur, was man selbst sieht
+    check("079: Auswahl zum Melden ohne private Nachrichten", !(await as(MIT, () => q(`select id from public.reportable_messages('${GR}', '${HELFER}')`))).rows.some((r) => r.id === mTeam)
+        && (await as(VIZE, () => q(`select id from public.reportable_messages('${GR}', '${HELFER}')`))).rows.some((r) => r.id === mTeam));
+    await db.exec("begin");
+    const meldung = await as(MIT, () => q(`select public.submit_report('${HELFER}', 'Test', null, '${GR}', array['${mTeam}']) as id`));
+    const inhalt = await one(`select context::text as c from public.reports where id = '${meldung.rows[0]?.id}'`);
+    await db.exec("rollback");
+    check("079: Meldung holt keine Nachricht aus dem unsichtbaren Kanal", meldung.error === null && inhalt?.c.length > 10 && !inhalt.c.includes(mTeam), meldung.error || "");
+
+    // Erwähnungen und Stummschalten
+    const erw = await as(MIT, () => q(senden(MIT, null, ", erwaehnt", `, array['${HELFER}', '${FREMD}', '${MIT}']::uuid[]`)));
+    check("079: erwähnt werden nur andere Mitglieder", erw.rows[0]?.erwaehnt?.join() === HELFER, JSON.stringify(erw));
+    const erwPrivat = await as(HELFER, () => q(senden(HELFER, K_TEAM, ", erwaehnt", `, array['${MIT}', '${CHEF}']::uuid[]`)));
+    check("079: im privaten Kanal nur, wer ihn sieht", erwPrivat.rows[0]?.erwaehnt?.join() === CHEF, JSON.stringify(erwPrivat));
+    await darf("Mitglied erwähnt alle", MIT, senden(MIT, null, ", alle_erwaehnt", ", true"), false, /nicht alle auf einmal/);
+    const zeile = async (uid) => (await as(uid, () => q("select * from public.chat_uebersicht()"))).rows.find((r) => r.chat.id === GR)?.chat;
+    check("079: Chatliste meldet die Erwähnung", (await zeile(HELFER)).erwaehnt === true && (await zeile(MOD)).erwaehnt === false);
+    check("079: Kanalleiste zeigt Neues und Erwähnung im Hauptkanal", await (async () => { const s = await stand(HELFER); return s.haupt.erwaehnt === true && Boolean(s.haupt.neu_am); })());
+    await as(HELFER, () => q(`select public.mark_channel_read('${GR}', null)`));
+    check("079: gelesen – Erwähnung weg", (await zeile(HELFER)).erwaehnt === false && (await stand(HELFER)).haupt.erwaehnt === false);
+    check("079: der private Kanal bleibt für den Gründer ungelesen", await (async () => { await as(CHEF, () => q(`select public.mark_channel_read('${GR}', null)`)); const s = await stand(CHEF); return s.haupt.erwaehnt === false && s.kanaele.find((k) => k.id === K_TEAM).erwaehnt === true; })());
+    await darf("fremden Kanal als gelesen melden (ohne Wirkung)", MIT, `select public.mark_channel_read('${GR}', '${K_TEAM}')`);
+    check("079: kein Lesestand für unsichtbare Kanäle", Number((await one(`select count(*) as n from public.channel_reads where user_id = '${MIT}' and channel_id = '${K_TEAM}'`)).n) === 0);
+    await as(MOD, () => q("select public.mark_channels_read()"));
+    check("079: „alle gelesen“ nur für sichtbare Kanäle", (await db.query(`select channel_id from public.channel_reads where user_id = '${MOD}'`)).rows.map((r) => r.channel_id).sort().join() === [GR, K_NEWS, K_TALK].sort().join());
+    await as(HELFER, () => q(`select public.mark_chat_read(c) from unnest(array['${GR}', '${ANDERE}', '${FORUM}']::uuid[]) c`));
+    const hinweis = (uid) => wert(uid, "public.messenger_hinweis()");
+    await mid(MIT, null);
+    const vorStumm = await hinweis(HELFER);
+    await darf("Chat für 8 Stunden stummschalten", HELFER, `select public.chat_mute('${GR}', 8)`);
+    const beiStumm = await hinweis(HELFER);
+    await mid(MIT, null, ", erwaehnt", `, array['${HELFER}']::uuid[]`);
+    check("079: stummer Chat meldet sich nur bei Erwähnung", vorStumm === true && beiStumm === false && await hinweis(HELFER) === true, `${vorStumm}/${beiStumm}`);
+    check("079: Stummschaltung steht in der Chatliste, nur bei mir", Boolean((await zeile(HELFER)).stumm_bis) && !(await zeile(MIT)).stumm_bis);
+    await darf("erfundene Dauer", HELFER, `select public.chat_mute('${GR}', 5)`, false);
+    await darf("fremden Chat stummschalten", FREMD, `select public.chat_mute('${GR}', 8)`, false);
+    await darf("wieder einschalten", HELFER, `select public.chat_mute('${GR}', 0)`);
+
+    // Anpinnen
+    const pin = (m, an = true) => `select public.message_pin('${m}', ${an})`;
+    const mPin = await mid(MIT, null), mPinTeam = await mid(HELFER, K_TEAM);
+    await darf("Mitglied pinnt an", MIT, pin(mPin), false, /nichts anpinnen/);
+    await darf("Moderator ohne Recht „anpinnen“", MOD, pin(mPin), false, /nichts anpinnen/);
+    await darf("Gründer pinnt an", CHEF, pin(mPin));
+    await darf("doppelt anpinnen ändert nichts", CHEF, pin(mPin));
+    await darf("Gründer pinnt im privaten Kanal an", CHEF, pin(mPinTeam));
+    await darf("Mitglied löst Nachricht im unsichtbaren Kanal", MIT, pin(mPinTeam, false), false, /gibt es nicht mehr/);
+    const mTalk2 = await mid(MIT, K_TALK); await darf("Kanal-Moderation pinnt in „Talk“ an", HELFER, pin(mTalk2));
+    const pins = (uid, kanal) => wert(uid, `public.message_pins_list('${GR}', ${kanal ? `'${kanal}'` : "null"})`);
+    check("079: Liste der angepinnten Nachrichten je Kanal", (await pins(MIT, null)).liste.map((p) => p.id).join() === mPin && (await pins(MIT, null)).darf === false && (await pins(HELFER, K_TALK)).darf === true
+        && await pins(MIT, K_TEAM) === null && (await pins(HELFER, K_TEAM)).liste.length === 1 && await pins(FREMD, null) === null);
+    check("079: Hinweis im Verlauf genau einmal", Number((await one(`select count(*) as n from public.messages where chat_id = '${GR}' and channel_id is null and system_art = 'pin'`)).n) === 1);
+    check("079: angepinnte zählen in Chatliste und Kanalleiste", Number((await zeile(MIT)).pins) === 1 && Number((await stand(MIT)).haupt.pins) === 1);
+    await darf("Mitglied blendet Tabelle direkt ein", MIT, `insert into public.message_pins (message_id, chat_id) values ('${mPin}', '${GR}') returning message_id`, false);
+    await darf("Mitglied liest nur sichtbare Einträge", MIT, `select message_id from public.message_pins where channel_id = '${K_TEAM}'`, false);
+    await darf("Einzelchat: beide dürfen anpinnen", FREMD, pin((await as(MIT, () => q(`insert into public.messages (chat_id, sender_id, text) values ('${DIREKT}', '${MIT}', 'Merk dir das') returning id`))).rows[0].id));
+    await darf("fremder Einzelchat", NEU, `select public.message_pins_list('${DIREKT}') where public.message_pins_list('${DIREKT}') is not null`, false);
+    await as(MIT, () => q(`update public.messages set text = 'Du hast diese Nachricht gelöscht' where id = '${mPin}' returning id`));
+    check("079: gelöschte Nachricht ist nicht mehr angepinnt", (await pins(MIT, null)).liste.length === 0);
+    await darf("gelöschte Nachricht anpinnen", CHEF, pin(mPin), false);
+    await db.exec(`insert into public.messages (id, chat_id, sender_id, text) select ('79000000-0000-0000-0001-' || lpad(i::text, 12, '0'))::uuid, '${GR}', '${CHEF}', 'P' || i from generate_series(1, 51) i;
+      insert into public.message_pins (message_id, chat_id) select ('79000000-0000-0000-0001-' || lpad(i::text, 12, '0'))::uuid, '${GR}' from generate_series(1, 50) i`);
+    await darf("51. angepinnte Nachricht", CHEF, pin("79000000-0000-0000-0001-000000000051"), false, /schon 50/);
+    await db.exec(`delete from public.messages where id::text like '79000000-0000-0000-0001-%'`);
+
+    // Einladungslinks
+    const einl = (uid, st = 24, max = 0) => as(uid, () => q(`select public.group_invite_create('${GR}', ${st}, ${max}) as e`));
+    check("079 verboten: Mitglied ohne Recht lädt per Link ein", (await einl(MIT)).error !== null && (await einl(FREMD)).error !== null && (await einl(null)).error !== null);
+    check("079 verboten: erfundene Dauer oder Anzahl", (await einl(MOD, 9999)).error !== null && (await einl(MOD, 24, 7)).error !== null);
+    const e1 = (await einl(MOD, 24, 1)).rows[0]?.e, e2 = (await einl(CHEF, 1, 0)).rows[0]?.e;
+    check("079: Einladung mit Ablauf und Anzahl", /^[A-Za-z0-9]{12}$/.test(e1?.code) && e1.max === 1 && e1.code !== e2?.code, JSON.stringify(e1));
+    const liste = async (uid) => (await wert(uid, `public.group_invite_list('${GR}')`));
+    check("079: eigene Einladungen, die Verwaltung sieht alle", (await liste(MOD)).length === 1 && (await liste(CHEF)).length === 2 && Boolean((await liste(MIT)).fehler));
+    const info = (uid, c) => as(uid, () => q(`select public.group_invite_info('${c}') as i`)), bei = (uid, c) => as(uid, () => q(`select public.group_invite_join('${c}') as g`));
+    check("079: Vorschau vor dem Beitritt", (await info(NEU, e1.code)).rows[0]?.i.titel === "Kanal-Test" && (await info(NEU, e1.code)).rows[0].i.dabei === false);
+    check("079 verboten: Gast öffnet Einladung", (await info(null, e1.code)).error !== null && (await bei(null, e1.code)).error !== null);
+    check("079: Mitglied öffnet Einladung – zählt nicht", (await bei(MIT, e1.code)).rows[0]?.g === GR && (await liste(MOD))[0].genutzt === 0);
+    check("079: Beitritt über den Link", (await bei(NEU, e1.code)).rows[0]?.g === GR && (await namen(NEU)) === "Talk:2,Ankündigungen:1", await namen(NEU));
+    const zu = "Diese Einladung ist abgelaufen oder ungültig. Bitte lass dir einen neuen Link schicken.";
+    check("079: aufgebraucht – die zweite Person kommt nicht mehr hinein", (await bei(FREMD, e1.code)).error === zu && (await info(FREMD, e1.code)).error === zu);
+    check("079: erfundener Code, gleiche Meldung", (await bei(FREMD, "AAAAAAAAAAAA")).error === zu && (await info(FREMD, "' or 1=1 --".replace(/'/g, "''"))).error === zu);
+    await as(MIT, () => q(`select public.group_invite_revoke('${e2.code}')`));
+    check("079: Mitglied kann fremde Einladung nicht beenden", (await liste(CHEF)).some((e) => e.code === e2.code));
+    await darf("Moderator beendet die Einladung des Gründers", MOD, `select public.group_invite_revoke('${e2.code}')`, false);
+    await db.exec(`insert into public.group_bans (chat_id, user_id) values ('${GR}', '${FREMD}'); insert into public.user_bans (user_id, reason) values ('${GEBANNT}', 'Test')`);
+    check("079: aus der Gruppe Gesperrte kommen auch per Link nicht hinein", (await bei(FREMD, e2.code)).error === zu && (await info(FREMD, e2.code)).error === zu);
+    check("079: bei GSRA gesperrte Konten ebenso", /gesperrt/.test((await bei(GEBANNT, e2.code)).error || "") && /gesperrt/.test((await info(GEBANNT, e2.code)).error || ""));
+    await db.exec(`delete from public.group_bans where chat_id = '${GR}'; update public.group_invites set expires_at = now() - interval '1 second' where code = '${e2.code}'`);
+    check("079: abgelaufen", (await bei(FREMD, e2.code)).error === zu);
+    const e3 = (await einl(CHEF, 720, 5)).rows[0].e; await darf("Gründer beendet seine Einladung", CHEF, `select public.group_invite_revoke('${e3.code}')`);
+    check("079: beendet", (await bei(FREMD, e3.code)).error === zu);
+    for (let i = 0; i < 18; i++) await einl(CHEF, 1, 1);
+    check("079: höchstens 20 neue Einladungen je Stunde", /Zu viele neue Einladungen/.test((await einl(CHEF, 1, 1)).error || ""));
+
+    // Umfragen
+    const frage = (uid, u, kanal = null) => as(uid, () => q(senden(uid, kanal, ", umfrage", `, '${JSON.stringify(u).replace(/'/g, "''")}'::jsonb`)));
+    for (const [t, u] of [["nur eine Antwort", { frage: "A?", optionen: ["x"] }], ["elf Antworten", { frage: "A?", optionen: Array.from({ length: 11 }, (_, i) => `${i}`) }], ["ohne Frage", { frage: " ", optionen: ["a", "b"] }], ["doppelte Antwort", { frage: "A?", optionen: ["a", "A "] }],
+        ["Antwort keine Zeichenkette", { frage: "A?", optionen: ["a", { x: 1 }] }], ["Ende in der Vergangenheit", { frage: "A?", optionen: ["a", "b"], bis: "2020-01-01T00:00:00Z" }], ["Ende unlesbar", { frage: "A?", optionen: ["a", "b"], bis: "morgen" }], ["keine Umfrage", ["a"]]]) {
+        const r = await frage(MIT, u); check(`079 verboten: Umfrage – ${t}`, r.error !== null, r.error || "durchgelassen!");
+    }
+    const uz = (await frage(MIT, { frage: " Welche Strecke? ", optionen: ["Spa ", "Monza", "<img src=x onerror=alert(1)>"], mehrfach: false, boese: "x" })).rows[0], um = (await frage(HELFER, { frage: "Wann?", optionen: ["Fr", "Sa", "So"], mehrfach: true }, K_TEAM)).rows[0];
+    check("079: Umfrage aufgeräumt gespeichert, Vorschautext gesetzt", uz?.text === "📊 Welche Strecke?" && uz.umfrage.optionen[0] === "Spa" && !("boese" in uz.umfrage) && um?.umfrage.mehrfach === true, JSON.stringify(uz));
+    const stimme = (uid, m, wahl) => as(uid, () => q(`select public.poll_vote('${m}', array[${wahl.join(",")}]::integer[]) as s`));
+    await stimme(MIT, uz.id, [0]); await stimme(HELFER, uz.id, [1]); const s3 = await stimme(HELFER, uz.id, [0]);
+    check("079: abstimmen und umentscheiden", s3.rows[0]?.s[uz.id].zahlen.join() === "2,0,0" && s3.rows[0].s[uz.id].personen === 2 && s3.rows[0].s[uz.id].meine.join() === "0", JSON.stringify(s3));
+    check("079 verboten: zwei Antworten bei Einzelwahl, erfundene Antwort", (await stimme(MIT, uz.id, [0, 1])).error !== null && (await stimme(MIT, uz.id, [7])).error !== null);
+    check("079: Mehrfachwahl", (await stimme(HELFER, um.id, [2, 0, 2])).rows[0]?.s[um.id].zahlen.join() === "1,0,1");
+    check("079 verboten: Umfrage im unsichtbaren Kanal", (await stimme(MIT, um.id, [0])).error !== null && Object.keys(await wert(MIT, `public.poll_state(array['${um.id}', '${uz.id}', 'quatsch'])`)).join() === uz.id && await wert(MIT, `public.poll_who('${um.id}')`) === null);
+    check("079 verboten: Außenstehende und Gäste", (await stimme(FREMD, uz.id, [0])).error !== null && (await stimme(null, uz.id, [0])).error !== null);
+    check("079: wer hat was gewählt", (await wert(NEU, `public.poll_who('${uz.id}')`)).map((p) => p.user_id).sort().join() === [MIT, HELFER].sort().join());
+    check("079: Stimme zurückziehen", (await stimme(MIT, uz.id, [])).rows[0]?.s[uz.id].personen === 1);
+    await darf("fremde Umfrage beenden", NEU, `select public.poll_end('${uz.id}')`, false);
+    await darf("Umfrage direkt ändern", MIT, `update public.messages set umfrage = '{"frage": "neu"}' where id = '${uz.id}' returning id`, false);
+    await darf("eigene Umfrage beenden", MIT, `select public.poll_end('${uz.id}')`);
+    check("079: beendet – keine Stimmen mehr", /beendet/.test((await stimme(MIT, uz.id, [1])).error || "") && Boolean((await one(`select umfrage ->> 'bis' as b from public.messages where id = '${uz.id}'`)).b));
+    await darf("Moderator beendet fremde Umfrage", MOD, `select public.poll_end('${(await frage(MIT, { frage: "Noch?", optionen: ["ja", "nein"] })).rows[0].id}')`);
+    await as(MIT, () => q(`update public.messages set text = 'Du hast diese Nachricht gelöscht' where id = '${uz.id}' returning id`));
+    check("079: gelöschte Umfrage ist ganz weg", (await one(`select umfrage from public.messages where id = '${uz.id}'`)).umfrage === null && Number((await one(`select count(*) as n from public.poll_votes where message_id = '${uz.id}'`)).n) === 0);
+
+    // Protokoll
+    const protokoll = (uid, vor = "null") => wert(uid, `public.group_log_list('${GR}', ${vor})`);
+    check("079 verboten: Mitglied, Außenstehender und Gast sehen das Protokoll", Boolean((await protokoll(MIT)).fehler) && Boolean((await protokoll(FREMD)).fehler) && Boolean((await protokoll(null)).fehler));
+    const [pChef, pMod] = [await protokoll(CHEF), await protokoll(MOD)];
+    check("079: Protokoll nennt, was passiert ist", ["einladung_neu", "einladung_weg", "beigetreten", "angepinnt"].every((a) => pChef.some((e) => e.art === a)), [...new Set(pChef.map((e) => e.art))].join());
+    const alleArten = (await db.query(`select distinct art from public.group_log where chat_id = '${GR}'`)).rows.map((r) => r.art);
+    check("079: auch Rollen, Kanäle, Stummschalten, gelöschte Nachrichten, Sperren", ["rolle_neu", "rolle_vergeben", "kanal_neu", "kanal_geaendert", "kanal_rechte", "stumm", "stumm_weg", "nachricht_geloescht", "einstellungen"].every((a) => alleArten.includes(a)), alleArten.join());
+    check("079: Beitritt mit Link nennt, wer eingeladen hat", pChef.find((e) => e.art === "beigetreten")?.details.einladung_von === "Kanal2", JSON.stringify(pChef.find((e) => e.art === "beigetreten")));
+    const alles = async (uid) => { const a = []; for (let vor = "null"; ;) { const s = await protokoll(uid, vor); a.push(...s); if (s.length < 50) return a; vor = s[s.length - 1].id; } };
+    const [allChef, allMod] = [await alles(CHEF), await alles(MOD)];
+    check("079: Moderator sieht nichts über den unsichtbaren Kanal", allChef.some((e) => e.details.name === "Team intern") && !allMod.some((e) => JSON.stringify(e).includes("Team intern")) && allMod.length > 20 && pMod.length > 0);
+    check("079: Texte gelöschter Nachrichten stehen nie im Protokoll", !JSON.stringify(allChef).includes("Hallo"));
+    await darf("Protokoll direkt lesen", CHEF, "select * from public.group_log", false);
+    await darf("Protokoll fälschen", CHEF, `select public.group_log_add('${GR}', 'verlassen', '${MIT}')`, false);
+    for (const t of ["group_channels", "group_channel_rights", "group_invites", "poll_votes"]) await darf(`Tabelle ${t} direkt lesen`, CHEF, `select * from public.${t}`, false);
+    await darf("sich selbst Kanalrechte eintragen", MIT, `insert into public.group_channel_rights (channel_id, stufe) values ('${K_TEAM}', 3) returning channel_id`, false);
+
+    // Bei GSRA gesperrt: nichts geht mehr
+    await db.exec(`insert into public.user_bans (user_id, reason) values ('${SPERRE}', 'Test')`);
+    check("079 verboten: Gesperrter liest, schreibt, stimmt ab, pinnt oder sieht Kanäle", !await sieht(SPERRE, mChef) && (await as(SPERRE, () => q(senden(SPERRE, K_TALK)))).rows.length === 0 && Boolean((await stand(SPERRE)).fehler)
+        && await pins(SPERRE, K_TALK) === null && Object.keys(await wert(SPERRE, `public.poll_state(array['${um.id}'])`)).length === 0);
+
+    // Rolle weg, Kanal weg, Gruppe weg, Konto weg
+    await darf("Gründer nimmt die Rolle weg", CHEF, `select public.group_member_role_set('${GR}', '${HELFER}', '${R_TEAM}', false)`);
+    check("079: ohne Rolle sofort kein Zugang mehr", !await sieht(HELFER, mTeam) && !await datei(HELFER, pfad(CHEF, K_TEAM)) && await namen(HELFER) === "Talk:2,Ankündigungen:1", await namen(HELFER));
+    await darf("Mitglied löscht Kanal", MIT, `select public.group_channel_delete('${GR}', '${K_TALK}')`, false);
+    await darf("Gründer löscht den privaten Kanal samt Nachrichten", CHEF, `select public.group_channel_delete('${GR}', '${K_TEAM}')`);
+    check("079: Nachrichten, Lesestände und angepinnte des Kanals sind weg", Number((await one(`select (select count(*) from public.messages where channel_id = '${K_TEAM}') + (select count(*) from public.channel_reads where channel_id = '${K_TEAM}')
+        + (select count(*) from public.message_pins where channel_id = '${K_TEAM}') as n`)).n) === 0);
+    check("079: gelöschter privater Kanal taucht beim Moderator auch danach nicht auf", !(await alles(MOD)).some((e) => JSON.stringify(e).includes("Team intern")) && (await alles(CHEF)).some((e) => e.art === "kanal_weg"));
+    check("079: Datei des gelöschten Kanals öffnet kein Mitglied mehr", !await datei(MIT, pfad(HELFER, K_TEAM)) && !await datei(MOD, pfad(HELFER, K_TEAM)));
+    for (let i = 0; i < 28; i++) await db.exec(`insert into public.group_channels (chat_id, name) values ('${GR}', 'Voll ${i}')`);
+    await darf("31. Kanal", CHEF, kanalSql("Zu viel"), false, /höchstens 30/);
+    const loeschen = (uid) => as(uid, async () => {
+        await db.exec(`set request.jwt.claims = '{"amr":[{"method":"password","timestamp":${Math.floor(Date.now() / 1000)}}]}'`);
+        const r = await q("select public.delete_own_account()"); await db.exec("set request.jwt.claims = ''"); return r;
+    });
+    const wegM = await loeschen(MOD), wegC = await loeschen(CHEF);
+    check("079: Konto löschen klappt weiter (Moderator und Gründer mit Einladungen, Protokoll, angepinnten)", wegM.error === null && wegC.error === null, `${wegM.error} / ${wegC.error}`);
+    check("079: Protokoll bleibt ohne Namen des gelöschten Kontos", Array.isArray(await protokoll(VIZE)) && Number((await one(`select count(*) as n from public.group_log where chat_id = '${GR}' and actor in ('${MOD}', '${CHEF}')`)).n) === 0);
+    await darf("neuer Gründer löscht die Gruppe", VIZE, `delete from public.chats where id = '${GR}' returning id`);
+    check("079: mit der Gruppe verschwindet alles", Number((await one(`select (select count(*) from public.group_channels) + (select count(*) from public.group_invites) + (select count(*) from public.group_log) + (select count(*) from public.channel_reads)
+        + (select count(*) from public.chat_mutes) as n`)).n) === 0);
+
+    // 047, 073 und 076 versehentlich noch einmal: unsichtbare Kanäle bleiben zu; 079 danach stellt alles wieder her
+    await db.exec(`insert into public.chats (id, user1_id, user2_id, title) values ('${GR}', '${VIZE}', '${VIZE}', 'Noch einmal'); insert into public.chat_members (chat_id, user_id) values ('${GR}', '${MIT}')`);
+    const K2 = (await as(VIZE, () => q(kanalSql("Geheim", { rechte: [{ rolle: null, stufe: 0 }] })))).rows[0]?.id, mG = await mid(VIZE, K2);
+    for (const alt of [GRUPPEN_SQL, KOSTEN_SQL]) await db.exec(readFileSync(alt, "utf8"));
+    check("079: nach versehentlichem zweiten Lauf von 073 und 076 bleibt der private Kanal zu", Boolean(mG) && !await sieht(MIT, mG) && (await as(MIT, () => q(senden(MIT, K2)))).rows.length === 0);
+    const wieder = await db.exec(readFileSync(KANAELE_SQL, "utf8"));
+    check("079 danach erneut ausgeführt: wieder bereit", wieder[wieder.length - 1].rows.map(r => r.ergebnis).join(",") === "bereit,ja,ja");
+    await db.exec(`delete from storage.objects where name like '${GR}/%'; delete from public.messages where chat_id in ('${GR}', '${DIREKT}', '${ANDERE}'); delete from public.chats where id in ('${GR}', '${DIREKT}', '${ANDERE}'); delete from auth.users where id in ('${alle.join("','")}')`);
+} else check("079 fehlt im Ordner supabase/migrations", false);
 
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---
 // Vergleicht alle Funktionen, Prüfregeln, Zugriffsregeln (RLS) und Rechte vorher und nachher.

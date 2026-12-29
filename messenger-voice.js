@@ -89,7 +89,7 @@ async function startVoiceRecording() {
     }
 
     const rec = {
-        chatId: activeChatId, stream, recorder, chunks: [], levels: [],
+        chatId: activeChatId, kanal: kanalJetzt(), ort: ortJetzt(), stream, recorder, chunks: [], levels: [],
         paused: false, stopped: false, elapsedMs: 0, segmentStart: performance.now(),
         finalText: "", interimText: "", recognition: null, recognitionOn: false, transcriptBlocked: false,
         audioContext: null, analyser: null, timer: null, ui: null
@@ -218,9 +218,9 @@ function cancelVoiceRecording() {
     cleanupVoiceRecording(rec);
 }
 
-// Wechsel in einen anderen Chat: laufende Aufnahme verwerfen
-function cancelVoiceRecordingFor(chatId) {
-    if (voiceRecording && voiceRecording.chatId !== chatId) cancelVoiceRecording();
+// Wechsel in einen anderen Chat oder Kanal: laufende Aufnahme verwerfen
+function cancelVoiceRecordingFor(ort) {
+    if (voiceRecording && voiceRecording.ort !== ort) cancelVoiceRecording();
 }
 
 // Aufnahme beenden: Audiodatei, Dauer, Wellenform und Transkript
@@ -272,7 +272,7 @@ async function sendVoiceRecording() {
         const ext = result.type.includes("mp4") ? "m4a" : (result.type.includes("ogg") ? "ogg" : "webm");
         const baseName = `voice_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
         // Privater Speicher (SQL 032): Ordner des Chats und eigener Unterordner
-        const fileName = window.gsraChatMedia ? window.gsraChatMedia.uploadPath(rec.chatId, currentUser.id, baseName) : baseName;
+        const fileName = window.gsraChatMedia ? window.gsraChatMedia.uploadPath(rec.chatId, currentUser.id, baseName, rec.kanal) : baseName;
         const { error: uploadErr } = await supabase.storage.from("chat_attachments").upload(fileName, result.blob, { contentType: result.type });
         if (uploadErr) throw uploadErr;
         window.gsraChatMedia?.behalten(fileName, result.blob);
@@ -281,17 +281,18 @@ async function sendVoiceRecording() {
         const text = `🎤 Sprachnachricht (${formatDuration(result.duration)})`;
         const { data: gesendet, error } = await supabase.from("messages").insert([{
             chat_id: rec.chatId,
+            ...(rec.kanal ? { channel_id: rec.kanal } : {}),
             sender_id: currentUser.id,
             text,
             audio_url: pubData.publicUrl,
             voice_duration: Math.round(result.duration * 10) / 10,
             voice_waveform: result.waveform,
             transcript: result.transcript,
-            reply_to: antwortFuer(rec.chatId)
+            reply_to: antwortFuer(rec.ort)
         }]).select("*");
         if (error) throw error;
 
-        eingabeErledigt(rec.chatId, true);
+        eingabeErledigt(rec.ort, true);
         markChatAsRead(rec.chatId);
         eigeneNachricht("INSERT", gesendet?.[0]);
     } catch (err) {

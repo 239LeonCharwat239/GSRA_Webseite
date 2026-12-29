@@ -208,9 +208,9 @@
                     <!-- GSRA-Eingabeleiste: Werkzeugleiste (Anhang, Emoji, Sprachnachricht) · Textfeld · Senden -->
                     <form class="chat-input-area composer" id="chatForm">
                         <div class="composer-tools">
-                            <!-- Büroklammer: Fotos, Videos, Setups (src/chat-anhang.ts) -->
+                            <!-- Büroklammer: Fotos, Videos, Setups, Umfragen (src/chat-anhang.ts) -->
                             <div class="gsra-attach-wrap">
-                                <button type="button" id="attachMenuBtn" class="attachment-btn composer-tool" title="Anhängen – Fotos, Videos, Setups" aria-expanded="false">
+                                <button type="button" id="attachMenuBtn" class="attachment-btn composer-tool" title="Anhängen – Fotos, Videos, Setups, Umfrage" aria-expanded="false">
                                     <i class="fa-solid fa-paperclip"></i>
                                 </button>
                                 <input type="file" id="imageUploadInput" accept="image/*,video/*" multiple style="display: none;">
@@ -290,6 +290,8 @@
     <script src="messenger-voice.js"></script>
     <script type="module" src="src/chat-anhang.ts"></script>
     <script type="module" src="src/gruppen-rechte.ts"></script>
+    <script type="module" src="src/kanaele.ts"></script>
+    <script type="module" src="src/chat-extras.ts"></script>
     <script type="module" src="src/medien-vorbereiten.ts"></script>
     <script type="module" src="src/karriere.ts"></script>
     <script type="module" src="src/markt-bewertung.ts"></script>

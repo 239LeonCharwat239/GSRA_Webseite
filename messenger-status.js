@@ -17,8 +17,8 @@ let readsReady = false;
 let readsChannel = null;
 let readsChatId = null;
 let markReadTimer = null;
-let gelesenWartet = null;              // Chat, dessen „gelesen“ gleich gemeldet wird
-let gelesenZuletzt = { chat: null, am: 0 };
+let gelesenWartet = null;              // Ort (Chat oder Chat/Kanal), dessen „gelesen“ gleich gemeldet wird
+let gelesenZuletzt = { ort: null, am: 0 };
 let presenceAm = 0;                    // wann der Online-Status zuletzt geholt wurde
 let freundeOnlineNeu = true;           // false: Datenbank noch ohne SQL 076
 const GROSSE_GRUPPE = 20;
@@ -217,7 +217,7 @@ async function setGameStatus(game) {
 
 // Aufgerufen, sobald ein Chat geöffnet bzw. neu geladen wird
 function onChatOpened(chatId) {
-    if (typeof cancelVoiceRecordingFor === "function") cancelVoiceRecordingFor(chatId);
+    if (typeof cancelVoiceRecordingFor === "function") cancelVoiceRecordingFor(ortJetzt());
     if (readsChatId !== chatId) subscribeChatReads(chatId);
     scheduleMarkRead();
 }
@@ -258,26 +258,30 @@ async function subscribeChatReads(chatId) {
 // Geöffneten Chat als gelesen melden: kurz nach dem Öffnen, danach höchstens alle 5 Sekunden (große Gruppen: 30 Sekunden) –
 // auch wenn in der Zwischenzeit viele Nachrichten kommen. Beim Chatwechsel und beim Verlassen der Seite sofort.
 function scheduleMarkRead() {
-    if (!activeChatId || document.hidden || gelesenWartet === activeChatId) return;
+    const ort = ortJetzt();
+    if (!activeChatId || document.hidden || gelesenWartet === ort) return;
     gelesenMelden();
-    gelesenWartet = activeChatId;
+    gelesenWartet = ort;
     const pause = isOfficialForum(activeChatId) || chatReads.length > GROSSE_GRUPPE ? 30000 : 5000;
-    const seit = gelesenZuletzt.chat === activeChatId ? Date.now() - gelesenZuletzt.am : pause;
+    const seit = gelesenZuletzt.ort === ort ? Date.now() - gelesenZuletzt.am : pause;
     markReadTimer = setTimeout(gelesenMelden, Math.max(600, pause - seit));
 }
 
 function gelesenMelden() {
     clearTimeout(markReadTimer);
-    const chat = gelesenWartet;
+    const ort = gelesenWartet;
     gelesenWartet = null;
-    if (!chat) return;
-    gelesenZuletzt = { chat, am: Date.now() };
-    statusDb()?.rpc("mark_chat_read", { _chat_id: chat }).then(() => {}, () => {});
+    if (!ort) return;
+    gelesenZuletzt = { ort, am: Date.now() };
+    const [chat, kanal] = ort.split("/");
+    // Gruppen merken sich den Stand je Kanal (SQL 079); die Funktion meldet auch den ganzen Chat als gelesen
+    const jeKanal = window.gsraMessenger.istGruppe(chat) && window.gsraMessenger.kann079();
+    (jeKanal ? statusDb()?.rpc("mark_channel_read", { _chat: chat, _channel: kanal || null }) : statusDb()?.rpc("mark_chat_read", { _chat_id: chat }))?.then(() => {}, () => {});
 }
 
 function readStateFor(createdAt, chatId) {
     const chat = allChatsCache.find(c => c.id === chatId);
-    if (!readsReady || !chat || isOfficialForum(chat.id)) return null;
+    if (!readsReady || !chat || isOfficialForum(chat.id) || window.gsraKanaele?.hatKanaele(chat.id)) return null; // mit Kanälen: Wer liest was, wäre geraten
     const recipients = chat.user1_id !== chat.user2_id
         ? [chat.user1_id === currentUser.id ? chat.user2_id : chat.user1_id]
         : activeGroupMembers.map(m => m.user_id).filter(id => id !== currentUser.id);
@@ -378,7 +382,7 @@ function setupReadMore(msg, textDiv, footerDiv) {
     button.innerHTML = '<i class="fa-solid fa-angles-down"></i> Mehr lesen';
     const render = () => {
         const done = shown >= text.length;
-        textDiv.innerText = done ? text : `${text.slice(0, shown).trimEnd()} …`;
+        nachrichtentext(textDiv, done ? text : `${text.slice(0, shown).trimEnd()} …`, msg);
         button.hidden = done;
     };
     button.addEventListener("click", (e) => {

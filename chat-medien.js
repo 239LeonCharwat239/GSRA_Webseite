@@ -29,7 +29,8 @@
     // Neue Fotos und Videos heißen „chatv_<Zeit>_<Zufall>[_<Sekunden>s].<Endung>“; daneben liegt ein kleines
     // „chatv_<Zeit>_<Zufall>.vorschau.jpg“. Der Chat zeigt nur die Vorschau, das Original lädt erst beim Öffnen.
     // Ältere Anhänge („chat_…“) haben keine Vorschau und erscheinen wie bisher.
-    const WITH_THUMB = /^(chatv_\d+_[a-z0-9]+)(?:_(\d{1,5})s)?\.[A-Za-z0-9]{1,5}$/;
+    // In Kanälen (SQL 079) steht „k_<Kanal>_“ davor: Daran erkennt der Speicher, wer die Datei öffnen darf.
+    const WITH_THUMB = /^((?:k_[0-9a-f-]{36}_)?chatv_\d+_[a-z0-9]+)(?:_(\d{1,5})s)?\.[A-Za-z0-9]{1,5}$/;
     function thumbPathOf(path) {
         if (!path) return null;
         const slash = path.lastIndexOf("/");
@@ -62,7 +63,7 @@
     const GANZ_LADEN = 16 * 1024 * 1024;        // größere Videos laufen als Stream, damit man nicht warten muss
     const hasDeviceCache = () => typeof caches !== "undefined" && window.isSecureContext;
     const cacheKey = (path) => `/__gsra_medien__/${encodeURIComponent(path)}`;
-    const istSprache = (path) => /(^|\/)voice_[^/]*$/.test(path);
+    const istSprache = (path) => /(^|\/)(k_[0-9a-f-]{36}_)?voice_[^/]*$/.test(path);
     const istVideo = (path) => /\.(mp4|webm|mov|3gp|mkv|ogg)$/i.test(path) && !istSprache(path);
     // Nur echte Bild-, Video- und Tontypen: Eine als Foto getarnte Webseite darf nie unter der GSRA-Adresse laufen
     const TYPEN = /^(image\/(jpeg|png|webp|gif|avif|heic|heif)|video\/(mp4|webm|quicktime|ogg|3gpp|x-matroska)|audio\/[a-z0-9.+-]+)$/;
@@ -255,9 +256,9 @@
         await sign([address], { originale: true });
         return url(address);
     }
-    // Speicherort neuer Anhänge: <Chat-ID>/<eigene Nutzer-ID>/<Datei>
-    const uploadPath = (chatId, userId, fileName) => `${chatId}/${userId}/${fileName}`;
+    // Speicherort neuer Anhänge: <Chat-ID>/<eigene Nutzer-ID>/[k_<Kanal-ID>_]<Datei>
+    const uploadPath = (chatId, userId, fileName, kanal = null) => `${chatId}/${userId}/${kanal ? `k_${kanal}_` : ""}${fileName}`;
 
-    window.gsraChatMedia = { sign, url, signOne, oeffnen, behalten, regeln, uploadPath, pathOf, thumbOf, durationOf };
+    window.gsraChatMedia = { sign, url, signOne, oeffnen, behalten, regeln, uploadPath, pathOf, thumbOf, vorschauPfad: thumbPathOf, durationOf };
     window.gsraChatMediaClear = clearDevice;
 })();

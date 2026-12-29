@@ -50,6 +50,7 @@
 /* Rollenfarben in Gruppen */
 [style*="--rolle"] { color: var(--rolle) !important; }
 :root[data-modus="hell"] [style*="--rolle"] { color: color-mix(in srgb, var(--rolle) 48%, #10151f) !important; }
+:root .message-own [style*="--rolle"] { color: color-mix(in srgb, var(--rolle) 35%, #fff) !important; } /* auf der blauen eigenen Blase */
 
 /* Lichtpunkt der Karten: als echte Farbe angemeldet, damit er weich auf- und abblendet */
 @property --licht { syntax: "<color>"; inherits: false; initial-value: rgba(0, 0, 0, 0); }
