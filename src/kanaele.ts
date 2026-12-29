@@ -29,6 +29,8 @@ const ich = (): string => messenger().context?.().userId ?? "";
 const istGruppe = (c: Chat | null) => Boolean(c && c.title !== null && c.user1_id === c.user2_id);
 const standJetzt = () => (chat ? bekannt.get(chat.id) ?? null : null);
 const kanaele = () => standJetzt()?.kanaele ?? [];
+const istRaum = (k: Pick<Kanal, "art"> | null | undefined) => k?.art === "sprache";
+const hatRaeume = (chatId: string) => Boolean(bekannt.get(chatId)?.kanaele?.some(istRaum));
 const kanalVon = (id: string | null) => kanaele().find((k) => k.id === id) ?? null;
 const ort = () => `${chat?.id ?? ""}/${kanalId ?? ""}`;
 
@@ -45,6 +47,7 @@ const passt = (msg: Nachricht) => (msg.channel_id ?? null) === kanalId;
 /** Ein Chat wurde geöffnet: immer beim Hauptkanal beginnen */
 function oeffnen(neu: Chat | null): void {
   chat = neu;
+  document.dispatchEvent(new CustomEvent("gsra-chat-offen", { detail: neu }));
   kanalId = null;
   pins = null;
   leisteZeigen();
@@ -67,6 +70,7 @@ function uebernehmen(chatId: string, stand: any): boolean {
   }
   leisteZeigen();
   void pinsLaden();
+  if (hatRaeume(chatId)) void w.gsraAnruf?.raeumeLaden?.();
   return weg || vorher !== hatKanaele(chatId);
 }
 
@@ -131,9 +135,9 @@ const platzhalter = () => { const k = kanalVon(kanalId); return k ? `Nachricht i
 // ---------------------------------------------------------------------------------------------------------------------
 // Kanalleiste unter der Kopfzeile
 // ---------------------------------------------------------------------------------------------------------------------
-/** Zeichen vor dem Namen: Ankündigungen (nur wenige schreiben), privat, sonst die Raute */
-export const kanalZeichen = (k: Pick<Kanal, "alle">) => (k.alle === 0 ? "fa-lock" : k.alle === 1 ? "fa-bullhorn" : "fa-hashtag");
-const artText = (k: Kanal) => (k.alle === 0 ? "Privat – nur bestimmte Rollen" : k.alle === 1 ? "Ankündigungen – hier schreiben nur bestimmte Rollen" : "");
+/** Zeichen vor dem Namen: Sprachraum, privat, Ankündigungen (nur wenige schreiben), sonst die Raute */
+export const kanalZeichen = (k: Pick<Kanal, "alle" | "art">) => (istRaum(k) ? (k.alle === 0 ? "fa-lock" : "fa-volume-high") : k.alle === 0 ? "fa-lock" : k.alle === 1 ? "fa-bullhorn" : "fa-hashtag");
+const artText = (k: Kanal) => (istRaum(k) ? (k.alle === 0 ? "Privater Sprachraum – nur bestimmte Rollen" : "Sprachraum – hineingehen und miteinander reden") : k.alle === 0 ? "Privat – nur bestimmte Rollen" : k.alle === 1 ? "Ankündigungen – hier schreiben nur bestimmte Rollen" : "");
 const darfVerwalten = () => Boolean(chat && w.gsraGruppen?.gueltig(chat.id) && w.gsraGruppen.darf("kanaele", false));
 
 function leiste(id: string, vor: string): HTMLElement | null {
@@ -165,6 +169,19 @@ function kanalKnopf(k: Kanal | null, haupt: Haupt | null, tun: () => void): HTML
   return b;
 }
 
+/** Sprachraum: ein Klick zeigt, wer da ist, und bietet das Mitreden an (src/anruf.ts) */
+function raumKnopf(k: Kanal): HTMLButtonElement {
+  const b = el("button", "kn-kanal raum"), wer: { name: string }[] = w.gsraAnruf?.imRaum?.(k.id) ?? [], drin = w.gsraAnruf?.laeuft?.()?.kanal === k.id;
+  b.type = "button";
+  b.classList.toggle("belegt", wer.length > 0);
+  b.classList.toggle("drin", drin);
+  b.append(symbol(kanalZeichen(k)), el("span", "", k.name));
+  if (wer.length) { const z = el("span", "kn-zahl", String(wer.length)); z.setAttribute("aria-label", wer.length === 1 ? "1 Person ist hier" : `${wer.length} Personen sind hier`); b.append(z); }
+  b.title = wer.length ? `${artText(k)}\nGerade hier: ${wer.map((p) => p.name).join(", ")}` : artText(k);
+  b.addEventListener("click", () => w.gsraAnruf?.raumOeffnen?.(k));
+  return b;
+}
+
 function leisteZeigen(): void {
   const box = leiste("kanalLeiste", "marktLeiste");
   if (!box) return;
@@ -176,7 +193,7 @@ function leisteZeigen(): void {
   const reihe = el("div", "kn-reihe");
   reihe.setAttribute("role", "tablist");
   reihe.setAttribute("aria-label", "Kanäle");
-  reihe.append(kanalKnopf(null, s?.haupt ?? null, () => void wechseln(null)), ...liste.map((k) => kanalKnopf(k, null, () => void wechseln(k.id))));
+  reihe.append(kanalKnopf(null, s?.haupt ?? null, () => void wechseln(null)), ...liste.filter((k) => !istRaum(k)).map((k) => kanalKnopf(k, null, () => void wechseln(k.id))), ...liste.filter(istRaum).map(raumKnopf));
   const alle = kleinerKnopf("fa-list-ul", "Alle Kanäle", "", true, uebersicht);
   alle.classList.add("kn-alle");
   const zeile = el("div", "kn-zeile");
@@ -201,6 +218,7 @@ function uebersicht(): void {
   const { box, zu } = fenster("Kanäle", "fa-hashtag");
   const liste = el("div", "kn-liste"), s = standJetzt();
   const zeile = (k: Kanal | null) => {
+    if (k && istRaum(k)) { const r = raumKnopf(k); r.addEventListener("click", zu, true); r.append(el("small", "", k.thema || artText(k))); return r; }
     const b = kanalKnopf(k, s?.haupt ?? null, () => { zu(); void wechseln(k?.id ?? null); });
     b.removeAttribute("role");
     const text = k ? k.thema || artText(k) : "Für alles, was keinen eigenen Kanal hat";
@@ -312,7 +330,7 @@ function alleGelesen(): void {
 
 w.gsraKanaele = {
   oeffnen, uebernehmen, wechseln, aktiv, hatKanaele, filter, passt, anderswo, hier, meintMich, erwaehnungOffen, schreibSperre, moderiert, platzhalter,
-  darfAnpinnen, istAngepinnt, anpinnen, kanalDerNachricht, alleGelesen, gelesen: gelesenMerken,
+  darfAnpinnen, istAngepinnt, anpinnen, kanalDerNachricht, alleGelesen, gelesen: gelesenMerken, raeume: hatRaeume, zeigen: leisteZeigen,
   name: (id: string | null) => kanalVon(id)?.name ?? "Allgemein",
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && chat) { gelesenMerken(); leisteZeigen(); } });

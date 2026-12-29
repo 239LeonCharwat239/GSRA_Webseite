@@ -16,7 +16,7 @@ window.kanaelePruefung = async function (nur) {
     rahmen = document.createElement("iframe");
     rahmen.style.cssText = `position:fixed;left:0;top:0;width:${breite}px;height:860px;z-index:99999;background:#000`;
     document.body.append(rahmen);
-    rahmen.src = `messenger.html?${new URLSearchParams({ als: "mitglied", langsam: "0", alt: "0", ohne079: "0", gruppe: "moderator", ...Object.fromEntries(new URLSearchParams(mehr)), n: Date.now() })}`;
+    rahmen.src = `messenger.html?${new URLSearchParams({ als: "mitglied", langsam: "0", alt: "0", ohne079: "0", raum: "0", gruppe: "moderator", ...Object.fromEntries(new URLSearchParams(mehr)), n: Date.now() })}`;
     await new Promise((r) => (rahmen.onload = r));
     const w = rahmen.contentWindow, d = rahmen.contentDocument;
     await bis(() => d.querySelectorAll(".wa-chat-item").length >= 3);

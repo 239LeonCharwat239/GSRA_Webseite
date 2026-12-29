@@ -45,7 +45,7 @@ const gsraLadeWacht = (() => {
         // Datenbank-Funktionen lesen und schreiben gleichermaßen per POST: nie wiederholen; ein Fehler beim Aufbau der Seite zählt als Ladefehler
         const aufbau = art === "POST" && url.includes("/rest/v1/rpc/") && !url.includes("/log_client_error") && Date.now() - seit < START_MS;
         // „Gelesen“ kommt auch noch an, wenn man direkt danach die Seite wechselt – sonst leuchtet der Punkt dort weiter
-        if (url.includes("/rest/v1/rpc/mark_chat")) o = { ...o, keepalive: true };
+        if (url.includes("/rest/v1/rpc/mark_chat") || url.includes("/rest/v1/rpc/anruf_verlassen")) o = { ...o, keepalive: true };
         const voruebergehend = (/** @type {number} */ s) => s === 502 || s === 503 || s === 504 || s === 520 || s === 522 || s === 524;
         for (let versuch = 1; ; versuch++) {
             try {
@@ -64,7 +64,10 @@ const gsraLadeWacht = (() => {
 })();
 
 if (window.supabase && typeof window.supabase.createClient === 'function') {
-    const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: gsraLadeWacht } });
+    // In der App bleibt der Messenger im Hintergrund erreichbar (Anrufe). Der Browser bremst versteckte Seiten aus – darum
+    // gibt dort ein eigener Worker den Takt der Live-Verbindung vor.
+    const inApp = Array.isArray(/** @type {any} */ (window).gsraAppKann) && /** @type {any} */ (window).gsraAppKann.includes("anruf");
+    const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: gsraLadeWacht }, ...(inApp ? { realtime: { worker: true } } : {}) });
     window.supabaseClient = client;
     window.supabase = client;
 } else if (!window.supabaseClient && !window.supabase) {
@@ -108,4 +111,5 @@ window.gsraVorschau = (url) => {
         }
     });
     window.gsraHintergrund = (pause, weiter) => { eintraege.push({ pause, weiter }); };
+    window.gsraPausiert = () => pausiert;
 })();

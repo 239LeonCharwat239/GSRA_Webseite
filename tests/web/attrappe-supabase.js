@@ -7,7 +7,8 @@
   const als = sessionStorage.getItem("attrappe-als") || "mitglied";
   const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const BOESE = `<img src=x onerror="window.__boese=1">`, vor = (min) => new Date(Date.now() - min * 60000).toISOString();
-  const ICH = ID(1), nutzer = { id: ICH, email: "test@example.test", created_at: vor(90000), user_metadata: { username: "TestFahrer" }, app_metadata: {}, aud: "authenticated" };
+  // ?ich=2: Testkonto ist die zweite Person (nur aus der Adresse – zwei Rahmen nebeneinander spielen einen Anruf durch)
+  const ICH = ID(Number(new URLSearchParams(location.search).get("ich")) || 1), nutzer = { id: ICH, email: "test@example.test", created_at: vor(90000), user_metadata: { username: "TestFahrer" }, app_metadata: {}, aud: "authenticated" };
   const sitzung = als === "gast" ? null : { access_token: "attrappe", refresh_token: "attrappe", expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: "bearer", user: nutzer };
   const profil = (n, name, mehr = {}) => ({ id: ID(n), username: name, avatar_url: null, role: "member", bio: "", country: "DE", created_at: vor(80000), status: "online", plan: "free", ...mehr });
 
@@ -15,11 +16,11 @@
     profiles: [profil(1, "TestFahrer", { role: als === "admin" ? "admin" : "member" }), profil(2, `Lena ${BOESE}`), profil(3, "Max Bremser")],
     chats: [
       { id: ID(101), title: "GSRA Official / Community Forum", user1_id: ID(3), user2_id: ID(3), is_public: true, created_at: vor(70000) },
-      { id: ID(102), title: null, user1_id: ICH, user2_id: ID(2), created_at: vor(5000) },
+      { id: ID(102), title: null, user1_id: ID(1), user2_id: ID(2), created_at: vor(5000) },
       { id: ID(103), title: `Rennteam ${BOESE}`, user1_id: ID(3), user2_id: ID(3), created_at: vor(4000) },
     ],
     chat_members: [
-      { chat_id: ID(103), user_id: ID(3), role: "admin", joined_at: vor(4000) }, { chat_id: ID(103), user_id: ICH, role: "member", joined_at: vor(3000) },
+      { chat_id: ID(103), user_id: ID(3), role: "admin", joined_at: vor(4000) }, { chat_id: ID(103), user_id: ID(1), role: "member", joined_at: vor(3000) },
       { chat_id: ID(103), user_id: ID(2), role: "member", joined_at: vor(2000) },
     ],
     messages: [
@@ -28,7 +29,7 @@
       { id: ID(203), chat_id: ID(103), sender_id: ID(2), text: "Wer fährt den ersten Stint?", created_at: vor(20) },
       { id: ID(204), chat_id: ID(103), sender_id: ID(3), text: "Ich – Start ist um 19 Uhr.", created_at: vor(10) },
     ],
-    friendships: [{ id: ID(301), user_id: ICH, friend_id: ID(2), status: "accepted", created_at: vor(4000) }],
+    friendships: [{ id: ID(301), user_id: ID(1), friend_id: ID(2), status: "accepted", created_at: vor(4000) }],
   };
 
   // Beispiel-Inhalte für alle Seiten (?leer=1 zeigt die Seiten ohne Inhalte)
@@ -223,7 +224,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
   };
   function kanalTeil(chef, rechte) {
     const sichtbar = kanalListe.map((k) => ({ k, stufe: kanalStufe(k, chef) })).filter((x) => x.stufe > 0);
-    return { haupt: ortStand(K, null), kanaele: sichtbar.length ? sichtbar.map(({ k, stufe }) => ({ ...k, art: "text", stufe, alle: k.rechte.find((r) => !r.rolle)?.stufe ?? null, ...ortStand(K, k.id), rechte: rechte.includes("kanaele") ? k.rechte : null })) : null };
+    return { haupt: ortStand(K, null), kanaele: sichtbar.length ? sichtbar.map(({ k, stufe }) => ({ ...k, art: k.art ?? "text", stufe, alle: k.rechte.find((r) => !r.rolle)?.stufe ?? null, ...ortStand(K, k.id), rechte: rechte.includes("kanaele") ? k.rechte : null })) : null };
   }
   const angepinnt = [], einladungen = [{ code: "AltEinladung", bis: in_(9000), max: 5, genutzt: 2, von: ID(3), von_name: `Max ${BOESE}` }], stimmen = new Map(), CODE = "TestEinladung";
   const systemzeile = (text, mehr) => { const z = { id: crypto.randomUUID(), chat_id: K, sender_id: ICH, text, created_at: new Date().toISOString(), ...mehr }; tabellen.messages.push(z); melden("messages", "INSERT", z); };
@@ -334,6 +335,73 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
 
   // Live-Verbindungen: Änderungen kommen bei den Kanälen an wie in der echten Datenbank, auch die eigenen
   const kanaele = new Set();
+
+  // ---------- SQL 081: Anrufe und Sprachräume ----------
+  // Der Stand liegt im obersten Fenster: Zwei Rahmen (?ich=1 und ?ich=2) teilen ihn und können sich wirklich anrufen.
+  // ?ohne081=1: gibt es in der Datenbank noch nicht. ?raum=1: das Rennteam hat einen Sprachraum und einen zum Zuhören
+  if (new URLSearchParams(location.search).get("ohne081")) sessionStorage.setItem("attrappe-ohne081", new URLSearchParams(location.search).get("ohne081"));
+  if (new URLSearchParams(location.search).get("raum")) sessionStorage.setItem("attrappe-raum", new URLSearchParams(location.search).get("raum"));
+  const kann081 = kann080 && sessionStorage.getItem("attrappe-ohne081") !== "1";
+  if (kann081 && sessionStorage.getItem("attrappe-raum") === "1") kanalListe.push({ id: ID(924), name: "Boxenfunk", art: "sprache", thema: `Für das Rennen ${BOESE}`, langsam: null, rechte: [{ rolle: null, stufe: 2 }] },
+    { id: ID(925), name: "Durchsage", art: "sprache", thema: null, langsam: null, rechte: [{ rolle: null, stufe: 1 }] });
+  const oben = (() => { try { return window.top.location.origin === location.origin ? window.top : window; } catch { return window; } })();
+  const zentrale = (oben.__anrufZentrale ??= { anrufe: [], fenster: new Set(), personen: 8, signale: 0 });
+  const meinRahmen = { ich: ICH, post: (p) => kanaele.forEach((k) => { if (k.topic === `person:${ICH}`) k.hoert.forEach(([art, o, f]) => { if (art === "broadcast" && o.event === "anruf") f({ event: "anruf", payload: structuredClone(p) }); }); }),
+    zeile: (z) => { const da = tabellen.messages.find((m) => m.id === z.id); if (da) Object.assign(da, structuredClone(z)); else tabellen.messages.push(structuredClone(z)); melden("messages", da ? "UPDATE" : "INSERT", z); } };
+  zentrale.fenster.add(meinRahmen);
+  window.addEventListener("pagehide", () => zentrale.fenster.delete(meinRahmen));
+  const anMich = (uid, p) => setTimeout(() => zentrale.fenster.forEach((f) => { if (f.ich === uid) f.post(p); }), 15);
+  const anrufListe = (a) => a.leute.filter((t) => t.dabei).map(({ dabei, ...t }) => ({ ...t, spricht: anrufStufe(a.chat, a.kanal, t.id) >= 2 }));
+  const anrufStufe = (chat, kanal, uid) => { const c = tabellen.chats.find((x) => x.id === chat); if (!c) return 0; if (c.title === null) return [c.user1_id, c.user2_id].includes(uid) ? 2 : 0; if (c.is_public) return 0; if (!kanal) return 2; const k = kanalListe.find((x) => x.id === kanal); return k?.art === "sprache" ? (uid === ICH ? kanalStufe(k, false) : k.rechte.find((r) => !r.rolle)?.stufe ?? 2) : 0; };
+  const anrufMelden = (a, ausser) => anrufListe(a).forEach((t) => { if (t.id !== ausser) anMich(t.id, { art: "stand", anruf: a.id, liste: anrufListe(a) }); });
+  const klingelZiele = (chat) => { const c = tabellen.chats.find((x) => x.id === chat); return (c.title === null ? [c.user1_id, c.user2_id] : tabellen.chat_members.filter((m) => m.chat_id === chat).map((m) => m.user_id)).filter((u) => u !== ICH); };
+  const anrufZeile = (a, mehr) => { a.zeile = { ...a.zeile, ...mehr }; zentrale.fenster.forEach((f) => f.zeile(a.zeile)); };
+  const anrufEnde = (a, ende) => {
+    if (a.ended) return;
+    a.ended = true;
+    const art = a.angenommen ? "beendet" : ende === "abgelehnt" ? "abgelehnt" : "verpasst";
+    a.leute.filter((t) => t.dabei).forEach((t) => anMich(t.id, { art: "ende", anruf: a.id, ende: art }));
+    [...new Set([...klingelZiele(a.chat), ICH])].forEach((u) => anMich(u, { art: "still", anruf: a.id }));
+    if (!a.kanal) anrufZeile(a, { text: art === "verpasst" ? "📞 Verpasster Anruf" : a.video ? "📹 Videoanruf" : "📞 Sprachanruf", anruf: { id: a.id, video: a.video, ende: art, personen: a.leute.length, dauer: a.angenommen ? Math.max(1, Math.round((Date.now() - a.angenommen) / 1000)) : 0 } });
+    a.leute.forEach((t) => (t.dabei = false));
+  };
+  const anrufPruefen = (a) => { const n = a.leute.filter((t) => t.dabei).length; if (!n || (n === 1 && a.angenommen && tabellen.chats.find((c) => c.id === a.chat)?.title === null)) anrufEnde(a, "beendet"); };
+  const anrufVon = (id) => zentrale.anrufe.find((a) => a.id === id && !a.ended);
+  const neu081 = {
+    anruf_beitreten: (w) => {
+      const stufe = anrufStufe(w._chat, w._channel, ICH), wer = tabellen.profiles.find((p) => p.id === ICH);
+      if (!stufe) return { __fehler: "Hier kannst du nicht anrufen." };
+      let a = zentrale.anrufe.find((x) => x.chat === w._chat && x.kanal === (w._channel ?? null) && !x.ended), neu = false;
+      if (!a) { a = { id: crypto.randomUUID(), chat: w._chat, kanal: w._channel ?? null, video: Boolean(w._video), leute: [], beginn: Date.now(), angenommen: 0, ended: false }; zentrale.anrufe.push(a); neu = true; }
+      if (a.leute.some((t) => t.id === ICH && t.raus > Date.now())) return { __fehler: "Du wurdest aus diesem Raum entfernt. Bitte versuche es später noch einmal." };
+      if (a.leute.filter((t) => t.dabei && t.id !== ICH).length >= zentrale.personen) return { __fehler: `Hier ist gerade alles voll (höchstens ${zentrale.personen} Personen).` };
+      for (const x of zentrale.anrufe) if (x !== a && !x.ended && x.leute.some((t) => t.id === ICH && t.dabei)) { x.leute.find((t) => t.id === ICH).dabei = false; anrufPruefen(x); if (!x.ended) anrufMelden(x); }
+      const alt = a.leute.find((t) => t.id === ICH), ich = { id: ICH, name: wer.username, avatar: null, sitzung: w._sitzung, seit: new Date().toISOString(), ton: true, bild: false, schirm: false, dabei: true };
+      if (alt) { if (alt.dabei && alt.sitzung !== w._sitzung) anMich(ICH, { art: "abgeloest", anruf: a.id, sitzung: w._sitzung }); Object.assign(alt, ich); } else a.leute.push(ich);
+      if (!a.angenommen && a.leute.filter((t) => t.dabei).length > 1) a.angenommen = Date.now();
+      if (neu && !a.kanal) {
+        const direkt = tabellen.chats.find((c) => c.id === w._chat).title === null;
+        anrufZeile(a, { id: crypto.randomUUID(), chat_id: a.chat, sender_id: ICH, text: a.video ? "📹 Videoanruf" : "📞 Sprachanruf", created_at: new Date().toISOString(), anruf: { id: a.id, video: a.video } });
+        klingelZiele(a.chat).forEach((u) => anMich(u, { art: "klingelt", anruf: a.id, chat: a.chat, video: a.video, von: ICH, name: wer.username, avatar: null, gruppe: direkt ? null : tabellen.chats.find((c) => c.id === a.chat).title }));
+      } else { anrufMelden(a, ICH); if (!a.kanal) anMich(ICH, { art: "still", anruf: a.id }); }
+      return structuredClone({ id: a.id, neu, video: a.video, seit: new Date(a.angenommen || a.beginn).toISOString(), spricht: stufe >= 2, liste: anrufListe(a), relay: false, verbergen: false, stufe: sessionStorage.getItem("attrappe-abo") || "paddock" });
+    },
+    anruf_puls: (w) => {
+      const a = anrufVon(w._anruf), t = a?.leute.find((x) => x.id === ICH && x.dabei && x.sitzung === w._sitzung);
+      if (!t) return null;
+      const neu = { ton: w._ton, bild: w._bild, schirm: w._schirm }, anders = Object.keys(neu).some((k) => t[k] !== neu[k]);
+      Object.assign(t, neu);
+      if (anders) anrufMelden(a, ICH);
+      return structuredClone(anrufListe(a));
+    },
+    anruf_verlassen: (w) => { const a = anrufVon(w._anruf), t = a?.leute.find((x) => x.id === ICH && x.dabei && (!w._sitzung || x.sitzung === w._sitzung)); if (t) { t.dabei = false; anrufPruefen(a); if (!a.ended) anrufMelden(a); } },
+    anruf_signal: (w) => { const a = anrufVon(w._anruf), dabei = (id) => a?.leute.some((x) => x.id === id && x.dabei); zentrale.signale++; if (!dabei(ICH) || !dabei(w._an)) return { __fehler: "Diese Person ist nicht mehr im Anruf." }; anMich(w._an, { art: "signal", anruf: a.id, von: ICH, sitzung: w._sitzung, daten: w._daten }); },
+    anruf_ablehnen: (w) => { const a = anrufVon(w._anruf); if (!a) return; if (!a.angenommen && tabellen.chats.find((c) => c.id === a.chat)?.title === null) anrufEnde(a, "abgelehnt"); else anMich(ICH, { art: "still", anruf: a.id }); },
+    anruf_entfernen: (w) => { const a = anrufVon(w._anruf), t = a?.leute.find((x) => x.id === w._user && x.dabei); if (!t) return { __fehler: "Diese Person ist nicht mehr im Anruf." }; t.dabei = false; t.raus = Date.now() + 6e5; anMich(w._user, { art: "entfernt", anruf: a.id }); anrufPruefen(a); if (!a.ended) anrufMelden(a); },
+    anruf_raeume: (w) => structuredClone(zentrale.anrufe.filter((a) => a.chat === w._chat && !a.ended && anrufStufe(a.chat, a.kanal, ICH)).map((a) => ({ id: a.id, kanal: a.kanal, video: a.video, seit: new Date(a.beginn).toISOString(), liste: anrufListe(a) })).filter((a) => a.liste.length)),
+    group_raum_neu: (w) => { const e = neu079.group_channel_save({ ...w, _id: null, _langsam: null }); if (e) return e; const k = kanalListe[kanalListe.length - 1]; k.art = "sprache"; return k.id; },
+  };
+  Object.assign(rpc, kann081 ? neu081 : Object.fromEntries(Object.keys(neu081).map((n) => [n, fehlt(n)])));
   const passt = (filter, z) => { const t = /^(\w+)=(eq|in)\.(.*)$/.exec(filter ?? ""); return !t || (t[2] === "eq" ? String(z[t[1]]) === t[3] : t[3].slice(1, -1).split(",").includes(String(z[t[1]]))); };
   function melden(tabelle, eventType, zeile) {
     const neu = structuredClone(zeile);
@@ -411,7 +479,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     return p;
   };
   const kanal = (name) => {
-    const k = { topic: name, state: "closed", hoert: [], on: (...a) => { k.hoert.push(a); return k; }, subscribe: (f) => { k.state = "joined"; kanaele.add(k); setTimeout(() => f?.("SUBSCRIBED"), 10); return k; }, unsubscribe: async () => { kanaele.delete(k); return "ok"; },
+    const k = { topic: name, state: "closed", hoert: [], on: (...a) => { k.hoert.push(a); return k; }, subscribe: (f) => { k.state = "joined"; kanaele.add(k); setTimeout(() => f?.(name.startsWith("person:") && !kann081 ? "CHANNEL_ERROR" : "SUBSCRIBED"), 10); return k; }, unsubscribe: async () => { kanaele.delete(k); return "ok"; },
       send: async () => "ok", track: async () => "ok", untrack: async () => "ok", presenceState: () => ({}) };
     return k;
   };
@@ -440,6 +508,6 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: als === "admin" ? { currentLevel: "aal2", nextLevel: "aal2" } : { currentLevel: "aal1", nextLevel: "aal1" }, error: null }), listFactors: async () => ({ data: { all: [], totp: [] }, error: null }), enroll: nichts, challenge: nichts, verify: nichts, unenroll: nichts },
     },
   };
-  window.__attrappe = { gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, stickerDateien, stickerAlle, kanaele, BOESE, ID };
+  window.__attrappe = { zentrale, gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, stickerDateien, stickerAlle, kanaele, BOESE, ID };
   window.supabase = { createClient: () => client };
 })();

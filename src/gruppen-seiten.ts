@@ -6,7 +6,7 @@ import { kanalZeichen, type Kanal } from "./kanaele";
 
 export interface SeitenRolle { id: string; name: string; color: string; rang: number }
 export interface SeitenZugang {
-  chat: { id: string; title: string };
+  chat: { id: string; title: string; is_public?: boolean };
   inhalt: HTMLElement;
   /** Stand neu laden und dieselbe Seite wieder zeigen */
   auffrischen: () => Promise<void>;
@@ -27,6 +27,12 @@ const VORLAGEN: { stufe: number; icon: string; text: string; erklaert: string }[
   { stufe: 1, icon: "fa-bullhorn", text: "Nur lesen", erklaert: "Für Ankündigungen: alle lesen, schreiben dürfen nur bestimmte Rollen" },
   { stufe: 0, icon: "fa-lock", text: "Privat", erklaert: "Nur bestimmte Rollen sehen diesen Kanal" },
 ];
+const RAUM_VORLAGEN: typeof VORLAGEN = [
+  { stufe: 2, icon: "fa-volume-high", text: "Alle reden mit", erklaert: "Jedes Mitglied kann hineingehen und sprechen" },
+  { stufe: 1, icon: "fa-bullhorn", text: "Nur zuhören", erklaert: "Für Durchsagen: sprechen dürfen nur bestimmte Rollen" },
+  { stufe: 0, icon: "fa-lock", text: "Privat", erklaert: "Nur bestimmte Rollen sehen diesen Raum" },
+];
+const RAUM_STUFEN: [string | number, string][] = [["", "Wie alle anderen"], [0, "Kein Zugang"], [1, "Nur zuhören"], [2, "Zuhören und sprechen"], [3, "Sprechen und moderieren"]];
 const STUFEN: [string | number, string][] = [["", "Wie alle anderen"], [0, "Kein Zugang"], [1, "Nur lesen"], [2, "Lesen und schreiben"], [3, "Schreiben und moderieren"]];
 
 const aufzaehlen = (namen: string[]) => (namen.length < 2 ? namen.join("") : `${namen.slice(0, -1).join(", ")} und ${namen[namen.length - 1]}`);
@@ -67,13 +73,16 @@ export function kanaeleSeite(z: SeitenZugang, neu = false): void {
   });
   if (!z.kanaele.length) liste.append(el("p", "gr-leer", "Mit Kanälen bekommt jedes Thema seinen Platz – zum Beispiel „Ankündigungen“, „Setups“ oder „Rennleitung“."));
   const unten = el("div", "gsra-dialog-actions");
+  if (w.gsraAnruf?.bereit?.() && !z.chat.is_public) unten.append(knopf("Neuer Sprachraum", "secondary", () => kanalBearbeiten(z, null, true)));
   unten.append(knopf("Neuer Kanal", "primary", () => kanalBearbeiten(z, null)));
   z.inhalt.append(liste, unten);
 }
 
-function kanalBearbeiten(z: SeitenZugang, k: Kanal | null): void {
-  z.inhalt.replaceChildren(el("h4", "", k ? "Kanal bearbeiten" : "Neuer Kanal"));
-  const name = textFeld("Name, z. B. Ankündigungen", 32, k?.name ?? ""), thema = textFeld("Worum geht es hier? (freiwillig)", 200, k?.thema ?? "");
+function kanalBearbeiten(z: SeitenZugang, k: Kanal | null, neuerRaum = false): void {
+  const raum = k ? k.art === "sprache" : neuerRaum, was = raum ? "Sprachraum" : "Kanal", handeln = raum ? "Sprechen: " : "Schreiben: ";
+  z.inhalt.replaceChildren(el("h4", "", k ? `${was} bearbeiten` : `Neuer ${was}`));
+  if (neuerRaum) z.inhalt.append(el("p", "gr-hinweis", "Ein Sprachraum ist wie ein Funkkanal, der immer offen ist: Wer hineingeht, hört die anderen und kann mitreden. Niemand wird angerufen, nichts klingelt. Bis zu 8 Personen gleichzeitig."));
+  const name = textFeld(raum ? "Name, z. B. Boxenfunk" : "Name, z. B. Ankündigungen", 32, k?.name ?? ""), thema = textFeld("Worum geht es hier? (freiwillig)", 200, k?.thema ?? "");
   let alle = Math.min(2, k?.rechte?.find((r) => r.rolle === null)?.stufe ?? k?.alle ?? 2);
   const wahl = new Map<string, HTMLSelectElement>(), satz = el("p", "kn-satz");
 
@@ -83,9 +92,9 @@ function kanalBearbeiten(z: SeitenZugang, k: Kanal | null): void {
   const malen = () => {
     karten.querySelectorAll<HTMLElement>("button").forEach((b) => b.setAttribute("aria-checked", String(Number(b.dataset.stufe) === alle)));
     const wer = werDarf(alle, z.rollen.map((r) => ({ name: r.name, stufe: wahl.get(r.id)?.value ? Number(wahl.get(r.id)!.value) : null })));
-    satz.replaceChildren(el("strong", "", "Sehen: "), wer.sehen, el("br"), el("strong", "", "Schreiben: "), wer.schreiben);
+    satz.replaceChildren(el("strong", "", raum ? "Zuhören: " : "Sehen: "), wer.sehen, el("br"), el("strong", "", handeln), wer.schreiben);
   };
-  for (const v of VORLAGEN) {
+  for (const v of raum ? RAUM_VORLAGEN : VORLAGEN) {
     const b = el("button");
     b.type = "button";
     b.dataset.stufe = String(v.stufe);
@@ -113,7 +122,7 @@ function kanalBearbeiten(z: SeitenZugang, k: Kanal | null): void {
     punkt.style.background = r.color;
     const feld = el("select");
     feld.setAttribute("aria-label", `Zugang für ${r.name}`);
-    for (const [wert, text] of STUFEN) {
+    for (const [wert, text] of raum ? RAUM_STUFEN : STUFEN) {
       const o = new Option(text, String(wert), false, String(wert) === String(stufe ?? ""));
       if (wert === 3 && stufe !== 3 && z.rang < ADMIN_RANG && !z.darf("loeschen")) o.disabled = true;
       feld.append(o);
@@ -125,21 +134,22 @@ function kanalBearbeiten(z: SeitenZugang, k: Kanal | null): void {
     z.inhalt.append(zeile);
   }
   const langsam = auswahlFeld("Langsam-Modus", "So lange wartet jedes Mitglied zwischen zwei Nachrichten in diesem Kanal", LANGSAM, k?.langsam ?? "");
-  z.inhalt.append(satz, langsam.feld);
+  z.inhalt.append(satz);
+  if (!raum) z.inhalt.append(langsam.feld);
   malen();
 
   const unten = el("div", "gsra-dialog-actions");
   if (k) {
     unten.append(knopf("Löschen", "secondary", async () => {
-      const ja = await w.showDialog({ icon: "fa-trash", title: "Kanal löschen?", message: `Alle Nachrichten in „${k.name}“ gehen für alle verloren. Das lässt sich nicht rückgängig machen.`, confirmText: "Löschen", cancelText: "Abbrechen", danger: true });
-      if (ja && await rufen("group_channel_delete", { _chat: z.chat.id, _id: k.id }, "Kanal gelöscht.")) await z.auffrischen();
+      const ja = await w.showDialog({ icon: "fa-trash", title: `${was} löschen?`, message: raum ? `„${k.name}“ verschwindet für alle. Wer gerade darin spricht, wird getrennt.` : `Alle Nachrichten in „${k.name}“ gehen für alle verloren. Das lässt sich nicht rückgängig machen.`, confirmText: "Löschen", cancelText: "Abbrechen", danger: true });
+      if (ja && await rufen("group_channel_delete", { _chat: z.chat.id, _id: k.id }, `${was} gelöscht.`)) await z.auffrischen();
     }));
   }
-  const sichern = knopf(k ? "Speichern" : "Kanal anlegen", "primary", async () => {
+  const sichern = knopf(k ? "Speichern" : `${was} anlegen`, "primary", async () => {
     if (!name.value.trim()) { name.classList.add("invalid"); name.focus(); return; }
     sichern.disabled = true;
     const rechte = [{ rolle: null as string | null, stufe: alle }, ...[...wahl].filter(([, f]) => f.value !== "").map(([rolle, f]) => ({ rolle, stufe: Number(f.value) }))];
-    const ok = await rufen("group_channel_save", { _chat: z.chat.id, _id: k?.id ?? null, _name: name.value, _thema: thema.value, _langsam: langsam.wahl.value === "" ? null : Number(langsam.wahl.value), _rechte: rechte }, k ? "Kanal gespeichert." : "Kanal angelegt.");
+    const ok = neuerRaum ? await rufen("group_raum_neu", { _chat: z.chat.id, _name: name.value, _thema: thema.value, _rechte: rechte }, "Sprachraum angelegt.") : await rufen("group_channel_save", { _chat: z.chat.id, _id: k?.id ?? null, _name: name.value, _thema: thema.value, _langsam: langsam.wahl.value === "" ? null : Number(langsam.wahl.value), _rechte: rechte }, k ? "Kanal gespeichert." : "Kanal angelegt.");
     sichern.disabled = false;
     if (ok) await z.auffrischen();
   });
@@ -278,6 +288,7 @@ export function protokollSatz(e: Eintrag, ich: string): { icon: string; satz: st
     case "kanal_weg": return { icon: "fa-hashtag", satz: `${hat} den Kanal ${name} gelöscht.`, mehr: "" };
     case "kanal_geaendert": return { icon: "fa-hashtag", satz: d.alt && d.alt !== d.name ? `${hat} den Kanal „${d.alt}“ in ${name} umbenannt.` : `${hat} den Kanal ${name} geändert.`, mehr: "" };
     case "kanal_rechte": return { icon: "fa-key", satz: `${hat} die Rechte${im} geändert.`, mehr: "" };
+    case "anruf_entfernt": return { icon: "fa-phone-slash", satz: `${hat} ${ziel} aus einem Anruf entfernt.`, mehr: "" };
     case "angepinnt": return { icon: "fa-thumbtack", satz: `${hat} eine Nachricht${d.kanal ? im : ""} angepinnt.`, mehr: "" };
     case "geloest": return { icon: "fa-thumbtack", satz: `${hat} eine angepinnte Nachricht${d.kanal ? im : ""} gelöst.`, mehr: "" };
     case "einladung_neu": return { icon: "fa-link", satz: `${hat} einen Einladungslink erstellt.`, mehr: [d.bis ? `gültig bis ${zeit(d.bis)}` : "", d.max ? `für ${anzahl(Number(d.max), "Person", "Personen")}` : ""].filter(Boolean).join(" · ") };

@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–080)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–081)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 364 Funktionen, 97 Tabellen, 0 Spalten-Rechte, 275 Zugriffsregeln,
---          413 Prüfregeln, 67 Trigger, 11 Speicher, 6 Zeitpläne.
+-- Erfasst: 381 Funktionen, 99 Tabellen, 0 Spalten-Rechte, 275 Zugriffsregeln,
+--          420 Prüfregeln, 68 Trigger, 11 Speicher, 7 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -15,6 +15,21 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.admin_set_role(_gsra_id bigint, _role text)', 'admin_set_role', 'd18a54a5befecb9d493d31389d2f1c31', true, 'search_path=public', false, true, true),
     ('public.admin_sticker(_messages text[])', 'admin_sticker', '8df2f415c6289a45d5b929e7d0f21c79', true, 'search_path=public', false, true, true),
     ('public.admin_warn_user(_report_id uuid, _text text)', 'admin_warn_user', '13412667ef887554e02c22a77daea1c2', true, 'search_path=public', false, true, true),
+    ('public.anruf_ablehnen(_anruf uuid)', 'anruf_ablehnen', '83d3bf3c6dc224d9d7d8138e3fd8d8d7', true, 'search_path=public', false, true, true),
+    ('public.anruf_beenden(_id uuid, _ende text)', 'anruf_beenden', 'e9fafa93bafc44f53eb18aba452432a3', true, 'search_path=public', false, false, true),
+    ('public.anruf_beitreten(_chat uuid, _channel uuid, _video boolean, _sitzung uuid)', 'anruf_beitreten', 'bc3f1047ebce0910e4d0585483f750bf', true, 'search_path=public', false, true, true),
+    ('public.anruf_entfernen(_anruf uuid, _user uuid)', 'anruf_entfernen', '257a987bf4b5698229d86c9458195278', true, 'search_path=public', false, true, true),
+    ('public.anruf_klingelziele(_chat uuid, _von uuid)', 'anruf_klingelziele', '6d2b62e4180c53f8bc6e28433deb82e0', true, 'search_path=public', false, false, true),
+    ('public.anruf_liste(_anruf uuid)', 'anruf_liste', '97d3a06ecc89dc7047709f579b4f55b9', true, 'search_path=public', false, false, true),
+    ('public.anruf_melden(_anruf uuid, _ausser uuid)', 'anruf_melden', '9420073bddc905a179f27191b09c6510', true, 'search_path=public', false, false, true),
+    ('public.anruf_pruefen(_id uuid)', 'anruf_pruefen', 'e88d175c3e2a50cddbb88b7857582e76', true, 'search_path=public', false, false, true),
+    ('public.anruf_puls(_anruf uuid, _sitzung uuid, _ton boolean, _bild boolean, _schirm boolean)', 'anruf_puls', '33294f5dac1b08bdd8ede94bdaa614fa', true, 'search_path=public', false, true, true),
+    ('public.anruf_raeume(_chat uuid)', 'anruf_raeume', 'dafb348b863823c0aff4c219e2ecf15e', true, 'search_path=public', false, true, true),
+    ('public.anruf_senden(_an uuid, _daten jsonb)', 'anruf_senden', '44f190741509a20baf8dd0671838d6b2', true, 'search_path=public', false, false, true),
+    ('public.anruf_signal(_anruf uuid, _an uuid, _sitzung uuid, _daten jsonb)', 'anruf_signal', 'eb6ee2d23b558b17d96b764c5137c429', true, 'search_path=public', false, true, true),
+    ('public.anruf_verlassen(_anruf uuid, _sitzung uuid)', 'anruf_verlassen', '8bf2b60c3629f04944a70371c8be8ef7', true, 'search_path=public', false, true, true),
+    ('public.anruf_zugang(_chat uuid, _channel uuid, _user uuid)', 'anruf_zugang', '58aaba3892bff9ccbb93de0c9b5f4bf7', true, 'search_path=public', false, false, true),
+    ('public.anrufe_aufraeumen()', 'anrufe_aufraeumen', 'dc9fc9db0638d27d969f50ec5d2eef52', true, 'search_path=public', false, false, true),
     ('public.app_hat_pole(_user uuid)', 'app_hat_pole', 'a2f224aef74238b941c287492b001740', true, 'search_path=public', false, false, true),
     ('public.app_link_approve(_challenge text, _geraet text)', 'app_link_approve', '281ea6365d361201fd2f6c54199f5e7b', true, 'search_path=public', false, true, true),
     ('public.app_link_take(_code_hash text, _challenge text)', 'app_link_take', '34cc7c9e814f92df52c5af17ef9969fa', true, 'search_path=public', false, false, true),
@@ -141,6 +156,7 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.group_member_role_set(_chat uuid, _user uuid, _role uuid, _an boolean)', 'group_member_role_set', 'df6ba799ddd80ffd7e917a6c6805347e', true, 'search_path=public', false, true, true),
     ('public.group_post_check(_chat uuid, _datei boolean, _neu boolean)', 'group_post_check', 'dce7c772518b2b4a48c3cb259bbc1073', true, 'search_path=public', false, true, true),
     ('public.group_rank_of(_chat uuid, _user uuid)', 'group_rank_of', 'b05f4e9a98803379bbbc30e5844716de', true, 'search_path=public', false, false, true),
+    ('public.group_raum_neu(_chat uuid, _name text, _thema text, _rechte jsonb)', 'group_raum_neu', 'f52414a6554615d19c140ca566ce0c5e', true, 'search_path=public', false, true, true),
     ('public.group_require(_chat uuid, _recht text, _text text)', 'group_require', '175426d1391ff3637bc646b814231f62', true, 'search_path=public', false, false, true),
     ('public.group_right(_chat uuid, _recht text)', 'group_right', '941f0de6c4ce597f9335455320cc336b', true, 'search_path=public', false, true, true),
     ('public.group_right_of(_chat uuid, _user uuid, _recht text)', 'group_right_of', '7d1836ad0560644c2234bd2b9b16a71e', true, 'search_path=public', false, false, true),
@@ -209,6 +225,7 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.message_history_cleanup()', 'message_history_cleanup', '71ade0f72499264b155e479c8697ba1f', true, 'search_path=public', false, false, true),
     ('public.message_pin(_message uuid, _an boolean)', 'message_pin', '1ed8e877e421f208d2970fe73203fb4c', true, 'search_path=public', false, true, true),
     ('public.message_pins_list(_chat uuid, _channel uuid)', 'message_pins_list', '20cfe303caa20c1275745a58fadb7f8f', true, 'search_path=public', false, true, true),
+    ('public.messages_anruf_guard()', 'messages_anruf_guard', 'e39e1837a90af8ae1fc47e59d36e85ab', false, 'search_path=public', false, true, true),
     ('public.messages_datei_groesse()', 'messages_datei_groesse', '6290a54127eb9e280e4d7484e4390b4b', true, 'search_path=public', false, false, true),
     ('public.messages_file_guard()', 'messages_file_guard', '3600f30f963ccab6291c4535be2cffbb', false, 'search_path=public', false, false, true),
     ('public.messages_group_guard()', 'messages_group_guard', '49a19756ce8d54227064c71fffb522a5', false, 'search_path=public', false, false, true),
@@ -371,6 +388,8 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.visibility_names()', 'visibility_names', 'c577cef63c57b580d0e564f8e6c7ccd2', true, 'search_path=public', false, true, true),
     ('public.vote_setup(_setup_id text, _vote integer)', 'vote_setup', 'fb3e1f0b4bd8f9701b78b7813029f458', true, 'search_path=public', false, true, true)),
 et(name, rls, a_s, a_i, a_u, a_d, m_s, m_i, m_u, m_d, mig) as (values
+    ('anruf_teilnehmer', true, false, false, false, false, false, false, false, false, true),
+    ('anrufe', true, false, false, false, false, false, false, false, false, true),
     ('app_links', true, false, false, false, false, false, false, false, false, true),
     ('app_proben', true, false, false, false, false, false, false, false, false, true),
     ('billing_customers', true, true, true, true, true, true, true, true, true, true),
@@ -746,6 +765,13 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('storage', 'objects', 'Public updates', 'w', true, 'public', '405aafc27719478be1074b4c317c2c33', 'd41d8cd98f00b204e9800998ecf8427e', false, false),
     ('storage', 'objects', 'Public uploads', 'a', true, 'public', 'd41d8cd98f00b204e9800998ecf8427e', '3de6d4e1f4ce91bb8d357718e10171e3', false, false)),
 ec(tab, name, typ, h, gueltig) as (values
+    ('anruf_teilnehmer', 'anruf_teilnehmer_anruf_id_fkey', 'f', 'b5ca3fa01e433bea8bfac7b71c2e55d9', true),
+    ('anruf_teilnehmer', 'anruf_teilnehmer_pkey', 'p', 'fe6d1c45249916df76f323eb2b698557', true),
+    ('anruf_teilnehmer', 'anruf_teilnehmer_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
+    ('anrufe', 'anrufe_channel_id_fkey', 'f', 'e4e03577284f7a58fabf718a7e3b1aa4', true),
+    ('anrufe', 'anrufe_chat_id_fkey', 'f', '6fb2aec84a2350566e95fb6efa37b6e0', true),
+    ('anrufe', 'anrufe_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
+    ('anrufe', 'anrufe_starter_fkey', 'f', 'ee5d1780d0a8d4a816e6e64e179fe38a', true),
     ('app_links', 'app_links_challenge_check', 'c', '5ee0ffa4df0bf512924f6004e9ced7f6', true),
     ('app_links', 'app_links_code_hash_check', 'c', 'd78c0241f2c3140d70c21d43d9c83644', true),
     ('app_links', 'app_links_code_hash_key', 'u', 'f91b059088f7e24021d64147baf8ec42', true),
@@ -1186,6 +1212,7 @@ etr(schema, tab, name, fn) as (values
     ('public', 'message_history', 'gsra_message_history_cleanup', 'message_history_cleanup'),
     ('public', 'message_pins', 'gsra_group_log_pins', 'group_log_pins'),
     ('public', 'messages', 'gsra_markt_kontakt', 'markt_kontakt_merken'),
+    ('public', 'messages', 'gsra_messages_anruf_guard', 'messages_anruf_guard'),
     ('public', 'messages', 'gsra_messages_group_guard', 'messages_group_guard'),
     ('public', 'messages', 'gsra_messages_nach_loeschen', 'messages_nach_loeschen'),
     ('public', 'messages', 'gsra_messages_set_expiry', 'messages_set_expiry'),
@@ -1240,6 +1267,7 @@ eb(id, public, groesse, mime, mig) as (values
     ('sticker', true, 2097152::bigint, 'image/png,image/webp,video/mp4', true),
     ('videos', true, 1048576::bigint, 'image/jpeg,image/webp', true)),
 ez(name) as (values
+    ('gsra-anrufe-aufraeumen'),
     ('gsra-coaching-erinnerungen'),
     ('gsra-coaching-erstattungen'),
     ('gsra-geraete-hinweise'),
@@ -1430,7 +1458,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 080' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 081' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

@@ -14,6 +14,7 @@ window.gsraMessenger = {
     antwortErledigt: () => cancelReplyBtn?.click(),
     kann079: () => allChatsCache.some(c => "kanal_stand" in c), // Kanäle, Anpinnen, Umfragen … (SQL 079)
     istForum: (id) => isOfficialForum(id),
+    chatOeffnen: (id) => openChatById(id),
     istGruppe: (id) => { const c = allChatsCache.find(x => x.id === id); return Boolean(c && c.title !== null && c.user1_id === c.user2_id && !isOfficialForum(c.id)); },
     name: (id) => userNamesCache[id] || (id === currentUser?.id ? currentUsername : "") || "Fahrer",
     mitglieder: () => activeGroupMembers,
@@ -3160,7 +3161,7 @@ async function appendSingleMessage(msg, isSystem = false) {
             dropdownMenu.style.display = "none";
             navigator.clipboard.writeText((msg.audio_url && msg.transcript) || msg.text || "").then(() => showToast("Nachricht in die Zwischenablage kopiert.", "success"));
         });
-        copyOption.hidden = Boolean(msg.sticker);
+        copyOption.hidden = Boolean(msg.sticker || msg.anruf);
         dropdownMenu.appendChild(copyOption);
 
         // Neueste Nachricht der anderen: Chat wieder als ungelesen markieren
@@ -3176,7 +3177,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         }
 
         if (isOwn) {
-            if (msg.text && !msg.audio_url && !msg.umfrage && !msg.sticker && !msg.text.includes("hat den Chat") && !msg.text.includes("hat das Forum")) {
+            if (msg.text && !msg.audio_url && !msg.umfrage && !msg.sticker && !msg.anruf && !msg.text.includes("hat den Chat") && !msg.text.includes("hat das Forum")) {
                 const editOption = document.createElement("button");
                 editOption.innerHTML = '<i class="fa-solid fa-pen"></i> Bearbeiten';
                 editOption.addEventListener("click", (e) => {
@@ -3249,7 +3250,7 @@ async function appendSingleMessage(msg, isSystem = false) {
                 dropdownMenu.insertBefore(option, vor);
             };
             const danach = copyOption.nextSibling;
-            if (window.gsraChatExtras?.bereit() && !msg.umfrage) dazu("fa-share", "Weiterleiten", danach, () => window.gsraChatExtras.weiterleiten(msg));
+            if (window.gsraChatExtras?.bereit() && !msg.umfrage && !msg.anruf) dazu("fa-share", "Weiterleiten", danach, () => window.gsraChatExtras.weiterleiten(msg));
             if (window.gsraSticker?.kannBehalten(msg)) dazu("fa-note-sticky", msg.sticker.art === "gif" ? "Zu meinen GIFs" : "Zu meinen Stickern", danach, () => window.gsraSticker.behalten(msg));
             if (window.gsraKanaele?.darfAnpinnen()) {
                 const an = window.gsraKanaele.istAngepinnt(msg.id);
@@ -3442,8 +3443,12 @@ async function appendSingleMessage(msg, isSystem = false) {
     const isSticker = Boolean(!isDeleted && msg.sticker && window.gsraSticker);
     if (isSticker) window.gsraSticker.karte(bubble, msg);
 
+    // Anruf (SQL 081): Dauer, verpasst oder „läuft gerade“ statt Text
+    const isAnruf = Boolean(!isDeleted && msg.anruf && window.gsraAnruf);
+    if (isAnruf) window.gsraAnruf.karte(bubble, msg);
+
     let longTextDiv = null;
-    if (msg.text && msg.text !== "[Medien]" && !isVoice && !isUmfrage && !isSticker && !(isSetup && msg.text.startsWith("[Setup] "))) {
+    if (msg.text && msg.text !== "[Medien]" && !isVoice && !isUmfrage && !isSticker && !isAnruf && !(isSetup && msg.text.startsWith("[Setup] "))) {
         const textDiv = document.createElement("div");
         textDiv.className = "message-text";
         if (isSystem) {

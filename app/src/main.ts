@@ -96,7 +96,8 @@ import type { GeteilterVergleich } from "./vergleich-teilen.ts";
 import { startbildZeigen } from "./startbild.ts";
 import { ladeAnzeige } from "../../src/ladeanimation.ts";
 import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
-import { beiGsraSeite, bereicheAbmelden, bereicheAnmelden, webAktiv, webEinrichten, webMenueAnmelden, webNeuLaden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
+import { anrufleisteEinrichten } from "./anrufleiste.ts";
+import { anrufTat, beiGsraSeite, bereicheAbmelden, bereicheAnmelden, messengerBereithalten, webAktiv, webEinrichten, webMenueAnmelden, webNeuLaden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
 import { sprechtasteEinrichten } from "./sprechtaste.ts";
 import { angemeldeteId, webseitenSchluessel } from "./konto.ts";
 import { Praesenz } from "./praesenz.ts";
@@ -945,6 +946,8 @@ const laenge = () => sitzung?.streckenlaengeM ?? (groessterMeter > 500 ? groesst
 
 // ---------------------------------------------------------------- Reiter
 let aktiverReiter = "live";
+/** Anrufe aus dem Messenger, während ein anderer Bereich offen ist (nur in der App) */
+let anrufleiste: ReturnType<typeof anrufleisteEinrichten> | null = null;
 /** Seitenleiste: markiert den gewählten Bereich und blendet die passende Seite ein */
 function navMarkieren(knopf: HTMLElement | null, seite: string) {
   for (const b of document.querySelectorAll<HTMLButtonElement>(".navi button")) {
@@ -959,6 +962,7 @@ function reiterZeigen(name: string) {
   if (aktiverReiter === "web" && webSeite === "abo.html") void aboLaden().catch(() => undefined);
   aktiverReiter = name;
   webVerbergen();
+  anrufleiste?.neuZeichnen();
   navMarkieren(document.querySelector<HTMLElement>(`[data-reiter="${name}"]`), name);
   if (name === "vergleich") {
     void streckenZeigen();
@@ -991,6 +995,8 @@ function webBereichZeigen(seite: string, anker?: string) {
   webSeite = seite;
   navMarkieren(knopf, "web");
   void webZeigen(seite, knopf.querySelector("span")?.textContent ?? "GSRA", anker);
+  if (seite === "messenger.html") anrufleiste?.messengerBenutzt();
+  anrufleiste?.neuZeichnen();
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-reiter]")) b.addEventListener("click", () => {
   reiterZeigen(b.dataset.reiter ?? "live");
@@ -6069,6 +6075,11 @@ if (istApp) void import("@tauri-apps/api/event").then(({ listen }) => {
   });
   // „Pole testen“ auf der Abo-Seite in der App: gleicher Dialog; danach zeigt die Seite den neuen Stand
   void listen("gsra://probe", () => probeAnbieten(webNeuLaden));
+  const leiste = anrufleiste = anrufleisteEinrichten({
+    oeffnen: () => webBereichZeigen("messenger.html"), messengerOffen: () => webAktiv() === "messenger.html", tat: anrufTat, bereithalten: messengerBereithalten,
+    faehrt: () => status?.verbunden === true && !demo.laeuft && !wiedergabe.laeuft && zaehler.jetzt?.aufStrecke === true, angemeldet, spielt: () => aktuellesSpiel() != null,
+  });
+  void listen("gsra://anruf", (e) => leiste.stand(e.payload));
 });
 // Link geöffnet (Webseite: …/telemetrie/?vergleich=<Kennung>)
 {

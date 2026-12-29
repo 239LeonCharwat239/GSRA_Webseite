@@ -152,6 +152,60 @@ fn download_fertig(app: &AppHandle, w: &tauri::Webview, url: &Url, pfad: Option<
     }
 }
 
+/// Stand eines Anrufs im Messenger (29.12.), für die Anrufleiste der App. Die Seite hat keine App-Rechte und kann darum
+/// nichts aufrufen: Sie schreibt den Stand in ihren Titel, die App liest ihn, prüft jedes Feld und zeigt ihn als Text.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct AnrufStand {
+    art: String,
+    name: String,
+    von: String,
+    video: bool,
+    leise: bool,
+    erst: bool,
+    stumm: bool,
+    spricht: bool,
+    zahl: u8,
+    seit: f64,
+}
+
+fn anruf_stand(titel: &str) -> Option<AnrufStand> {
+    let json = titel.strip_prefix("gsra-anruf:")?;
+    if json.len() > 1_200 {
+        return None;
+    }
+    let mut a: AnrufStand = serde_json::from_str(json).ok()?;
+    if !matches!(a.art.as_str(), "klingelt" | "laeuft" | "aus") || !a.seit.is_finite() || a.seit < 0.0 {
+        return None;
+    }
+    for t in [&mut a.name, &mut a.von] {
+        *t = t.chars().filter(|c| !c.is_control()).take(80).collect();
+    }
+    Some(a)
+}
+
+/// Knöpfe der Anrufleiste → feste Wörter für den Messenger (nichts anderes gelangt in die Seite)
+fn anruf_wort(tat: &str) -> Option<&'static str> {
+    ["annehmen", "annehmen-video", "ablehnen", "stumm", "auflegen"].into_iter().find(|w| *w == tat)
+}
+
+#[tauri::command]
+pub async fn anruf_tat(app: AppHandle, tat: String) -> Result<(), String> {
+    let wort = anruf_wort(&tat).ok_or_else(|| "Unbekannte Aktion.".to_string())?;
+    let w = app.get_webview("web-messenger").filter(zeigt_gsra).ok_or_else(|| "Der Messenger ist nicht geöffnet.".to_string())?;
+    w.eval(format!("window.gsraAnruf && window.gsraAnruf.tat('{wort}')")).map_err(|_| "Das hat nicht geklappt.".to_string())
+}
+
+/// Messenger unsichtbar bereithalten, damit Anrufe ankommen, auch wenn er noch nicht geöffnet wurde (abschaltbar)
+#[tauri::command]
+pub async fn messenger_bereithalten(app: AppHandle, bereiche: State<'_, Bereiche>, x: f64, y: f64, breite: f64, hoehe: f64) -> Result<(), String> {
+    let flaeche = grenzen(x, y, breite, hoehe)?;
+    if app.get_webview("web-messenger").is_some() {
+        return Ok(());
+    }
+    anlegen(&app, &bereiche, "messenger.html", format!("{WEBSEITE}/messenger.html"), flaeche)
+}
+
 fn kennung(seite: &str) -> String {
     format!("web-{}", seite.trim_end_matches(".html"))
 }
@@ -245,6 +299,112 @@ fn web_ansichten(app: &AppHandle) -> Vec<tauri::Webview> {
     app.webviews().into_values().filter(|w| w.label().starts_with("web-")).collect()
 }
 
+/// Legt einen Bereich an (unsichtbar, bis seine erste Seite fertig und er gewünscht ist)
+fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, flaeche: Rect) -> Result<(), String> {
+    let url: Url = adresse.parse().map_err(|_| "Ungültige Adresse.".to_string())?;
+    let label = kennung(seite);
+    let fenster = app.get_window("main").ok_or_else(|| "Hauptfenster fehlt.".to_string())?;
+    let a_nav = app.clone();
+    let a_neu = app.clone();
+    let a_laden = app.clone();
+    let a_down = app.clone();
+    let l_neu = label.clone();
+    let s_laden = seite.to_string();
+    let (farb_skript, hell) = bereiche.farben.lock().ok().and_then(|f| f.clone()).unwrap_or_default();
+    let bauplan = WebviewBuilder::new(&label, WebviewUrl::External(url))
+        // sagt den GSRA-Seiten, was diese App-Fassung kann („In iRacing laden“, „Pole testen“, Anrufe in der App); keine Rechte, keine Daten
+        .initialization_script("window.gsraAppKann = Object.freeze(['setups','probe','anruf']);")
+        // Farbwelt der App, noch bevor die Seite gezeichnet wird (kein blaues Aufblitzen)
+        .initialization_script(farb_skript)
+        .on_navigation(move |ziel_url| match ziel(ziel_url) {
+            Ziel::Innen => !selbst_zeigen(&a_nav, ziel_url),
+            Ziel::Extern => {
+                let _ = a_nav.opener().open_url(ziel_url.as_str(), None::<&str>);
+                false
+            }
+            Ziel::Gesperrt => false,
+        })
+        .on_new_window(move |ziel_url, _merkmale| {
+            match ziel(&ziel_url) {
+                Ziel::Innen => {
+                    if !selbst_zeigen(&a_neu, &ziel_url) {
+                        if let Some(w) = a_neu.get_webview(&l_neu) {
+                            let _ = w.navigate(ziel_url);
+                        }
+                    }
+                }
+                Ziel::Extern => {
+                    let _ = a_neu.opener().open_url(ziel_url.as_str(), None::<&str>);
+                }
+                Ziel::Gesperrt => {}
+            }
+            NewWindowResponse::Deny
+        })
+        .on_download(move |w, ereignis| {
+            match ereignis {
+                // iRacing-Setup: erst an einen Zwischenplatz, danach geprüft in den Ordner des Autos
+                DownloadEvent::Requested { url, destination } if setupablage::erkennen(&url).is_some() => {
+                    if let Ok(p) = a_down.path().temp_dir().map_err(|_| ()).and_then(|t| setupablage::zwischenplatz(&t).map_err(|_| ())) {
+                        *destination = p;
+                    }
+                }
+                DownloadEvent::Finished { url, path, success } => download_fertig(&a_down, &w, &url, path.as_deref(), success),
+                _ => {}
+            }
+            true
+        })
+        // Stand des Anrufs für die Anrufleiste – nur vom Messenger und nur, solange er eine GSRA-Seite zeigt
+        .on_document_title_changed(|w, titel| {
+            if w.label() == "web-messenger" && zeigt_gsra(&w) {
+                if let Some(stand) = anruf_stand(&titel) {
+                    let app = w.app_handle();
+                    if stand.art == "klingelt" {
+                        if let Some(f) = app.get_window("main").filter(|f| !f.is_focused().unwrap_or(true)) {
+                            let _ = f.request_user_attention(Some(tauri::UserAttentionType::Informational));
+                        }
+                    }
+                    let _ = app.emit_to("main", "gsra://anruf", stand);
+                }
+            }
+        })
+        .on_page_load(move |w, daten| {
+            let u = daten.url();
+            let fertig = matches!(daten.event(), PageLoadEvent::Finished);
+            let ort = Ort {
+                seite: s_laden.clone(),
+                host: u.host_str().unwrap_or("").to_string(),
+                gsra: u.scheme() == "https" && u.host_str() == Some(gsra_host()),
+                laedt: !fertig,
+            };
+            // Farben, die seit dem Anlegen dieses Bereichs geändert wurden
+            if ort.gsra {
+                if let Some((skript, _)) = a_laden.state::<Bereiche>().farben.lock().ok().and_then(|f| f.clone()) {
+                    let _ = w.eval(&skript);
+                }
+            }
+            // Neu geladen oder woanders hin: Ein Anruf auf der alten Seite ist damit zu Ende
+            if !fertig && w.label() == "web-messenger" {
+                let _ = a_laden.emit_to("main", "gsra://anruf", AnrufStand { art: "aus".into(), ..Default::default() });
+            }
+            // nur an die App selbst, nie an eingebettete Seiten
+            let _ = a_laden.emit_to("main", "gsra://web", ort);
+            if fertig {
+                if let Ok(mut g) = a_laden.state::<Bereiche>().geladen.lock() {
+                    g.insert(w.label().to_string());
+                }
+                zeigen_wenn_bereit(&a_laden, w.label());
+            }
+        })
+        // Grund in der Farbe der App statt Weiß, solange noch nichts gezeichnet ist
+        .background_color(if hell { tauri::window::Color(238, 241, 246, 255) } else { tauri::window::Color(11, 12, 16, 255) });
+    let neu = fenster
+        .add_child(bauplan, flaeche.position, flaeche.size)
+        .map_err(|_| "Die Seite konnte nicht geöffnet werden.".to_string())?;
+    // Versteckt, bis die erste Seite fertig ist – darunter zeigt die App ihre Ladeanimation
+    let _ = neu.hide();
+    Ok(())
+}
+
 /// Zeigt einen Bereich an der gemeldeten Stelle (legt ihn beim ersten Mal an)
 #[tauri::command]
 pub async fn bereich_zeigen(
@@ -275,87 +435,7 @@ pub async fn bereich_zeigen(
         }
         zeigen_wenn_bereit(&app, &label);
     } else {
-        let fenster = app.get_window("main").ok_or_else(|| "Hauptfenster fehlt.".to_string())?;
-        let a_nav = app.clone();
-        let a_neu = app.clone();
-        let a_laden = app.clone();
-        let a_down = app.clone();
-        let l_neu = label.clone();
-        let s_laden = seite.clone();
-        let (farb_skript, hell) = bereiche.farben.lock().ok().and_then(|f| f.clone()).unwrap_or_default();
-        let bauplan = WebviewBuilder::new(&label, WebviewUrl::External(url))
-            // sagt den GSRA-Seiten, was diese App-Fassung kann („In iRacing laden“, „Pole testen“); keine Rechte, keine Daten
-            .initialization_script("window.gsraAppKann = Object.freeze(['setups','probe']);")
-            // Farbwelt der App, noch bevor die Seite gezeichnet wird (kein blaues Aufblitzen)
-            .initialization_script(farb_skript)
-            .on_navigation(move |ziel_url| match ziel(ziel_url) {
-                Ziel::Innen => !selbst_zeigen(&a_nav, ziel_url),
-                Ziel::Extern => {
-                    let _ = a_nav.opener().open_url(ziel_url.as_str(), None::<&str>);
-                    false
-                }
-                Ziel::Gesperrt => false,
-            })
-            .on_new_window(move |ziel_url, _merkmale| {
-                match ziel(&ziel_url) {
-                    Ziel::Innen => {
-                        if !selbst_zeigen(&a_neu, &ziel_url) {
-                            if let Some(w) = a_neu.get_webview(&l_neu) {
-                                let _ = w.navigate(ziel_url);
-                            }
-                        }
-                    }
-                    Ziel::Extern => {
-                        let _ = a_neu.opener().open_url(ziel_url.as_str(), None::<&str>);
-                    }
-                    Ziel::Gesperrt => {}
-                }
-                NewWindowResponse::Deny
-            })
-            .on_download(move |w, ereignis| {
-                match ereignis {
-                    // iRacing-Setup: erst an einen Zwischenplatz, danach geprüft in den Ordner des Autos
-                    DownloadEvent::Requested { url, destination } if setupablage::erkennen(&url).is_some() => {
-                        if let Ok(p) = a_down.path().temp_dir().map_err(|_| ()).and_then(|t| setupablage::zwischenplatz(&t).map_err(|_| ())) {
-                            *destination = p;
-                        }
-                    }
-                    DownloadEvent::Finished { url, path, success } => download_fertig(&a_down, &w, &url, path.as_deref(), success),
-                    _ => {}
-                }
-                true
-            })
-            .on_page_load(move |w, daten| {
-                let u = daten.url();
-                let fertig = matches!(daten.event(), PageLoadEvent::Finished);
-                let ort = Ort {
-                    seite: s_laden.clone(),
-                    host: u.host_str().unwrap_or("").to_string(),
-                    gsra: u.scheme() == "https" && u.host_str() == Some(gsra_host()),
-                    laedt: !fertig,
-                };
-                // Farben, die seit dem Anlegen dieses Bereichs geändert wurden
-                if ort.gsra {
-                    if let Some((skript, _)) = a_laden.state::<Bereiche>().farben.lock().ok().and_then(|f| f.clone()) {
-                        let _ = w.eval(&skript);
-                    }
-                }
-                // nur an die App selbst, nie an eingebettete Seiten
-                let _ = a_laden.emit_to("main", "gsra://web", ort);
-                if fertig {
-                    if let Ok(mut g) = a_laden.state::<Bereiche>().geladen.lock() {
-                        g.insert(w.label().to_string());
-                    }
-                    zeigen_wenn_bereit(&a_laden, w.label());
-                }
-            })
-            // Grund in der Farbe der App statt Weiß, solange noch nichts gezeichnet ist
-            .background_color(if hell { tauri::window::Color(238, 241, 246, 255) } else { tauri::window::Color(11, 12, 16, 255) });
-        let neu = fenster
-            .add_child(bauplan, flaeche.position, flaeche.size)
-            .map_err(|_| "Die Seite konnte nicht geöffnet werden.".to_string())?;
-        // Versteckt, bis die erste Seite fertig ist – darunter zeigt die App ihre Ladeanimation
-        let _ = neu.hide();
+        anlegen(&app, &bereiche, &seite, adresse, flaeche)?;
         zeigen_wenn_bereit(&app, &label);
     }
 
@@ -720,6 +800,38 @@ mod tests {
         assert!(grenzen(-5.0, 0.0, 100.0, 100.0).is_err());
         assert!(grenzen(0.0, 0.0, 10.0, 100.0).is_err());
         assert!(grenzen(0.0, 0.0, 1e9, 100.0).is_err());
+    }
+
+    #[test]
+    fn anruf_stand_nur_geprueft() {
+        let a = anruf_stand(r#"gsra-anruf:{"art":"klingelt","name":"Lena <img src=x onerror=alert(1)>","video":true,"zahl":2}"#).unwrap();
+        assert!(a.art == "klingelt" && a.video && !a.stumm && a.name.starts_with("Lena <img"), "Text bleibt Text, die Leiste zeigt ihn mit textContent");
+        assert_eq!(anruf_stand(r#"gsra-anruf:{"art":"aus"}"#), Some(AnrufStand { art: "aus".into(), ..Default::default() }));
+        let lang = anruf_stand(&format!(r#"gsra-anruf:{{"art":"laeuft","name":"{}\n","seit":1798577978796}}"#, "ä".repeat(200))).unwrap();
+        assert_eq!(lang.name.chars().count(), 80, "gekürzt, ohne Steuerzeichen");
+        for t in [
+            "Messenger – GSRA",
+            "gsra-anruf:",
+            "gsra-anruf:[]",
+            r#"gsra-anruf:{"art":"boese"}"#,
+            r#"gsra-anruf:{"art":"laeuft","seit":-1}"#,
+            r#"gsra-anruf:{"art":"laeuft","zahl":999}"#,
+            r#"gsra-anruf:{"art":"laeuft","name":7}"#,
+            r#" gsra-anruf:{"art":"aus"}"#,
+        ] {
+            assert_eq!(anruf_stand(t), None, "{t}");
+        }
+        assert_eq!(anruf_stand(&format!(r#"gsra-anruf:{{"art":"aus","name":"{}"}}"#, "a".repeat(2_000))), None, "zu lang");
+    }
+
+    #[test]
+    fn anruf_nur_mit_festen_woertern() {
+        for w in ["annehmen", "annehmen-video", "ablehnen", "stumm", "auflegen"] {
+            assert_eq!(anruf_wort(w), Some(w));
+        }
+        for w in ["", "Annehmen", "annehmen')", "x'); alert(1); //", "beitreten"] {
+            assert_eq!(anruf_wort(w), None, "{w}");
+        }
     }
 
     #[test]

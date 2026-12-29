@@ -140,6 +140,16 @@ export function webVerbergen(): void {
 }
 
 export const webAktiv = () => aktiv;
+/** Knopf der Anrufleiste an den Messenger geben (feste Wörter, geprüft in webbereich.rs) */
+export const anrufTat = (tat: string): Promise<void> => aufrufen("anruf_tat", { tat });
+/** Messenger unsichtbar laden, damit Anrufe ankommen. Ist gerade keine GSRA-Seite offen, hat ihre Fläche noch kein Maß –
+ *  die richtige Größe bekommt er beim ersten Öffnen */
+export async function messengerBereithalten(): Promise<void> {
+  if (!istApp) return;
+  const r = document.querySelector("main")?.getBoundingClientRect();
+  if (!r || r.width < 50 || r.height < 50) throw new Error("Fenster zu klein");
+  await aufrufen("messenger_bereithalten", { x: Math.max(0, Math.round(r.left)), y: Math.max(0, Math.round(r.top)), breite: Math.round(r.width), hoehe: Math.round(r.height) });
+}
 /** Die gerade gezeigte Seite neu laden */
 export function webNeuLaden(): void {
   if (aktiv && istApp) void aufrufen("bereich_aktion", { seite: aktiv, aktion: "neu" }).catch(() => {});

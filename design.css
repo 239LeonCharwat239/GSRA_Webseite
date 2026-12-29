@@ -40,12 +40,13 @@
     --h-tief: #000000; --h-mulde: #050608; --h-karte: #08090b; --h-hoch: #0f1014; --h-stark: #1b1d23;
 }
 /* Inseln: Bilder, Vollbild und farbige Flächen behalten auch im hellen Modus helle Schrift auf dunklem Grund */
-:root[data-modus="hell"] :is(header, .wa-viewer, .gsra-lightbox, .message-own:not(.st-blase), .wa-media-item, .mk-card-media, .gsra-crop-stage, .lv-buehne, .vd-bild, .lv-card-bild, .gsra-login-required) {
+:root[data-modus="hell"] :is(header, .wa-viewer, .gsra-lightbox, .message-own:not(.st-blase), .an-fenster, .wa-media-item, .mk-card-media, .gsra-crop-stage, .lv-buehne, .vd-bild, .lv-card-bild, .gsra-login-required) {
     --text-light: #ffffff; --text-muted: #a0a5b1; --border-subtle: rgba(255, 255, 255, 0.12);
     --h-tief: initial; --h-mulde: initial; --h-karte: initial; --h-hoch: initial; --h-stark: initial; --h-schleier: initial; --h-schatten: initial;
     --h-vertieft: initial; --h-schwebe: initial; --h-text: initial; --h-text2: initial; --h-leise: initial; --h-rot: initial; --h-gruen: initial;
     --h-orange: initial; --h-gelb: initial; --h-blau: initial; --h-violett: initial;
 }
+:root[data-modus="hell"] :is(.message-own:not(.st-blase), .an-fenster) { --gelb-schrift: var(--gsra-yellow); } /* „Du“ auf der farbigen Blase */
 
 /* Rollenfarben in Gruppen */
 [style*="--rolle"] { color: var(--rolle) !important; }

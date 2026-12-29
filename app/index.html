@@ -124,6 +124,8 @@
       <!-- Anzeige (Wunsch 07.12.): Einheiten, Lackierung, Grafik – nur in dieser App gespeichert -->
       <button type="button" class="symbol-knopf anzeige-knopf" id="anzeigeKnopf" title="Anzeige – Farben, Einheiten, Lackierung, Grafik" aria-label="Anzeige einstellen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
     </header>
+    <!-- Anruf im Messenger, während ein anderer Bereich offen ist (src/anrufleiste.ts) -->
+    <div class="anruf-leiste" id="anrufLeiste" role="region" aria-label="Anruf" hidden></div>
 
   <!-- Zwei-Faktor-Code (nur für Konten, die ihn eingerichtet haben) -->
   <dialog id="codeDialog" class="dialog" aria-labelledby="codeTitel">
@@ -168,6 +170,7 @@
       <li>Streckenprofil (nur angemeldet, abschaltbar im Dialog „Telemetrie-Datei“): Übernimmst du eine Telemetrie-Datei, teilt die App Verlauf, Höhen, Breite und Randsteine der Strecke mit allen – nie Fahrlinie, Zeiten oder deinen Namen.</li>
       <li>Probezeit (nur, wenn du sie startest): eine Prüfsumme der Windows-Kennung dieses PCs und, sobald iRacing läuft, deine iRacing-Nummer. Gespeichert werden davon und von deiner E-Mail-Adresse nur Prüfsummen, 24 Monate lang und auch nach dem Löschen deines Kontos – damit jede Person die Probezeit einmal nutzen kann.</li>
       <li>Online-Status (nur angemeldet): dass du gerade da bist und welche Simulation du fährst – so, wie es im Messenger und im Profil steht.</li>
+      <li>Anrufe im Messenger: Ton, Kamera und Bildschirm gehen möglichst direkt von Gerät zu Gerät, verschlüsselt und ohne Aufzeichnung. Dafür sehen die anderen im Anruf technisch deine IP-Adresse. Bei der GSRA gespeichert wird nur, wer wann wie lange im Anruf war.</li>
       <li>Nur wenn du angemeldet bist und den KI-Renningenieur nutzt: die Messwerte, die er für den Spruch braucht (z. B. Rundenzeit, Abstand, Kurve mit dem größten Verlust), deine Frage und deine Renningenieur-Einstellungen. Fragst du nach dem Auto oder lässt du eine Fahrt nachbesprechen, gehören auch Werte aus deinem Setup dazu. Die GSRA speichert davon nur, wer wann eine Antwort bekommen hat (gegen Missbrauch, nach 2 Tagen gelöscht) – keine Inhalte.</li>
       <li>Was sich dein Renningenieur merkt (höchstens zwei Punkte pro Nachbesprechung) – du siehst und löschst es auf der Webseite unter „Renningenieur“.</li>
       <li>Referenzrunden (nur angemeldet): Ist „Schnellste Runden anonym teilen“ an (Funk &amp; Stimme), wird die schnellste geprüfte Runde eines anderen Fahrers mit deinem Auto gespeichert – nur Strecke, Auto, Rundenzeit und Zeitverlauf über die Runde, ohne Namen, Startnummer oder Kennung des Fahrers. Deine eigenen Runden teilst du nur per Knopf „Als Referenz teilen“ (dann auch Tempo, Gas und Bremse). Angezeigt werden alle Referenzrunden ohne Namen. Die GSRA hält je Strecke und Auto die 50 schnellsten. Eine geteilte Runde nimmst du mit demselben Knopf zurück; ältere löschen wir auf Anfrage, mit deinem Konto verschwinden alle, die du geteilt hast.</li>
@@ -217,6 +220,11 @@
         <label class="anz-haken"><input type="checkbox" id="anzErfolgston"> Klang bei neuen Erfolgen</label>
         <label class="anz-haken"><input type="checkbox" id="anzRuhig"> Ruhige Anzeige: keine Bewegungen und Übergänge</label>
         <label class="anz-feld"><span>Slogan „United by speed. Driven globally.“</span><select id="anzSlogan"><option value="web">Wie auf der Webseite</option><option value="gross">Groß</option><option value="aus">Ausblenden</option></select></label>
+      </fieldset>
+      <fieldset class="anz-gruppe">
+        <legend>Anrufe</legend>
+        <label class="anz-haken"><input type="checkbox" id="anzErreichbar" checked> Erreichbar bleiben, auch wenn der Messenger nicht offen ist</label>
+        <label class="anz-haken"><input type="checkbox" id="anzFahrtRuhe" checked> Auf der Strecke nicht klingeln, nur anzeigen</label>
       </fieldset>
       <fieldset class="anz-gruppe">
         <legend>Einheiten</legend>

@@ -1837,6 +1837,26 @@ test("Probezeit nur einmal je Person (Wunsch 24.12.): Kennung wird geprüft, die
   assert.ok(live.includes("probezeit::iracing_merken") && !/kundennummer|userid/i.test(typen), "nur gemerkt, nicht Teil der Sitzung");
 });
 
+test("Anrufleiste (29.12.): Texte, Klingeln und gespeicherte Auswahl", async () => {
+  const { klingeltHoerbar, leistenText, wahlLesen } = await import("../src/anrufleiste.ts");
+  const a = { art: "klingelt", name: "Lena", von: "", video: false, leise: false, erst: false, stumm: false, spricht: true, zahl: 2, seit: 0 } as const;
+  assert.deepEqual(leistenText(a, 0), { titel: "Lena", lage: "Sprachanruf" });
+  assert.deepEqual(leistenText({ ...a, name: "Rennteam", von: "Lena", video: true }, 0), { titel: "Rennteam", lage: "Lena startet einen Videoanruf" });
+  assert.equal(leistenText({ ...a, art: "laeuft" }, 5000).lage, "Es klingelt …");
+  assert.equal(leistenText({ ...a, art: "laeuft", seit: 1000 }, 66_000).lage, "1:05");
+  assert.equal(leistenText({ ...a, art: "laeuft", seit: 1000, zahl: 4, stumm: true }, 3_726_000).lage, "4 dabei · 1:02:05 · stumm");
+  assert.equal(leistenText({ ...a, art: "laeuft", seit: 9000 }, 1000).lage, "0:00", "Uhr des Rechners geht nach");
+  const wahl = wahlLesen(null);
+  assert.deepEqual(wahl, { erreichbar: true, fahrtRuhe: true, benutzt: false });
+  for (const kaputt of ["", "null", "7", "{", '"x"', "[]"]) assert.deepEqual(wahlLesen(kaputt), wahl, kaputt);
+  assert.deepEqual(wahlLesen('{"erreichbar":false,"fahrtRuhe":false,"benutzt":true}'), { erreichbar: false, fahrtRuhe: false, benutzt: true });
+  assert.equal(klingeltHoerbar(a, wahl, false), true);
+  assert.equal(klingeltHoerbar(a, wahl, true), false, "auf der Strecke nur anzeigen");
+  assert.equal(klingeltHoerbar(a, { ...wahl, fahrtRuhe: false }, true), true);
+  assert.equal(klingeltHoerbar({ ...a, leise: true }, wahl, false), false, "Klingelton im Messenger ausgeschaltet");
+  assert.equal(klingeltHoerbar({ ...a, art: "laeuft" }, wahl, false), false);
+});
+
 test("Online-Status (Fund 02.12.): nur bei Bedienung oder laufender Simulation, Spiel automatisch; weiße Flagge", async () => {
   const { lebenszeichenNoetig, pulsArt, spielName } = await import("../src/praesenz.ts");
   {
