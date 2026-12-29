@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Anzeigen in voller Größe (nur Entwicklung)</title>
+  <!-- Nur für die Entwicklung, nicht im fertigen Programm: anzeigen-vorschau.html?an=alle|werk|rennen|zeit|wenig|lernen&stil=renn|glas|voll|ohne&bild=hell|dunkel&frei=0|1&t=12 -->
+  <link rel="stylesheet" href="src/anzeigen.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #14171d; }
+    #schirm { width: 100vw; height: 100vh; }
+    body[data-bild="hell"] #schirm { background: linear-gradient(180deg, #6fa3d8 0%, #dfeaf3 47%, #7fa06a 47.2%, #4d6b3c 100%); }
+    body[data-bild="dunkel"] #schirm { background: linear-gradient(180deg, #05070c 0%, #1a2130 47%, #161b16 47.2%, #0a0c0a 100%); }
+    #schirm::before { content: ""; position: absolute; left: -10%; top: 47%; width: 120%; height: 53%; background: linear-gradient(180deg, #7b7f88, #34363c); clip-path: polygon(47% 0, 53% 0, 96% 100%, 4% 100%); }
+  </style>
+</head>
+<body>
+  <div id="schirm"></div>
+  <script type="module">
+    import { ANZEIGEN, FERTIGE, fertigAnwenden, geltende, wahlStandard } from "/src/anzeigen.ts";
+    import { AnzeigenBild, anzeigenFarben } from "/src/anzeigen-bild.ts";
+    import { BEISPIEL_FUNK, beispielBremse, beispielKarte, beispielProbe, beispielStand, beispielVorlage } from "/src/anzeigen-beispiel.ts";
+    import { sehenSetzen } from "/src/farbsehen.ts";
+    const q = new URLSearchParams(location.search), schirm = document.getElementById("schirm"), an = q.get("an") ?? "alle";
+    document.body.dataset.bild = q.get("bild") ?? "hell";
+    if (q.get("sehen")) sehenSetzen(q.get("sehen"));
+    const f = FERTIGE.find((x) => x.id === an), teile = f ? fertigAnwenden(f) : wahlStandard().saetze.immer;
+    if (!f) for (const a of ANZEIGEN) teile[a.art].an = an === "alle" || an.split(",").includes(a.art);
+    for (const [art, o] of Object.entries(JSON.parse(q.get("o") ?? "{}"))) Object.assign(teile[art].o, o);
+    if (q.get("g")) for (const a of ANZEIGEN) teile[a.art].g = Number(q.get("g"));
+    const bild = new AnzeigenBild(schirm), g = geltende(teile, q.get("frei") !== "1");
+    anzeigenFarben(schirm);
+    bild.groesse(innerWidth, innerHeight);
+    bild.anordnen(g, Number(q.get("deck") ?? 0.82), q.get("stil") ?? "renn", q.get("logo") !== "0");
+    bild.karteSetzen(beispielKarte());
+    bild.bremseSetzen(beispielBremse());
+    bild.vorlageSetzen(beispielVorlage());
+    // steht zu einem festen Zeitpunkt (?t=), damit sich zwei Bilder vergleichen lassen; ohne t läuft es
+    const fest = q.get("t") == null ? null : Number(q.get("t")), start = performance.now(), zeit = () => fest ?? (performance.now() - start) / 1000 + 5;
+    window.bild = bild;
+    const punkte = (bis, n) => Array.from({ length: n }, (_, i) => beispielProbe(bis - (n - 1 - i) / 60));
+    let zuletzt = 0;
+    const los = performance.now();
+    for (let k = 100; k > 0; k--) bild.probenDa(punkte(zeit() - k * 0.1, 6), los - k * 100);
+    const lauf = (jetzt) => {
+      requestAnimationFrame(lauf);
+      if (jetzt - zuletzt > 100) {
+        zuletzt = jetzt;
+        bild.standSetzen(beispielStand(zeit(), { zeilen: Number(teile.rangliste.o.zeilen), spitze: Number(teile.rangliste.o.spitze), zumVordermann: teile.rangliste.o.zu === "vor" }));
+        if (fest == null) bild.probenDa(punkte(zeit(), 6), jetzt);
+        bild.funkSetzen("Renningenieur", BEISPIEL_FUNK, jetzt);
+      }
+      bild.zeichnen(fest == null ? jetzt : los);
+    };
+    requestAnimationFrame(lauf);
+    window.addEventListener("resize", () => bild.groesse(innerWidth, innerHeight));
+  </script>
+</body>
+</html>

@@ -976,6 +976,7 @@ pub fn sprechtaste_belegen(app: AppHandle, s: State<'_, Sprache>, taste: Option<
     }
     let kurz = app.global_shortcut();
     let _ = kurz.unregister_all();
+    crate::anzeigen::tasten(&app);
     if let Some(t) = &taste {
         let k: tauri_plugin_global_shortcut::Shortcut = t.parse().map_err(|_| "Unbekannte Taste.".to_string())?;
         kurz.register(k).map_err(|_| "Diese Taste ist schon von einem anderen Programm belegt.".to_string())?;

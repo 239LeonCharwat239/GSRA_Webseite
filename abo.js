@@ -20,7 +20,7 @@
     const PLAN_CARDS = [
         { plan: "paddock", icon: "fa-flag-checkered", for: "Für alle Fahrer der Community", price: "0 €", per: "kostenlos",
           features: [["GSRA-App: Live-Telemetrie, Spotter und Ansagen"], ["Rundenvergleich auf der 3D-Strecke", "Runden aufzeichnen ohne Limit"],
-                     ["Anzeigen über dem Spiel", "Autos um dich herum, Delta, Pedale"], ["Kurven als kurzes Video speichern"],
+                     ["Drei Anzeigen über dem Spiel und in der VR-Brille", "Autos um dich herum, Delta, Pedale – mit GSRA-Logo"], ["Kurven als kurzes Video speichern"],
                      ["KI-Renningenieur", "zum Kennenlernen"], ["Messenger, Gruppen und Foren"], ["Marktplatz: kaufen und verkaufen"], ["Setups herunterladen und teilen"],
                      ["Coachings buchen", "10 % Servicegebühr"], ["Liveries: Painter finden oder selbst anbieten"],
                      ["Karriere-Timeline, Videos, Nachschlagewerk und Rennkalender"],
@@ -30,7 +30,7 @@
           features: [["Alles aus Paddock"], ["Live-Coaching", "gesprochene Tipps, während du fährst"], ["Tipps je Kurve", "Bremspunkt, Tempo, Gas – und was du anders machst"],
                      ["Unter- und Übersteuern erkennen", "mit den Schritten dagegen"], ["Haftung, Fahrwerk und Reifen auswerten", "du siehst, wo noch Zeit liegt"],
                      ["Setup-Vorschläge und Setup-Tagebuch", "je eine kleine Änderung, mit Begründung"], ["Übungsplan und Streckenziele aus deinen eigenen Runden"],
-                     ["Voller Vergleich mit GSRA-Referenzrunden"], ["Alle elf Anzeigen über dem Spiel", "Platz und Größe frei wählbar"], ["Ganze Runden als Video in Full HD"],
+                     ["Voller Vergleich mit GSRA-Referenzrunden"], ["Alle 15 Anzeigen über dem Spiel", "mit der besten Runde als graue Vorlage, frei anzuordnen, ohne Logo"], ["Ganze Runden als Video in Full HD"],
                      ["KI-Renningenieur ohne Abstriche", "bespricht deine Runden ausführlich und merkt sich, woran du arbeitest"],
                      ["Pro Setups"], ["Stint-Planer", "mit Team, Live-Stand und Empfehlungen"],
                      ["Coachings ohne Servicegebühr"], ["Visibility-Header", "dein Name schwebt für alle sichtbar durch die Kopfzeile"],

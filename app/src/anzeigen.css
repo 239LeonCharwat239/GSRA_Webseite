@@ -1,56 +1,180 @@
 /* Anzeigen über dem Spiel (anzeigen-bild.ts): gelten in der Vorschau der App und im durchsichtigen Fenster über iRacing.
    Immer hell auf dunkel, egal ob die App hell oder dunkel ist – im Rennen zählt nur, dass man sie sofort lesen kann.
-   Alle Maße in em: 1em = 16 Bildpunkte bei 1080 Zeilen, die Schriftgröße setzt anzeigen-bild.ts je Anzeige. */
+   Alle Maße in em: 1em = 16 Bildpunkte bei 1080 Zeilen, die Schriftgröße setzt anzeigen-bild.ts je Anzeige.
+   Vier Hintergründe (data-flaeche): renn = GSRA (Nachtblau mit Lichtkante), glas, voll = dunkel, ohne. Jeder setzt nur die drei
+   Größen --az-grund, --az-rand und --az-schatten; Flächen und runde Instrumente nehmen sie von dort. */
 .az-schirm { position: relative; overflow: hidden; color: #ffffff; font-family: "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .az-schirm [hidden] { display: none !important; }
 .az {
-  position: absolute; left: 0; top: 0; box-sizing: border-box; display: flex; padding: 0.5em 0.7em; overflow: hidden; line-height: 1.2; text-align: left;
-  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 0.55em; background: rgb(9 11 16 / var(--az-deck, 0.8)); text-shadow: 0 0 0.35em rgba(0, 0, 0, 0.85);
+  --az-d: var(--az-deck, 0.82);
+  --az-grund: radial-gradient(130% 130% at 0 0, var(--az-blau-hauch), transparent 60%), linear-gradient(180deg, rgb(24 30 46 / var(--az-d)), rgb(7 9 16 / var(--az-d)));
+  --az-rand: inset 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  --az-schatten: 0 0.35em 1.2em rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(0, 0, 0, 0.32);
+  --az-scheibe: radial-gradient(circle at 50% 16%, rgb(58 72 108 / var(--az-d)), rgb(19 25 40 / calc(var(--az-d) + 0.06)) 52%, rgb(6 8 14 / calc(var(--az-d) + 0.1)));
+  position: absolute; left: 0; top: 0; box-sizing: border-box; display: flex; padding: 0.45em 0.7em; overflow: hidden; line-height: 1.15; text-align: left;
+  background: var(--az-grund); border-radius: 0.7em; box-shadow: var(--az-rand), var(--az-schatten); text-shadow: 0 0.06em 0.22em rgba(0, 0, 0, 0.7);
 }
-.az p, .az strong, .az b, .az span, .az i { margin: 0; font-style: normal; }
-.az-leer { margin: auto !important; padding: 0 0.6em; text-align: center; font-size: 0.85em; color: #aeb4c0; }
+.az[data-flaeche="glas"] {
+  --az-grund: linear-gradient(165deg, rgb(120 142 190 / calc(var(--az-d) * 0.5)), rgb(28 36 56 / calc(var(--az-d) * 0.72)) 42%, rgb(12 16 28 / calc(var(--az-d) * 0.8)));
+  --az-rand: inset 0 0 0 1px rgba(255, 255, 255, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 1.6em 1.6em -1.6em rgba(255, 255, 255, 0.35);
+  --az-scheibe: radial-gradient(circle at 50% 10%, rgb(150 172 220 / calc(var(--az-d) * 0.6)), rgb(30 38 60 / calc(var(--az-d) * 0.85)) 50%, rgb(10 14 24 / var(--az-d)));
+  border-radius: 1em;
+}
+.az[data-flaeche="voll"] { --az-grund: rgb(6 8 12 / var(--az-d)); --az-rand: inset 0 0 0 1px rgba(255, 255, 255, 0.07); --az-scheibe: rgb(6 8 12 / calc(var(--az-d) + 0.1)); border-radius: 0.4em; }
+.az[data-flaeche="ohne"] { --az-grund: none; --az-rand: 0 0 #0000; --az-schatten: 0 0 #0000; --az-scheibe: none; text-shadow: 0 0 0.18em #000, 0 0 0.4em rgba(0, 0, 0, 0.9); }
+/* ohne Fläche steht Farbe direkt auf dem Bild des Spiels: heller, sonst verschwindet sie vor Himmel und Wiese */
+.az[data-flaeche="ohne"] .az-delta-zahl { color: color-mix(in srgb, currentColor 62%, #ffffff); }
+.az[data-flaeche="ohne"] :is(.az-nummer, .az-letzte, .az-rating, .az-feld span, .az-delta-unten, .az-fenster span, .az-kopfrechts, .az-runde span, .az-runde em, .az-quelle, .az-schalten span, .az-tacho small) { color: #ffffff; }
+.az[data-flaeche="ohne"] .az-platz { background: rgba(8, 11, 18, 0.62); }
+.az[data-flaeche="ohne"] .az-auto.ich .az-platz { background: var(--az-du); }
+.az[data-flaeche="ohne"] .az-lizenz { background: rgba(8, 11, 18, 0.62); }
+.az[data-flaeche="ohne"] .az-runde.gut em { color: color-mix(in srgb, var(--az-gut) 45%, #ffffff); }
+.az p, .az strong, .az b, .az span, .az i, .az em, .az small { margin: 0; font-style: normal; }
+.az strong, .az b, .az em, .az-rating, .az-letzte, .az-nummer { font-family: var(--az-ziffern); }
+.az-leer { margin: auto !important; padding: 0 0.6em; text-align: center; font-size: 0.85em; color: #b6bdca; }
+
+/* GSRA-Logo (Wunsch 29.12.: in die Anzeige eingebaut): als Schriftzug in der Kopfzeile und groß und blass im Hintergrund */
+.az-plakette { position: relative; flex: none; align-self: stretch; display: flex; align-items: center; padding: 0 1.75em 0 0.8em; background: linear-gradient(180deg, #10172a, #04060c); clip-path: polygon(0 0, 100% 0, calc(100% - 0.85em) 100%, 0 100%); }
+.az-plakette::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, var(--az-blau), var(--az-blau) 60%, var(--az-akzent) 60%); clip-path: polygon(calc(100% - 0.24em) 0, 100% 0, calc(100% - 0.85em) 100%, calc(100% - 1.09em) 100%); }
+.az-plakette img { display: block; height: 1.02em; width: auto; user-select: none; }
+.az-wasser { position: absolute; left: 50%; top: 50%; width: 74%; height: auto; transform: translate(-50%, -50%); opacity: 0.1; pointer-events: none; user-select: none; }
+.az[data-flaeche="ohne"] .az-wasser { opacity: 0.2; filter: drop-shadow(0 0 0.2em #000); }
+.az-ohne-logo :is(.az-wasser, .az-plakette img) { display: none; }
+.az-keil { position: relative; flex: none; align-self: stretch; }
+.az-keil, .az-ohne-logo .az-plakette { width: 1.3em; padding: 0; background: var(--az-blau); clip-path: polygon(0 0, 100% 0, calc(100% - 0.85em) 100%, 0 100%); }
+.az-keil::after { content: ""; position: absolute; inset: 0; clip-path: polygon(calc(100% - 0.24em) 0, 100% 0, calc(100% - 0.85em) 100%, calc(100% - 1.09em) 100%); }
+.az-keil::after, .az-ohne-logo .az-plakette::after { background: var(--az-akzent); }
+
+/* Titelzeile */
+.az-kopfzeile { flex: none; display: flex; align-items: center; gap: 0.6em; height: 2em; margin: -0.45em -0.7em 0.35em; padding: 0 0.9em 0 0; background: linear-gradient(90deg, var(--az-blau-zart), rgba(255, 255, 255, 0.05) 78%); box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.09); white-space: nowrap; }
+.az-kopfzeile > b { font-size: 0.9em; font-weight: 700; }
+.az-kopfzeile .az-kopfrechts { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--az-ziffern); font-size: 0.78em; color: #c9d1e0; }
+.az[data-flaeche="ohne"] .az-kopfzeile { background: none; box-shadow: none; }
 
 /* Autos um dich herum, Rangliste */
-.az-autos { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
-.az-auto { flex: 0 1 2.15em; min-height: 0; display: flex; align-items: center; gap: 0.55em; padding: 0 0.45em; border-radius: 0.3em; font-size: 0.94em; }
-.az-auto.ich { background: var(--az-du-zart); box-shadow: inset 0.2em 0 0 var(--az-du); }
+.az-abstand, .az-rangliste, .az-zeiten, .az-sprit { flex-direction: column; }
+.az-autos { --zh: 1.875em; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; margin: 0 -0.35em; }
+.az-autos.eng { --zh: 1.5625em; }
+.az-autos.weit { --zh: 2.3125em; }
+.az-autofeld { position: relative; height: calc(var(--n, 0) * var(--zh)); }
+.az-auto { position: absolute; left: 0; right: 0; top: 0; box-sizing: border-box; height: var(--zh); display: flex; align-items: center; gap: 0.5em; padding: 0 0.6em 0 0.3em; border-radius: 0.35em; transform: translateY(calc(var(--i, 0) * 100%)); transition: transform 0.38s cubic-bezier(0.22, 0.8, 0.24, 1); }
+.az-auto:not(.dunkel) { background: rgba(255, 255, 255, 0.045); }
+.az-auto.ich { z-index: 1; background: linear-gradient(90deg, var(--az-du-zart), var(--az-du-aus) 92%); box-shadow: inset 0 0 0 1px var(--az-du-zart); }
 .az-auto.box { opacity: 0.55; }
-.az-platz { flex: 0 0 1.4em; text-align: right; font-weight: 700; }
-.az-nummer { flex: 0 0 2.5em; color: #aeb4c0; font-size: 0.86em; }
-.az-name { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
-.az-zusatz { flex: none; padding: 0 0.4em; border-radius: 0.25em; font-size: 0.76em; font-weight: 700; background: rgba(255, 255, 255, 0.14); }
+.az-platz { flex: 0 0 1.75em; padding: 0.14em 0; border-radius: 0.28em; text-align: center; font-size: 0.95em; font-weight: 700; background: rgba(255, 255, 255, 0.12); }
+.az-platz:empty { visibility: hidden; }
+.az-auto.ich .az-platz { background: var(--az-du); color: #0b0c10; text-shadow: none; }
+.az-farbe { flex: none; width: 0.24em; height: 1.15em; border-radius: 0.12em; }
+.az-nummer { flex: 0 0 2.2em; color: #a4adbd; font-size: 0.86em; }
+.az-name { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.98em; font-weight: 600; }
+.az-auto.ich .az-name { font-weight: 700; }
+.az-zusatz { flex: none; padding: 0.08em 0.5em; border-radius: 0.3em; font-size: 0.74em; font-weight: 700; background: rgba(255, 255, 255, 0.17); }
 .az-zusatz.vor { background: var(--az-schlecht); color: #0b0c10; text-shadow: none; }
 .az-zusatz.zurueck { background: var(--az-blau); }
-.az-rating { flex: none; color: #c3c9d4; font-size: 0.8em; white-space: pre; }
-.az-wert { flex: 0 0 4.1em; text-align: right; font-weight: 700; white-space: nowrap; }
+/* Lizenz: Buchstabe auf ihrer Farbe, die Zahl daneben ruhig */
+.az-lizenz { --l: #5b657a; flex: none; box-sizing: border-box; width: 3.75em; display: flex; align-items: center; overflow: hidden; border-radius: 0.32em; font-size: 0.8em; line-height: 1.45; text-align: center; text-shadow: none; background: rgba(255, 255, 255, 0.1); white-space: nowrap; }
+.az-lizenz b { flex: 0 0 1.35em; background: var(--l); color: #fff; font-weight: 700; }
+.az-lizenz em { flex: 1; color: #e4e9f3; font-weight: 600; }
+.az-lizenz.l-a { --l: #1f6bea; }
+.az-lizenz.l-b { --l: #17833f; }
+.az-lizenz.l-c { --l: #f0c419; }
+.az-lizenz.l-d { --l: #e5731a; }
+.az-lizenz:is(.l-c, .l-d) b { color: #14120a; }
+.az-lizenz.l-r { --l: #cf2b2b; }
+.az-lizenz.l-p { --l: #05070b; }
+.az-rating { flex: none; width: 2.7em; font-size: 0.88em; font-weight: 600; text-align: right; color: #dbe2f0; white-space: nowrap; }
+.az-lizenz.ohne, .az-rating.ohne { visibility: hidden; }
+.az-letzte { flex: 0 0 4.6em; text-align: right; font-size: 0.86em; color: #c3cad6; }
+.az-trend { flex: none; width: 0; height: 0; border: 0.3em solid transparent; visibility: hidden; }
+.az-trend.naeher { visibility: visible; border-bottom: 0.48em solid var(--az-akzent); border-top: 0; }
+.az-trend.weiter { visibility: visible; border-top: 0.48em solid #7e8797; border-bottom: 0; }
+.az-wert { flex: 0 0 3.4em; text-align: right; font-size: 1.08em; font-weight: 700; white-space: nowrap; }
 .az-auto.ich .az-wert { color: var(--az-du); }
-.az-rangliste .az-wert { flex-basis: 5.2em; }
+.az-rangliste .az-wert { flex-basis: 4.6em; }
 
 /* Delta */
-.az-delta { flex-direction: column; justify-content: center; gap: 0.28em; text-align: center; }
-.az-delta-zahl { font-size: 2.1em; font-weight: 700; line-height: 1; }
-.az-delta-balken { position: relative; height: 0.42em; border-radius: 0.2em; background: linear-gradient(90deg, transparent calc(50% - 1px), #fff calc(50% - 1px), #fff calc(50% + 1px), transparent calc(50% + 1px)), rgba(255, 255, 255, 0.14); overflow: hidden; }
-.az-delta-balken i { position: absolute; left: 50%; top: 0; width: 50%; height: 100%; }
-.az-delta-unten { display: flex; justify-content: space-between; gap: 0.8em; font-size: 0.8em; color: #c3c9d4; white-space: nowrap; }
-.az-delta-unten span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.az-delta { flex-direction: column; justify-content: center; gap: 0.34em; padding-inline: 0.9em; text-align: center; }
+.az-delta-verlauf { position: absolute; inset: 0; width: 100%; height: 100%; }
+.az-delta-zahl { position: relative; font-size: 2.55em; font-weight: 700; line-height: 0.9; letter-spacing: -0.01em; text-shadow: 0 0 0.5em var(--schein, transparent), 0 0.05em 0.2em rgba(0, 0, 0, 0.7); }
+.az[data-flaeche="ohne"] .az-delta-zahl { text-shadow: 0 0 0.1em #000, 0 0 0.28em rgba(0, 0, 0, 0.85); }
+.az-delta-balken { position: relative; height: 0.56em; border-radius: 0.28em; background: repeating-linear-gradient(90deg, transparent 0 calc(12.5% - 1px), rgba(255, 255, 255, 0.16) calc(12.5% - 1px) 12.5%), rgba(0, 0, 0, 0.42); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.13); }
+.az-delta-balken::before { content: ""; position: absolute; z-index: 1; left: calc(50% - 0.07em); top: -0.16em; bottom: -0.16em; width: 0.14em; border-radius: 0.07em; background: #fff; box-shadow: 0 0 0.35em rgba(0, 0, 0, 0.8); }
+.az-delta-balken i { position: absolute; top: 0; height: 100%; }
+.az-delta-balken i.rechts { left: 50%; border-radius: 0 0.28em 0.28em 0; background: linear-gradient(90deg, var(--zart), var(--farbe)); }
+.az-delta-balken i.links { right: 50%; border-radius: 0.28em 0 0 0.28em; background: linear-gradient(270deg, var(--zart), var(--farbe)); }
+.az-delta-balken i::after { content: ""; position: absolute; top: 50%; width: 0.3em; height: 1em; border-radius: 0.15em; background: #fff; box-shadow: 0 0 0.6em 0.15em var(--farbe); transform: translateY(-50%); }
+.az-delta-balken i.rechts::after { right: -0.15em; }
+.az-delta-balken i.links::after { left: -0.15em; }
+.az-delta-unten { position: relative; display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.7em; font-size: 0.82em; color: #d3d9e4; white-space: nowrap; font-family: var(--az-ziffern); }
+.az-delta-unten span:first-child { text-align: left; }
+.az-delta-unten span:last-child { text-align: right; }
 .az-delta-unten .warn { color: var(--az-akzent); }
 
-/* Pedale */
-.az-pedale { gap: 0.6em; padding: 0.4em 0.5em; }
-.az-spur { flex: 1; min-width: 0; width: 0; height: 100%; }
-.az-gang { position: relative; flex: 0 0 4.4em; display: flex; flex-direction: column; align-items: center; justify-content: center; border-left: 1px solid rgba(255, 255, 255, 0.12); }
-.az-gang strong { font-size: 2.5em; font-weight: 700; line-height: 1; }
-.az-gang span { font-size: 0.82em; color: #c3c9d4; white-space: nowrap; }
-.az-abs { position: absolute; top: 0; right: 0; padding: 0 0.35em; border-radius: 0.25em; font-size: 0.68em; font-weight: 700; background: var(--az-akzent); color: #0b0c10; text-shadow: none; }
+/* Cockpit: links Drehzahl und Gang, rechts das Lenkrad, dazwischen die Pedale. Die runden Instrumente liegen über der Fläche. */
+.az-pedale, .az[data-flaeche].az-pedale { padding: 0; overflow: visible; background: none; box-shadow: none; }
+.az-mitte { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 0.2em; padding: 0.45em 0.8em 0.5em; overflow: hidden; background: var(--az-grund); border-radius: 0.8em; box-shadow: var(--az-rand), var(--az-schatten); }
+.az-pedale:is(.mit-tacho, .mit-rad) .az-mitte { top: 1em; bottom: 1em; }
+.az-pedale.mit-tacho .az-mitte { left: 4.6em; padding-left: 5.25em; }
+.az-pedale.mit-rad .az-mitte { right: 4.6em; padding-right: 5.25em; }
+.az-scheibe { position: absolute; top: 0; box-sizing: border-box; width: 9.375em; height: 9.375em; border-radius: 50%; background: var(--az-scheibe); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), inset 0 0.1em 0.35em rgba(255, 255, 255, 0.2), 0 0.35em 1.3em rgba(0, 0, 0, 0.5), 0 0 0 0.12em rgba(0, 0, 0, 0.35); }
+.az[data-flaeche="ohne"] .az-scheibe { box-shadow: none; }
+.az-scheibe canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.az-tacho { left: 0; }
+.az-lenk { right: 0; }
+.az-tacho > :is(strong, b, small) { position: absolute; left: 0; right: 0; text-align: center; font-family: var(--az-ziffern); line-height: 1; }
+.az-tacho strong { top: 0.36em; font-size: 4.4em; font-weight: 700; }
+.az-tacho b { top: 4.05em; font-size: 1.62em; font-weight: 700; }
+.az-tacho small { top: 11.1em; font-size: 0.74em; color: #aeb7c8; }
+.az-tacho.schalt strong { color: #a9d0ff; }
+.az-spurkopf { position: relative; flex: none; display: flex; align-items: center; gap: 0.6em; height: 1.35em; }
+.az-spurkopf .az-plakette { margin-left: auto; padding: 0; background: none; clip-path: none; }
+.az-spurkopf .az-plakette::after { display: none; }
+.az-spurkopf .az-plakette img { height: 0.98em; }
+.az-ohne-logo .az-spurkopf .az-plakette { display: none; }
+.az-spurfeld { position: relative; flex: 1; min-height: 0; }
+.az-spurfeld .az-wasser { width: 62%; opacity: 0.07; }
+.az-spur { position: absolute; inset: 0; width: 100%; height: 100%; }
+.az-quelle { flex: none; display: flex; align-items: center; gap: 0.5em; font-size: 0.74em; line-height: 1; color: rgb(214 220 232 / 0.92); white-space: nowrap; }
+.az-quelle:empty { display: none; }
+.az-quelle::before { content: ""; width: 1.3em; height: 0.24em; border-radius: 0.12em; background: rgb(214 220 232 / 0.75); }
+.az-abs { padding: 0.12em 0.5em; border-radius: 0.3em; font-size: 0.68em; font-weight: 700; line-height: 1; background: var(--az-akzent); color: var(--az-auf-akzent); text-shadow: none; }
+.az-lenkrad, .az-kraefte { flex-direction: column; align-items: center; padding: 0.45em; }
+.az-rad-gross, .az-g { flex: 1; width: 100%; min-height: 0; }
+.az-lenkrad strong, .az-kraefte strong { flex: none; font-size: 0.98em; font-weight: 700; }
 
-/* Rennen und Wetter: kleine Felder nebeneinander */
-.az-rennen, .az-wetter { align-items: center; justify-content: space-between; gap: 0.7em; }
-.az-feld { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; }
-.az-feld strong { font-size: 1.5em; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+/* Schaltlichter */
+.az-schalten { align-items: center; gap: 0.8em; padding: 0.2em 1.1em 0.2em 0.9em; }
+.az-schalten strong { flex: none; min-width: 0.9em; font-size: 2.1em; font-weight: 700; line-height: 1; text-align: center; }
+.az-schalten .az-licht { flex: 1; min-width: 0; height: 2.1em; }
+.az-schalten span { flex: none; min-width: 3em; font-family: var(--az-ziffern); font-size: 1em; font-weight: 600; text-align: right; color: #d3d9e4; }
+.az-schalten.schalt strong { color: #a9d0ff; }
+
+/* Letzte Runden */
+.az-runden { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; margin: 0 -0.35em; }
+.az-runde { flex: 0 0 1.9375em; display: flex; align-items: center; gap: 0.7em; padding: 0 0.6em; border-radius: 0.35em; }
+.az-runde:nth-child(odd) { background: rgba(255, 255, 255, 0.045); }
+.az-runde span { flex: 0 0 1.9em; text-align: right; font-size: 0.84em; color: #aab2bf; font-family: var(--az-ziffern); }
+.az-runde strong { flex: 1; font-size: 1.12em; font-weight: 700; }
+.az-runde em { flex: none; font-size: 0.9em; color: #c3cad6; }
+.az-runde.beste { background: linear-gradient(90deg, var(--az-du-zart), var(--az-du-aus) 92%); box-shadow: inset 0 0 0 1px var(--az-du-zart); }
+.az-runde.beste em { color: var(--az-du); }
+.az-runde.gut em { color: var(--az-gut); }
+.az-runde.ungueltig strong { color: #8f98a8; text-decoration: line-through; text-decoration-thickness: 1px; }
+
+/* Rennen und Wetter: Felder nebeneinander */
+.az-rennen { align-items: stretch; padding: 0; }
+.az-reihe { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-around; gap: 0.5em; padding: 0.1em 0.9em 0.3em 0.7em; }
+.az-wetter { align-items: center; justify-content: space-around; gap: 0.6em; padding-inline: 0.9em; }
+.az-feld { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 0.16em; }
+.az-feld strong { font-size: 1.5em; font-weight: 700; line-height: 1; white-space: nowrap; }
+.az-feld.gross strong { font-size: 2em; line-height: 0.8; color: var(--az-du); }
 .az-feld strong.warn { color: var(--az-akzent); }
-.az-feld span { font-size: 0.74em; color: #aeb4c0; white-space: nowrap; }
-.az-wetter .az-feld strong { font-size: 1.15em; }
-.az-flagge { flex: none; max-width: 48%; padding: 0.45em 0.75em; border-radius: 0.35em; font-weight: 700; font-size: 0.92em; text-shadow: none; text-align: center; }
+.az-feld span { font-size: 0.74em; color: #b6bdca; white-space: nowrap; }
+.az-wetter .az-feld strong { display: flex; align-items: center; gap: 0.3em; font-size: 1.22em; }
+.az-wind { width: 0.8em; height: 0.95em; background: var(--az-akzent); clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); }
+.az-strich { position: absolute; left: 0; right: 0; bottom: 0; height: 0.26em; background: rgba(255, 255, 255, 0.12); }
+.az-strich i { display: block; height: 100%; background: linear-gradient(90deg, var(--az-blau), var(--az-akzent)); transform-origin: left center; }
+.az-flagge { display: flex; align-items: center; flex: none; max-width: 46%; padding: 0 1.1em 0 1.3em; font-weight: 700; font-size: 0.95em; text-shadow: none; text-align: center; clip-path: polygon(0.75em 0, 100% 0, 100% 100%, 0 100%); }
 .az-flagge.gelb { background: #ffd400; color: #111; }
 .az-flagge.blau { background: #0b5cff; color: #fff; }
 .az-flagge.rot { background: #e02020; color: #fff; }
@@ -61,44 +185,83 @@
 .az-flagge.reparatur { background: #000; color: #fff; box-shadow: inset 0 0 0 2px #ff7a00; }
 
 /* Sprit */
-.az-sprit { flex-direction: column; justify-content: center; gap: 0.2em; }
-.az-sprit-oben { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8em; white-space: nowrap; }
-.az-sprit-oben strong { font-size: 1.75em; font-weight: 700; line-height: 1.1; }
-.az-sprit-je { font-size: 0.82em; color: #aeb4c0; }
-.az-sprit-satz { margin-top: 0.25em !important; padding: 0.3em 0.6em; border-radius: 0.3em; font-size: 0.92em; font-weight: 600; background: rgba(255, 255, 255, 0.1); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.az-sprit-satz.gut { box-shadow: inset 0.2em 0 0 var(--az-gut); }
-.az-sprit-satz.warn { box-shadow: inset 0.2em 0 0 var(--az-akzent); }
+.az-sprit { gap: 0.32em; justify-content: center; }
+.az-sprit .az-kopfzeile { margin-bottom: 0; }
+.az-sprit-oben { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 0.8em; white-space: nowrap; }
+.az-sprit-oben strong { font-size: 1.95em; font-weight: 700; line-height: 1.1; }
+.az-sprit-oben b { font-size: 1.1em; font-weight: 700; color: #d3d9e4; }
+.az-fenster { position: relative; flex: none; height: 1.5em; }
+.az-fenster::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 0.5em; border-radius: 0.25em; background: rgba(0, 0, 0, 0.4); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.az-fenster .offen { position: absolute; top: 0; height: 0.5em; border-radius: 0.25em; background: var(--az-akzent); box-shadow: 0 0 0.7em var(--az-akzent); }
+.az-fenster .hier { position: absolute; left: 0; top: -0.14em; width: 0.24em; height: 0.78em; border-radius: 0.12em; background: #fff; box-shadow: 0 0 0.4em rgba(0, 0, 0, 0.8); }
+.az-fenster span { position: absolute; bottom: 0; font-size: 0.68em; color: #b6bdca; }
+.az-fenster span:nth-of-type(1) { left: 0; }
+.az-fenster span:nth-of-type(2) { right: 0; }
+.az-fenster.leer .offen, .az-fenster.leer .hier { display: none; }
+.az-sprit-satz { flex: none; padding: 0.34em 0.75em; border-radius: 0.38em; font-size: 0.94em; font-weight: 600; background: rgba(255, 255, 255, 0.1); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.az-sprit-satz.gut { background: linear-gradient(90deg, color-mix(in srgb, var(--az-gut) 42%, transparent), rgba(255, 255, 255, 0.07)); }
+.az-sprit-satz.warn { background: var(--az-akzent); color: var(--az-auf-akzent); text-shadow: none; }
 
-/* Streckenkarte */
+/* Streckenkarte: ab Werk ohne Kasten, die Strecke trägt ihren dunklen Rand selbst */
 .az-karte { padding: 0; }
 .az-karte-bild { width: 100%; height: 100%; }
 
 /* Auto neben dir: nur die beiden Seiten leuchten, dazwischen bleibt der Blick frei */
-.az-neben { align-items: stretch; justify-content: space-between; padding: 0; border-color: transparent; background: none; }
-.az-seite { display: flex; align-items: center; gap: 0.6em; padding: 0 0.9em; border-radius: 0.5em; font-size: 1.25em; font-weight: 700; color: #0b0c10; text-shadow: none; background: var(--az-akzent); visibility: hidden; }
+.az-neben { align-items: stretch; justify-content: space-between; padding: 0; overflow: visible; }
+.az-seite { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 0.15em; visibility: hidden; font-size: 1.2em; font-weight: 700; }
 .az-seite.an { visibility: visible; }
-.az-seite i { width: 0; height: 0; border: 0.7em solid transparent; }
-.az-seite.links i { border-right-color: #0b0c10; margin-left: -0.6em; }
-.az-seite.rechts i { border-left-color: #0b0c10; margin-right: -0.6em; }
+.az-seite b { font-size: 0.78em; font-weight: 600; color: #e6eaf2; }
+.az-seite.balken i { --lage: 50%; position: absolute; top: 0; bottom: 0; width: 0.6em; border-radius: 0.3em; background: radial-gradient(ellipse 130% 24% at 50% var(--lage), #fff 0 30%, transparent 66%), var(--az-akzent); box-shadow: 0 0 1.8em 0.15em var(--az-akzent), inset 0 0 0 1px rgba(0, 0, 0, 0.3); }
+.az-seite.balken.links { padding-left: 1.25em; }
+.az-seite.balken.links i { left: 0; }
+.az-seite.balken.rechts { padding-right: 1.25em; text-align: right; }
+.az-seite.balken.rechts i { right: 0; }
+.az-seite.pfeile { align-self: center; padding: 0.55em 1.1em; background: var(--az-akzent); color: var(--az-auf-akzent); text-shadow: none; }
+.az-seite.pfeile.links { padding-left: 2.2em; clip-path: polygon(1.5em 0, 100% 0, 100% 100%, 1.5em 100%, 0 50%); }
+.az-seite.pfeile.rechts { padding-right: 2.2em; clip-path: polygon(0 0, calc(100% - 1.5em) 0, 100% 50%, calc(100% - 1.5em) 100%, 0 100%); }
+.az-seite.pfeile i { display: none; }
+.az-seite.pfeile b { color: inherit; }
 
 /* Bremspunkt */
-.az-bremse { align-items: center; gap: 0.8em; }
-.az-bremse strong { flex: 0 0 auto; min-width: 4.4em; font-size: 1.15em; font-weight: 700; white-space: nowrap; }
-.az-brems-schiene { flex: 1; height: 0.8em; border-radius: 0.4em; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
-.az-brems-schiene i { display: block; height: 100%; background: var(--az-akzent); transform-origin: left center; transform: scaleX(0); }
-.az-bremse.jetzt { background: var(--az-schlecht); }
+.az-bremse { align-items: center; gap: 0.9em; padding-inline: 1em 1.1em; }
+.az-bremse strong { flex: 0 0 auto; min-width: 4.2em; font-size: 1.45em; font-weight: 700; white-space: nowrap; }
+.az-brems-schiene { flex: 1; height: 0.8em; border-radius: 0.4em; overflow: hidden; background: rgba(0, 0, 0, 0.4); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.az-brems-schiene i { display: block; height: 100%; background: linear-gradient(90deg, var(--az-schlecht), var(--az-akzent)); transform-origin: left center; transform: scaleX(0); }
+.az-ampel { flex: 1; display: flex; justify-content: flex-end; gap: 0.42em; }
+.az-ampel i { width: 1.65em; height: 1.65em; border-radius: 50%; background: radial-gradient(circle at 50% 30%, #2a3040, #05070c 72%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), inset 0 0.2em 0.4em rgba(0, 0, 0, 0.8); }
+.az-ampel i.an { background: radial-gradient(circle at 40% 30%, #ffffff 0 8%, var(--az-schlecht) 46%); box-shadow: 0 0 1em var(--az-schlecht), inset 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.az-bremse.jetzt { --az-grund: var(--az-schlecht); }
 .az-bremse.jetzt strong { color: #0b0c10; text-shadow: none; }
 .az-bremse.jetzt .az-brems-schiene i { background: #0b0c10; }
-.az-bremse.ruht .az-brems-schiene { display: none; }
+.az-bremse.jetzt .az-ampel i.an { background: #0b0c10; box-shadow: none; }
+.az-bremse.ruht .az-brems-schiene, .az-bremse.ruht .az-ampel { display: none; }
 
 /* Funk zum Mitlesen */
-.az-funk { flex-direction: column; justify-content: center; gap: 0.15em; box-shadow: inset 0.25em 0 0 var(--az-akzent); padding-left: 1em; }
+.az-funk { align-items: center; gap: 0.95em; padding-left: 1em; }
+.az-wellen { flex: none; display: flex; align-items: center; gap: 0.2em; height: 1.9em; }
+.az-wellen i { width: 0.24em; height: 40%; border-radius: 0.12em; background: var(--az-akzent); animation: az-welle 0.9s ease-in-out infinite alternate; }
+.az-wellen i:nth-child(2) { height: 90%; animation-delay: -0.35s; }
+.az-wellen i:nth-child(3) { height: 65%; animation-delay: -0.6s; }
+.az-wellen i:nth-child(4) { height: 35%; animation-delay: -0.15s; }
+.az-funk.ruht .az-wellen i { animation: none; }
+@keyframes az-welle { from { transform: scaleY(0.45); } to { transform: scaleY(1.05); } }
+@media (prefers-reduced-motion: reduce) { .az-wellen i { animation: none; } .az-auto { transition: none; } }
+.az-funk-text { min-width: 0; display: grid; gap: 0.1em; }
 .az-funk b { font-size: 0.8em; color: var(--az-akzent); }
-.az-funk p { font-size: 1.02em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.az-funk p { font-size: 1.03em; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
-/* Über dem Spiel: was gerade nichts zu sagen hat, ist weg. In der Vorschau bleibt es blass stehen, damit man es verschieben kann. */
-.az-schirm.ueber .ruht { visibility: hidden; }
-.az-schirm:not(.ueber) .ruht { opacity: 0.5; }
+/* Über dem Spiel: was gerade nichts zu sagen hat, ist weg. In der Vorschau und beim Verschieben bleibt es blass stehen. */
+.az-schirm.ueber:not(.az-bearbeiten) .ruht { visibility: hidden; }
+.az-schirm:is(:not(.ueber), .az-bearbeiten) .ruht { opacity: 0.5; }
+
+/* ---------------------------------------------------------------- Verschieben (Vorschau und direkt im Spiel) */
+.az-bearbeiten .az { cursor: grab; touch-action: none; user-select: none; }
+.az-bearbeiten .az:active { cursor: grabbing; }
+.az-bearbeiten .az::before { content: ""; position: absolute; inset: 0; z-index: 2; border: 1.5px dashed rgba(255, 255, 255, 0.42); pointer-events: none; }
+.az-bearbeiten .az:is(:hover, :focus-visible)::before { border: 2px solid var(--az-blau); }
+.az-bearbeiten .az.gewaehlt::before { border: 2px solid var(--az-akzent); box-shadow: inset 0 0 1.4em rgba(255, 255, 255, 0.12); }
+.az-bearbeiten .az:focus { outline: none; }
+.az-bearbeiten .az-neben { background: rgba(255, 255, 255, 0.05); }
 
 /* ---------------------------------------------------------------- Einstellseite */
 .az-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
@@ -106,9 +269,23 @@
 .az-kopf h2 { margin: 0 0 4px; }
 .az-kopf p { margin: 0; }
 .az-kopf .schalter { margin: 0; font-size: 14px; font-weight: 600; }
-.az-kopf > .az-knoepfe { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
-.az-teile { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 14px; align-items: start; }
+.az-kopf > .az-knoepfe { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
+.az-fertige { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr)); gap: 10px; margin: 0 0 14px; }
+.az-fertig { display: grid; gap: 7px; align-content: start; padding: 9px; border: 1px solid var(--rand); border-radius: 12px; background: var(--flaeche-2, rgb(var(--hell) / 0.03)); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.az-fertig:hover { border-color: var(--blau-hell); background: var(--an-flaeche); }
+.az-fertig[aria-pressed="true"] { border-color: var(--gelb-d); box-shadow: inset 0 0 0 1px var(--gelb-d); }
+.az-fertig strong { font-size: 13.5px; }
+.az-fertig small { margin-top: -5px; color: var(--leise); font-size: 12px; line-height: 1.35; }
+.az-mini { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 7px; overflow: hidden; background: linear-gradient(180deg, #4b6a8b 0%, #9fb0bf 44%, #41603c 44.2%, #2a3d26 100%); }
+.az-mini i { position: absolute; border-radius: 1.5px; background: rgba(10, 13, 20, 0.86); box-shadow: inset 0 1.5px 0 var(--blau); }
+.az-teile { display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 350px); gap: 14px; align-items: start; }
+.az-links { display: grid; gap: 14px; min-width: 0; }
+.az-links > .karte { margin: 0; }
 .az-vorschau { min-width: 0; }
+.az-brille .az-kopf { margin-bottom: 14px; }
+.az-vr-regler { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 14px 26px; align-items: end; font-size: 13px; }
+.az-vr-regler.aus { opacity: 0.5; }
+.az-vr-regler .link-knopf { justify-self: start; }
 .az-vorschau h2, .az-auswahl h2 { margin-top: 0; }
 .az-rahmen { border-radius: 10px; overflow: hidden; border: 1px solid var(--rand-stark); background: #14171d; }
 /* angedeuteter Blick aus dem Auto: Himmel, Wiese, eine Gerade mit Randstreifen – hell und dunkel, damit man die Lesbarkeit beurteilen kann */
@@ -116,23 +293,35 @@
 .az-rahmen .az-schirm::before { content: ""; position: absolute; left: -20%; top: 44%; width: 140%; height: 56%; background: linear-gradient(180deg, #6a6e76, #2c2e33); clip-path: polygon(48.6% 0, 51.4% 0, 88% 100%, 12% 100%); }
 .az-rahmen .az-schirm::after { content: ""; position: absolute; left: -20%; top: 44%; width: 140%; height: 56%; background: #e9ecf0; clip-path: polygon(48.6% 0, 48.7% 0, 14% 100%, 12% 100%, 48.6% 0, 51.4% 0, 88% 100%, 86% 100%, 51.3% 0, 51.4% 0); }
 .az-rahmen .az { z-index: 1; }
-.az-bearbeiten .az { cursor: grab; touch-action: none; user-select: none; }
-.az-bearbeiten .az:active { cursor: grabbing; }
-.az-bearbeiten .az-neben { border: 1px dashed rgba(255, 255, 255, 0.45); }
-.az-bearbeiten .az:is(:hover, :focus-visible) { outline: 2px solid var(--blau-hell); outline-offset: 1px; }
-.az-bearbeiten .az.gewaehlt { outline: 2px solid var(--gelb-d); outline-offset: 1px; }
+.az-leiste { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-bottom: 12px; }
+.az-leiste .schalter { margin: 0; }
 .az-regler { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-top: 12px; }
-.az-regler label { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; color: var(--leise); }
-.az-regler label strong { color: var(--text); font-weight: 600; }
+.az-regler label, .az-regler .az-feldwahl { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; color: var(--leise); }
+.az-regler .az-feldwahl { flex-wrap: wrap; max-width: 100%; }
+.az-regler .schalter { margin: 0; }
 .az-regler input[type="range"] { width: 130px; }
-.az-liste { display: grid; gap: 2px; }
-.az-zeile { display: flex; align-items: flex-start; gap: 11px; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.az-liste { display: grid; gap: 1px; }
+.az-gruppe { margin: 12px 0 3px; font-size: 12px; font-weight: 700; color: var(--leise); }
+.az-gruppe:first-child { margin-top: 0; }
+.az-zeile { display: flex; align-items: center; border-radius: 9px; }
 .az-zeile:hover { background: var(--an-flaeche); }
-.az-zeile.schalter { margin: 0; }
-.az-zeile > span { display: grid; gap: 1px; min-width: 0; }
+.az-zeile.offen { background: var(--an-flaeche); }
+.az-zeile .schalter { flex: 1; min-width: 0; align-items: flex-start; gap: 11px; margin: 0; padding: 7px 10px; }
+.az-zeile .schalter > span { display: grid; gap: 1px; min-width: 0; }
 .az-zeile strong { color: var(--text); font-size: 13.5px; font-weight: 600; }
 .az-zeile small { color: var(--leise); font-size: 12px; line-height: 1.35; }
 .az-zeile .etikett { margin-left: 7px; padding: 1px 8px; font-size: 10.5px; vertical-align: 1px; }
 .az-zeile.gesperrt strong { color: var(--leise); }
+.az-stellen { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-right: 5px; border: 0; border-radius: 8px; background: none; color: var(--leise); cursor: pointer; }
+.az-stellen svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.az-stellen:hover, .az-stellen[aria-expanded="true"] { background: rgb(var(--hell) / 0.09); color: var(--text-stark); }
+.az-optionen { display: grid; gap: 11px; margin: 3px 4px 10px; padding: 12px 13px; border: 1px solid var(--rand-stark); border-radius: 10px; background: rgb(var(--hell) / 0.025); font-size: 13px; }
+.az-optionen .az-ja { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr)); gap: 9px 12px; }
+.az-optionen .schalter { margin: 0; align-items: flex-start; }
+.az-stufe { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; color: var(--leise); }
+.az-stufe output { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.az-stufe input[type="range"] { grid-column: 1 / -1; width: 100%; }
+.az-stufe .segment { grid-column: 1 / -1; flex-wrap: wrap; justify-self: start; max-width: 100%; }
+.az-optionen .link-knopf { justify-self: start; }
 .az-auswahl .pole-kasten { margin-top: 12px; }
-@media (max-width: 1080px) { .az-teile { grid-template-columns: minmax(0, 1fr); } .az-liste { grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); } }
+@media (max-width: 1080px) { .az-teile { grid-template-columns: minmax(0, 1fr); } }

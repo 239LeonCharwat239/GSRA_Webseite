@@ -69,7 +69,7 @@ import { unbelegteZahlen } from "./faktencheck.ts";
 import { feldAuszug, feldZeit, zeitAbstand } from "./feld-lage.ts";
 import { BoxMesser } from "./box-messung.ts";
 import { GENUG_RUNDEN, messStand, Vermesser, vermessenAn, vermessenSetzen } from "./vermessen.ts";
-import { briefingSatz, veranstaltungLage } from "./briefing.ts";
+import { briefingSatz, sitzungsArt, veranstaltungLage } from "./briefing.ts";
 import { autoAntwort, autoFrage, simUhr, zustandKacheln, zustandLage } from "./zustand.ts";
 import { Feldrunden, deltaZu, verlustIn, type FeldRunde } from "./feldreferenz.ts";
 import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, schwererSchaden, VorfallZaehler, type Einschlag } from "./crash.ts";
@@ -85,7 +85,7 @@ import { boxPflicht, istStrategieFrage, pflichtSatz, planen, planSatz, Strategie
 import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, setupAntwort, setupFrage, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
 import { referenzAnsicht } from "./referenz-ansicht.ts";
 import { detailAntwort, detailFrage, fahrerSatz, fahrerZusatz, lizenzText, NachbarWaechter, StrafenWaechter, strafeAus, strafeSatz, werMitInfo, type Strafe } from "./fahrer-info.ts";
-import { eigeneRundeTeilen, feldRundeTeilen, referenzenLaden, referenzKarten, referenzLoeschen, type Referenz, type RefKarte, type RefZeile, type SitzungsInfo } from "./referenz.ts";
+import { eigeneRundeTeilen, feldRundeTeilen, referenzenLaden, referenzGanz, referenzKarten, referenzLoeschen, referenzWahl, referenzZeilen, type Referenz, type RefKarte, type RefZeile, type SitzungsInfo } from "./referenz.ts";
 import { namenErsetzen } from "./datenschutz.ts";
 import { karteBauen, karteZeichnen, verlustJeAbschnitt, type Karte, type KartenProjektion } from "./strecke.ts";
 import { Rennbeobachter, berichtErstellen, rundenzeitText, stelleText } from "./rennbericht.ts";
@@ -125,7 +125,9 @@ import { webAnsicht, webseitenZiel } from "./web-ansicht.ts";
 import { gangText } from "./lenkrad-anzeige.ts";
 import { videoEinrichten, type VideoQuelle } from "./video-dialog.ts";
 import { kurveAnfang, kurveRaus, pedalVerlauf, videoMasse } from "./video-plan.ts";
-import { autosBauen, flaggeAus, kartenBild, platzBauen, rangBauen, restText, spritBauen, umfeldBauen, type AnzeigeStand, type KartenBild } from "./anzeigen.ts";
+import { AbstandTrend, autosBauen, flaggeAus, kartenBild, lenkradForm, nebenMeter, platzBauen, rangBauen, ratingKurz, restText, spritBauen, umfeldBauen, zeitenBauen, type AnzeigeStand, type KartenBild, type StandWunsch } from "./anzeigen.ts";
+import { vorlageBauen, type PedalVorlage } from "./anzeigen-vorlage.ts";
+import { anzeigenBefehl } from "./anzeigen-befehl.ts";
 import { anzeigenEinrichten, type Anzeigen } from "./anzeigen-seite.ts";
 
 startbildZeigen();
@@ -2648,6 +2650,8 @@ function chatEinrichten() {
     name: () => persoenlichkeit?.name ?? "Renningenieur",
     lokal: lokaleAntwort,
     befehl: (frage, rueckfrage) => {
+      const az = anzeigen && anzeigenBefehl(frage, anzeigen.schiebt());
+      if (az) return anzeigen!.befehl(az, ansageSprache(frage));
       const z = zuordnen(frage, persoenlichkeit?.name ?? "");
       // Hat der Renningenieur gerade selbst etwas gefragt, gehört ein „Okay“ zu seiner Frage – das versteht die KI
       if (z.weg === "verstanden" && rueckfrage) return null;
@@ -2782,31 +2786,76 @@ function live() {
 let anzeigen: Anzeigen | null = null;
 let anzeigeSprit: { bis: number; wert: AnzeigeStand["sprit"] } | null = null;
 let anzeigeKarte: { von: Karte; bild: KartenBild | null } | null = null;
+const anzeigeTrend = new AbstandTrend();
+const anzeigeSitzung = () => sitzungsArt(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null));
+const SITZUNG_NAME = { rennen: "Rennen", quali: "Qualifying", training: "Training" } as const;
+/** Graue Vorlage hinter den Pedalen (Wunsch 29.12.: „so hat der Beste gebremst“): im Pole-Abo eine GSRA-Referenzrunde mit genauen Werten,
+ *  sonst deine Bestzeit – immer bei gleicher Nässe. Geladen wird einmal je Strecke, Auto, Nässe und Wahl. */
+let vorlageFremd: { fuer: string; bis: number; v: PedalVorlage | null } | null = null;
+let vorlageEigen: { von: Runde; v: PedalVorlage | null } | null = null;
+function anzeigeVorlage(gegen: string): PedalVorlage | null {
+  const beste = besteFuer(), strecke = sitzung?.strecke, auto = sitzung?.fahrzeug;
+  if (beste && vorlageEigen?.von !== beste) vorlageEigen = { von: beste, v: vorlageBauen(beste.punkte, beste.zeit, "Deine Bestzeit") };
+  const eigene = beste ? vorlageEigen?.v ?? null : null;
+  if (gegen === "eigen" || !strecke || !auto || demo.laeuft || !hatPole() || !angemeldet()) return eigene;
+  const g = jetztGruppe(), fuer = `${strecke}|${auto}|${g}|${gegen}`;
+  if (vorlageFremd?.fuer !== fuer || performance.now() > vorlageFremd.bis) {
+    vorlageFremd = { fuer, bis: performance.now() + 600_000, v: vorlageFremd?.fuer === fuer ? vorlageFremd.v : null };
+    void (async () => {
+      const w = referenzWahl(await referenzZeilen(strecke, auto, 50, g), beste?.zeit ?? null), z = gegen === "naechste" ? w.naechste ?? w.schnellste : w.schnellste;
+      const r = z && (await referenzGanz(z.id));
+      if (vorlageFremd?.fuer === fuer) vorlageFremd.v = r ? vorlageBauen(r.punkte, r.zeit, z.eigene ? "Deine Bestzeit" : z === w.schnellste ? "Schnellste Runde" : "Nächster Schritt") : null;
+    })().catch(() => undefined); // ohne Netz bleibt deine Bestzeit
+  }
+  return vorlageFremd.v && (!beste || vorlageFremd.v.zeit < beste.zeit) ? vorlageFremd.v : eigene;
+}
+/** Drehzahl zum Hochschalten: vom Auto je Gang gemeldet, sonst aus der Sitzung; ohne Angabe keine Lichter */
+function anzeigeSchalt(): AnzeigeStand["schalt"] {
+  const z = letztesFeld?.zustand, max = sitzung?.drehzahlMax ?? null, bei = z?.schaltDrehzahl ?? sitzung?.schaltDrehzahl ?? null;
+  return bei != null && bei > 1000 ? { bei, blitz: z?.blitzDrehzahl != null && z.blitzDrehzahl >= bei ? z.blitzDrehzahl : max != null && max > bei ? (bei + max) / 2 : bei * 1.02 } : null;
+}
+/** Stärke des Felds und iRating-Prognose für den jetzigen Platz – je Sekunde einmal */
+let anzeigeRating: { bis: number; staerke: string; prognose: string } | null = null;
+function ratingJetzt(rennen: boolean, platz: string): { staerke: string; prognose: string } {
+  if (!anzeigeRating || performance.now() > anzeigeRating.bis) {
+    const l = iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null), d = rennen && l.ich?.irating && platz ? aenderung(l.ich.irating, l.klasse.map((x) => x.irating as number), Number(platz)) : null;
+    anzeigeRating = { bis: performance.now() + 1000, staerke: ratingKurz(l.sof), prognose: d == null ? "" : d > 0 ? `+${d}` : d < 0 ? `−${-d}` : "±0" };
+  }
+  return anzeigeRating;
+}
 /** Alles, was die Anzeigen gerade zeigen – nur Messwerte; was fehlt, bleibt leer */
-function anzeigeStand(): AnzeigeStand {
-  const p = zaehler.jetzt, l = zaehler.laufend, f = letztesFeld, fahrer = sitzung?.fahrer ?? [], rennen = istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null));
+function anzeigeStand(w: StandWunsch): AnzeigeStand {
+  const p = zaehler.jetzt, l = zaehler.laufend, f = letztesFeld, fahrer = sitzung?.fahrer ?? [], art = anzeigeSitzung(), rennen = art === "rennen";
   const beste = besteFuer(), t = l && beste && !l.grund ? zeitBei(beste.punkte, l.a) : null, d = l && t != null ? l.t - t : null;
   // Ohne eigene Runde und ohne Angabe von iRacing gibt es keine Sekunden – lieber ein Strich als eine erfundene Zahl
   const kennt = mitZeitkurve() || eigeneRundenzeit() != null || sitzung?.rundenzeitTypisch != null;
   const sekunden = (hinten: number, vorn: number) => (kennt ? sekundenZwischen(hinten, vorn) : NaN);
-  if (!anzeigeSprit || performance.now() > anzeigeSprit.bis) anzeigeSprit = { bis: performance.now() + 1000, wert: spritBauen(p?.sprit, verbrauchStrategie(zaehler.runden) ?? verbrauchProRunde(zaehler.runden), rennen ? strategiePlan() : null) };
+  if (!anzeigeSprit || performance.now() > anzeigeSprit.bis) anzeigeSprit = { bis: performance.now() + 1000, wert: spritBauen(p?.sprit, verbrauchStrategie(zaehler.runden) ?? verbrauchProRunde(zaehler.runden), rennen ? strategiePlan() : null, l?.nr ?? p?.runde ?? null) };
   const x = meineX(), grenze = sitzung?.briefing?.vorfallGrenze ?? null, rest = restText(p?.restZeit), runden = p?.restRunden, bahn = fahrbahnVon(p?.naesse), regen = regenProzent(p?.regen);
+  const platz = platzBauen(f, fahrer, rennen), rating = ratingJetzt(rennen, platz.platz), nr = l?.nr ?? p?.runde ?? null, seite = p?.inBox ? 1 : letzteSeite ?? 1;
+  // Wie viel ist gefahren? Aus der Länge, die iRacing für diese Sitzung nennt
+  const lang = sitzung?.briefing?.sitzungen.find((s) => s.nr === sitzung?.briefing?.aktuell), restS = p?.restZeit, je = (teil: number | null) => (teil != null && Number.isFinite(teil) ? Math.max(0, Math.min(1, teil)) : null);
+  const anteil = lang?.runden && nr != null ? je((nr - 1 + (l?.a ?? 0)) / lang.runden) : lang?.sekunden && restS != null && restS >= 0 && restS < 172_800 ? je(1 - restS / lang.sekunden) : null;
   return {
-    beispiel: false,
+    beispiel: false, kopf: { sitzung: SITZUNG_NAME[art], staerke: rating.staerke }, form: lenkradForm(sitzung?.fahrzeug), schalt: anzeigeSchalt(),
     delta: {
       wert: d, gegen: beste ? `Bestzeit ${zeitText(beste.zeit)}` : "Noch keine Bestzeit", laufend: l ? zeitText(l.t) : "",
       ziel: d != null && beste ? `wird ${zeitText(beste.zeit + d).slice(0, -2)}` : "", hinweis: l?.grund ? "Runde zählt nicht" : "",
     },
-    umfeld: umfeldBauen(f, fahrer, sekunden, rennen),
-    rang: rangBauen(f, fahrer, sekunden, rennen, zeitText),
+    umfeld: umfeldBauen(f, fahrer, sekunden, rennen, 6, anzeigeTrend),
+    rang: rangBauen(f, fahrer, sekunden, rennen, zeitText, w.zeilen, w.spitze, w.zumVordermann),
+    zeiten: zeitenBauen(zaehler.runden, beste, zeitText),
     rennen: {
-      ...platzBauen(f, fahrer, rennen), runde: l ? String(l.nr) : p?.runde != null ? String(p.runde) : "",
+      ...platz, runde: nr != null ? String(nr) : "",
       rest: rest || (runden != null && runden >= 0 && runden < 1000 ? `${runden} Rd.` : ""),
-      x: x == null ? "" : grenze ? `${x}/${grenze}` : `${x}`, xTon: x != null && grenze != null && grenze - x <= 4 ? "warn" : "ruhig", flagge: flaggeAus(p?.flaggen),
+      x: x == null ? "" : grenze ? `${x}/${grenze}` : `${x}`, xTon: x != null && grenze != null && grenze - x <= 4 ? "warn" : "ruhig", flagge: flaggeAus(p?.flaggen), staerke: rating.staerke, prognose: rating.prognose, anteil,
     },
     sprit: anzeigeSprit.wert,
-    wetter: { strecke: p?.streckeTemp != null ? tempText(p.streckeTemp) : "–", luft: p?.luftTemp != null ? tempText(p.luftTemp) : "–", nass: bahn ? FAHRBAHN_NAME[bahn] : "–", regen: regen != null ? `${Math.round(regen)} %` : "–" },
-    seite: p?.inBox ? 1 : letzteSeite ?? 1,
+    wetter: {
+      strecke: p?.streckeTemp != null ? tempText(p.streckeTemp) : "–", luft: p?.luftTemp != null ? tempText(p.luftTemp) : "–", nass: bahn ? FAHRBAHN_NAME[bahn] : "–", regen: regen != null ? `${Math.round(regen)} %` : "–",
+      wind: p?.wind != null ? tempoText(p.wind * 3.6) : "–", windWinkel: p?.wind != null && p.wind >= 1 && p.windRichtung != null && p.richtung != null ? p.windRichtung - p.richtung : null,
+    },
+    seite, seiteM: nebenMeter(f, seite, laenge()),
     autos: autosBauen(f, fahrer, rennen),
   };
 }
@@ -2816,14 +2865,15 @@ function anzeigenStarten() {
   const name = () => persoenlichkeit?.name ?? "Renningenieur";
   anzeigen = anzeigenEinrichten(seite, {
     istApp, hinweis, pole: hatPole, laeuft: () => demo.laeuft || wiedergabe.laeuft || Boolean(status?.verbunden), echt: () => !demo.laeuft && !wiedergabe.laeuft,
-    stand: anzeigeStand,
+    stand: anzeigeStand, sitzung: anzeigeSitzung, vorlage: anzeigeVorlage,
     bremse: () => { const v = mitfahrVorlage(false), L = laenge(); return v?.stellen.length && L ? { stellen: v.stellen, laengeM: L, quelle: v.quelle } : null; },
     karte: () => {
       if (!karte) return null;
       if (anzeigeKarte?.von !== karte) anzeigeKarte = { von: karte, bild: kartenBild(karte.x, karte.y) };
+      if (anzeigeKarte.bild && offizielleKurven.length && anzeigeKarte.bild.kurven?.length !== offizielleKurven.length) anzeigeKarte.bild = { ...anzeigeKarte.bild, kurven: offizielleKurven.map((k) => [k.scheitel, String(k.nr)]) };
       return anzeigeKarte.bild;
     },
-    poleKasten: () => poleKasten("Alle elf Anzeigen, dort, wo du sie haben willst: Rangliste, Streckenkarte, Box-Fenster, Bremspunkte und mehr.", aboOeffnen, true),
+    poleKasten: () => poleKasten("Alle Anzeigen, dort, wo du sie haben willst, und jede nach deinem Geschmack: Rangliste, Streckenkarte, Box-Fenster, Bremspunkte, Lenkrad und mehr. Das GSRA-Logo kannst du dann ausblenden.", aboOeffnen, true),
   });
   beiSpruch((text) => anzeigen?.funk(name(), text));
 }

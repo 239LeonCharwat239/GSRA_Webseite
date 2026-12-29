@@ -900,7 +900,7 @@
       </div>    </section>
 
     <!-- RENNINGENIEUR (Chat: Rückfragen schreiben – im Rennen und danach) -->
-    <!-- ANZEIGEN ÜBER DEM SPIEL (Wunsch 24.12.): src/anzeigen-seite.ts, das Fenster über iRacing ist anzeigen.html -->
+    <!-- ANZEIGEN ÜBER DEM SPIEL (Wunsch 24.12., neu 29.12.): src/anzeigen-seite.ts, das Fenster über iRacing ist anzeigen.html -->
     <section class="seite" data-seite="anzeigen" id="azSeite" aria-label="Anzeigen">
       <div class="karte az-kopf">
         <div>
@@ -910,17 +910,39 @@
         <div class="az-knoepfe">
           <label class="schalter"><input type="checkbox" id="azAn"> <span>Über iRacing einblenden</span></label>
           <button type="button" class="knopf leise" id="azProbe">Kurz ausprobieren</button>
+          <button type="button" class="knopf" id="azSchieben">Im Spiel verschieben</button>
         </div>
       </div>
+      <div class="az-fertige" id="azFertige" role="group" aria-label="Fertige Anordnungen"></div>
       <div class="az-teile">
+        <div class="az-links">
         <div class="karte az-vorschau">
           <h2>So sieht es aus <small id="azTipp"></small></h2>
+          <div class="az-leiste" id="azJeFeld">
+            <label class="schalter"><input type="checkbox" id="azJe"> <span>Eigene Anordnung je Sitzung</span></label>
+            <div class="segment klein" id="azSaetze" role="group" aria-label="Anordnung für" hidden></div>
+          </div>
           <div class="az-rahmen"><div id="azSchirm"></div></div>
           <div class="az-regler">
-            <label id="azGroesseFeld" hidden><span>Größe <strong id="azGroesseName"></strong></span><input type="range" id="azGroesse" step="5"></label>
+            <div class="az-feldwahl"><span>Aussehen</span><div class="segment klein" id="azStil" role="group" aria-label="Aussehen aller Anzeigen"></div></div>
             <label><span>Deckkraft</span><input type="range" id="azDeckkraft" step="5"></label>
+            <label class="schalter"><input type="checkbox" id="azLogo"> <span>GSRA-Logo</span></label>
             <button type="button" class="link-knopf" id="azZurueck" hidden>Anordnung zurücksetzen</button>
           </div>
+        </div>
+        <div class="karte az-brille">
+          <div class="az-kopf">
+            <div>
+              <h2>In der VR-Brille</h2>
+              <p class="hinweis" id="azVrInfo" aria-live="polite"></p>
+            </div>
+            <div class="az-knoepfe">
+              <label class="schalter"><input type="checkbox" id="azVr"> <span>In der Brille zeigen</span></label>
+              <button type="button" class="knopf leise" id="azVrMitte">Vor mich legen</button>
+            </div>
+          </div>
+          <div class="az-vr-regler" id="azVrRegler"></div>
+        </div>
         </div>
         <div class="karte az-auswahl">
           <h2>Was du sehen willst</h2>

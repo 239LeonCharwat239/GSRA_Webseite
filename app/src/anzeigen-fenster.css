@@ -1,5 +1,21 @@
 /* Nur im Fenster über dem Spiel: alles durchsichtig, nichts anklickbar */
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
 body { pointer-events: none; user-select: none; cursor: default; }
+/* Verschieben (anzeigen-ziehen.ts): Klicks annehmen, das Bild leicht abdunkeln, damit man die Ränder sieht */
+.bearbeiten body { pointer-events: auto; }
+.bearbeiten #schirm { background: rgba(4, 8, 18, 0.34); }
+.az-werkzeug { position: absolute; left: 50%; top: 50%; z-index: 5; display: grid; justify-items: center; gap: 14px; width: min(620px, 92vw); padding: 20px 24px; transform: translate(-50%, -50%); background: rgba(10, 13, 20, 0.94); border: 1px solid rgba(255, 255, 255, 0.16); border-top: 3px solid var(--az-blau); clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px)); color: #fff; text-align: center; font: 500 15px/1.45 var(--az-schrift, inherit); }
+.az-werkzeug p { margin: 0; font-size: 16px; }
+.az-mehr { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
+.az-mehr:empty { display: none; }
+.az-werkzeug button, .az-teilknoepfe button { padding: 8px 13px; border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 7px; background: rgba(255, 255, 255, 0.09); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.az-werkzeug button:hover, .az-teilknoepfe button:hover { border-color: var(--az-akzent); background: rgba(255, 255, 255, 0.17); }
+.az-werkzeug .haupt { min-width: 170px; padding: 11px 22px; border-color: var(--az-akzent); background: var(--az-akzent); color: #111; font-size: 15px; font-weight: 800; }
+.az-werkzeug .haupt:hover { background: #000; color: #fff; }
+.az-teilknoepfe { position: absolute; left: 0; top: 0; z-index: 6; display: flex; gap: 6px; padding: 5px; border-radius: 9px; background: rgba(10, 13, 20, 0.94); }
+.az-teilknoepfe[hidden] { display: none; }
+.az-teilknoepfe button:not(:last-child) { width: 36px; padding: 6px 0; font-size: 16px; line-height: 1; }
+/* In der Brille sieht man den Mauszeiger von Windows nicht */
+.az-zeiger { position: absolute; left: -11px; top: -11px; z-index: 9; width: 22px; height: 22px; border: 3px solid #000; border-radius: 50%; background: var(--az-akzent); box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 #schirm { width: 100vw; height: 100vh; }
 #schirm[hidden] { display: none; }

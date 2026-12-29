@@ -6222,46 +6222,133 @@ const anzeigeFeld = (o: { ich?: number | null; anteil: number[]; runde: number[]
 });
 const anzeigeFahrer = (n: number, mehr: (i: number) => object = () => ({})) => Array.from({ length: n }, (_, i) => ({ idx: i, name: `Fahrer ${i}`, nummer: String(i + 1), ...mehr(i) }));
 
-test("Anzeigen: feste Plätze überdecken sich auf keinem Bildschirm und liegen ganz im Bild", async () => {
-  const { ANZEIGEN, geltende, lageAus, mitteBreite, platzAuf, wahlStandard } = await import("../src/anzeigen.ts");
-  const alle = wahlStandard();
-  for (const a of ANZEIGEN) alle.teile[a.art].an = true;
-  for (const [b, h] of [[1920, 1080], [2560, 1440], [3840, 2160], [1920, 1200], [1280, 1024], [1024, 768], [3440, 1440], [5120, 1440], [5760, 1080], [7680, 1440], [640, 360]]) {
-    const plaetze = geltende(alle, true).map((g) => ({ art: g.art, ...platzAuf(g, b, h) }));
-    assert.equal(plaetze.length, ANZEIGEN.length);
-    for (const p of plaetze) assert.ok(p.links >= 0 && p.oben >= 0 && p.links + p.b <= b + 0.01 && p.oben + p.h <= h + 0.01, `${p.art} ragt bei ${b}x${h} hinaus`);
-    for (const p of plaetze) for (const q of plaetze) if (p.art < q.art) {
-      const frei = p.links + p.b <= q.links || q.links + q.b <= p.links || p.oben + p.h <= q.oben || q.oben + q.h <= p.oben;
-      assert.ok(frei, `${p.art} und ${q.art} überdecken sich bei ${b}x${h}`);
+const BILDSCHIRME = [[1920, 1080], [2560, 1440], [3840, 2160], [1920, 1200], [1280, 1024], [1024, 768], [3440, 1440], [5120, 1440], [5760, 1080], [7680, 1440], [640, 360]] as const;
+test("Anzeigen: feste Plätze und fertige Anordnungen überdecken sich auf keinem Bildschirm und liegen ganz im Bild", async () => {
+  const { ANZEIGEN, FERTIGE, fertigAnwenden, geltende, lageAus, mitteBreite, optionenStandard, platzAuf, wahlStandard } = await import("../src/anzeigen.ts");
+  const alle = wahlStandard().saetze.immer;
+  for (const a of ANZEIGEN) alle[a.art].an = true;
+  const pruefen = (name: string, teile: typeof alle, pole: boolean) => {
+    for (const [b, h] of BILDSCHIRME) {
+      const plaetze = geltende(teile, pole).map((g) => ({ art: g.art, ...platzAuf(g, b, h) }));
+      for (const p of plaetze) assert.ok(p.links >= 0 && p.oben >= 0 && p.links + p.b <= b + 0.01 && p.oben + p.h <= h + 0.01, `${name}: ${p.art} ragt bei ${b}x${h} hinaus`);
+      for (const p of plaetze) for (const q of plaetze) if (p.art < q.art) {
+        const frei = p.links + p.b <= q.links || q.links + q.b <= p.links || p.oben + p.h <= q.oben || q.oben + q.h <= p.oben;
+        assert.ok(frei, `${name}: ${p.art} und ${q.art} überdecken sich bei ${b}x${h}`);
+      }
+      // drei Bildschirme und sehr breite: alles auf dem mittleren
+      const m = mitteBreite(b, h);
+      if (b / h > 2.9) for (const p of plaetze) assert.ok(p.links >= (b - m) / 2 - 1 && p.links + p.b <= (b + m) / 2 + 1, `${name}: ${p.art} liegt bei ${b}x${h} nicht vor dir`);
     }
-    // drei Bildschirme und sehr breite: alles auf dem mittleren
-    const m = mitteBreite(b, h);
-    if (b / h > 2.9) for (const p of plaetze) assert.ok(p.links >= (b - m) / 2 - 1 && p.links + p.b <= (b + m) / 2 + 1, `${p.art} liegt bei ${b}x${h} nicht vor dir`);
-  }
+  };
+  assert.equal(geltende(alle, true).length, ANZEIGEN.length);
+  pruefen("alle", alle, true);
+  pruefen("ohne Abo", wahlStandard().saetze.immer, false);
+  for (const f of FERTIGE) pruefen(f.name, fertigAnwenden(f), true);
   // Ziehen: gespeicherte Lage führt wieder an dieselbe Stelle, die Mitte zieht an, hinaus geht es nicht
-  const l = lageAus("delta", 500, 300, 1.2, 1920, 1080), r = platzAuf({ art: "delta", g: 1.2, ...l }, 1920, 1080);
+  const teil = (art: "delta" | "karte", g = 1) => ({ art, g, x: 0, y: 0, o: optionenStandard(art) });
+  const r = platzAuf({ ...teil("delta", 1.2), ...lageAus(teil("delta", 1.2), 500, 300, 1920, 1080) }, 1920, 1080);
   assert.ok(Math.abs(r.links + r.b / 2 - 500) < 0.01 && Math.abs(r.oben + r.h / 2 - 300) < 0.01);
-  assert.equal(lageAus("delta", 970, 300, 1, 1920, 1080).x, 0);
-  const weg = platzAuf({ art: "karte", g: 1, ...lageAus("karte", 9000, -500, 1, 1920, 1080) }, 1920, 1080);
+  assert.equal(lageAus(teil("delta"), 970, 300, 1920, 1080).x, 0);
+  const weg = platzAuf({ ...teil("karte"), ...lageAus(teil("karte"), 9000, -500, 1920, 1080) }, 1920, 1080);
   assert.deepEqual([Math.round(weg.links + weg.b), Math.round(weg.oben)], [1920, 0]);
   // auf drei Bildschirmen darf man auch auf den Seitenschirm
-  const seite = platzAuf({ art: "karte", g: 1, ...lageAus("karte", 400, 300, 1, 5760, 1080) }, 5760, 1080);
+  const seite = platzAuf({ ...teil("karte"), ...lageAus(teil("karte"), 400, 300, 5760, 1080) }, 5760, 1080);
   assert.ok(Math.abs(seite.links + seite.b / 2 - 400) < 1);
 });
 
-test("Anzeigen: Gespeichertes wird geprüft, ohne Pole gelten nur die kostenlosen an festen Plätzen", async () => {
-  const { ANZEIGEN, geltende, wahlPruefen, wahlStandard } = await import("../src/anzeigen.ts");
-  for (const unsinn of [null, undefined, 7, "x", [], { teile: 5 }, { teile: { delta: "<img onerror=1>" } }]) assert.deepEqual(wahlPruefen(unsinn), wahlStandard());
-  const w = wahlPruefen(JSON.parse('{"an":"ja","deckkraft":99,"teile":{"__proto__":{"an":true},"constructor":{"an":true},"delta":{"an":true,"x":1e9,"y":-4,"g":"groß"},"wetter":{"an":true,"x":0.1,"y":0.2,"g":0.01},"fremd":{"an":true}}}'));
+test("Anzeigen: Gespeichertes wird geprüft, ohne Pole gelten nur die kostenlosen an festen Plätzen, immer mit Logo", async () => {
+  const { ANZEIGEN, alleOptionen, fertigAnwenden, FERTIGE, geltende, logoAn, optionenStandard, wahlPruefen, wahlStandard } = await import("../src/anzeigen.ts");
+  for (const unsinn of [null, undefined, 7, "x", [], { teile: 5 }, { teile: { delta: "<img onerror=1>" } }, { saetze: 3 }, { saetze: { immer: [] } }]) assert.deepEqual(wahlPruefen(unsinn), wahlStandard());
+  // Fassung bis 0.2.36: nur „teile“
+  const w = wahlPruefen(JSON.parse('{"an":"ja","deckkraft":99,"stil":"<b>","teile":{"__proto__":{"an":true},"constructor":{"an":true},"delta":{"an":true,"x":1e9,"y":-4,"g":"groß","o":{"stellen":"9","weite":"2","balken":"ja","fremd":1,"__proto__":{"zeiten":false}}},"wetter":{"an":true,"x":0.1,"y":0.2,"g":0.01},"abstand":{"o":{"vorn":99,"hinten":2.4}},"logo":{"an":false},"fremd":{"an":true}}}'));
+  const t = w.saetze.immer;
   assert.equal(w.an, false, "nur true schaltet ein");
-  assert.equal(w.deckkraft, 1);
-  assert.deepEqual(w.teile.delta, { an: true, x: 3.2, y: 0, g: 1 });
-  assert.deepEqual(w.teile.wetter, { an: true, x: 0.1, y: 0.2, g: 0.6 });
-  assert.deepEqual(Object.keys(w.teile).sort(), ANZEIGEN.map((a) => a.art).sort());
-  assert.deepEqual(geltende(w, false).map((g) => g.art), ["abstand", "delta", "pedale"]);
-  assert.deepEqual(geltende(w, false)[1], { art: "delta", x: 0, y: 0.17, g: 1 });
-  assert.equal(geltende(w, true).find((g) => g.art === "delta")!.x, 3.2, "mit Pole gilt die eigene Anordnung wieder");
-  assert.ok(geltende(w, true).some((g) => g.art === "wetter"));
+  assert.deepEqual([w.deckkraft, w.stil], [1, "renn"]);
+  assert.deepEqual(t.delta, { an: true, x: 3.2, y: 0, g: 1, o: { ...optionenStandard("delta"), weite: "2" } });
+  assert.deepEqual([t.wetter.x, t.wetter.y, t.wetter.g], [0.1, 0.2, 0.5]);
+  assert.deepEqual([t.abstand.o.vorn, t.abstand.o.hinten], [6, 2]);
+  assert.deepEqual(w.saetze.rennen, t, "eigene Anordnungen beginnen mit der bisherigen");
+  assert.deepEqual(Object.keys(t).sort(), ANZEIGEN.map((a) => a.art).sort());
+  // Ohne Abo: drei Anzeigen, das Logo auch dann, wenn es ausgeschaltet gespeichert ist
+  assert.deepEqual(geltende(t, false).map((g) => g.art), ["abstand", "delta", "pedale"]);
+  const ohneLogo = wahlPruefen({ logo: false });
+  assert.deepEqual([logoAn(ohneLogo, false), logoAn(ohneLogo, true), logoAn(wahlPruefen({ logo: "nein" }), true)], [true, false, true]);
+  assert.deepEqual([geltende(t, false)[1].x, geltende(t, false)[0].o.vorn], [0, 3], "feste Plätze, Werkseinstellungen");
+  assert.equal(geltende(t, true).find((g) => g.art === "delta")!.x, 3.2, "mit Pole gilt die eigene Anordnung wieder");
+  assert.ok(geltende(t, true).some((g) => g.art === "wetter"));
+  // Brille: ab Werk an (ohne SteamVR passiert nichts), Zahlen in Grenzen, dieselben wie in vr.rs
+  const { VR_GRENZEN, VR_STANDARD } = await import("../src/anzeigen-wahl.ts");
+  assert.deepEqual(wahlPruefen({ vr: { an: false, breite: 99, abstand: "nah", hoehe: -7, woelbung: 0.3 } }).vr, { an: false, breite: 5, abstand: VR_STANDARD.abstand, hoehe: -1, woelbung: 0.3 });
+  assert.deepEqual(wahlPruefen({ vr: "x" }).vr, { an: true, ...VR_STANDARD });
+  const rust = (await import("node:fs")).readFileSync(new URL("../src-tauri/src/vr.rs", import.meta.url), "utf8");
+  for (const [k, [von, bis]] of Object.entries(VR_GRENZEN)) {
+    const m = new RegExp(`${k}: z\\(self\\.${k}, (-?[\\d.]+), (-?[\\d.]+),`).exec(rust), s = new RegExp(`Lage \\{[^}]*\\b${k}: (-?[\\d.]+)`).exec(rust);
+    assert.deepEqual([Number(m?.[1]), Number(m?.[2]), Number(s?.[1])], [von, bis, VR_STANDARD[k as keyof typeof VR_STANDARD]], k);
+  }
+  // Jede Einstellung hat einen gültigen Werkswert, und Gespeichertes übersteht Hin und Her
+  const { optionPruefen } = await import("../src/anzeigen-wahl.ts");
+  for (const a of ANZEIGEN) for (const o of alleOptionen(a.art)) assert.equal(optionPruefen(o, optionenStandard(a.art)[o.id]), optionenStandard(a.art)[o.id], `${a.art}.${o.id}`);
+  for (const f of FERTIGE) {
+    const s = { ...wahlStandard(), je: true, saetze: { ...wahlStandard().saetze, quali: fertigAnwenden(f) } };
+    assert.deepEqual(wahlPruefen(JSON.parse(JSON.stringify(s))), s, f.name);
+    assert.ok(ANZEIGEN.every((a) => s.saetze.quali[a.art].an === f.an.includes(a.art)));
+  }
+});
+
+test("Anzeigen: graue Vorlage der besten Runde – passt zur Stelle, schaut voraus, nie aus lückenhaften Runden", async () => {
+  const V = await import("../src/anzeigen-vorlage.ts"), n = 900;
+  const punkte = Array.from({ length: n + 1 }, (_, i) => ({ a: i / n, t: (i / n) * 90, v: 50, g: i / n < 0.5 ? 1 : 0, b: i / n >= 0.5 && i / n < 0.55 ? 0.8 : 0, l: -0.5, gang: 4 })) as unknown as Parameters<typeof V.vorlageBauen>[0];
+  const v = V.vorlageBauen(punkte, 90, "Schnellste Runde")!;
+  assert.equal(v.t.length, V.VORLAGE_N + 1);
+  assert.deepEqual([V.wertBei(v.b, 0.52), V.wertBei(v.b, 1.52), V.wertBei(v.g, 0.2), V.wertBei(v.b, 0.7)], [80, 80, 100, 0]);
+  assert.ok(Math.abs(V.stelleNach(v, 0.5, 4.5) - 0.55) < 0.002 && Math.abs(V.stelleNach(v, 0.99, 1.8) - 0.01) < 0.002, "Vorausschau, auch über die Ziellinie");
+  assert.equal(v.l![10], -286);
+  // Geteilte Runden kennen keine Lenkung: dann kein Zeiger statt „geradeaus“
+  assert.equal(V.vorlageBauen(punkte.map((p) => ({ ...p, l: NaN })), 90, "x")!.l, null);
+  assert.equal(V.vorlageBauen(punkte.filter((p) => p.a < 0.3 || p.a > 0.36), 90, "x"), null, "Lücke");
+  assert.equal(V.vorlageBauen(punkte.slice(0, 700), 90, "x"), null, "Runde nicht zu Ende");
+  assert.deepEqual(V.vorlagePruefen(JSON.parse(JSON.stringify(v))), v);
+  for (const unsinn of [null, 4, {}, { ...v, b: [1, 2] }, { ...v, g: v.g.map((x, i) => (i === 3 ? "1" : x)) }, { ...v, zeit: "90" }]) assert.equal(V.vorlagePruefen(unsinn), null);
+});
+
+test("Anzeigen: Wer kommt näher, wie weit ist das Auto neben dir, Klassen, letzte Runden, Schaltlichter und Lenkrad", async () => {
+  const A = await import("../src/anzeigen.ts");
+  const tr = new A.AbstandTrend();
+  for (let i = 0; i <= 12; i++) { tr.merken(1, i * 0.5, 3 - i * 0.05); tr.merken(2, i * 0.5, -(2 + i * 0.05)); tr.merken(3, i * 0.5, 1); }
+  assert.deepEqual([tr.von(1), tr.von(2), tr.von(3), tr.von(9)], [1, -1, 0, 0]);
+  tr.merken(1, 40, 1);
+  assert.equal(tr.von(1), 0, "nach einer Lücke wieder unbekannt");
+  const f = anzeigeFeld({ anteil: [0.001, 0.9995, 0.0035, 0.5], runde: [2, 1, 2, 2], platz: [1, 2, 3, 4] });
+  assert.equal(Math.round(A.nebenMeter(f, 2, 4000)! * 10) / 10, -6, "über die Ziellinie: knapp hinter dir");
+  assert.equal(Math.round(A.nebenMeter({ ...f, inBox: [0, 1, 0, 0] }, 2, 4000)!), 10, "Autos in der Box zählen nicht");
+  assert.deepEqual([A.nebenMeter(f, 1, 4000), A.nebenMeter(f, 2, null), A.nebenMeter({ ...f, anteil: [0.2, 0.6, 0.7, 0.8] }, 3, 4000)], [null, null, null]);
+  assert.deepEqual([...A.klassenNummern(anzeigeFahrer(4, (i) => ({ klasse: i % 2 ? 7 : 9, klasseZeit: i % 2 ? 95 : 88 })))], [[9, 0], [7, 1]], "schnellste Klasse zuerst");
+  assert.equal(A.klassenNummern(anzeigeFahrer(3, () => ({ klasse: 4 }))).size, 0);
+  const z = A.zeitenBauen([{ nr: 1, zeit: 99, gueltig: true }, { nr: 2, zeit: 97, gueltig: true }, { nr: 3, zeit: 96, gueltig: false }, { nr: 4, zeit: 97.3, gueltig: true }], { nr: 2, zeit: 97 }, (s) => String(s), 3);
+  assert.deepEqual(z.map((x) => [x.nr, x.diff, x.art]), [[4, "+0,30", "gut"], [3, "zählt nicht", "ungueltig"], [2, "Bestzeit", "beste"]]);
+  const s = { bei: 7000, blitz: 7200 };
+  assert.deepEqual([A.lichterStand(5000, s), A.lichterStand(7000, s), A.lichterStand(7300, s)?.blinkt, A.lichterStand(7000, null), A.lichterStand(null, s)], [{ anteil: 0, blinkt: false }, { anteil: 1, blinkt: false }, true, null, null]);
+  assert.deepEqual(["Ferrari 296 GT3", "FIA F4", "BMW M Hybrid V8", "NASCAR Cup Series Next Gen Chevrolet Camaro ZL1", "Global Mazda MX-5 Cup", "Porsche 963 GTP", "Dallara P217", "Super Formula SF23 - Honda", "Lotus 79", null].map(A.lenkradForm), ["gt", "formel", "formel", "rund", "rund", "formel", "gt", "formel", "rund", "gt"]);
+  // Zurückliegende und Führende: Trend und Klasse kommen in der Tafel an, Größe richtet sich nach den Einstellungen
+  const hoch = (zeilen: number) => A.masseVon("rangliste", { ...A.optionenStandard("rangliste"), zeilen }).h;
+  assert.equal(hoch(12) - hoch(9), 90);
+  assert.ok(A.masseVon("abstand", { ...A.optionenStandard("abstand"), irating: false }).b < A.masseVon("abstand", A.optionenStandard("abstand")).b);
+});
+
+test("Anzeigen per Stimme: Befehle werden erkannt, Fragen gehen weiter an den Renningenieur", async () => {
+  const { anzeigenBefehl } = await import("../src/anzeigen-befehl.ts"), b = (t: string) => { const x = anzeigenBefehl(t); return x ? `${x.art} ${x.was}` : null; };
+  for (const [text, soll] of [
+    ["Karte ausblenden", "karte aus"], ["Blende die Streckenkarte aus.", "karte aus"], ["Schalte die Karte aus", "karte aus"], ["Zeig mir die Rangliste", "rangliste an"], ["Blende bitte die Rangliste ein", "rangliste an"],
+    ["Anzeigen aus", "alle aus"], ["Alle Anzeigen ausblenden", "alle aus"], ["Blende alle Anzeigen wieder ein", "alle an"], ["Anzeigen verschieben", "alle verschieben"], ["Ich möchte die Anzeigen anordnen", "alle verschieben"], ["Fertig mit Verschieben", "alle fertig"],
+    ["Mach das Delta größer", "delta groesser"], ["Pedale kleiner", "pedale kleiner"], ["Wetter einblenden", "wetter an"], ["Spritanzeige weg", "sprit aus"], ["Schaltlichter an", "schalten an"], ["Lenkrad einblenden", "lenkrad an"], ["Logo ausblenden", "logo aus"],
+    ["Hide the map", "karte aus"], ["Show the standings", "rangliste an"], ["Turn off the overlays", "alle aus"], ["Move the overlays", "alle verschieben"], ["Make the delta bigger", "delta groesser"], ["Show me the track map", "karte an"],
+  ] as const) assert.equal(b(text), soll, text);
+  for (const text of ["Anzeigen vor mich", "Leg die Anzeigen in die Mitte", "Anzeigen in der Brille neu ausrichten", "Center the overlays", "VR zentrieren"]) assert.equal(b(text), "alle mitte", text);
+  // Während des Verschiebens genügt „Fertig“, sonst gehört es dem Renningenieur
+  for (const text of ["Fertig", "Passt so.", "Ich bin fertig", "Done", "That's it"]) { assert.equal(anzeigenBefehl(text), null, text); assert.deepEqual(anzeigenBefehl(text, true), { art: "alle", was: "fertig" }, text); }
+  for (const text of ["Passt mein Reifendruck?", "Bin ich fertig mit dem Tanken?"]) assert.equal(anzeigenBefehl(text, true), null, text);
+  for (const text of ["Reicht der Sprit aus?", "Wie ist das Wetter?", "Der Sprit geht aus", "Was sagt das Delta?", "Zeig mir, wo ich Zeit verliere", "Mach den Funk aus", "Coach aus", "Piepton an den Bremspunkten an", "Box, Box, Sprit bis zum Ende", "Wer führt die Rangliste an?",
+    "Ich komme rein", "Fertig", "Wie sind die Pedalwerte?", "Meine Reifen sind weg", "Bremspunkte ansagen", "Wo ist die Karte?", "Tank voll machen", "Show me where I lose time", "How is the weather?", "Schalte früher hoch", "Mach den Tank voll", "Letzte Runde war schlecht", ""]) assert.equal(b(text), null, text);
 });
 
 test("Anzeigen: Autos um dich herum – über die Linie, überrundet, ohne Pace-Car, nichts erfunden", async () => {
@@ -6298,6 +6385,8 @@ test("Anzeigen: Rangliste im Rennen live, im Training nach Bestzeit, bei Klassen
   assert.deepEqual(r.map((x) => x.platz), [1, 2, 3, 9, 10, 11, 12, 13, 14], "Spitze und dein Umfeld");
   assert.equal(r.find((x) => x.ich)!.platz, 12);
   assert.deepEqual([r[0].wert, r[1].wert], ["Spitze", "+1,8"]);
+  const vordermann = rangBauen(f, fahrer, (a, b) => (b - a) * 90, true, zeit, 12, 1, true);
+  assert.deepEqual([vordermann.length, vordermann[0].wert, vordermann[1].wert, vordermann.at(-1)!.wert], [12, "Spitze", "+1,8", "+1,8"], "Abstand zum Vordermann");
   const letzter = rangBauen({ ...f, ich: 19 }, fahrer, (a, b) => (b - a) * 90, true, zeit).at(-1)!;
   assert.deepEqual([letzter.platz, letzter.wert], [20, "+2 Runden"]);
   // Überholt vor der Linie: iRacing meldet den Platz erst an der Linie, die Tafel sofort
@@ -6321,6 +6410,8 @@ test("Anzeigen: Flaggen, Restzeit, Sprit, Bremspunkt und Karte", async () => {
   assert.equal(A.spritBauen(40, 3, { ...plan, stopps: 0 }).satz, "Reicht bis ins Ziel");
   assert.equal(A.spritBauen(2, 3, { ...plan, zuSpaet: true, fehltOhneReserve: 1 }).satz, "Letzte Runde: Sprit sparen");
   assert.equal(A.spritBauen(4, 3, null).satz, "Bald leer");
+  assert.deepEqual(A.spritBauen(24.6, 3, plan, 12).fenster, { jetzt: 12, von: 15, bis: 19, ende: 22 });
+  assert.equal(A.spritBauen(24.6, 3, plan, 20).fenster, null, "Fenster vorbei");
   assert.deepEqual([A.spritBauen(null, null, null).menge, A.spritBauen(null, null, null).runden, A.spritBauen(50, null, null).satz], ["–", "", ""]);
   const v = { stellen: [0.1, 0.5], laengeM: 4000, quelle: "Bestzeit" };
   assert.deepEqual([0.05, 0.1, 0.3, 0.9].map((a) => Math.round(A.bremsWeg(v, a)!)), [200, 0, 800, 800], "auch über die Ziellinie hinweg");
@@ -6357,14 +6448,20 @@ test("Anzeigen: Das Fenster über dem Spiel darf nur zuhören, und Namen werden 
   const erlaubt = JSON.parse(lies("../src-tauri/capabilities/anzeigen.json")) as { windows: string[]; permissions: string[] };
   assert.deepEqual(erlaubt.windows, ["anzeigen"]);
   assert.deepEqual([...erlaubt.permissions].sort(), ["core:event:allow-emit-to", "core:event:allow-listen", "core:event:allow-unlisten"]);
-  for (const d of ["anzeigen-bild", "anzeigen-seite", "anzeigen-fenster"]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(lies(`../src/${d}.ts`)), `${d}: nur textContent`);
+  for (const d of ["anzeigen-bild", "anzeigen-seite", "anzeigen-fenster", "anzeigen-ziehen", "lenkrad-bild"]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(lies(`../src/${d}.ts`)), `${d}: nur textContent`);
   // Das Fenster lädt weder Konto noch Netz
-  assert.ok(!/konto\.ts|fetch\(|supabase/.test(lies("../src/anzeigen-fenster.ts") + lies("../src/anzeigen-bild.ts") + lies("../src/anzeigen.ts")));
+  assert.ok(!/konto\.ts|fetch\(|supabase/.test(["anzeigen-fenster", "anzeigen-bild", "anzeigen", "anzeigen-wahl", "anzeigen-vorlage", "anzeigen-ziehen", "lenkrad-bild"].map((d) => lies(`../src/${d}.ts`)).join("")));
+  // Was das Fenster beim Verschieben meldet, gilt nur im Verschiebe-Modus und nur für bekannte Anzeigen
+  assert.ok(/if \(!verschieben \|\| !a\) return;/.test(lies("../src/anzeigen-seite.ts")) && /istAnzeige\(a\.art\)/.test(lies("../src/anzeigen-seite.ts")));
+  assert.ok(lies("../src/anzeigen-fenster.ts").includes("bild.vorlageSetzen(vorlagePruefen(e.payload))"), "graue Vorlage nur geprüft");
   // Beispielwerte nie über dem echten Spiel, nur beim Ausprobieren
   assert.ok(/letzterStand < 95 \|\| nichtsZuZeigen\(\)/.test(lies("../src/anzeigen-seite.ts")));
   // Befehle, Ereignisse und Kästen heißen auf beiden Seiten gleich
-  const rust = lies("../src-tauri/src/anzeigen.rs"), haupt = lies("../src-tauri/src/main.rs"), seite = lies("../src/anzeigen-seite.ts"), html = lies("../index.html");
-  for (const b of ["anzeigen_setzen", "anzeigen_ausprobieren", "anzeigen_stand"]) assert.ok(rust.includes(`fn ${b}(`) && haupt.includes(`anzeigen::${b}`) && seite.includes(`"${b}"`), b);
+  const rust = lies("../src-tauri/src/anzeigen.rs") + lies("../src-tauri/src/vr.rs"), haupt = lies("../src-tauri/src/main.rs"), seite = lies("../src/anzeigen-seite.ts"), html = lies("../index.html");
+  for (const b of ["anzeigen_setzen", "anzeigen_ausprobieren", "anzeigen_bearbeiten", "anzeigen_stand", "anzeigen_vr", "anzeigen_vr_mitte"]) assert.ok(rust.includes(`fn ${b}(`) && new RegExp(`(anzeigen|vr)::${b},`).test(haupt) && seite.includes(`"${b}"`), b);
+  for (const e of ["stand", "taste"]) assert.ok(rust.includes(`gsra://anzeigen-${e}`) && seite.includes(`gsra://anzeigen-${e}`), e);
+  // Jeder Zustand der Brille hat einen Satz
+  for (const [, z] of lies("../src-tauri/src/vr.rs").matchAll(/pub const [A-Z]+: &str = "(\w+)"/g)) assert.ok(new RegExp(`\\n  ${z}: "`).test(seite), z);
   assert.ok(rust.includes("gsra://anzeigen-stand") && seite.includes("gsra://anzeigen-stand"));
   for (const [, id] of seite.matchAll(/hol(?:<\w+>)?\("(\w+)"\)/g)) assert.ok(html.includes(`id="${id}"`), id);
 });

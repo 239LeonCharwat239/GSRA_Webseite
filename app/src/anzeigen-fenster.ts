@@ -1,8 +1,11 @@
 // Das durchsichtige Fenster über iRacing (anzeigen.rs öffnet es, anzeigen.html lädt diese Datei). Es zeichnet nur, was das
 // Hauptfenster schickt: kein Netz, kein Konto, keine Dateien – seine Berechtigung (capabilities/anzeigen.json) reicht nur für Ereignisse.
+// Beim Verschieben (Wunsch 29.12.) nimmt es kurz Klicks an und meldet jede Bewegung ans Hauptfenster, das prüft und speichert.
 import type { Probe } from "./typen.ts";
 import type { AnzeigeStand, Aufbau } from "./anzeigen.ts";
+import { vorlagePruefen } from "./anzeigen-vorlage.ts";
 import { AnzeigenBild, anzeigenFarben } from "./anzeigen-bild.ts";
+import { ziehenEinrichten, ZiehLeiste, type Aenderung } from "./anzeigen-ziehen.ts";
 import { farbenPruefen, farbenSetzen } from "./farbwelt.ts";
 import { sehenPruefen, sehenSetzen } from "./farbsehen.ts";
 
@@ -11,24 +14,35 @@ const ALT_MS = 3000;
 
 const schirm = document.getElementById("schirm")!;
 const bild = new AnzeigenBild(schirm);
-let zuletzt = -Infinity, bereit = false;
-const masse = () => bild.groesse(window.innerWidth, window.innerHeight);
+let zuletzt = -Infinity, bereit = false, bearbeiten = false;
+const masse = () => { const m = { b: window.innerWidth, h: window.innerHeight }; bild.groesse(m.b, m.h); return m; };
 window.addEventListener("resize", masse);
 masse();
 anzeigenFarben(schirm);
 
 const { listen, emitTo } = await import("@tauri-apps/api/event");
-await listen<Aufbau & { farben?: unknown; sehen?: unknown }>("gsra://anzeigen-aufbau", ({ payload: a }) => {
+const melden = (a: Aenderung | { fertig: true }) => void emitTo("main", "gsra://anzeigen-aendern", a).catch(() => undefined);
+const leiste = new ZiehLeiste(schirm, bild, melden, () => melden({ fertig: true }));
+ziehenEinrichten(schirm, bild, {
+  darf: () => bearbeiten, masse, aendern: melden,
+  waehlen: (art) => { for (const e of schirm.querySelectorAll<HTMLElement>("[data-anzeige]")) e.classList.toggle("gewaehlt", e.dataset.anzeige === art); leiste.waehlen(art); },
+});
+await listen<Aufbau & { farben?: unknown; sehen?: unknown; bearbeiten?: unknown; vr?: unknown }>("gsra://anzeigen-aufbau", ({ payload: a }) => {
   if (!a || !Array.isArray(a.teile)) return;
   farbenSetzen(farbenPruefen(a.farben));
   sehenSetzen(sehenPruefen(a.sehen));
   anzeigenFarben(schirm);
   masse();
-  bild.anordnen(a.teile, a.deckkraft);
+  bild.anordnen(a.teile, a.deckkraft, a.stil, a.logo !== false);
   bild.bremseSetzen(a.bremse);
   bild.karteSetzen(a.karte);
+  bearbeiten = a.bearbeiten === true;
+  document.documentElement.classList.toggle("bearbeiten", bearbeiten);
+  schirm.classList.toggle("az-bearbeiten", bearbeiten);
+  leiste.zeigen(bearbeiten, a.vr === true);
   bereit = true;
 });
+await listen("gsra://anzeigen-vorlage", (e) => bild.vorlageSetzen(vorlagePruefen(e.payload)));
 await listen<AnzeigeStand>("gsra://anzeigen-werte", (e) => { zuletzt = performance.now(); bild.standSetzen(e.payload); });
 await listen<Probe[]>("gsra://proben", (e) => { if (Array.isArray(e.payload)) bild.probenDa(e.payload, performance.now()); });
 await listen<{ name: string; text: string }>("gsra://anzeigen-funk", (e) => bild.funkSetzen(String(e.payload?.name ?? ""), String(e.payload?.text ?? ""), performance.now()));
@@ -41,7 +55,7 @@ const lauf = (jetzt: number) => {
   requestAnimationFrame(lauf);
   if (jetzt - gezeichnet < TAKT_MS) return;
   gezeichnet = jetzt;
-  const frisch = bereit && jetzt - zuletzt < ALT_MS;
+  const frisch = bereit && (bearbeiten || jetzt - zuletzt < ALT_MS);
   if (schirm.hidden === frisch) schirm.hidden = !frisch;
   if (frisch) bild.zeichnen(jetzt);
 };

@@ -24,9 +24,10 @@ sha2 = "0.10"
 tauri-plugin-updater = "2.14.1"
 serde_json = "1"
 
-# Lenkrad-Knöpfe als Sprechtaste (lenkrad.rs): Raw Input + HID, nur lesend; Windows-Stimme als Ton (systemstimme.rs)
+# Lenkrad-Knöpfe als Sprechtaste (lenkrad.rs): Raw Input + HID, nur lesend; Windows-Stimme als Ton (systemstimme.rs);
+# Direct3D und Fensteraufnahme nur für das eigene Anzeigenfenster in der VR-Brille (vr.rs)
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Devices_HumanInterfaceDevice", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Media_SpeechSynthesis", "Media_Core", "Storage_Streams", "Foundation_Collections"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Devices_HumanInterfaceDevice", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Media_SpeechSynthesis", "Media_Core", "Storage_Streams", "Foundation_Collections", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture"] }
 gsra-telemetrie = { path = "../telemetrie" }
 
 [dev-dependencies]

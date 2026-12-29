@@ -1,14 +1,19 @@
 // Einstellseite „Anzeigen“ und die Verbindung zum Fenster über dem Spiel (anzeigen.rs, anzeigen-fenster.ts).
 //  * Ein Schalter oben, alles andere geht schon: ab Werk liegen die Anzeigen an geprüften Plätzen, ohne sich zu überdecken.
-//  * Vorschau = kleiner Bildschirm mit denselben Anzeigen; mit Pole-Abo zieht man sie dort an ihren Platz (Maus, Finger, Pfeiltasten).
+//  * Wer mehr will, nimmt eine fertige Anordnung, zieht die Anzeigen in der Vorschau oder direkt im Spiel an ihren Platz und stellt
+//    jede einzeln ein (Pole). Welche Regler es gibt, steht in anzeigen-wahl.ts.
 //  * Das Hauptfenster rechnet und schickt fertige Texte; das Fenster über dem Spiel zeichnet nur.
 import type { Probe } from "./typen.ts";
 import {
-  ANZEIGEN, anzeigeInfo, DECKKRAFT, geltende, GROESSE, lageAus, platzAuf, teilStandard, wahlPruefen, wahlStandard,
-  type AnzeigeArt, type AnzeigenWahl, type AnzeigeStand, type Aufbau, type BremsVorlage, type KartenBild,
+  alleOptionen, ANZEIGEN, anzeigeInfo, DECKKRAFT, FERTIGE, fertigAnwenden, geltende, GROESSE, istAnzeige, logoAn, optionenStandard, platzAuf, SAETZE, satzFuer, STILE,
+  teilPruefen, teilStandard, VR_GRENZEN, VR_STANDARD, wahlPruefen, wahlStandard, type AnzeigeArt, type AnzeigenWahl, type AnzeigeStand, type Aufbau, type BremsVorlage, type Fertig, type KartenBild,
+  type Option, type OptionWert, type Satz, type StandWunsch, type Stil, type Teile, type VrLage,
 } from "./anzeigen.ts";
+import type { AnzeigenBefehl } from "./anzeigen-befehl.ts";
+import type { PedalVorlage } from "./anzeigen-vorlage.ts";
 import { AnzeigenBild, anzeigenFarben } from "./anzeigen-bild.ts";
-import { BEISPIEL_FUNK, beispielBremse, beispielKarte, beispielProbe, beispielStand } from "./anzeigen-beispiel.ts";
+import { ziehenEinrichten, type Aenderung } from "./anzeigen-ziehen.ts";
+import { BEISPIEL_FUNK, beispielBremse, beispielKarte, beispielProbe, beispielStand, beispielVorlage } from "./anzeigen-beispiel.ts";
 import { farben } from "./farbwelt.ts";
 import { sehen } from "./farbsehen.ts";
 
@@ -17,7 +22,23 @@ const SCHLUESSEL = "gsra_anzeigen";
 const PROBE_S = 12;
 
 /** Antwort von anzeigen.rs */
-export type FensterStand = { spiel: boolean; vollbild: boolean; offen: boolean; breite: number; hoehe: number };
+export type FensterStand = { spiel: boolean; vollbild: boolean; offen: boolean; breite: number; hoehe: number; bearbeiten?: boolean; vr?: string };
+/** Was unter „In der VR-Brille“ steht, je Zustand aus vr.rs */
+export const VR_TEXT: Readonly<Record<string, string>> = {
+  aus: "Ausgeschaltet. Am Bildschirm siehst du die Anzeigen weiter.",
+  fehlt: "Dafür brauchst du SteamVR, auf diesem PC ist es nicht installiert. Ohne Brille kannst du das so lassen.",
+  wartet: "Starte SteamVR und wähl in iRacing oben rechts „OpenVR“. Dann stehen deine Anzeigen vor dir im Cockpit, genauso angeordnet wie hier.",
+  alt: "Dein SteamVR ist zu alt dafür. Aktualisiere es in Steam, dann klappt es.",
+  fehler: "Die Brille nimmt das Bild gerade nicht an. Starte SteamVR einmal neu.",
+  bereit: "Brille verbunden. Die Anzeigen kommen, sobald iRacing läuft.",
+  laeuft: "Läuft in deiner Brille. Sitzen sie schief, sag „Anzeigen vor mich“ oder drück Strg+Umschalt+H.",
+};
+const VR_REGLER: ReadonlyArray<readonly [keyof VrLage, string, number, (w: number) => string]> = [
+  ["breite", "Größe", 0.1, (w) => `${w.toFixed(1).replace(".", ",")} m`],
+  ["abstand", "Abstand", 0.1, (w) => `${w.toFixed(1).replace(".", ",")} m`],
+  ["hoehe", "Höhe", 0.05, (w) => (Math.abs(w) < 0.03 ? "Augenhöhe" : `${Math.abs(Math.round(w * 100))} cm ${w > 0 ? "darüber" : "darunter"}`)],
+  ["woelbung", "Wölbung", 0.1, (w) => (w < 0.05 ? "flach" : `${Math.round(w * 100)} %`)],
+];
 export type AnzeigenUmgebung = {
   istApp: boolean;
   pole: () => boolean;
@@ -25,35 +46,54 @@ export type AnzeigenUmgebung = {
   laeuft: () => boolean;
   /** … und zwar aus iRacing – dann schickt anzeigen.rs die Messpunkte selbst */
   echt: () => boolean;
-  stand: () => AnzeigeStand;
+  sitzung: () => Exclude<Satz, "immer">;
+  stand: (w: StandWunsch) => AnzeigeStand;
   bremse: () => BremsVorlage | null;
+  /** `gegen`: schnellste Runde, nächster Schritt (die nächstschnellere) oder eigene Bestzeit */
+  vorlage: (gegen: string) => PedalVorlage | null;
   karte: () => KartenBild | null;
   poleKasten: () => HTMLElement;
   hinweis: (text: string, art?: "ok" | "fehler") => void;
 };
-export type Anzeigen = { zeigen: () => void; proben: (liste: readonly Probe[]) => void; funk: (name: string, text: string) => void; auffrischen: () => void };
+export type Anzeigen = {
+  zeigen: () => void; proben: (liste: readonly Probe[]) => void; funk: (name: string, text: string) => void; auffrischen: () => void;
+  /** Sprachbefehl ausführen; Antwort für den Funk („Karte ist weg.“) oder "" */
+  befehl: (b: AnzeigenBefehl, code: string) => string;
+  /** Wird gerade verschoben? Dann heißt „Fertig“ fertig */
+  schiebt: () => boolean;
+};
 
 type Senden = (name: string, inhalt: unknown) => void;
+const ZAHNRAD = "M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4";
 
 export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anzeigen {
   const hol = <T extends HTMLElement>(id: string): T => seite.querySelector<T>(`#${id}`)!;
-  const schirm = hol("azSchirm"), an = hol<HTMLInputElement>("azAn"), liste = hol("azListe"), info = hol("azInfo"), probeKnopf = hol<HTMLButtonElement>("azProbe");
-  const groesse = hol<HTMLInputElement>("azGroesse"), groesseName = hol("azGroesseName"), groesseFeld = hol("azGroesseFeld"), deck = hol<HTMLInputElement>("azDeckkraft"), zurueck = hol<HTMLButtonElement>("azZurueck");
+  const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text = ""): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); if (klasse) e.className = klasse; if (text) e.textContent = text; return e; };
+  const schirm = hol("azSchirm"), an = hol<HTMLInputElement>("azAn"), liste = hol("azListe"), info = hol("azInfo"), probeKnopf = hol<HTMLButtonElement>("azProbe"), schiebKnopf = hol<HTMLButtonElement>("azSchieben");
+  const fertige = hol("azFertige"), jeFeld = hol("azJeFeld"), je = hol<HTMLInputElement>("azJe"), saetze = hol("azSaetze"), stilFeld = hol("azStil"), deck = hol<HTMLInputElement>("azDeckkraft"), logo = hol<HTMLInputElement>("azLogo"), zurueck = hol<HTMLButtonElement>("azZurueck");
   const tipp = hol("azTipp"), kasten = hol("azPole");
+  const vrAn = hol<HTMLInputElement>("azVr"), vrInfo = hol("azVrInfo"), vrMitte = hol<HTMLButtonElement>("azVrMitte"), vrRegler = hol("azVrRegler");
   const bild = new AnzeigenBild(schirm);
   let wahl: AnzeigenWahl = (() => { try { return wahlPruefen(JSON.parse(localStorage.getItem(SCHLUESSEL) ?? "null")); } catch { return wahlStandard(); } })();
-  let gewaehlt: AnzeigeArt | null = null;
+  /** Welche Anordnung gerade in der Vorschau bearbeitet wird */
+  let satz: Satz = "immer";
+  let gewaehlt: AnzeigeArt | null = null, offen: AnzeigeArt | null = null;
   let fenster: FensterStand = { spiel: false, vollbild: false, offen: false, breite: 0, hoehe: 0 };
   let senden: Senden = () => undefined;
-  let probeBis = 0;
+  let probeBis = 0, verschieben = false, versteckt = false;
   let letzterStand = 0, letzterAufbau = 0, kennung = "";
+  let vorlageGeschickt: PedalVorlage | null | undefined;
   let laufend = 0;
 
   const merken = () => { try { localStorage.setItem(SCHLUESSEL, JSON.stringify(wahl)); } catch { /* Speicher gesperrt: gilt bis zum Neustart */ } };
+  const teile = (): Teile => wahl.saetze[satz];
+  const liveSatz = (): Satz => satzFuer(wahl, u.pole(), u.sitzung());
   const beispiel = () => !u.laeuft();
-  /** Fund im Probelauf 25.12.: Startete iRacing, standen kurz Beispielwerte über dem Spiel. Ausgedachtes darf dort nur beim Ausprobieren stehen. */
-  const nichtsZuZeigen = () => beispiel() && performance.now() > probeBis;
-  const bremseJetzt = () => (beispiel() ? beispielBremse() : u.bremse()), karteJetzt = () => (beispiel() ? beispielKarte() : u.karte());
+  /** Fund im Probelauf 25.12.: Startete iRacing, standen kurz Beispielwerte über dem Spiel. Ausgedachtes darf dort nur beim Ausprobieren
+   *  und beim Verschieben stehen. */
+  const nichtsZuZeigen = () => beispiel() && !verschieben && performance.now() > probeBis;
+  const bremseJetzt = () => (beispiel() ? beispielBremse() : u.bremse()), karteJetzt = () => (beispiel() ? beispielKarte() : u.karte()), vorlageJetzt = (t: Teile) => (beispiel() ? beispielVorlage() : u.vorlage(u.pole() ? String(t.pedale.o.gegen) : "eigen"));
+  const wunsch = (t: Teile): StandWunsch => { const o = t.rangliste.o; return { zeilen: Number(o.zeilen), spitze: Number(o.spitze), zumVordermann: o.zu === "vor" }; };
 
   // ------------------------------------------------------------ Vorschau
   /** Seitenverhältnis des Spiels (anzeigen.rs), sonst das des Bildschirms; am Handy ein normaler Bildschirm */
@@ -83,14 +123,15 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
     if (jetzt - letzteVorschau > 100) {
       letzteVorschau = jetzt;
       masse();
-      const s = bsp ? beispielStand(t) : u.stand();
-      bild.standSetzen(s);
+      const w = wunsch(teile());
+      bild.standSetzen(bsp ? beispielStand(t, w) : u.stand(w));
       if (bsp) bild.probenDa(Array.from({ length: 6 }, (_, i) => beispielProbe(t - (5 - i) / 60)), jetzt);
       if (!vorschauKarte || jetzt - vorschauAufbau > 2000) {
         vorschauAufbau = jetzt;
         vorschauKarte = karteJetzt();
         bild.karteSetzen(vorschauKarte);
         bild.bremseSetzen(bremseJetzt());
+        bild.vorlageSetzen(vorlageJetzt(teile()));
         if (bsp) bild.funkSetzen("Renningenieur", BEISPIEL_FUNK, jetzt);
       }
     }
@@ -99,14 +140,14 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
   let letzteVorschau = 0, vorschauAufbau = 0;
 
   function anordnen(): void {
-    const pole = u.pole();
-    bild.anordnen(geltende(wahl, pole), wahl.deckkraft);
+    const pole = u.pole(), g = geltende(teile(), pole);
+    bild.anordnen(g, wahl.deckkraft, wahl.stil, logoAn(wahl, pole));
     schirm.classList.toggle("az-bearbeiten", pole);
-    for (const g of geltende(wahl, pole)) {
-      const e = bild.element(g.art);
+    for (const { art } of g) {
+      const e = bild.element(art);
       if (!e) continue;
-      e.classList.toggle("gewaehlt", pole && g.art === gewaehlt);
-      if (pole) { e.tabIndex = 0; e.setAttribute("role", "group"); e.setAttribute("aria-label", `${anzeigeInfo(g.art).name}, mit den Pfeiltasten verschieben`); } else e.removeAttribute("tabindex");
+      e.classList.toggle("gewaehlt", pole && art === gewaehlt);
+      if (pole) { e.tabIndex = 0; e.setAttribute("role", "group"); e.setAttribute("aria-label", `${anzeigeInfo(art).name}, mit den Pfeiltasten verschieben, mit Plus und Minus größer und kleiner`); } else e.removeAttribute("tabindex");
     }
   }
 
@@ -118,117 +159,248 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
     aufbauSenden(true);
   }
   function waehlen(art: AnzeigeArt | null): void {
+    if (art === gewaehlt) return;
     gewaehlt = art;
     anordnen();
     reglerZeigen();
   }
+  /** Eine Bewegung aus der Vorschau oder aus dem Fenster über dem Spiel – immer geprüft */
+  function uebernehmen(a: Aenderung, ziel: Satz): void {
+    const t = wahl.saetze[ziel], alt = t[a.art];
+    t[a.art] = teilPruefen(a.art, { ...alt, ...(a.x != null ? { x: a.x } : {}), ...(a.y != null ? { y: a.y } : {}), ...(a.g != null ? { g: a.g } : {}), ...(a.an != null ? { an: a.an } : {}) });
+    if (a.an != null) listeBauen();
+    speichern();
+  }
+  const standardAnordnung = (t: Teile) => ANZEIGEN.every((a) => { const s = teilStandard(a.art), x = t[a.art]; return x.x === s.x && x.y === s.y && x.g === s.g && JSON.stringify(x.o) === JSON.stringify(s.o); });
+  const passt = (f: Fertig, t: Teile) => { const s = fertigAnwenden(f); return ANZEIGEN.every(({ art }) => t[art].an === s[art].an && (!t[art].an || JSON.stringify(t[art]) === JSON.stringify(s[art]))); };
   function reglerZeigen(): void {
-    const pole = u.pole(), art = pole && gewaehlt && wahl.teile[gewaehlt].an ? gewaehlt : null;
-    groesseFeld.hidden = !art;
-    if (art) {
-      groesseName.textContent = anzeigeInfo(art).name;
-      groesse.value = String(Math.round(wahl.teile[art].g * 100));
-    }
+    const pole = u.pole();
     deck.value = String(Math.round(wahl.deckkraft * 100));
-    zurueck.hidden = !pole || ANZEIGEN.every((a) => { const t = wahl.teile[a.art], s = teilStandard(a.art); return t.x === s.x && t.y === s.y && t.g === s.g; });
-    tipp.textContent = `${beispiel() ? "Beispielwerte. " : ""}${pole ? "Zieh eine Anzeige an ihren Platz oder klick sie an und nimm die Pfeiltasten." : "Diese drei Anzeigen liegen an festen Plätzen."}`;
+    logo.checked = logoAn(wahl, pole);
+    logo.disabled = !pole;
+    logo.nextElementSibling!.textContent = pole ? "GSRA-Logo" : "GSRA-Logo (mit Abo ausblendbar)";
+    zurueck.hidden = !pole || standardAnordnung(teile());
+    jeFeld.hidden = !pole;
+    je.checked = wahl.je;
+    saetze.hidden = !pole || !wahl.je;
+    for (const b of saetze.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.satz === satz));
+    for (const b of stilFeld.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.stil === wahl.stil));
+    fertige.hidden = !pole;
+    for (const b of fertige.querySelectorAll<HTMLElement>("button")) { const f = FERTIGE.find((x) => x.id === b.dataset.fertig); b.setAttribute("aria-pressed", String(Boolean(f && passt(f, teile())))); }
+    tipp.textContent = `${beispiel() ? "Beispielwerte. " : ""}${pole ? "Zieh eine Anzeige an ihren Platz, das Mausrad macht sie größer oder kleiner." : "Die drei Anzeigen liegen an festen Plätzen."}`;
+  }
+  /** Fertige Anordnungen mit kleinem Bild davon */
+  function fertigeBauen(): void {
+    fertige.replaceChildren(...FERTIGE.map((f) => {
+      const b = neu("button", "az-fertig"), mini = neu("span", "az-mini"), t = fertigAnwenden(f);
+      b.type = "button";
+      b.dataset.fertig = f.id;
+      for (const g of geltende(t, true)) {
+        if (g.art === "neben") continue;
+        const r = platzAuf(g, 1920, 1080), i = neu("i");
+        Object.assign(i.style, { left: `${r.links / 19.2}%`, top: `${r.oben / 10.8}%`, width: `${r.b / 19.2}%`, height: `${r.h / 10.8}%` });
+        mini.append(i);
+      }
+      b.append(mini, neu("strong", "", f.name), neu("small", "", f.text));
+      b.addEventListener("click", () => { wahl.saetze[satz] = fertigAnwenden(f); gewaehlt = null; listeBauen(); speichern(); });
+      return b;
+    }));
+  }
+  /** Ein Regler je Einstellung (anzeigen-wahl.ts) */
+  function optionBauen(art: AnzeigeArt, o: Option): HTMLElement {
+    const setzen = (w: OptionWert) => { teile()[art].o[o.id] = w; gewaehlt = art; speichern(); }, wert = teile()[art].o[o.id];
+    if (o.art === "ja") {
+      const l = neu("label", "schalter"), k = neu("input");
+      k.type = "checkbox";
+      k.checked = wert === true;
+      k.addEventListener("change", () => setzen(k.checked));
+      l.append(k, neu("span", "", o.name));
+      return l;
+    }
+    const feld = neu("div", "az-stufe"), name = neu("span", "", o.name);
+    feld.append(name);
+    if (o.art === "wahl") {
+      const s = neu("div", "segment klein");
+      s.setAttribute("role", "group");
+      s.setAttribute("aria-label", o.name);
+      s.append(...o.wahl.map(([w, text]) => {
+        const b = neu("button", "", text);
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(w === wert));
+        b.addEventListener("click", () => { for (const x of s.children) x.setAttribute("aria-pressed", String(x === b)); setzen(w); });
+        return b;
+      }));
+      feld.append(s);
+      return feld;
+    }
+    const r = neu("input"), aus = neu("output"), text = (w: number) => (w < 0 ? "wie alle" : `${String(w).replace(".", ",")}${o.einheit ? ` ${o.einheit}` : ""}`);
+    r.type = "range";
+    r.min = String(o.min); r.max = String(o.max); r.step = String(o.schritt); r.value = String(wert);
+    r.setAttribute("aria-label", o.name);
+    aus.textContent = text(Number(wert));
+    r.addEventListener("input", () => { aus.textContent = text(Number(r.value)); setzen(Number(r.value)); });
+    feld.append(aus, r);
+    return feld;
+  }
+  function optionenBauen(art: AnzeigeArt): HTMLElement {
+    const feld = neu("div", "az-optionen"), ja = neu("div", "az-ja"), alle = alleOptionen(art);
+    const groesse = optionBauen(art, { id: "g", art: "zahl", name: "Größe", min: GROESSE.min * 100, max: GROESSE.max * 100, schritt: 5, wert: 100, einheit: "%" }), r = groesse.querySelector("input")!, aus = groesse.querySelector("output")!;
+    r.replaceWith(r.cloneNode() as HTMLInputElement); // ohne den Regler-Anschluss für Einstellungen: Größe liegt neben ihnen
+    const g = groesse.querySelector("input")!;
+    g.value = String(Math.round(teile()[art].g * 100));
+    aus.textContent = `${g.value} %`;
+    g.addEventListener("input", () => { aus.textContent = `${g.value} %`; teile()[art].g = Number(g.value) / 100; gewaehlt = art; speichern(); });
+    ja.append(...alle.filter((o) => o.art === "ja").map((o) => optionBauen(art, o)));
+    feld.append(groesse, ...alle.filter((o) => o.art !== "ja").map((o) => optionBauen(art, o)));
+    if (ja.childElementCount) feld.append(ja);
+    const weg = neu("button", "link-knopf", "Diese Anzeige zurücksetzen");
+    weg.type = "button";
+    weg.addEventListener("click", () => { teile()[art] = { ...teilStandard(art), an: teile()[art].an, o: optionenStandard(art) }; listeBauen(); speichern(); });
+    feld.append(weg);
+    return feld;
   }
   function listeBauen(): void {
-    const pole = u.pole();
-    liste.replaceChildren(...ANZEIGEN.map((a) => {
-      const zeile = document.createElement("label"), kaestchen = document.createElement("input"), text = document.createElement("span"), name = document.createElement("strong"), was = document.createElement("small");
-      const gesperrt = a.pole && !pole;
-      zeile.className = `schalter az-zeile${gesperrt ? " gesperrt" : ""}`;
-      kaestchen.type = "checkbox";
-      kaestchen.checked = !gesperrt && wahl.teile[a.art].an;
-      kaestchen.disabled = gesperrt;
-      name.textContent = a.name;
-      was.textContent = a.text;
-      if (gesperrt) {
-        const e = document.createElement("span");
-        e.className = "etikett warn";
-        e.textContent = "Pole";
-        name.append(e);
+    const pole = u.pole(), alles: HTMLElement[] = [];
+    for (const gruppe of ["Fahren", "Rennen", "Drumherum"] as const) {
+      alles.push(neu("p", "az-gruppe", gruppe));
+      for (const a of ANZEIGEN.filter((x) => x.gruppe === gruppe)) {
+        const gesperrt = a.pole && !pole, istAn = !gesperrt && teile()[a.art].an, zeile = neu("div", `az-zeile${gesperrt ? " gesperrt" : ""}`), l = neu("label", "schalter"), k = neu("input"), text = neu("span"), name = neu("strong", "", a.name);
+        k.type = "checkbox";
+        k.checked = istAn;
+        k.disabled = gesperrt;
+        if (gesperrt) name.append(neu("span", "etikett warn", "Pole"));
+        text.append(name, neu("small", "", a.text));
+        l.append(k, text);
+        zeile.append(l);
+        k.addEventListener("change", () => {
+          teile()[a.art].an = k.checked;
+          gewaehlt = k.checked && pole ? a.art : gewaehlt === a.art ? null : gewaehlt;
+          if (!k.checked && offen === a.art) offen = null;
+          listeBauen();
+          speichern();
+        });
+        alles.push(zeile);
+        if (!pole || !istAn) continue;
+        const stellen = neu("button", "az-stellen"), auf = offen === a.art, svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), pfad = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        stellen.type = "button";
+        stellen.setAttribute("aria-expanded", String(auf));
+        stellen.setAttribute("aria-label", `${a.name} einstellen`);
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        pfad.setAttribute("d", ZAHNRAD);
+        svg.append(pfad);
+        stellen.append(svg);
+        stellen.addEventListener("click", () => { offen = auf ? null : a.art; gewaehlt = offen; listeBauen(); anordnen(); liste.querySelector<HTMLElement>(`[aria-label="${a.name} einstellen"]`)?.focus(); });
+        zeile.append(stellen);
+        if (auf) { zeile.classList.add("offen"); alles.push(optionenBauen(a.art)); }
       }
-      text.append(name, was);
-      zeile.append(kaestchen, text);
-      kaestchen.addEventListener("change", () => {
-        wahl.teile[a.art].an = kaestchen.checked;
-        gewaehlt = kaestchen.checked && pole ? a.art : gewaehlt === a.art ? null : gewaehlt;
-        speichern();
-      });
-      return zeile;
-    }));
+    }
+    liste.replaceChildren(...alles);
     kasten.replaceChildren(...(pole ? [] : [u.poleKasten()]));
   }
   function infoZeigen(): void {
     an.checked = wahl.an;
     an.disabled = !u.istApp;
     probeKnopf.hidden = !u.istApp;
+    schiebKnopf.hidden = !u.istApp || !u.pole();
+    schiebKnopf.textContent = verschieben ? "Fertig mit Verschieben" : "Im Spiel verschieben";
+    schiebKnopf.title = "Im Spiel auch mit Strg+Umschalt+G oder per Stimme: „Anzeigen verschieben“";
     info.classList.toggle("fehler", wahl.an && fenster.vollbild);
     info.textContent = !u.istApp ? "Die Anzeigen laufen in der GSRA-App am PC. Hier siehst du, wie sie aussehen."
       : fenster.vollbild && wahl.an ? "iRacing läuft im exklusiven Vollbild, darüber kann Windows nichts anzeigen. Stell in iRacing unter Optionen, Grafik auf „Randloses Fenster“, dann klappt es."
       : !wahl.an ? "Ausgeschaltet. Einmal einschalten genügt, danach erscheinen sie von selbst, sobald iRacing läuft."
-      : fenster.offen && fenster.spiel ? "Läuft gerade über iRacing."
-      : "Eingeschaltet. Sie erscheinen, sobald iRacing läuft. In der VR-Brille sind sie nicht zu sehen.";
+      : fenster.offen && fenster.spiel ? "Läuft gerade über iRacing. Sag „Karte ausblenden“ oder „Anzeigen aus“, wenn du etwas nicht sehen willst."
+      : "Eingeschaltet. Sie erscheinen, sobald iRacing läuft.";
+    vrZeigen();
   }
 
-  an.addEventListener("change", () => {
-    wahl.an = an.checked;
+  // ------------------------------------------------------------ Brille (vr.rs)
+  function vrZeigen(): void {
+    vrAn.checked = wahl.vr.an;
+    vrAn.disabled = !u.istApp;
+    vrMitte.hidden = !u.istApp || !wahl.vr.an || !["bereit", "laeuft"].includes(fenster.vr ?? "");
+    const zustand = !wahl.vr.an ? "aus" : fenster.vr && fenster.vr !== "aus" ? fenster.vr : "wartet";
+    vrInfo.textContent = !u.istApp ? "Geht mit der GSRA-App am PC: Deine Anzeigen stehen dann vor dir im Cockpit, genauso angeordnet wie hier." : VR_TEXT[zustand] ?? VR_TEXT.wartet;
+    vrRegler.classList.toggle("aus", !wahl.vr.an);
+  }
+  function vrSenden(): void {
+    const { an: ein, ...lage } = wahl.vr;
+    void befehl("anzeigen_vr", { an: ein && wahl.an, lage });
+  }
+  let vrTakt = 0;
+  function vrReglerBauen(): void {
+    vrRegler.replaceChildren(...VR_REGLER.map(([k, name, schritt, text]) => {
+      const feld = neu("label", "az-stufe"), aus = neu("output", "", text(wahl.vr[k])), r = neu("input");
+      r.type = "range";
+      r.min = String(VR_GRENZEN[k][0]); r.max = String(VR_GRENZEN[k][1]); r.step = String(schritt); r.value = String(wahl.vr[k]);
+      r.addEventListener("input", () => {
+        wahl.vr[k] = Number(r.value);
+        aus.textContent = text(wahl.vr[k]);
+        window.clearTimeout(vrTakt);
+        vrTakt = window.setTimeout(() => { merken(); vrSenden(); }, 60);
+      });
+      feld.append(neu("span", "", name), aus, r);
+      return feld;
+    }), Object.assign(neu("button", "link-knopf", "Lage zurücksetzen"), { type: "button", onclick: () => { Object.assign(wahl.vr, VR_STANDARD); merken(); vrReglerBauen(); vrSenden(); } }));
+  }
+  vrAn.addEventListener("change", () => {
+    wahl.vr.an = vrAn.checked;
+    // Wer die Brille einschaltet, will die Anzeigen sehen
+    if (vrAn.checked && !wahl.an) einschalten(true); else { merken(); vrSenden(); infoZeigen(); }
+  });
+  vrMitte.addEventListener("click", () => void befehl("anzeigen_vr_mitte", {}));
+
+  function einschalten(ein: boolean): void {
+    wahl.an = ein;
     merken();
     infoZeigen();
-    void befehl("anzeigen_setzen", { an: wahl.an });
-  });
+    void befehl("anzeigen_setzen", { an: ein });
+    vrSenden();
+  }
+  an.addEventListener("change", () => { versteckt = false; einschalten(an.checked); });
   probeKnopf.addEventListener("click", () => {
     probeBis = performance.now() + PROBE_S * 1000;
     probeKnopf.disabled = true;
     window.setTimeout(() => { probeKnopf.disabled = false; }, PROBE_S * 1000);
     void befehl("anzeigen_ausprobieren", { sekunden: PROBE_S }).then((ok) => { if (ok) { u.hinweis(`Die Anzeigen liegen jetzt ${PROBE_S} Sekunden über deinem Bildschirm.`, "ok"); probeTakt(); } else probeKnopf.disabled = false; });
   });
-  groesse.min = String(GROESSE.min * 100);
-  groesse.max = String(GROESSE.max * 100);
+  /** Direkt über dem Spiel verschieben: Das Fenster nimmt Klicks an, bis „Fertig“ kommt */
+  function schieben(ein: boolean): void {
+    if (ein === verschieben || (ein && !u.pole())) return;
+    verschieben = ein;
+    versteckt = false;
+    satz = liveSatz();
+    infoZeigen();
+    void befehl("anzeigen_bearbeiten", { an: ein }).then((ok) => {
+      if (!ok) { verschieben = false; infoZeigen(); return; }
+      aufbauSenden(true);
+      if (ein) probeTakt(); else { listeBauen(); anordnen(); reglerZeigen(); }
+    });
+  }
+  schiebKnopf.addEventListener("click", () => schieben(!verschieben));
   deck.min = String(DECKKRAFT.min * 100);
   deck.max = String(DECKKRAFT.max * 100);
-  groesse.addEventListener("input", () => { if (gewaehlt) { wahl.teile[gewaehlt].g = Number(groesse.value) / 100; speichern(); } });
   deck.addEventListener("input", () => { wahl.deckkraft = Number(deck.value) / 100; speichern(); });
+  logo.addEventListener("change", () => { wahl.logo = logo.checked; speichern(); });
   zurueck.addEventListener("click", () => {
-    for (const a of ANZEIGEN) wahl.teile[a.art] = { ...teilStandard(a.art), an: wahl.teile[a.art].an };
+    const t = teile();
+    for (const a of ANZEIGEN) t[a.art] = { ...teilStandard(a.art), an: t[a.art].an };
+    listeBauen();
     speichern();
   });
-
-  const artVon = (e: Event): AnzeigeArt | null => (e.target instanceof Element ? ((e.target.closest<HTMLElement>("[data-anzeige]")?.dataset.anzeige as AnzeigeArt | undefined) ?? null) : null);
-  let zug: { art: AnzeigeArt; dx: number; dy: number; id: number } | null = null;
-  schirm.addEventListener("pointerdown", (e) => {
-    if (!u.pole() || e.button !== 0) return;
-    const art = artVon(e);
-    waehlen(art);
-    if (!art) return;
-    const { b, h } = masse(), t = wahl.teile[art], r = platzAuf({ art, ...t }, b, h), k = schirm.getBoundingClientRect();
-    zug = { art, id: e.pointerId, dx: e.clientX - k.left - (r.links + r.b / 2), dy: e.clientY - k.top - (r.oben + r.h / 2) };
-    schirm.setPointerCapture(e.pointerId);
-    bild.element(art)?.focus({ preventScroll: true });
-    e.preventDefault();
-  });
-  schirm.addEventListener("pointermove", (e) => {
-    if (!zug || e.pointerId !== zug.id) return;
-    const { b, h } = masse(), k = schirm.getBoundingClientRect(), t = wahl.teile[zug.art];
-    Object.assign(t, lageAus(zug.art, e.clientX - k.left - zug.dx, e.clientY - k.top - zug.dy, t.g, b, h));
+  je.addEventListener("change", () => {
+    wahl.je = je.checked;
+    // beim ersten Einschalten beginnen alle drei mit der bisherigen Anordnung
+    if (je.checked && SAETZE.every(([s]) => standardAnordnung(wahl.saetze[s]))) for (const [s] of SAETZE) wahl.saetze[s] = wahlPruefen({ saetze: { immer: wahl.saetze.immer } }).saetze.immer;
+    satz = liveSatz();
+    listeBauen();
     speichern();
   });
-  const loslassen = (e: PointerEvent) => { if (zug?.id === e.pointerId) zug = null; };
-  schirm.addEventListener("pointerup", loslassen);
-  schirm.addEventListener("pointercancel", loslassen);
-  schirm.addEventListener("focusin", (e) => { const art = artVon(e); if (art && art !== gewaehlt && u.pole()) waehlen(art); });
-  schirm.addEventListener("keydown", (e) => {
-    const art = artVon(e), schritt = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (!art || !schritt || !u.pole()) return;
-    e.preventDefault();
-    const { b, h } = masse(), t = wahl.teile[art], r = platzAuf({ art, ...t }, b, h), weit = Math.max(1, h / (e.shiftKey ? 25 : 100));
-    // die Mitte zieht beim Ziehen an – mit den Pfeiltasten muss man wieder herauskommen
-    const raus = t.x === 0 && schritt[0] ? Math.max(weit, (b * 0.0105)) : weit;
-    Object.assign(t, lageAus(art, r.links + r.b / 2 + schritt[0] * raus, r.oben + r.h / 2 + schritt[1] * weit, t.g, b, h));
-    speichern();
-  });
+  saetze.append(...SAETZE.map(([s, name]) => { const b = neu("button", "", name); b.type = "button"; b.dataset.satz = s; b.addEventListener("click", () => { satz = s; gewaehlt = null; listeBauen(); anordnen(); reglerZeigen(); }); return b; }));
+  stilFeld.append(...STILE.map(([s, name]) => { const b = neu("button", "", name); b.type = "button"; b.dataset.stil = s; b.addEventListener("click", () => { wahl.stil = s as Stil; speichern(); }); return b; }));
+  fertigeBauen();
+  vrReglerBauen();
+  ziehenEinrichten(schirm, bild, { darf: u.pole, masse, waehlen, aendern: (a) => uebernehmen(a, satz) });
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { if (seite.classList.contains("aktiv")) masse(); }).observe(schirm);
 
   // ------------------------------------------------------------ Fenster über dem Spiel
@@ -245,50 +417,105 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
   }
   function aufbauSenden(sofort = false): void {
     if (!fenster.offen) return;
-    const teile = geltende(wahl, u.pole()), will = (a: AnzeigeArt) => teile.some((t) => t.art === a);
+    const t = versteckt && !verschieben ? [] : geltende(wahl.saetze[liveSatz()], u.pole()), will = (a: AnzeigeArt) => t.some((x) => x.art === a);
     const leer = nichtsZuZeigen();
-    const a: Aufbau = { teile, deckkraft: wahl.deckkraft, bremse: will("bremse") && !leer ? bremseJetzt() : null, karte: will("karte") && !leer ? karteJetzt() : null };
-    const neu = JSON.stringify([a, farben(), sehen()]);
-    if (!sofort && neu === kennung) return;
-    kennung = neu;
+    const a: Aufbau = { teile: t, deckkraft: wahl.deckkraft, stil: wahl.stil, logo: logoAn(wahl, u.pole()), bremse: will("bremse") && !leer ? bremseJetzt() : null, karte: will("karte") && !leer ? karteJetzt() : null };
+    // Die Vorlage ist groß und ändert sich selten: eigene Nachricht, nur wenn es eine andere ist
+    const v = (will("pedale") || will("lenkrad")) && !leer ? vorlageJetzt(wahl.saetze[liveSatz()]) : null;
+    if (v !== vorlageGeschickt) { vorlageGeschickt = v; senden("gsra://anzeigen-vorlage", v); }
+    const inhalt = { ...a, farben: farben(), sehen: sehen(), bearbeiten: verschieben, vr: fenster.vr === "laeuft" }, neuer = JSON.stringify(inhalt);
+    if (!sofort && neuer === kennung) return;
+    kennung = neuer;
     letzterAufbau = performance.now();
-    senden("gsra://anzeigen-aufbau", { ...a, farben: farben(), sehen: sehen() });
+    senden("gsra://anzeigen-aufbau", inhalt);
   }
   function standSenden(jetzt: number): void {
     if (!fenster.offen || jetzt - letzterStand < 95 || nichtsZuZeigen()) return;
     letzterStand = jetzt;
     if (jetzt - letzterAufbau > 2000) { letzterAufbau = jetzt; aufbauSenden(); }
-    senden("gsra://anzeigen-werte", beispiel() ? beispielStand(jetzt / 1000) : u.stand());
+    const w = wunsch(wahl.saetze[liveSatz()]);
+    senden("gsra://anzeigen-werte", beispiel() ? beispielStand(jetzt / 1000, w) : u.stand(w));
   }
-  /** „Ausprobieren“ ohne iRacing: Beispielwerte im Takt schicken */
+  /** „Ausprobieren“ und Verschieben ohne iRacing: Beispielwerte im Takt schicken */
+  let taktet = false;
   function probeTakt(): void {
-    const jetzt = performance.now();
-    if (jetzt > probeBis) return;
-    if (beispiel()) {
-      standSenden(jetzt);
-      const t = jetzt / 1000;
-      if (fenster.offen) senden("gsra://proben", Array.from({ length: 6 }, (_, i) => beispielProbe(t - (5 - i) / 60)));
-    }
-    window.setTimeout(probeTakt, 100);
+    if (taktet) return;
+    taktet = true;
+    const schritt = () => {
+      const jetzt = performance.now();
+      if (jetzt > probeBis && !verschieben) { taktet = false; return; }
+      if (beispiel()) {
+        standSenden(jetzt);
+        const t = jetzt / 1000;
+        if (fenster.offen) senden("gsra://proben", Array.from({ length: 6 }, (_, i) => beispielProbe(t - (5 - i) / 60)));
+      }
+      window.setTimeout(schritt, 100);
+    };
+    schritt();
   }
   if (u.istApp) void (async () => {
     const [{ listen, emitTo }, { invoke }] = await Promise.all([import("@tauri-apps/api/event"), import("@tauri-apps/api/core")]);
     senden = (name, inhalt) => void emitTo("anzeigen", name, inhalt).catch(() => undefined);
-    const uebernehmen = (s: FensterStand) => {
+    const uebernehmenStand = (s: FensterStand) => {
       const war = fenster;
       fenster = s;
       infoZeigen();
-      if (s.offen && !war.offen) aufbauSenden(true);
+      if (s.offen && !war.offen) { vorlageGeschickt = undefined; aufbauSenden(true); }
       if (s.vollbild && !war.vollbild && wahl.an) u.hinweis("Deine Anzeigen kommen nicht über das exklusive Vollbild. Stell iRacing auf „Randloses Fenster“.", "fehler");
     };
-    await listen<FensterStand>("gsra://anzeigen-stand", (e) => uebernehmen(e.payload));
+    await listen<FensterStand>("gsra://anzeigen-stand", (e) => uebernehmenStand(e.payload));
     // Das Fenster ist geladen und hört zu: Aufbau und ersten Stand schicken
-    await listen("gsra://anzeigen-bereit", () => { fenster.offen = true; aufbauSenden(true); letzterStand = 0; standSenden(performance.now()); if (beispiel() && !nichtsZuZeigen()) senden("gsra://anzeigen-funk", { name: "Renningenieur", text: BEISPIEL_FUNK }); });
-    uebernehmen(await invoke<FensterStand>("anzeigen_stand"));
-    if (wahl.an) await invoke("anzeigen_setzen", { an: true });
+    await listen("gsra://anzeigen-bereit", () => { fenster.offen = true; vorlageGeschickt = undefined; aufbauSenden(true); letzterStand = 0; standSenden(performance.now()); if (beispiel() && !nichtsZuZeigen()) senden("gsra://anzeigen-funk", { name: "Renningenieur", text: BEISPIEL_FUNK }); });
+    // Im Spiel verschoben: nur im Verschiebe-Modus, nur bekannte Anzeigen, jede Zahl geprüft
+    await listen<Record<string, unknown> | null>("gsra://anzeigen-aendern", ({ payload: a }) => {
+      if (!verschieben || !a) return;
+      if (a.fertig === true) { schieben(false); return; }
+      const zahl = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+      if (istAnzeige(a.art)) uebernehmen({ art: a.art, x: zahl(a.x), y: zahl(a.y), g: zahl(a.g), an: typeof a.an === "boolean" ? a.an : undefined }, liveSatz());
+    });
+    // Tastenkürzel im Spiel (anzeigen.rs)
+    await listen("gsra://anzeigen-taste", () => schieben(!verschieben));
+    uebernehmenStand(await invoke<FensterStand>("anzeigen_stand"));
+    if (wahl.an) { await invoke("anzeigen_setzen", { an: true }); vrSenden(); }
   })().catch(() => undefined);
 
+  /** Per Stimme (anzeigen-befehl.ts): Einzelne Anzeigen bleiben so, „alle aus“ gilt nur, bis du sie zurückholst oder die App neu startest */
+  function sprachbefehl(b: AnzeigenBefehl, code: string): string {
+    const de = code === "de", en = code === "en", sagen = (d: string, e: string) => (de ? d : en ? e : "");
+    if (!u.istApp) return sagen("Die Anzeigen gibt es nur in der App am PC.", "The overlays only work in the app on your PC.");
+    if (b.was === "mitte") {
+      if (fenster.vr !== "laeuft" && fenster.vr !== "bereit") return sagen("Deine Brille ist gerade nicht verbunden.", "Your headset isn't connected right now.");
+      void befehl("anzeigen_vr_mitte", {});
+      return sagen("Liegt vor dir.", "Right in front of you.");
+    }
+    if (b.was === "verschieben" || b.was === "fertig") {
+      if (!u.pole()) return sagen("Verschieben kannst du die Anzeigen mit dem Pole-Abo.", "Moving the overlays is part of the Pole plan.");
+      schieben(b.was === "verschieben");
+      return b.was === "verschieben" ? sagen("Zieh sie mit der Maus. Sag fertig, wenn es passt.", "Drag them with the mouse. Say done when you're happy.") : sagen("Gespeichert.", "Saved.");
+    }
+    if (b.art === "alle") {
+      versteckt = b.was === "aus";
+      if (b.was !== "aus" && !wahl.an) einschalten(true); else aufbauSenden(true);
+      return b.was === "aus" ? sagen("Anzeigen sind aus.", "Overlays off.") : sagen("Anzeigen sind da.", "Overlays on.");
+    }
+    const pole = u.pole(), ziel = liveSatz(), t = wahl.saetze[ziel];
+    if (b.art === "logo") {
+      if (!pole) return sagen("Das Logo kannst du mit einem Abo ausblenden.", "You can hide the logo with a paid plan.");
+      wahl.logo = b.was === "an";
+      speichern();
+      return wahl.logo ? sagen("Das Logo ist da.", "The logo is on.") : sagen("Das Logo ist weg.", "The logo is gone.");
+    }
+    const i = anzeigeInfo(b.art);
+    if ((i.pole || b.was === "groesser" || b.was === "kleiner") && !pole) return sagen(`${i.name} gehört zum Pole-Abo.`, "That overlay is part of the Pole plan.");
+    if (b.was === "groesser" || b.was === "kleiner") { uebernehmen({ art: b.art, g: t[b.art].g + (b.was === "groesser" ? 0.15 : -0.15), an: true }, ziel); return ""; }
+    versteckt = false;
+    uebernehmen({ art: b.art, an: b.was === "an" }, ziel);
+    if (b.was === "an" && !wahl.an) einschalten(true);
+    return b.was === "an" ? sagen(`${i.name} ist da.`, "It's on.") : sagen(`${i.name} ist weg.`, "It's gone.");
+  }
+
   const zeigen = () => {
+    if (!wahl.je || !u.pole()) satz = "immer"; else if (satz === "immer") satz = liveSatz();
     listeBauen();
     anzeigenFarben(schirm);
     anordnen();
@@ -312,5 +539,7 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
       if (laufend) bild.funkSetzen(name, text, performance.now());
       if (fenster.offen) senden("gsra://anzeigen-funk", { name, text: text.slice(0, 400) });
     },
+    befehl: sprachbefehl,
+    schiebt: () => verschieben,
   };
 }

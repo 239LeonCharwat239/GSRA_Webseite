@@ -5,16 +5,28 @@
 //! * Es ist nur da, wenn es eingeschaltet ist und iRacing läuft (oder kurz zum Ausprobieren), und verschwindet, sobald ein
 //!   anderes Programm vor der Simulation liegt.
 //! * Es greift nicht in iRacing ein: kein Einblenden in den Prozess, kein Lesen seines Bildes – nur Lage und Größe des Fensters.
+//! * Verschieben direkt im Spiel (Wunsch 29.12.): Auf Knopf, Zuruf oder Strg+Umschalt+G nimmt es Klicks an, bis „Fertig“ kommt.
+//! * In der VR-Brille zeigt vr.rs genau dieses Fenster.
 //! * Exklusives Vollbild lässt Windows nichts darüber zu; das wird erkannt und in der App erklärt (anzeigen-seite.ts).
 
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 pub const FENSTER: &str = "anzeigen";
 static OFFEN: AtomicBool = AtomicBool::new(false);
+static UNSER: AtomicIsize = AtomicIsize::new(0);
+/// Feste Kürzel, nur angemeldet, solange die Anzeigen (oder die Brille) eingeschaltet sind: greifen und wieder loslassen …
+const TASTE_SCHIEBEN: &str = "Ctrl+Shift+G";
+/// … und die Fläche in der Brille vor sich hinlegen
+const TASTE_MITTE: &str = "Ctrl+Shift+H";
+/// Fenstergriff für die Aufnahme in vr.rs, 0 = keins
+pub fn griff() -> isize {
+    UNSER.load(Ordering::Relaxed)
+}
 /// Ist das Fenster gerade zu sehen? Nur dann schickt live.rs die Messpunkte auch dorthin
 pub fn offen() -> bool {
     OFFEN.load(Ordering::Relaxed)
@@ -85,11 +97,16 @@ pub struct Stand {
     pub offen: bool,
     pub breite: i32,
     pub hoehe: i32,
+    /// Verschieben ist an
+    pub bearbeiten: bool,
+    /// Brille: siehe vr.rs („aus“, „wartet“, „laeuft“ …)
+    pub vr: &'static str,
 }
 
 #[derive(Default)]
 pub struct Anzeigen {
     an: AtomicBool,
+    bearbeiten: AtomicBool,
     laeuft: AtomicBool,
     probe_bis: Mutex<Option<Instant>>,
     stand: Mutex<Stand>,
@@ -98,9 +115,52 @@ pub struct Anzeigen {
 #[tauri::command]
 pub fn anzeigen_setzen(app: AppHandle, s: State<'_, Anzeigen>, an: bool) {
     s.an.store(an, Ordering::SeqCst);
+    tasten(&app);
     if an {
         starten(app);
     }
+}
+
+/// Verschieben: Das Fenster nimmt Klicks an und bleibt da, auch ohne iRacing – aber weiter ohne Fokus, das Lenkrad gehört dem Spiel
+#[tauri::command]
+pub fn anzeigen_bearbeiten(app: AppHandle, s: State<'_, Anzeigen>, an: bool) {
+    s.bearbeiten.store(an, Ordering::SeqCst);
+    if let Some(f) = app.get_webview_window(FENSTER) {
+        let _ = f.set_ignore_cursor_events(!an);
+    }
+    starten(app);
+}
+
+/// Kürzel an- und abmelden, passend zu den Schaltern. Ist eins schon von einem anderen Programm belegt, gehen Knopf und Zuruf weiter
+pub fn tasten(app: &AppHandle) {
+    let (an, vr) = (app.state::<Anzeigen>().an.load(Ordering::SeqCst), app.state::<crate::vr::Vr>().an());
+    let kurz = app.global_shortcut();
+    for (taste, soll) in [(TASTE_SCHIEBEN, an), (TASTE_MITTE, vr)] {
+        let Ok(t) = taste.parse::<Shortcut>() else { continue };
+        let ist = kurz.is_registered(t);
+        if soll && !ist {
+            let _ = kurz.register(t);
+        } else if !soll && ist {
+            let _ = kurz.unregister(t);
+        }
+    }
+}
+/// Gehört die gedrückte Taste zu den Anzeigen? Dann hier erledigen
+pub fn taste(app: &AppHandle, gedrueckt: &Shortcut, unten: bool) -> bool {
+    let ist = |t: &str| t.parse::<Shortcut>().is_ok_and(|x| x == *gedrueckt);
+    if ist(TASTE_SCHIEBEN) {
+        if unten {
+            let _ = app.emit_to("main", "gsra://anzeigen-taste", ());
+        }
+        return true;
+    }
+    if ist(TASTE_MITTE) {
+        if unten {
+            app.state::<crate::vr::Vr>().mitte();
+        }
+        return true;
+    }
+    false
 }
 
 /// Kurz zeigen, auch ohne iRacing (3 bis 30 Sekunden)
@@ -139,8 +199,6 @@ fn starten(app: AppHandle) {
 #[cfg(windows)]
 mod fenster {
     use super::*;
-    use std::sync::atomic::AtomicIsize;
-    use tauri::Emitter;
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
     use windows::Win32::Graphics::Gdi::ClientToScreen;
@@ -152,7 +210,8 @@ mod fenster {
 
     /// Simulation, über die sich die Anzeigen legen (nur die mit Live-Werten)
     const PROGRAMME: [&str; 2] = ["iracingsim64dx11.exe", "iracingsim64.exe"];
-    static UNSER: AtomicIsize = AtomicIsize::new(0);
+    /// In der Brille immer gleich groß: Die Schrift soll dort nicht von der Größe des Spielfensters am Bildschirm abhängen
+    const BRILLE: (i32, i32) = (1920, 1080);
 
     struct Suche {
         pids: Vec<u32>,
@@ -237,7 +296,7 @@ mod fenster {
                     .focused(false)
                     .visible(false)
                     .build()?;
-                f.set_ignore_cursor_events(true)?;
+                f.set_ignore_cursor_events(!app.state::<Anzeigen>().bearbeiten.load(Ordering::SeqCst))?;
                 f
             }
         };
@@ -263,16 +322,23 @@ mod fenster {
             }
             let s = app.state::<Anzeigen>();
             let an = s.an.load(Ordering::SeqCst);
-            let probe = s.probe_bis.lock().map(|p| p.is_some_and(|t| Instant::now() < t)).unwrap_or(false);
+            let bearbeiten = s.bearbeiten.load(Ordering::SeqCst);
+            let brille = crate::vr::aufgesetzt();
+            let probe = bearbeiten || s.probe_bis.lock().map(|p| p.is_some_and(|t| Instant::now() < t)).unwrap_or(false);
             // Programmliste nur alle zwei Sekunden ansehen, die Lage des Fensters bei jedem Durchgang
             if gesucht.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
                 pids = crate::simulation::pids(&PROGRAMME);
                 gesucht = Some(Instant::now());
             }
-            let spiel = spiel_suchen(&pids);
-            let vollbild = spiel.is_some() && exklusiv();
+            let mut spiel = spiel_suchen(&pids);
+            if brille {
+                // Mit Brille zählt, dass das Spiel läuft: Sein Fenster am Bildschirm darf klein, verdeckt oder minimiert sein
+                let ort = spiel.or_else(|| (!pids.is_empty()).then(hauptbildschirm));
+                spiel = ort.map(|r| Rechteck { rechts: r.links + BRILLE.0, unten: r.oben + BRILLE.1, ..r });
+            }
+            let vollbild = !brille && spiel.is_some() && exklusiv();
             let mut sichtbar = false;
-            match entscheiden(an, probe, spiel, davor(&pids), hauptbildschirm()) {
+            match entscheiden(an, probe, spiel, if brille { None } else { davor(&pids) }, hauptbildschirm()) {
                 Tun::Zeigen(r) => {
                     if let Ok(h) = oeffnen(app) {
                         let passt = OFFEN.load(Ordering::Relaxed) && aussen(h) == Some(r);
@@ -299,7 +365,7 @@ mod fenster {
                 }
             }
             OFFEN.store(sichtbar, Ordering::Relaxed);
-            let neu = Stand { spiel: spiel.is_some(), vollbild, offen: sichtbar, breite: spiel.map_or(0, |r| r.breite()), hoehe: spiel.map_or(0, |r| r.hoehe()) };
+            let neu = Stand { spiel: spiel.is_some(), vollbild, offen: sichtbar, breite: spiel.map_or(0, |r| r.breite()), hoehe: spiel.map_or(0, |r| r.hoehe()), bearbeiten, vr: app.state::<crate::vr::Vr>().stand() };
             if let Ok(mut alt) = s.stand.lock() {
                 if *alt != neu {
                     *alt = neu.clone();
@@ -307,6 +373,9 @@ mod fenster {
                 }
             }
             if !an && !probe {
+                if let Ok(mut alt) = s.stand.lock() {
+                    *alt = Stand { vr: alt.vr, ..Stand::default() };
+                }
                 return; // ausgeschaltet: der Thread endet, das nächste Einschalten startet ihn neu
             }
             std::thread::sleep(Duration::from_millis(if sichtbar { 400 } else { 700 }));
@@ -363,8 +432,15 @@ mod tests {
     }
 
     #[test]
+    fn kuerzel_sind_lesbar_und_verschieden() {
+        let (a, b) = (TASTE_SCHIEBEN.parse::<Shortcut>().unwrap(), TASTE_MITTE.parse::<Shortcut>().unwrap());
+        assert!(a != b);
+        assert!(!crate::sprache::taste_gueltig(TASTE_SCHIEBEN) && !crate::sprache::taste_gueltig(TASTE_MITTE), "darf nicht zugleich Sprechtaste sein");
+    }
+
+    #[test]
     fn stand_heisst_wie_in_der_oberflaeche() {
-        let t = serde_json::to_string(&Stand { spiel: true, vollbild: false, offen: true, breite: 1920, hoehe: 1080 }).unwrap();
-        assert_eq!(t, r#"{"spiel":true,"vollbild":false,"offen":true,"breite":1920,"hoehe":1080}"#);
+        let t = serde_json::to_string(&Stand { spiel: true, vollbild: false, offen: true, breite: 1920, hoehe: 1080, bearbeiten: false, vr: "laeuft" }).unwrap();
+        assert_eq!(t, r#"{"spiel":true,"vollbild":false,"offen":true,"breite":1920,"hoehe":1080,"bearbeiten":false,"vr":"laeuft"}"#);
     }
 }

@@ -19,6 +19,7 @@ mod stimme;
 mod stimmpaket;
 mod systemstimme;
 mod telemetriedateien;
+mod vr;
 mod webbereich;
 
 fn main() {
@@ -29,9 +30,13 @@ fn main() {
         // Globale Sprechtaste: drücken = Mikrofon an, loslassen = erkennen (Tasten nur aus sprache::TASTEN)
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _taste, ereignis| {
+                .with_handler(|app, taste, ereignis| {
                     use tauri_plugin_global_shortcut::ShortcutState;
-                    sprache::ausloesen(app, ereignis.state() == ShortcutState::Pressed);
+                    let gedrueckt = ereignis.state() == ShortcutState::Pressed;
+                    // erst die beiden festen Kürzel der Anzeigen, alles andere ist die Sprechtaste
+                    if !anzeigen::taste(app, taste, gedrueckt) {
+                        sprache::ausloesen(app, gedrueckt);
+                    }
                 })
                 .build(),
         )
@@ -39,6 +44,7 @@ fn main() {
         .manage(live::Roh::default())
         .manage(live::SetupStand::default())
         .manage(anzeigen::Anzeigen::default())
+        .manage(vr::Vr::default())
         .manage(webbereich::Bereiche::default())
         .manage(sprache::Sprache::default())
         .manage(lenkrad::Lenkrad::default())
@@ -51,7 +57,10 @@ fn main() {
             live::telemetrie_speichern,
             anzeigen::anzeigen_setzen,
             anzeigen::anzeigen_ausprobieren,
+            anzeigen::anzeigen_bearbeiten,
             anzeigen::anzeigen_stand,
+            vr::anzeigen_vr,
+            vr::anzeigen_vr_mitte,
             aufzeichnung::aufzeichnung_speichern,
             aufzeichnung::aufzeichnungen_ordner,
             anmeldung::anmeldung_starten,
