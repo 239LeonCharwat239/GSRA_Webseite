@@ -1,5 +1,5 @@
 // GSRA – Liveries (Garage), SQL 046/048. Überarbeitet 24.11.2026: gleicher Aufbau wie die Coaching-Seite
-// (Schritte, Reiter „Painter / Pro-Painter / Als Painter“, Kategorien, Suche, Filterzeile, Karten, Formular als Dialog).
+// (Schritte, Reiter „Lackierungen“ – src/lackierungen.ts – und „Painter / Pro-Painter / Als Painter“, Kategorien, Suche, Filterzeile, Karten, Formular als Dialog).
 // Painter wird, wer die Voraussetzungen der Coach-Lizenz erfüllt oder schon Coach ist; Pro-Painter trägt das
 // Admin-Team ein. Angefragt wird im Messenger, bezahlt untereinander – die GSRA ist nicht Vertragspartner.
 // Alle Texte gehen mit textContent auf die Seite; Links in Beschreibungen öffnen erst nach dem Warnhinweis
@@ -7,8 +7,9 @@
 import "./links";
 import { CACHE_EIN_JAHR, vorschau } from "./bilder";
 import { dialog, profilZeigen, supabaseClient, toast } from "./fenster";
+import { KLASSEN, type Klasse } from "./lack-autos";
+import { lackierungenStarten } from "./lackierungen";
 
-type Klasse = "formel" | "prototyp" | "gt" | "tourenwagen" | "cup" | "stockcar" | "rallye" | "kart" | "sonstige";
 type Angebot = {
   id: string; painter_id: string; title: string; description: string; classes: Klasse[]; simulations: string[];
   price_from_cents: number | null; delivery_days: number | null; images: string[]; active: boolean; updated_at: string;
@@ -33,17 +34,6 @@ type Client = {
   } };
 };
 
-export const KLASSEN: Record<Klasse, { text: string; icon: string }> = {
-  formel: { text: "Formelfahrzeuge", icon: "fa-flag-checkered" },
-  prototyp: { text: "Prototypen", icon: "fa-gauge-high" },
-  gt: { text: "GT-Fahrzeuge", icon: "fa-car" },
-  tourenwagen: { text: "Tourenwagen", icon: "fa-car-side" },
-  cup: { text: "Markenpokale", icon: "fa-trophy" },
-  stockcar: { text: "Stock Cars", icon: "fa-road" },
-  rallye: { text: "Rallye & Rallycross", icon: "fa-mountain" },
-  kart: { text: "Kart", icon: "fa-circle-dot" },
-  sonstige: { text: "Sonstige", icon: "fa-palette" },
-};
 const SIMULATIONEN = ["iRacing", "Assetto Corsa Competizione", "Le Mans Ultimate", "Assetto Corsa", "Assetto Corsa EVO",
   "Automobilista 2", "rFactor 2", "RaceRoom", "Gran Turismo 7", "Forza Motorsport", "F1 25", "BeamNG.drive"];
 const MAX_BILDER = 6;
@@ -74,7 +64,7 @@ const zustand = {
   angebote: [] as Angebot[],
   profile: new Map<string, Profil>(),
   proPainter: new Set<string>(),
-  tab: "angebote" as "angebote" | "pro" | "painter",
+  tab: "lackierungen" as "lackierungen" | "angebote" | "pro" | "painter",
   filter: { klasse: "" as Klasse | "", sim: "", suche: "", min: NaN, max: NaN, tage: 0, sort: "neu" },
   bearbeiten: null as Angebot | null,
   formBilder: [] as { pfad: string; neu: boolean }[],
@@ -339,9 +329,11 @@ function tabWechseln(tab: typeof zustand.tab) {
   document.querySelectorAll<HTMLElement>(".co-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   document.querySelectorAll<HTMLElement>(".co-panel").forEach((p) => { p.hidden = p.dataset.panel !== tab; });
   const filter = $("lvFilterArea");
-  if (filter) filter.hidden = tab === "painter";
+  if (filter) filter.hidden = tab === "painter" || tab === "lackierungen";
+  document.querySelector(".lv-page")?.classList.toggle("lk-offen", tab === "lackierungen");
+  document.querySelectorAll<HTMLElement>("[data-schritte]").forEach((s) => { s.hidden = (s.dataset.schritte === "lackierungen") !== (tab === "lackierungen"); });
   const url = new URL(location.href);
-  if (tab === "angebote") url.searchParams.delete("tab"); else url.searchParams.set("tab", tab);
+  if (tab === "lackierungen") url.searchParams.delete("tab"); else url.searchParams.set("tab", tab);
   history.replaceState(null, "", url);
 }
 
@@ -811,13 +803,15 @@ async function starten() {
     if (i) i.value = zustand.filter.suche;
   }
   const tab = params.get("tab");
-  if (tab === "pro" || tab === "painter") tabWechseln(tab);
+  if (tab === "angebote" || tab === "pro" || tab === "painter") tabWechseln(tab);
+  else if (suche || params.get("angebot")) tabWechseln("angebote"); // Links aus der Suche und aus Profilen meinen die Painter
 
   const { data } = await sb.auth.getSession();
   zustand.ich = data.session?.user.id || null;
   if (!zustand.ich) return; // Gäste: Hinweis zur Anmeldung zeigt auth-nav.js
   const ich = await sb.from("profiles").select("role").eq("id", zustand.ich).maybeSingle() as Ergebnis<{ role: string | null }>;
   zustand.moderator = ["moderator", "admin"].includes(ich.data?.role || "");
+  void lackierungenStarten(zustand.ich, zustand.moderator);
   await laden();
   await statusLaden();
   const angebot = params.get("angebot");

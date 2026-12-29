@@ -112,6 +112,12 @@ fn kopf_lesen(dir: &std::path::Path, name: &str) -> Result<Vec<u8>, String> {
     Ok(info)
 }
 
+/// Kundennummer aus der neuesten lesbaren Telemetrie-Datei („DriverUserID“) – für die Lackierung, wenn iRacing gerade nicht läuft
+pub fn kundennummer(app: &AppHandle) -> Option<u32> {
+    let dir = ordner(app).ok()?;
+    auflisten(&dir).iter().take(5).find_map(|d| gsra_telemetrie::irsdk::kundennummer(&String::from_utf8_lossy(&kopf_lesen(&dir, &d.name).ok()?)))
+}
+
 /// Sitzungsinfo (YAML, roh) einer Telemetrie-Datei aus dem iRacing-Ordner
 #[tauri::command]
 pub fn ibt_kopf(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {

@@ -328,10 +328,68 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     upload: async (pfad, datei) => { aufrufe.push("speicher Sticker hochladen"); if (!stickerAlle.some((s) => s.pfad === pfad && !s.bereit)) return { data: null, error: { message: "new row violates row-level security policy" } }; stickerDateien.set(pfad, datei); return { data: { path: pfad }, error: null }; },
   };
 
+  // ---------- SQL 082: Lackierungen ----------
+  // ?ohne082=1: gibt es in der Datenbank noch nicht, ?ohne082=0: wieder da
+  if (new URLSearchParams(location.search).get("ohne082")) sessionStorage.setItem("attrappe-ohne082", new URLSearchParams(location.search).get("ohne082"));
+  const lackDateien = new Map(), lackBilder = new Map(), LK = (n, art) => `2000000${art}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const lackMalen = (p) => { // Probebild: Farben je nach Datei, damit man sie auseinanderhält
+    const n = Number(p.slice(24, 36)), jpg = p.endsWith(".jpg"), f = Object.assign(document.createElement("canvas"), { width: jpg ? 640 : 1024, height: jpg ? 360 : 1024 }), c = f.getContext("2d");
+    c.fillStyle = `hsl(${(n * 67) % 360} 70% 32%)`; c.fillRect(0, 0, f.width, f.height);
+    c.fillStyle = `hsl(${(n * 67 + 180) % 360} 85% 55%)`; for (let i = -2; i < 9; i += 2) { c.beginPath(); c.moveTo(i * f.width / 8, f.height); c.lineTo((i + 1) * f.width / 8, f.height); c.lineTo((i + 4) * f.width / 8, 0); c.lineTo((i + 3) * f.width / 8, 0); c.fill(); }
+    c.fillStyle = "#fff"; c.font = `900 ${f.height / 3}px sans-serif`; c.textAlign = "center"; c.fillText(String(n), f.width / 2, f.height * 0.62);
+    return f.toDataURL(jpg ? "image/jpeg" : "image/webp", 1);
+  };
+  const lack = (n, titel, ordner, auto_name, klasse, mehr = {}) => ({ id: ID(960 + n), titel, beschreibung: "Aus der letzten Saison.\nMit eigener Nummer.", auto_ordner: ordner, auto_name, klasse, eigene_nummer: false, kante: 1024, pfad: `${LK(n, 1)}.webp`, glanz: null,
+    vorschau: `${LK(n, 2)}.jpg`, bilder: [`${LK(n, 2)}.jpg`], oeffentlich: true, bereit: true, benutzt: n * 3, gemerkt: n, ich_gemerkt: false, am: vor(n * 700), wer: 3, ...mehr });
+  const lackAlle = [
+    lack(1, "Blauer Blitz", "ferrari296gt3", "Ferrari 296 GT3", "gt", { bilder: [`${LK(1, 2)}.jpg`, `${LK(11, 2)}.jpg`], benutzt: 1284, gemerkt: 96 }),
+    lack(2, `Regen ${BOESE}`, "bmwm4gt3", `BMW M4 GT3 ${BOESE}`, "gt", { beschreibung: `${BOESE} https://boese.example/klick`, wer: 2 }),
+    lack(3, "Mein Kupfer", "porsche992cup", "Porsche 911 GT3 Cup (992)", "cup", { wer: 1, oeffentlich: false }),
+    lack(4, "Nachtschicht", "formulair04", "Formula iR-04", "formel", { eigene_nummer: true, glanz: `${LK(14, 1)}.webp`, ich_gemerkt: true }),
+    ...Array.from({ length: 27 }, (_, i) => lack(20 + i, `Serie ${i + 1}`, "toyotagr86", "Toyota GR86", "cup")),
+  ];
+  const lackRaus = (l) => { const { wer, bereit, ...rest } = l; return { ...rest, eigen: ID(wer) === ICH, person: { id: ID(wer), name: tabellen.profiles.find((p) => p.id === ID(wer))?.username, bild: null } }; };
+  const lackDa = (id) => lackAlle.find((l) => l.id === id), weg = { __fehler: "Diese Lackierung gibt es nicht mehr." };
+  const neu082 = {
+    lack_liste: (w) => {
+      const s = (w._suche || "").toLowerCase(), alle = lackAlle.filter((l) => l.bereit && (l.oeffentlich || ID(l.wer) === ICH) && (w._art !== "meine" || ID(l.wer) === ICH) && (w._art !== "gemerkt" || l.ich_gemerkt)
+        && (!w._auto || l.auto_ordner === w._auto) && (!w._klasse || l.klasse === w._klasse) && `${l.titel} ${l.auto_name}`.toLowerCase().includes(s)).sort((a, b) => (w._sort === "beliebt" ? b.benutzt - a.benutzt : b.am.localeCompare(a.am)));
+      return { liste: alle.slice(w._ab, w._ab + 24).map(lackRaus), mehr: alle.length > w._ab + 24 };
+    },
+    lack_eine: (w) => (lackDa(w._id) ? lackRaus(lackDa(w._id)) : null),
+    lack_neu: (w) => {
+      const d = w._daten, u = () => crypto.randomUUID();
+      if (!["webp", "png"].includes(w._endung) || w._bilder > 3 || ![1024, 2048].includes(d.kante) || d.titel.length < 3) return { __fehler: "Diese Angaben passen nicht." };
+      const { titel, beschreibung, auto_ordner, auto_name, klasse, eigene_nummer, kante, oeffentlich } = d;
+      const l = { id: u(), titel, beschreibung, auto_ordner, auto_name, klasse, eigene_nummer, kante, oeffentlich, pfad: `${u()}.${w._endung}`, glanz: w._glanz ? `${u()}.${w._endung}` : null, vorschau: `${u()}.jpg`,
+        bilder: Array.from({ length: w._bilder }, () => `${u()}.jpg`), bereit: false, benutzt: 0, gemerkt: 0, ich_gemerkt: false, am: vor(0), wer: Number(ICH.slice(-3)) };
+      lackAlle.unshift(l);
+      return { id: l.id, pfad: l.pfad, glanz: l.glanz, vorschau: l.vorschau, bilder: l.bilder };
+    },
+    lack_fertig: (w) => {
+      const l = lackDa(w._id), gross = (p, max, typ) => { const d = lackDateien.get(p); return !d || d.size > max || !typ.includes(d.type); };
+      if (gross(l.pfad, 6291456, ["image/webp", "image/png"]) || gross(l.vorschau, 262144, ["image/jpeg"]) || (l.glanz && gross(l.glanz, 6291456, ["image/webp", "image/png"])) || l.bilder.some((p) => gross(p, 1572864, ["image/jpeg"]))) return { __fehler: "Diese Dateien passen nicht." };
+      l.bereit = true;
+    },
+    lack_aendern: (w) => { const l = lackDa(w._id); if (!l || ID(l.wer) !== ICH) return weg; Object.assign(l, { titel: w._titel, beschreibung: w._beschreibung, oeffentlich: w._oeffentlich, eigene_nummer: w._eigene_nummer }); },
+    lack_loeschen: (w) => { const l = lackDa(w._id); if (!l || (ID(l.wer) !== ICH && als !== "admin")) return weg; lackAlle.splice(lackAlle.indexOf(l), 1); },
+    lack_merken: (w) => { const l = lackDa(w._id); if (!l) return weg; l.gemerkt += w._an ? 1 : -1; l.ich_gemerkt = w._an; },
+    lack_benutzt: (w) => { const l = lackDa(w._id); if (l) l.benutzt++; }, lack_melden: () => null,
+  };
+  const lackSpeicher = {
+    getPublicUrl: (p) => {
+      if (lackDateien.has(p)) return { data: { publicUrl: URL.createObjectURL(lackDateien.get(p)) } };
+      if (!lackBilder.has(p)) lackBilder.set(p, lackMalen(p));
+      return { data: { publicUrl: lackBilder.get(p) } };
+    },
+    upload: async (pfad, datei) => { aufrufe.push("speicher Lackierung hochladen"); if (!lackAlle.some((l) => !l.bereit && [l.pfad, l.glanz, l.vorschau, ...l.bilder].includes(pfad))) return { data: null, error: { message: "new row violates row-level security policy" } }; lackDateien.set(pfad, datei); return { data: { path: pfad }, error: null }; },
+  };
+
   const fehlt = (n) => () => ({ __fehler: `Could not find the function public.${n} in the schema cache` });
   Object.assign(rpc, { presence_ping: () => null, messenger_hinweis: ungelesen, mark_chats_delivered: () => null, mark_chat_read: (w) => { lesen(w._chat_id); } },
     sessionStorage.getItem("attrappe-alt") === "1" ? Object.fromEntries(Object.keys(neu076).map((n) => [n, fehlt(n)])) : neu076,
-    kann079 ? neu079 : Object.fromEntries(Object.keys(neu079).map((n) => [n, fehlt(n)])), kann080 ? neu080 : Object.fromEntries(Object.keys(neu080).map((n) => [n, fehlt(n)])));
+    kann079 ? neu079 : Object.fromEntries(Object.keys(neu079).map((n) => [n, fehlt(n)])), kann080 ? neu080 : Object.fromEntries(Object.keys(neu080).map((n) => [n, fehlt(n)])),
+    sessionStorage.getItem("attrappe-ohne082") !== "1" ? neu082 : Object.fromEntries(Object.keys(neu082).map((n) => [n, fehlt(n)])));
 
   // Live-Verbindungen: Änderungen kommen bei den Kanälen an wie in der echten Datenbank, auch die eigenen
   const kanaele = new Set();
@@ -498,7 +556,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     from: abfrage, rpc: rpcRufen, channel: kanal, removeChannel: async (k) => { kanaele.delete(k); return "ok"; }, removeAllChannels: async () => [], getChannels: () => [],
     realtime: { setAuth: () => {}, connect: () => {}, disconnect: () => {}, isConnected: () => true },
     functions: { invoke: nichts },
-    storage: { from: (bereich) => (bereich === "chat_attachments" ? chatDateien : bereich === "sticker" ? stickerSpeicher : { getPublicUrl: (p) => ({ data: { publicUrl: `/GSRA_Logo_ohne Hintergrund.png?${encodeURIComponent(p)}` } }), createSignedUrl: nichts, createSignedUrls: async () => ({ data: [], error: null }),
+    storage: { from: (bereich) => (bereich === "chat_attachments" ? chatDateien : bereich === "sticker" ? stickerSpeicher : bereich === "lackierungen" ? lackSpeicher : { getPublicUrl: (p) => ({ data: { publicUrl: `/GSRA_Logo_ohne Hintergrund.png?${encodeURIComponent(p)}` } }), createSignedUrl: nichts, createSignedUrls: async () => ({ data: [], error: null }),
       upload: nichts, download: nichts, remove: nichts, list: async () => ({ data: [], error: null }) }) },
     auth: {
       getSession: async () => ({ data: { session: sitzung }, error: null }), getUser: async () => ({ data: { user: sitzung?.user ?? null }, error: null }),
@@ -508,6 +566,6 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: als === "admin" ? { currentLevel: "aal2", nextLevel: "aal2" } : { currentLevel: "aal1", nextLevel: "aal1" }, error: null }), listFactors: async () => ({ data: { all: [], totp: [] }, error: null }), enroll: nichts, challenge: nichts, verify: nichts, unenroll: nichts },
     },
   };
-  window.__attrappe = { zentrale, gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, stickerDateien, stickerAlle, kanaele, BOESE, ID };
+  window.__attrappe = { zentrale, gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, stickerDateien, stickerAlle, lackDateien, lackAlle, kanaele, BOESE, ID };
   window.supabase = { createClient: () => client };
 })();

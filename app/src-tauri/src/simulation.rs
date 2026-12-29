@@ -72,6 +72,11 @@ pub fn pids(namen: &[&str]) -> Vec<u32> {
     programme().into_iter().filter(|(n, _)| namen.iter().any(|m| n.eq_ignore_ascii_case(m))).map(|(_, p)| p).collect()
 }
 
+/// Läuft das Spiel selbst (nicht nur sein Startprogramm)?
+pub fn iracing_laeuft() -> bool {
+    programme().iter().any(|(n, _)| SIMULATIONEN[..2].iter().any(|(exe, _, _)| n.eq_ignore_ascii_case(exe)))
+}
+
 /// Welche Simulation läuft? (None = keine bekannte)
 #[tauri::command]
 pub fn simulation_erkennen() -> Option<Erkannt> {

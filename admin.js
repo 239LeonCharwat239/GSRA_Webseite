@@ -157,8 +157,27 @@ document.addEventListener("DOMContentLoaded", async () => {
             </div>`;
     }
 
+    // Gemeldete Lackierung (SQL 082): Bilder und Texte vom Zeitpunkt der Meldung
+    function lackHtml(l) {
+        const bilder = [l.vorschau, ...(Array.isArray(l.bilder) ? l.bilder : [])].filter(p => /^[0-9a-f-]{36}\.jpg$/i.test(String(p || "")));
+        const url = (p) => escapeHtml(safeUrl(client.storage.from("lackierungen").getPublicUrl(p).data.publicUrl));
+        return `
+            <div class="admin-context">
+                <div class="admin-context-title"><i class="fa-solid fa-spray-can-sparkles"></i> Gemeldete Lackierung
+                    <span class="admin-context-range">Kopie vom Zeitpunkt der Meldung</span>
+                </div>
+                <div class="admin-msg">
+                    <strong>${escapeHtml(l.titel || "Ohne Namen")}</strong> · ${escapeHtml(l.auto || "")}
+                    ${l.beschreibung ? `<div class="admin-msg-text">${escapeHtml(l.beschreibung)}</div>` : ""}
+                    ${bilder.length ? `<span class="admin-msg-media"><i class="fa-solid fa-image"></i> Bilder: ${bilder.map((p, i) => `<a href="${url(p)}" target="_blank" rel="noopener">${i ? `Bild ${i}` : "Vorschau"}</a>`).join(", ")}</span>` : ""}
+                    <span class="admin-msg-media"><i class="fa-solid fa-arrow-up-right-from-square"></i> <a href="liveries.html?lack=${encodeURIComponent(l.lack_id || "")}" target="_blank" rel="noopener">Ansehen und entfernen</a></span>
+                </div>
+            </div>`;
+    }
+
     function contextHtml(report) {
         if (report.scope === "zeitraum") return windowHtml(report);
+        if (report.scope === "lackierung" && report.context && !Array.isArray(report.context)) return lackHtml(report.context);
         if (report.scope === "bewertung" && report.context && !Array.isArray(report.context)) return ratingHtml(report.context);
         if (report.scope === "inserat" && report.context && !Array.isArray(report.context)) return listingHtml(report.context);
         const messages = Array.isArray(report.context) ? report.context : [];
@@ -377,6 +396,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const chat = (chats || []).find(c => c.id === chatRef);
             const where = report.scope === "inserat" ? "im Marktplatz (Inserat)"
                 : report.scope === "bewertung" ? "im Marktplatz (Verkäufer-Bewertung)"
+                : report.scope === "lackierung" ? "auf der Liveries-Seite (Lackierung)"
                 : !chatRef ? "aus dem Profil"
                 : (chat ? (chat.user1_id === chat.user2_id ? `in der Gruppe „${chat.title}“` : "im Direktchat") : "in einem inzwischen gelöschten Chat");
             const card = document.createElement("article");
@@ -891,6 +911,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             meldung_verworfen: ["fa-xmark", "hat eine Meldung verworfen"],
             rolle: ["fa-user-shield", `hat die Rolle geändert (${ROLE_LABELS[d(e).von] || d(e).von || "Mitglied"} → ${ROLE_LABELS[d(e).nach] || d(e).nach || "Mitglied"})`],
             inserat_geloescht: ["fa-tags", `hat das Inserat „${d(e).titel || ""}“ gelöscht`],
+            lackierung_geloescht: ["fa-spray-can-sparkles", `hat die Lackierung „${d(e).titel || ""}“ entfernt`],
             setup_geloescht: ["fa-car", `hat das Setup „${[d(e).fahrzeug, d(e).strecke].filter(Boolean).join(" · ")}“ gelöscht`],
             event_angelegt: ["fa-calendar-plus", `hat das Event „${d(e).titel || ""}“ angelegt`],
             event_geaendert: ["fa-calendar-check", `hat das Event „${d(e).titel || ""}“ geändert`],

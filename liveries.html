@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Liveries | GSRA</title>
-    <meta name="description" content="Liveries der GSRA: Painter aus der Community gestalten dein Design für Formelfahrzeuge, Prototypen, GT-Fahrzeuge und mehr.">
+    <meta name="description" content="Liveries der GSRA: Lackierungen aus der Community mit einem Klick ins Spiel legen – oder einen Painter für dein eigenes Design finden.">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="design.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
@@ -35,29 +35,54 @@
 </header>
 
     <!-- Aufbau wie die Coaching-Seite (gleiche Bausteine): Schritte, Reiter, Filter, Karten, Formular als Dialog -->
-    <div class="container co-page lv-page">
+    <div class="container co-page lv-page lk-offen">
 
         <section class="hero-section co-hero">
             <h1 class="hero-title">GSRA <span class="text-blue">LIVERIES</span></h1>
-            <p class="hero-subtitle">Dein Auto, dein Design – Painter aus der Community gestalten deine Livery.</p>
+            <p class="hero-subtitle">Such dir eine Lackierung aus und leg sie mit einem Klick ins Spiel – oder lass dir deine eigene gestalten.</p>
             <div id="lvStats" class="co-stats" hidden></div>
         </section>
 
-        <ol class="co-steps" aria-label="So bekommst du deine Livery">
+        <div class="co-tabs" role="tablist">
+            <button type="button" class="co-tab active" data-tab="lackierungen" role="tab"><i class="fa-solid fa-spray-can-sparkles"></i> Lackierungen</button>
+            <button type="button" class="co-tab" data-tab="angebote" role="tab"><i class="fa-solid fa-palette"></i> Painter</button>
+            <button type="button" class="co-tab co-tab-pro" data-tab="pro" role="tab"><i class="fa-solid fa-crown"></i> Pro-Painter</button>
+            <button type="button" class="co-tab" data-tab="painter" role="tab"><i class="fa-solid fa-brush"></i> Als Painter</button>
+        </div>
+
+        <ol class="co-steps lk-steps" data-schritte="lackierungen" aria-label="So kommt eine Lackierung auf dein Auto">
+            <li><span class="co-step-num">1</span><i class="fa-solid fa-images"></i><div><strong>Aussuchen oder hochladen</strong><span>Lackierungen der Community oder deine eigene Datei.</span></div></li>
+            <li><span class="co-step-num">2</span><i class="fa-solid fa-gamepad"></i><div><strong>Ins Spiel legen</strong><span>Ein Klick in der GSRA-App, und sie liegt richtig in iRacing.</span></div></li>
+            <li><span class="co-step-num">3</span><i class="fa-solid fa-flag-checkered"></i><div><strong>Losfahren</strong><span>Gefällt sie dir nicht mehr, holst du deine alte mit einem Klick zurück.</span></div></li>
+        </ol>
+        <ol class="co-steps" data-schritte="painter" aria-label="So bekommst du deine Livery" hidden>
             <li><span class="co-step-num">1</span><i class="fa-solid fa-magnifying-glass"></i><div><strong>Painter finden</strong><span>Nach Fahrzeugklasse, Simulation, Preis und Lieferzeit filtern.</span></div></li>
             <li><span class="co-step-num">2</span><i class="fa-solid fa-comments"></i><div><strong>Im Messenger anfragen</strong><span>Farben, Startnummer, Sponsoren und Wünsche besprechen.</span></div></li>
             <li><span class="co-step-num">3</span><i class="fa-solid fa-pen-ruler"></i><div><strong>Entwürfe abstimmen</strong><span>Korrekturrunden und Lieferung direkt mit dem Painter.</span></div></li>
             <li><span class="co-step-num">4</span><i class="fa-solid fa-handshake"></i><div><strong>Untereinander bezahlen</strong><span>Die GSRA ist nicht Vertragspartner – zahlt nur, wem ihr vertraut.</span></div></li>
         </ol>
 
-        <div class="co-tabs" role="tablist">
-            <button type="button" class="co-tab active" data-tab="angebote" role="tab"><i class="fa-solid fa-palette"></i> Painter</button>
-            <button type="button" class="co-tab co-tab-pro" data-tab="pro" role="tab"><i class="fa-solid fa-crown"></i> Pro-Painter</button>
-            <button type="button" class="co-tab" data-tab="painter" role="tab"><i class="fa-solid fa-brush"></i> Als Painter</button>
-        </div>
+        <section class="co-panel" data-panel="lackierungen">
+            <div class="lk-leiste">
+                <div id="lkArt" class="lk-art" role="group" aria-label="Welche Lackierungen">
+                    <button type="button" class="active" data-art="alle" aria-pressed="true">Alle</button>
+                    <button type="button" data-art="gemerkt" aria-pressed="false"><i class="fa-solid fa-heart"></i> Gemerkt</button>
+                    <button type="button" data-art="meine" aria-pressed="false">Meine</button>
+                </div>
+                <select id="lkAuto" title="Auto" aria-label="Auto"><option value="">Alle Autos</option></select>
+                <select id="lkSort" title="Sortierung" aria-label="Sortierung">
+                    <option value="neu">Neueste zuerst</option>
+                    <option value="beliebt">Beliebteste zuerst</option>
+                </select>
+                <input type="search" id="lkSuche" placeholder="Suche: Name, Auto …" aria-label="Lackierungen durchsuchen" maxlength="60" autocomplete="off">
+                <button type="button" id="lkHochladen" class="co-primary-btn"><i class="fa-solid fa-cloud-arrow-up"></i> Hochladen</button>
+            </div>
+            <div id="lkListe" class="co-grid" aria-live="polite"><div class="co-empty" data-gsra-laden="Lackierungen werden geladen …">Lackierungen werden geladen …</div></div>
+            <button type="button" id="lkMehr" class="co-btn lk-mehr-laden" hidden><i class="fa-solid fa-angles-down"></i> Mehr laden</button>
+        </section>
 
         <!-- Suche und Filter (gelten für „Painter“ und „Pro-Painter“) -->
-        <div id="lvFilterArea" class="co-filter-area">
+        <div id="lvFilterArea" class="co-filter-area" hidden>
             <div class="co-toolbar">
                 <div id="lvKlassen" class="co-cats" role="group" aria-label="Nach Fahrzeugklasse filtern"></div>
                 <div class="co-toolbar-right">
@@ -88,7 +113,7 @@
             </section>
         </div>
 
-        <section class="co-panel" data-panel="angebote">
+        <section class="co-panel" data-panel="angebote" hidden>
             <p id="lvInfo" class="co-result-info" aria-live="polite"></p>
             <div id="lvListe" class="co-grid"><div class="co-empty" data-gsra-laden="Liveries werden geladen …">Liveries werden geladen …</div></div>
         </section>

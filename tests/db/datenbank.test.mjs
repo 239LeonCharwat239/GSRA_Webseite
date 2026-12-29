@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL, KANAELE_SQL, STICKER_SQL, ANRUFE_SQL] =
-    Array.from({ length: 81 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 81);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL, KANAELE_SQL, STICKER_SQL, ANRUFE_SQL, LACK_SQL] =
+    Array.from({ length: 82 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 82);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -6913,6 +6913,149 @@ if (ANRUFE_SQL) {
       delete from public.user_bans where user_id = '${BANN}'; delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")}) or id::text like '81820000-%'; delete from realtime.messages`);
     check("081: mit den Chats verschwinden auch die Anrufe", (await eins("select count(*)::int as n from public.anrufe")).n === 0);
 } else check("081 fehlt im Ordner supabase/migrations", false);
+
+// --- 082: Lackierungen hochladen, ansehen, ins Spiel legen (Wunsch 29.12.) ---
+if (LACK_SQL) {
+    const id = (n) => `82820000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
+    const [MALER, FAN, FEIND, MOD, BANN, VIEL, ABO] = [1, 2, 3, 4, 5, 6, 7].map(id), alle = [MALER, FAN, FEIND, MOD, BANN, VIEL, ABO];
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((x, i) => `('${x}', 'Lack${i}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      update public.profiles set role = 'moderator' where id = '${MOD}';
+      insert into public.user_blocks (blocker_id, blocked_id) values ('${MALER}', '${FEIND}');
+      insert into public.user_plans (user_id, status, current_period_end) values ('${ABO}', 'active', now() + interval '20 days');
+      insert into public.user_bans (user_id, reason) values ('${BANN}', 'Test');`);
+    const darf = async (label, uid, sql, ok = true, muster = null) => {
+        const r = await as(uid, () => q(sql)), passt = ok ? r.error === null : (r.error !== null || r.rows.length === 0) && (!muster || muster.test(r.error || ""));
+        check(`${ok ? "082 erlaubt" : "082 verboten"}: ${label}`, passt, r.error || (ok ? "" : r.rows.length ? "durchgelassen!" : muster ? "ohne Meldung" : ""));
+        return r;
+    };
+    const wert = async (uid, sql) => { const r = await as(uid, () => q(`select ${sql} as w`)); return r.error ? { fehler: r.error } : r.rows[0]?.w; };
+    const eins = async (sql) => (await db.query(sql)).rows[0];
+    const mod = (fn) => as(MOD, async () => { await db.exec(`set request.jwt.claims = '${JSON.stringify({ sub: MOD, aal: "aal2" })}'`); try { return await fn(); } finally { await db.exec("set request.jwt.claims = ''"); } });
+
+    await db.exec(readFileSync(LACK_SQL, "utf8"));
+    const c82 = await db.exec(readFileSync(LACK_SQL, "utf8")), r82 = c82[c82.length - 1].rows;
+    console.log("Kontrolle 082:\n  " + r82.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 082: bereit, Speicher geschützt, nichts direkt erreichbar", r82.map(r => r.ergebnis).join(",") === "bereit,ja,ja");
+
+    const daten = (mehr = {}) => `'${JSON.stringify({ titel: "Blauer Blitz", beschreibung: "Mein GT3", auto_ordner: "ferrari296gt3", auto_name: "Ferrari 296 GT3", klasse: "gt", eigene_nummer: false, kante: 2048, oeffentlich: true, ...mehr }).replace(/'/g, "''")}'::jsonb`;
+    const neu = (mehr, glanz = false, bilder = 0, endung = "webp") => `public.lack_neu(${daten(mehr)}, '${endung}', ${glanz}, ${bilder})`;
+    const hoch = (pfad, groesse = 900000, typ = pfad.endsWith(".jpg") ? "image/jpeg" : "image/webp") => `insert into storage.objects (bucket_id, name, metadata) values ('lackierungen', '${pfad}', '${JSON.stringify({ size: groesse, mimetype: typ })}') returning id`;
+    const ganz = async (uid, mehr = {}, glanz = false, bilder = 0) => {
+        const l = await wert(uid, neu(mehr, glanz, bilder));
+        if (l.fehler) return l;
+        for (const p of [l.pfad, l.glanz, l.vorschau, ...l.bilder].filter(Boolean)) { const r = await as(uid, () => q(hoch(p, p === l.vorschau ? 60000 : 900000))); if (r.error) return { fehler: r.error }; }
+        const f = await as(uid, () => q(`select public.lack_fertig('${l.id}')`));
+        return f.error ? { fehler: f.error } : l;
+    };
+
+    // Plätze holen: wer, was, welche Größe
+    await darf("Gast holt einen Platz", null, `select ${neu()}`, false);
+    await darf("Gesperrtes Konto holt einen Platz", BANN, `select ${neu()}`, false, /gesperrt/);
+    for (const [t, mehr, muster] of [["Ordner nach draußen", { auto_ordner: "../windows" }, /Auto/], ["Ordner mit Schrägstrich", { auto_ordner: "a/b" }, /Auto/], ["Auto ohne Namen", { auto_name: " " }, /Auto/],
+        ["krumme Größe", { kante: 4096 }, /2048/], ["Größe als Text", { kante: "viel" }, /2048/], ["erfundene Klasse", { klasse: "ufo" }, /Auto/], ["zu kurzer Name", { titel: "x" }, /3 bis 60/], ["zu langer Name", { titel: "x".repeat(61) }, /3 bis 60/],
+        ["zu lange Beschreibung", { beschreibung: "x".repeat(601) }, /600/]]) await darf(`Platz: ${t}`, MALER, `select ${neu(mehr)}`, false, muster);
+    await darf("Platz für eine EXE", MALER, `select ${neu({}, false, 0, "exe")}`, false, /Format/);
+    await darf("Platz für vier Bilder", MALER, `select ${neu({}, false, 4)}`, false, /drei Bilder/);
+    await darf("Platz ohne Angaben", MALER, "select public.lack_neu(null, 'webp', false, 0)", false, /unvollständig/);
+
+    // Hochladen
+    const l1 = await wert(MALER, neu({ beschreibung: "Für alle" }, true, 2));
+    check("082: Dateinamen sind zufällig, je Datei ein Platz", [l1.pfad, l1.glanz, l1.vorschau, ...l1.bilder].every((p) => /^[0-9a-f-]{36}\.(webp|jpg)$/.test(p)) && new Set([l1.pfad, l1.glanz, l1.vorschau, ...l1.bilder]).size === 5, JSON.stringify(l1));
+    await darf("Fertig melden, bevor die Dateien da sind", MALER, `select public.lack_fertig('${l1.id}')`, false, /nicht angekommen/);
+    await darf("Fremde Person lädt auf diesen Platz", FAN, hoch(l1.pfad), false);
+    await darf("Gast lädt auf diesen Platz", null, hoch(l1.pfad), false);
+    await darf("Hochladen ohne Platz", MALER, hoch("11111111-1111-1111-1111-111111111111.webp"), false);
+    for (const p of [l1.pfad, l1.glanz, ...l1.bilder]) await darf(`Hochladen auf den eigenen Platz (${p.slice(-4)})`, MALER, hoch(p));
+    await darf("Fertig melden ohne Vorschaubild", MALER, `select public.lack_fertig('${l1.id}')`, false, /nicht angekommen/);
+    await darf("Zu großes Vorschaubild hochladen", MALER, hoch(l1.vorschau, 900000));
+    await darf("… damit wird sie nicht fertig", MALER, `select public.lack_fertig('${l1.id}')`, false, /passt nicht/);
+    await db.exec(`update storage.objects set metadata = '{"size": 60000, "mimetype": "text/html"}' where name = '${l1.vorschau}'`);
+    await darf("… und mit einer HTML-Datei auch nicht", MALER, `select public.lack_fertig('${l1.id}')`, false, /passt nicht/);
+    await db.exec(`update storage.objects set metadata = '{"size": 60000, "mimetype": "image/jpeg"}' where name = '${l1.vorschau}'`);
+    check("082: Vor dem Fertigmelden sieht sie niemand", (await wert(FAN, "public.lack_liste()")).liste.length === 0 && (await wert(MALER, "public.lack_liste('meine')")).liste.length === 0);
+    await darf("Fremde Person meldet sie fertig", FAN, `select public.lack_fertig('${l1.id}')`, false, /nicht mehr/);
+    await darf("Fertig melden", MALER, `select public.lack_fertig('${l1.id}')`);
+    await darf("Datei nachträglich austauschen", MALER, hoch(l1.pfad), false);
+    await darf("Datei umbenennen", MALER, `update storage.objects set name = 'x.webp' where name = '${l1.pfad}' returning id`, false);
+    await darf("Datei direkt löschen", MALER, `delete from storage.objects where name = '${l1.pfad}' returning id`, false);
+    await darf("Speicher auflisten", FAN, "select name from storage.objects where bucket_id = 'lackierungen'", false);
+
+    // Ansehen
+    let s = await wert(FAN, "public.lack_liste()");
+    check("082: Fan sieht sie mit Namen und Dateien", s.liste?.length === 1 && s.mehr === false && s.liste[0].titel === "Blauer Blitz" && s.liste[0].pfad === l1.pfad && s.liste[0].glanz === l1.glanz && s.liste[0].person.name === "Lack0" && s.liste[0].eigen === false && s.liste[0].bilder.length === 2, JSON.stringify(s));
+    await darf("Gast sieht die Galerie", null, "select public.lack_liste()", false);
+    await darf("Gast öffnet eine Lackierung", null, `select public.lack_eine('${l1.id}')`, false);
+    check("082: Blockierte sehen einander nicht", (await wert(FEIND, "public.lack_liste()")).liste.length === 0 && (await wert(FEIND, `public.lack_eine('${l1.id}')`)) == null);
+    const geheim = await ganz(MALER, { titel: "Nur für mich", oeffentlich: false });
+    check("082: Private sieht nur die Person selbst", (await wert(FAN, "public.lack_liste()")).liste.length === 1 && (await wert(FAN, `public.lack_eine('${geheim.id}')`)) == null && (await wert(MALER, "public.lack_liste('meine')")).liste.length === 2
+        && (await wert(MALER, `public.lack_eine('${geheim.id}')`)).oeffentlich === false && (await wert(MALER, "public.lack_liste()")).liste.length === 1, JSON.stringify(geheim));
+    const sucht = async (...a) => (await wert(FAN, `public.lack_liste('alle', ${a.map((x) => `'${x}'`).join(", ")})`)).liste.length;
+    check("082: Suche nach Name, Auto, Person; Filter nach Auto und Klasse", (await sucht("blitz")) === 1 && (await sucht("ferrari")) === 1 && (await sucht("lack0")) === 1 && (await sucht("xyz")) === 0 && (await sucht("%")) === 0 && (await sucht("_")) === 0
+        && (await sucht("", "ferrari296gt3")) === 1 && (await sucht("", "bmwm4gt3")) === 0 && (await sucht("", "", "gt")) === 1 && (await sucht("", "", "kart")) === 0);
+    await darf("Tabelle direkt lesen", FAN, "select * from public.lackierungen", false, /permission denied/);
+    await darf("Zähler direkt hochsetzen", FAN, `update public.lackierungen set benutzt = 999 where id = '${l1.id}' returning id`, false, /permission denied/);
+
+    // Merken und benutzen
+    await darf("Gast merkt sie sich", null, `select public.lack_merken('${l1.id}', true)`, false);
+    await darf("Private einer anderen Person merken", FAN, `select public.lack_merken('${geheim.id}', true)`, false, /nicht mehr/);
+    await darf("Merken", FAN, `select public.lack_merken('${l1.id}', true)`);
+    await darf("Zweimal merken zählt einmal", FAN, `select public.lack_merken('${l1.id}', true)`);
+    await darf("Ins Spiel gelegt", FAN, `select public.lack_benutzt('${l1.id}')`);
+    await darf("… noch einmal", FAN, `select public.lack_benutzt('${l1.id}')`);
+    await darf("Die eigene zählt nicht", MALER, `select public.lack_benutzt('${l1.id}')`);
+    s = await wert(FAN, "public.lack_liste('gemerkt')");
+    check("082: Zähler stimmen, Liste „Gemerkt“", s.liste.length === 1 && s.liste[0].gemerkt === 1 && s.liste[0].benutzt === 1 && s.liste[0].ich_gemerkt === true, JSON.stringify(s.liste[0]));
+    await darf("Nicht mehr merken", FAN, `select public.lack_merken('${l1.id}', false)`);
+    s = await wert(FAN, `public.lack_eine('${l1.id}')`);
+    check("082: … zählt wieder herunter, benutzt bleibt", s.gemerkt === 0 && s.benutzt === 1 && s.ich_gemerkt === false && (await wert(FAN, "public.lack_liste('gemerkt')")).liste.length === 0);
+
+    // Ändern
+    await darf("Fremde Lackierung ändern", FAN, `select public.lack_aendern('${l1.id}', 'Geklaut', '', true, false)`, false, /gehört dir nicht/);
+    await darf("Eigene ändern", MALER, `select public.lack_aendern('${l1.id}', 'Blauer Blitz II', 'Neu', true, true)`);
+    check("082: Änderung ist da", (await wert(FAN, `public.lack_eine('${l1.id}')`)).titel === "Blauer Blitz II" && (await wert(FAN, `public.lack_eine('${l1.id}')`)).eigene_nummer === true);
+
+    // Melden
+    await darf("Gast meldet", null, `select public.lack_melden('${l1.id}', 'Beleidigend')`, false);
+    await darf("Eigene melden", MALER, `select public.lack_melden('${l1.id}', 'Beleidigend')`, false, /eigene/);
+    await darf("Melden", FAN, `select public.lack_melden('${l1.id}', 'Beleidigend', 'Schau dir das Heck an')`);
+    await darf("Zweimal melden", FAN, `select public.lack_melden('${l1.id}', 'Beleidigend')`, false, /bereits gemeldet/);
+    const m1 = await eins(`select scope, reported_id, context from public.reports where reporter_id = '${FAN}' and scope = 'lackierung'`);
+    check("082: Meldung mit Kopie der Angaben", m1?.reported_id === MALER && m1.context.titel === "Blauer Blitz II" && m1.context.bilder.length === 2);
+
+    // Grenzen: Anzahl je Person und Stunde
+    await db.exec("update public.gsra_werte set zahl = 2 where name = 'lack_frei'");
+    const v1 = await ganz(VIEL), v2 = await ganz(VIEL), v3 = await ganz(VIEL);
+    check("082: Kostenlos ist bei der eingestellten Zahl Schluss, mit Abo geht mehr", !v1.fehler && !v2.fehler && /Garage ist voll/.test(v3.fehler || "") && !(await ganz(ABO)).fehler && !(await ganz(ABO)).fehler && !(await ganz(ABO)).fehler, JSON.stringify([v1, v2, v3]));
+    await db.exec("update public.gsra_werte set zahl = 10 where name = 'lack_frei'");
+    for (let i = 0; i < 9; i++) await wert(ABO, neu());
+    await darf("Mehr als 12 in einer Stunde", ABO, `select ${neu()}`, false, /kurzer Zeit/);
+
+    // Sortieren, blättern
+    await db.exec(`insert into public.lackierungen (owner_id, auto_ordner, auto_name, klasse, titel, kante, pfad, vorschau_pfad, bereit, created_at)
+      select '${ABO}', 'bmwm4gt3', 'BMW M4 GT3', 'gt', 'Reihe ' || g, 2048, gen_random_uuid() || '.webp', gen_random_uuid() || '.jpg', true, now() - g * interval '1 day' from generate_series(1, 30) g`);
+    const seite1 = await wert(FAN, "public.lack_liste('alle', '', 'bmwm4gt3')"), seite2 = await wert(FAN, "public.lack_liste('alle', '', 'bmwm4gt3', '', 'neu', 24)");
+    check("082: 24 je Seite, neueste zuerst, Rest auf Seite 2", seite1.liste.length === 24 && seite1.mehr === true && seite1.liste[0].titel === "Reihe 1" && seite2.liste.length === 6 && seite2.mehr === false && seite2.liste[5].titel === "Reihe 30");
+    check("082: „Beliebt“ sortiert nach Nutzung", (await wert(FAN, "public.lack_liste('alle', '', '', '', 'beliebt')")).liste[0].id === l1.id);
+    await db.exec(`insert into public.user_bans (user_id, reason) values ('${ABO}', 'Test')`);
+    check("082: Lackierungen gesperrter Konten verschwinden", (await wert(FAN, "public.lack_liste('alle', '', 'bmwm4gt3')")).liste.length === 0);
+
+    // Löschen: selbst, Moderation, Konto
+    await darf("Fremde Lackierung löschen", FAN, `select public.lack_loeschen('${l1.id}')`, false, /gehört dir nicht/);
+    await darf("Moderator ohne zweiten Faktor", MOD, `select public.lack_loeschen('${l1.id}')`, false, /gehört dir nicht/);
+    await darf("Eigene löschen", MALER, `select public.lack_loeschen('${geheim.id}')`);
+    const frist = async (p) => (await eins(`select due_at > now() + interval '29 days' as spaeter from public.storage_cleanup_queue where bucket = 'lackierungen' and path = '${p}'`))?.spaeter;
+    check("082: Gelöscht: alle Dateien 30 Tage später", (await frist(geheim.pfad)) === true && (await frist(geheim.vorschau)) === true && (await wert(MALER, "public.lack_liste('meine')")).liste.length === 1);
+    const mr = await mod(() => q(`select public.lack_loeschen('${l1.id}')`));
+    check("082: Moderation löscht sofort, mit Eintrag im Protokoll", mr.error === null && (await frist(l1.pfad)) === false && (await frist(l1.glanz)) === false && (await frist(l1.bilder[1])) === false
+        && (await eins(`select count(*)::int as n from public.moderation_log where action = 'lackierung_geloescht' and target_user = '${MALER}'`)).n === 1, mr.error || "");
+    await db.exec(`delete from auth.users where id = '${VIEL}'`);
+    check("082: Konto gelöscht: Dateien sind vorgemerkt", (await frist(v1.pfad)) === true && (await eins(`select count(*)::int as n from public.lackierungen where owner_id = '${VIEL}'`)).n === 0);
+    await db.exec(`update public.lackierungen set created_at = now() - interval '2 days' where not bereit`);
+    const weg = (await eins("select public.lack_aufraeumen() as n")).n;
+    check("082: Abgebrochene Uploads verschwinden nach einem Tag", weg >= 9 && (await eins("select count(*)::int as n from public.lackierungen where not bereit")).n === 0, String(weg));
+    await darf("Aufräumen von Hand", FAN, "select public.lack_aufraeumen()", false, /permission denied/);
+}
 
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---
 // Vergleicht alle Funktionen, Prüfregeln, Zugriffsregeln (RLS) und Rechte vorher und nachher.

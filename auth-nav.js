@@ -781,7 +781,7 @@ const GSRA_NAV = [
         // Web-Ansicht der App (05.12.): Runden aus dem Konto mit Vergleich, Diagrammen und 3D – auch am Handy
         { label: "Meine Runden", href: "telemetrie/", icon: "fa-chart-line", text: "Vergleich, Diagramme und 3D – auch am Handy", vorschau: true },
         { label: "Renningenieur", href: "renningenieur.html", icon: "fa-headset", text: "Dein KI-Renningenieur", vorschau: true },
-        { label: "Liveries", href: "liveries.html", icon: "fa-palette", text: "Painter für dein Design finden" }
+        { label: "Liveries", href: "liveries.html", icon: "fa-palette", text: "Lackierungen ins Spiel legen, Painter finden" }
     ] },
     { label: "Marktplatz", href: "marktplatz.html" },
     { label: "Coaching", href: "coaching.html" },

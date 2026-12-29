@@ -22,7 +22,7 @@
           features: [["GSRA-App: Live-Telemetrie, Spotter und Ansagen"], ["Rundenvergleich auf der 3D-Strecke", "Runden aufzeichnen ohne Limit"],
                      ["Drei Anzeigen über dem Spiel und in der VR-Brille", "Autos um dich herum, Delta, Pedale – mit GSRA-Logo"], ["Kurven als kurzes Video speichern"],
                      ["KI-Renningenieur", "zum Kennenlernen"], ["Messenger, Gruppen und Foren"], ["Marktplatz: kaufen und verkaufen"], ["Setups herunterladen und teilen"],
-                     ["Coachings buchen", "10 % Servicegebühr"], ["Liveries: Painter finden oder selbst anbieten"],
+                     ["Coachings buchen", "10 % Servicegebühr"], ["Lackierungen mit einem Klick ins Spiel legen", "eigene hochladen, Painter finden"],
                      ["Karriere-Timeline, Videos, Nachschlagewerk und Rennkalender"],
                      ["Live-Coaching und Tipps je Kurve", "", true], ["Pro Setups", "", true], ["Stint-Planer", "", true],
                      ["Coachings ohne Servicegebühr", "", true], ["Dein Name im Visibility-Header", "", true]] },

@@ -8,7 +8,7 @@ type Stand = {
   // ab SQL 077
   proben_neu?: number; proben_abo?: number; ki_probe_usd?: number; probe_heute?: number; probe_topf_heute?: number;
 };
-const NAMEN: Record<string, string> = { chat_attachments: "Chat", avatars: "Profilbilder", liveries: "Liveries", aufzeichnungen: "Aufzeichnungen", konto_runden: "Runden im Konto", setups: "Setups" };
+const NAMEN: Record<string, string> = { chat_attachments: "Chat", avatars: "Profilbilder", liveries: "Painter-Bilder", lackierungen: "Lackierungen", sticker: "Sticker und GIFs", aufzeichnungen: "Aufzeichnungen", konto_runden: "Runden im Konto", setups: "Setups" };
 
 const zahl = (n: number, stellen = 0) => n.toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: stellen });
 const euro = (n: number) => `${zahl(n, Math.abs(n) < 100 ? 2 : 0)} €`;

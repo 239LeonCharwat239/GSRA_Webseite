@@ -15,7 +15,7 @@
 //! * Seiten nur aus einer festen Liste; der Stint-Planer bekommt Messwerte nur als geprüften Anker (base64url).
 
 use crate::anmeldung::{setup_anker, stint_anker, WEBSEITE};
-use crate::setupablage;
+use crate::{lackablage, setupablage};
 use std::sync::Mutex;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, State, Url, WebviewUrl};
@@ -140,6 +140,15 @@ fn vergleich_kennung(url: &Url) -> Option<String> {
 
 /// Ordner für die Ablage der Setups (setupablage.rs) und Meldung an die Seite, wo die Datei liegt
 fn download_fertig(app: &AppHandle, w: &tauri::Webview, url: &Url, pfad: Option<&std::path::Path>, erfolg: bool) {
+    // Lackierung (lackablage.rs): eigene Antwort an die Seite, gerechnet wird neben der Oberfläche
+    if let Some(p) = pfad.filter(|p| erfolg && lackablage::am_zwischenplatz(p)) {
+        let (app, w, p) = (app.clone(), w.clone(), p.to_path_buf());
+        std::thread::spawn(move || {
+            let antwort = lackablage::ausfuehren(&app, &p);
+            lack_melden(&w, &antwort);
+        });
+        return;
+    }
     let setup = setupablage::erkennen(url).filter(|_| erfolg && pfad.is_some_and(|p| p.parent().is_some_and(|o| o.ends_with("gsra-setups"))));
     let meldung = match (setup, pfad) {
         (Some(s), Some(p)) => setupablage::ablegen(app.path().document_dir().ok().as_deref(), app.path().download_dir().ok().as_deref(), p, &s),
@@ -148,6 +157,15 @@ fn download_fertig(app: &AppHandle, w: &tauri::Webview, url: &Url, pfad: Option<
     if zeigt_gsra(w) {
         if let Ok(json) = serde_json::to_string(&meldung) {
             let _ = w.eval(format!("window.gsraAppDownload && window.gsraAppDownload({json})"));
+        }
+    }
+}
+
+/// Antwort zur Lackierung an die Seite – nur, solange sie eine GSRA-Seite zeigt
+fn lack_melden<T: serde::Serialize>(w: &tauri::Webview, antwort: &T) {
+    if zeigt_gsra(w) {
+        if let Ok(json) = serde_json::to_string(antwort) {
+            let _ = w.eval(format!("window.gsraLackStand=({json}).stand;window.gsraAppLack&&window.gsraAppLack({json})"));
         }
     }
 }
@@ -312,8 +330,8 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
     let s_laden = seite.to_string();
     let (farb_skript, hell) = bereiche.farben.lock().ok().and_then(|f| f.clone()).unwrap_or_default();
     let bauplan = WebviewBuilder::new(&label, WebviewUrl::External(url))
-        // sagt den GSRA-Seiten, was diese App-Fassung kann („In iRacing laden“, „Pole testen“, Anrufe in der App); keine Rechte, keine Daten
-        .initialization_script("window.gsraAppKann = Object.freeze(['setups','probe','anruf']);")
+        // sagt den GSRA-Seiten, was diese App-Fassung kann („In iRacing laden“, „Pole testen“, Anrufe in der App, Lackierungen ins Spiel legen); keine Rechte, keine Daten
+        .initialization_script("window.gsraAppKann = Object.freeze(['setups','probe','anruf','lack']);")
         // Farbwelt der App, noch bevor die Seite gezeichnet wird (kein blaues Aufblitzen)
         .initialization_script(farb_skript)
         .on_navigation(move |ziel_url| match ziel(ziel_url) {
@@ -346,6 +364,13 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
                 DownloadEvent::Requested { url, destination } if setupablage::erkennen(&url).is_some() => {
                     if let Ok(p) = a_down.path().temp_dir().map_err(|_| ()).and_then(|t| setupablage::zwischenplatz(&t).map_err(|_| ())) {
                         *destination = p;
+                    }
+                }
+                // Lackierung, von der Seite fertig gerechnet: nur an den Zwischenplatz, geprüft wird danach
+                DownloadEvent::Requested { url, destination } if lackablage::ist_paket(&url, destination) => {
+                    match a_down.path().temp_dir().map_err(|_| ()).and_then(|t| lackablage::zwischenplatz(&t).map_err(|_| ())) {
+                        Ok(p) => *destination = p,
+                        Err(()) => return false,
                     }
                 }
                 DownloadEvent::Finished { url, path, success } => download_fertig(&a_down, &w, &url, path.as_deref(), success),
@@ -381,6 +406,10 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
                 if let Some((skript, _)) = a_laden.state::<Bereiche>().farben.lock().ok().and_then(|f| f.clone()) {
                     let _ = w.eval(&skript);
                 }
+            }
+            // Welche Lackierungen liegen schon im Spiel?
+            if fertig && ort.gsra && w.label() == "web-liveries" {
+                lack_melden(&w, &serde_json::json!({ "art": "stand", "stand": lackablage::stand(&a_laden) }));
             }
             // Neu geladen oder woanders hin: Ein Anruf auf der alten Seite ist damit zu Ende
             if !fertig && w.label() == "web-messenger" {

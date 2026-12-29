@@ -20,6 +20,9 @@ import { karteBauen, schilderLegen, verlustJeAbschnitt } from "../src/strecke.ts
 import { Rennbeobachter, berichtErstellen } from "../src/rennbericht.ts";
 import type { Feld } from "../src/typen.ts";
 import { messwerteKodieren, messwerteLesen } from "../../src/stint-messwerte.ts";
+import { KLASSEN, LACK_AUTOS } from "../../src/lack-autos.ts";
+import { paketPacken, tgaLesen, tgaSchreiben } from "../../src/lack-datei.ts";
+import { readFileSync } from "node:fs";
 import { gleichesAuto, gleicheStrecke, passung, setupAnker, setupAnkerLesen } from "../../src/setup-passend.ts";
 import { bremspunkte, liftMeter, sparAuswerten, sparBasis, sparText, sparTipp } from "../src/sparen.ts";
 import { SPOTTER_SAETZE, Spotter, seiteAus, spotterSatz, type Seite } from "../src/spotter.ts";
@@ -96,6 +99,69 @@ function punkteAus(p: Profil): Punkt[] {
 
 // Die Einheiten folgen sonst der Sprache des Rechners: Bei GitHub (en-US) wären es Fuß und mph. Tests für andere Einheiten stellen sie selbst um.
 einheitenFuerTest(VORGABEN.metrisch);
+
+test("Lackierungen: jeder Ordner genau einmal und dieselben wie in der App", () => {
+  const liste = JSON.parse(readFileSync(new URL("../src-tauri/src/iracing-ordner.json", import.meta.url), "utf8")) as Record<string, string[]>;
+  const app = new Set(Object.values(liste).flat()), seite = LACK_AUTOS.map((a) => a.ordner);
+  assert.equal(new Set(seite).size, seite.length, "Ordner doppelt");
+  assert.equal(new Set(LACK_AUTOS.map((a) => a.name)).size, seite.length, "Name doppelt");
+  assert.deepEqual([...app].filter((o) => !seite.includes(o)), [], "in der App bekannt, auf der Seite nicht");
+  assert.deepEqual(seite.filter((o) => !app.has(o)), [], "auf der Seite angeboten, in der App unbekannt");
+  for (const a of LACK_AUTOS) {
+    assert.match(a.ordner, /^[a-z0-9]([a-z0-9 _-]{0,58}[a-z0-9])?$/);
+    assert.ok(a.name.length >= 2 && a.name.length <= 60 && a.klasse in KLASSEN, a.name);
+  }
+});
+
+test("Lackierungen: TGA schreiben und wieder lesen, ohne einen Farbwert zu verlieren", () => {
+  const kante = 1024, bild = new Uint8ClampedArray(kante * kante * 4);
+  let z = 7;
+  const zufall = () => (z = (z * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  // Flächen, einzelne Punkte, Zweier-Folgen und Rauschen: alle Fälle der Verdichtung
+  for (let y = 0; y < kante; y++) for (let x = 0; x < kante; x++) {
+    const p = (y * kante + x) * 4, f = y < 300 ? [200, 30, 40] : y < 500 ? [x & 255, y & 255, 9] : y < 700 ? [(x >> 1) & 255, 1, 2] : y < 900 ? [zufall() * 255, zufall() * 255, zufall() * 255] : x % 131 ? [5, 6, 7] : [250, 251, 252];
+    bild.set([...f, 255], p);
+  }
+  const tga = tgaSchreiben(bild, kante), zurueck = tgaLesen(tga)!;
+  assert.deepEqual([...tga.slice(0, 18)], [0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 4, 24, 0]);
+  assert.deepEqual([zurueck.breite, zurueck.hoehe], [kante, kante]);
+  assert.ok(Buffer.from(bild.buffer).equals(Buffer.from(zurueck.punkte.buffer)), "Farben verändert");
+  assert.ok(tga.length < kante * kante * 3, "nicht verdichtet");
+  // Blöcke gehen nie über eine Zeile (manche Leser verlangen das)
+  for (let i = 18, n = 0; i < tga.length;) {
+    const k = tga[i], l = (k & 127) + 1;
+    if ((n % kante) + l > kante) assert.fail(`Block über das Zeilenende bei Punkt ${n}`);
+    n += l;
+    i += 1 + (k > 127 ? 3 : l * 3);
+  }
+  // Schlimmster Fall passt in den Platz: nichts wiederholt sich
+  const wild = new Uint8ClampedArray(kante * kante * 4);
+  for (let i = 0; i < wild.length; i++) wild[i] = i % 4 === 3 ? 255 : (i * 7919) >> (i % 3) & 255;
+  assert.ok(Buffer.from(tgaLesen(tgaSchreiben(wild, kante))!.punkte.buffer).equals(Buffer.from(wild.buffer)));
+});
+
+test("Lackierungen: TGA in allen Lagen lesen, Kaputtes ablehnen", () => {
+  // 2 × 2 Punkte, erste Zeile rot, grün; zweite blau, weiß – je nach Lage-Bits anders gespeichert
+  const farben: Record<string, number[]> = { r: [0, 0, 255], g: [0, 255, 0], b: [255, 0, 0], w: [255, 255, 255] };
+  const datei = (folge: string, lage: number, bit = 24) => new Uint8Array([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, bit, lage, ...[...folge].flatMap((f) => [...farben[f], ...(bit === 32 ? [0] : [])])]);
+  const soll = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255];
+  for (const [folge, lage] of [["bwrg", 0], ["rgbw", 0x20], ["wbgr", 0x10], ["grwb", 0x30]] as const) for (const bit of [24, 32]) assert.deepEqual([...tgaLesen(datei(folge, lage, bit))!.punkte], soll, `Lage ${lage}, ${bit} Bit`);
+  const gut = datei("rgbw", 0x20);
+  assert.equal(tgaLesen(gut.slice(0, -1)), null, "abgeschnitten");
+  assert.equal(tgaLesen(new Uint8Array(5)), null);
+  assert.equal(tgaLesen(new Uint8Array([0, 1, ...gut.slice(2)])), null, "Farbtabelle");
+  assert.equal(tgaLesen(new Uint8Array([0, 0, 1, ...gut.slice(3)])), null, "andere Art");
+  assert.equal(tgaLesen(new Uint8Array([0, 0, 10, ...gut.slice(3, 18), 0x84, 1, 2, 3])), null, "Block läuft über das Bild hinaus");
+  assert.equal(tgaLesen(new Uint8Array([...gut.slice(0, 12), 255, 255, 255, 255, 24, 0])), null, "riesig");
+});
+
+test("Lackierungen: Paket für die App", () => {
+  const p = paketPacken({ tat: "legen", ordner: "ferrari296gt3", titel: "Grüße" }, new Uint8Array([1, 2, 3]), null), t = new TextDecoder(), v = new DataView(p.buffer);
+  assert.equal(t.decode(p.slice(0, 10)), "GSRALACK1\n");
+  const l = v.getUint32(10, true);
+  assert.deepEqual(JSON.parse(t.decode(p.slice(14, 14 + l))), { tat: "legen", ordner: "ferrari296gt3", titel: "Grüße" });
+  assert.deepEqual([...p.slice(14 + l)], [3, 0, 0, 0, 1, 2, 3, 0, 0, 0, 0]);
+});
 
 test("Runden werden erkannt, Rundenzeit auf wenige Tausendstel genau", () => {
   const fahrt = new DemoFahrt(3);

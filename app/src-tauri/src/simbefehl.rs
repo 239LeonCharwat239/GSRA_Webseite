@@ -1,8 +1,10 @@
 // Befehle an iRacing über die offizielle Broadcast-Nachricht des iRacing-SDK („IRSDK_BROADCASTMSG“). Erlaubt sind nur
-// zwei Dinge: Boxenstopp einstellen (boxenfunk.rs) und die Telemetrie-Aufzeichnung ein- und ausschalten – das, was im Auto
-// Alt+L macht (Wunsch 22.12.: die App soll daran denken, nicht der Fahrer).
+// drei Dinge: Boxenstopp einstellen (boxenfunk.rs), die Telemetrie-Aufzeichnung ein- und ausschalten – das, was im Auto
+// Alt+L macht (Wunsch 22.12.: die App soll daran denken, nicht der Fahrer) – und die Lackierungen neu laden, was im Spiel
+// Strg+R macht (lackablage.rs, 29.12.).
 
-/// irsdk_BroadcastMsg: PitCommand, TelemCommand
+/// irsdk_BroadcastMsg: ReloadTextures, PitCommand, TelemCommand
+const RELOAD_TEXTURES: u16 = 7;
 pub const PIT_COMMAND: u16 = 9;
 const TELEM_COMMAND: u16 = 10;
 
@@ -21,6 +23,11 @@ fn wparam(art: u16, befehl: u16) -> usize {
 #[tauri::command]
 pub fn iracing_aufzeichnung(an: bool) -> Result<(), String> {
     senden(TELEM_COMMAND, telemetrie_modus(an), 0)
+}
+
+/// Alle Lackierungen neu laden (irsdk_ReloadTexturesMode: All 0)
+pub fn bilder_neu_laden() -> Result<(), String> {
+    senden(RELOAD_TEXTURES, 0, 0)
 }
 
 #[cfg(windows)]
@@ -50,5 +57,6 @@ mod tests {
         assert_eq!(wparam(TELEM_COMMAND, telemetrie_modus(true)), 0x0001_000A);
         assert_eq!(wparam(TELEM_COMMAND, telemetrie_modus(false)), 0x0000_000A);
         assert_eq!(wparam(PIT_COMMAND, 2), 0x0002_0009);
+        assert_eq!(wparam(RELOAD_TEXTURES, 0), 0x0000_0007);
     }
 }

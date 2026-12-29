@@ -7,6 +7,7 @@ mod anzeigen;
 mod aufnahme;
 mod aufzeichnung;
 mod boxenfunk;
+mod lackablage;
 mod lenkrad;
 mod live;
 mod probezeit;

@@ -19,6 +19,11 @@ pub fn iracing_merken(nummer: Option<u32>) {
     }
 }
 
+/// Kundennummer für den Namen der Lackierungs-Datei (lackablage.rs) – bleibt auf diesem PC
+pub fn iracing_nummer() -> Option<u32> {
+    Some(IRACING.load(Ordering::Relaxed)).filter(|n| *n > 0)
+}
+
 #[derive(Debug, serde::Serialize)]
 pub struct Kennung {
     /// 64 Hex-Zeichen; `None`, wenn Windows keine Kennung hergibt

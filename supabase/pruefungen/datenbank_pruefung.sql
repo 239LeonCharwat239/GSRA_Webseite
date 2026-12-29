@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–081)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–082)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 381 Funktionen, 99 Tabellen, 0 Spalten-Rechte, 275 Zugriffsregeln,
---          420 Prüfregeln, 68 Trigger, 11 Speicher, 7 Zeitpläne.
+-- Erfasst: 397 Funktionen, 101 Tabellen, 0 Spalten-Rechte, 281 Zugriffsregeln,
+--          439 Prüfregeln, 70 Trigger, 12 Speicher, 8 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -196,6 +196,22 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.konto_runde_datei_erlaubt(_name text)', 'konto_runde_datei_erlaubt', 'a87505675f5e05e1c7d4e059e4e48c83', true, 'search_path=public', false, true, true),
     ('public.konto_runde_hochladen_erlaubt(_name text)', 'konto_runde_hochladen_erlaubt', '8976e041778daa0f2d9635e67c794162', true, 'search_path=public', false, true, true),
     ('public.kosten_uebersicht()', 'kosten_uebersicht', 'db241c8ec10315e6c3ec47223cd72751', true, 'search_path=public', false, true, true),
+    ('public.lack_aendern(_id uuid, _titel text, _beschreibung text, _oeffentlich boolean, _eigene_nummer boolean)', 'lack_aendern', 'c94d4445e80663163e3b215f4883c177', true, 'search_path=public', false, true, true),
+    ('public.lack_aufraeumen()', 'lack_aufraeumen', '8d48fe1a1a6d7748e8223f84f5fc3dce', true, 'search_path=public', false, false, true),
+    ('public.lack_benutzt(_id uuid)', 'lack_benutzt', '8d434eea9188387c213c2b4d6a2e0f6b', true, 'search_path=public', false, true, true),
+    ('public.lack_eine(_id uuid)', 'lack_eine', '6fd2aaede0b2ec132a921695c3d2d0f9', true, 'search_path=public', false, true, true),
+    ('public.lack_fertig(_id uuid)', 'lack_fertig', 'd21aec96e44ae79ca1463bdf556c1f75', true, 'search_path=public', false, true, true),
+    ('public.lack_json(_l lackierungen)', 'lack_json', 'a730867e98d32f1c7a2cbc7d3807ffa8', true, 'search_path=public', false, false, true),
+    ('public.lack_liste(_art text, _suche text, _auto text, _klasse text, _sort text, _ab integer)', 'lack_liste', '67edfc86943ea7cbe360cf0c4ea9cf8c', true, 'search_path=public', false, true, true),
+    ('public.lack_loeschen(_id uuid)', 'lack_loeschen', 'f6950a2d8c080cd9bb198ec86fe6177f', true, 'search_path=public', false, true, true),
+    ('public.lack_melden(_id uuid, _grund text, _details text)', 'lack_melden', '9bdb1e7b4a10fe9ff272d5750935cb5b', true, 'search_path=public', false, true, true),
+    ('public.lack_merken(_id uuid, _an boolean)', 'lack_merken', '2a2fdf1fe37fd2378a1297db49d31002', true, 'search_path=public', false, true, true),
+    ('public.lack_neu(_daten jsonb, _endung text, _glanz boolean, _bilder integer)', 'lack_neu', '72bf5e8d04c54ecdffd9f5232cb6d94e', true, 'search_path=public', false, true, true),
+    ('public.lack_sichtbar(_l lackierungen)', 'lack_sichtbar', '513ddd2de4a780f8609b23fa31e68967', true, 'search_path=public', false, false, true),
+    ('public.lack_text(_t text, _max integer)', 'lack_text', '94954ad9177f141ae73843d9bcee0601', false, 'search_path=public', false, false, true),
+    ('public.lack_upload_allowed(_name text)', 'lack_upload_allowed', '274daa70189a6bb661b11e55dc1766f7', true, 'search_path=public', true, true, true),
+    ('public.lack_weg()', 'lack_weg', 'f8b68cba312d06f93e7ada401e9cdc33', true, 'search_path=public', false, false, true),
+    ('public.lack_zaehlen()', 'lack_zaehlen', 'fa83456a732a961af09a24a3d2a05d63', true, 'search_path=public', false, false, true),
     ('public.last_seen_of(_user uuid)', 'last_seen_of', '67a864e503332e40de3f20cd189e8adc', true, 'search_path=public', false, true, true),
     ('public.livery_images_cleanup()', 'livery_images_cleanup', 'fd25bcc6519c3fb0d61d4d45a4225d2c', true, 'search_path=public', false, false, true),
     ('public.livery_offer_delete(_id uuid)', 'livery_offer_delete', '931265cedcd00463fd697995bddc49cf', true, 'search_path=public', false, true, true),
@@ -434,6 +450,8 @@ et(name, rls, a_s, a_i, a_u, a_d, m_s, m_i, m_u, m_d, mig) as (values
     ('home_posts', true, true, false, false, false, true, false, false, false, true),
     ('known_devices', true, false, false, false, false, true, false, false, false, true),
     ('konto_runden', true, false, false, false, false, true, false, false, true, true),
+    ('lack_merker', true, false, false, false, false, false, false, false, false, true),
+    ('lackierungen', true, false, false, false, false, false, false, false, false, true),
     ('livery_offers', true, false, false, false, false, true, false, false, false, true),
     ('livery_saves', true, false, false, false, false, false, false, false, false, true),
     ('marketplace', true, true, true, true, true, true, true, true, true, false),
@@ -732,6 +750,12 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('storage', 'objects', 'GSRA Konto-Runden Dateien löschen (Sperre)', 'd', false, 'public', 'bc88c62feea383d5be417ec61f4c6c50', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Konto-Runden Dateien nicht ändern', 'w', false, 'public', '811ec3d1a71561d07b880fb5f1269174', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Konto-Runden Dateien nur eigene (Sperre)', 'r', false, 'public', '536450f388212d2db7b7eed861b3ec66', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Lackierungen hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', '6757539c48ecc2b182b2d25dccb71ef1', true, false),
+    ('storage', 'objects', 'GSRA Lackierungen lesen', 'r', true, 'authenticated', '6757539c48ecc2b182b2d25dccb71ef1', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Lackierungen nicht auflisten (Sperre)', 'r', false, 'public', '4abb3397b285df7d2f606922921da563', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Lackierungen nicht löschen (Sperre)', 'd', false, 'public', '0abd417aa7df22d60fa7c3970d38a35a', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Lackierungen nicht ändern (Sperre)', 'w', false, 'public', '0abd417aa7df22d60fa7c3970d38a35a', '0abd417aa7df22d60fa7c3970d38a35a', true, false),
+    ('storage', 'objects', 'GSRA Lackierungen nur auf eigenen Platz (Sperre)', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', '4abb3397b285df7d2f606922921da563', true, false),
     ('storage', 'objects', 'GSRA Liveries und Videos eigene löschen', 'd', true, 'authenticated', 'cb020dc94ab4eadccc74736f54a2a55a', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Liveries und Videos hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', '86d982ad780969008a32bb024bf6c3f8', true, false),
     ('storage', 'objects', 'GSRA Liveries und Videos nur berechtigt', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', '7751a2335bc5a2eda7a879559d4b97de', true, false),
@@ -965,6 +989,25 @@ ec(tab, name, typ, h, gueltig) as (values
     ('konto_runden', 'konto_runden_strecke', 'c', 'ab8de3b06003ba25f1af7d65181b0219', true),
     ('konto_runden', 'konto_runden_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
     ('konto_runden', 'konto_runden_zeit', 'c', 'f58b62280baec453cf9ce864e225c505', true),
+    ('lack_merker', 'lack_merker_lack_id_fkey', 'f', '154ace2353c329d2509d17913c7e5835', true),
+    ('lack_merker', 'lack_merker_pkey', 'p', 'b60ce7dc93d933579b4feef6a0114e93', true),
+    ('lack_merker', 'lack_merker_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
+    ('lackierungen', 'lackierungen_auto_name_check', 'c', 'fddceb4fed647ad8df708fd7f87214eb', true),
+    ('lackierungen', 'lackierungen_auto_ordner_check', 'c', '857e6d4f42d6d1cad05d8a45492e3704', true),
+    ('lackierungen', 'lackierungen_beschreibung_check', 'c', '243789dceeb1700743e082e96c8fe188', true),
+    ('lackierungen', 'lackierungen_bilder_check', 'c', '110071b43a4c3f1776072b25dd934baa', true),
+    ('lackierungen', 'lackierungen_glanz_pfad_check', 'c', '9e22035d99b3cc4f86955e8ec7232dec', true),
+    ('lackierungen', 'lackierungen_glanz_pfad_key', 'u', 'b4c0cb176f1386a4a628ce58162d81b5', true),
+    ('lackierungen', 'lackierungen_kante_check', 'c', '89562fc0ff8cce240c0313c256b86d0b', true),
+    ('lackierungen', 'lackierungen_klasse_check', 'c', 'a40dd74a3247d1ac2f0504b3b383f0f6', true),
+    ('lackierungen', 'lackierungen_owner_id_fkey', 'f', '50d81623a219dd2c5064b1dd59c06929', true),
+    ('lackierungen', 'lackierungen_pfad_check', 'c', '31d59c7bd027bc2efea5d30a1af5acef', true),
+    ('lackierungen', 'lackierungen_pfad_key', 'u', '1db8d5e298de0c8e9ecb5f2053a35b3e', true),
+    ('lackierungen', 'lackierungen_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
+    ('lackierungen', 'lackierungen_simulation_check', 'c', 'ef816003c7f21e8522a07e5ada0c4650', true),
+    ('lackierungen', 'lackierungen_titel_check', 'c', '1e81f9410b7c0e850c94228c0174d053', true),
+    ('lackierungen', 'lackierungen_vorschau_pfad_check', 'c', '48ff923ae73d3453dff2808e37353bfa', true),
+    ('lackierungen', 'lackierungen_vorschau_pfad_key', 'u', 'b75d2dc1a54754fc3538435daade541c', true),
     ('livery_offers', 'livery_offers_classes_check', 'c', 'ec7d235b5b6813a6bc50d982828b3a2e', true),
     ('livery_offers', 'livery_offers_delivery_days_check', 'c', 'cb28aa79ba988c9783b48aa7f506d5f1', true),
     ('livery_offers', 'livery_offers_description_check', 'c', '206720ca1a82fc0609156d7e26768fdb', true),
@@ -1125,7 +1168,7 @@ ec(tab, name, typ, h, gueltig) as (values
     ('stint_plans', 'stint_plans_owner_id_fkey', 'f', '50d81623a219dd2c5064b1dd59c06929', true),
     ('stint_plans', 'stint_plans_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('stint_plans', 'stint_plans_updated_by_fkey', 'f', 'e0e8dee5c90c66c9bd5ac7c250a96799', true),
-    ('storage_cleanup_queue', 'storage_cleanup_queue_bucket_check', 'c', '1c72384b9d8e9975abea31649b5374bd', true),
+    ('storage_cleanup_queue', 'storage_cleanup_queue_bucket_check', 'c', 'a60763b965873700e8f61a95e118eeed', true),
     ('storage_cleanup_queue', 'storage_cleanup_queue_bucket_path_key', 'u', '553141011be98bb7d70a4de4f8471b1e', true),
     ('storage_cleanup_queue', 'storage_cleanup_queue_path_check', 'c', '1b988812e19af75e8b9d8b4ad5596bac', true),
     ('storage_cleanup_queue', 'storage_cleanup_queue_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
@@ -1203,6 +1246,8 @@ etr(schema, tab, name, fn) as (values
     ('public', 'group_member_roles', 'gsra_group_log_rollenvergabe', 'group_log_rollenvergabe'),
     ('public', 'group_roles', 'gsra_group_log_rollen', 'group_log_rollen'),
     ('public', 'group_settings', 'gsra_group_log_einstellungen', 'group_log_einstellungen'),
+    ('public', 'lack_merker', 'gsra_lack_zaehlen', 'lack_zaehlen'),
+    ('public', 'lackierungen', 'gsra_lack_weg', 'lack_weg'),
     ('public', 'livery_offers', 'gsra_livery_images_cleanup', 'livery_images_cleanup'),
     ('public', 'marketplace', 'gsra_marketplace_images_cleanup', 'marketplace_images_cleanup'),
     ('public', 'marketplace', 'gsra_moderation_log', 'moderation_log_write'),
@@ -1258,6 +1303,7 @@ eb(id, public, groesse, mime, mig) as (values
     ('aufzeichnungen', false, 52428800::bigint, 'application/gzip,application/octet-stream', true),
     ('avatars', true, 5242880::bigint, 'image/gif,image/jpeg,image/png,image/webp', true),
     ('chat_attachments', false, 52428800::bigint, 'application/vnd.gsra.setup,audio/mp4,audio/mpeg,audio/ogg,audio/wav,audio/webm,image/gif,image/heic,image/heif,image/jpeg,image/png,image/webp,video/3gpp,video/mp4,video/quicktime,video/webm', true),
+    ('lackierungen', true, 6291456::bigint, 'image/jpeg,image/png,image/webp', true),
     ('liveries', true, 3145728::bigint, 'image/jpeg,image/png,image/webp', true),
     ('marketplace', true, 8388608::bigint, 'image/jpeg,image/png,image/webp', true),
     ('runden', false, 1572864::bigint, 'application/octet-stream', true),
@@ -1271,6 +1317,7 @@ ez(name) as (values
     ('gsra-coaching-erinnerungen'),
     ('gsra-coaching-erstattungen'),
     ('gsra-geraete-hinweise'),
+    ('gsra-lack-aufraeumen'),
     ('gsra-nachrichten-ablauf'),
     ('gsra-speicher-aufraeumen'),
     ('gsra-sticker-aufraeumen')),
@@ -1458,7 +1505,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 081' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 082' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,
