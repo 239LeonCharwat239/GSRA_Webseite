@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
-const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL, KANAELE_SQL] =
-    Array.from({ length: 79 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 79);
+const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL, KANAELE_SQL, STICKER_SQL] =
+    Array.from({ length: 80 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 80);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -6603,6 +6603,132 @@ if (KANAELE_SQL) {
     check("079 danach erneut ausgeführt: wieder bereit", wieder[wieder.length - 1].rows.map(r => r.ergebnis).join(",") === "bereit,ja,ja");
     await db.exec(`delete from storage.objects where name like '${GR}/%'; delete from public.messages where chat_id in ('${GR}', '${DIREKT}', '${ANDERE}'); delete from public.chats where id in ('${GR}', '${DIREKT}', '${ANDERE}'); delete from auth.users where id in ('${alle.join("','")}')`);
 } else check("079 fehlt im Ordner supabase/migrations", false);
+
+// --- 080: Sticker und GIFs im Messenger (Wunsch 29.12.) ---
+if (STICKER_SQL) {
+    const id = (n) => `80800000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
+    const [MACHER, FREUND, GAST2, CHEF, STUMM, ADMIN, BANN] = [1, 2, 3, 4, 5, 6, 7].map(id), PAAR = id(90), GR = id(91), EIGEN = id(92);
+    const alle = [MACHER, FREUND, GAST2, CHEF, STUMM, ADMIN, BANN];
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((x, i) => `('${x}', 'Sticker${i}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      update public.profiles set role = 'admin' where id = '${ADMIN}';
+      insert into public.chats (id, user1_id, user2_id, title) values ('${PAAR}', '${MACHER}', '${FREUND}', null), ('${EIGEN}', '${FREUND}', '${GAST2}', null), ('${GR}', '${CHEF}', '${CHEF}', 'Sticker-Test');
+      insert into public.chat_members (chat_id, user_id, role) values ('${GR}', '${MACHER}', 'member'), ('${GR}', '${STUMM}', 'member');
+      insert into public.user_bans (user_id, reason) values ('${BANN}', 'Test');`);
+    const darf = async (label, uid, sql, ok = true, muster = null) => {
+        const r = await as(uid, () => q(sql)), passt = ok ? r.error === null : (r.error !== null || r.rows.length === 0) && (!muster || muster.test(r.error || ""));
+        check(`${ok ? "080 erlaubt" : "080 verboten"}: ${label}`, passt, r.error || (ok ? "" : r.rows.length ? "durchgelassen!" : muster ? "ohne Meldung" : ""));
+        return r;
+    };
+    const wert = async (uid, sql) => { const r = await as(uid, () => q(`select ${sql} as w`)); return r.error ? { fehler: r.error } : r.rows[0]?.w; };
+    const senden = (uid, sticker, { chat = PAAR, extra = "", werte = "" } = {}) =>
+        `insert into public.messages (chat_id, sender_id, text, sticker${extra}) values ('${chat}', '${uid}', 'Hallo', '${JSON.stringify(sticker).replace(/'/g, "''")}'::jsonb${werte}) returning id, text, sticker`;
+
+    await db.exec(readFileSync(STICKER_SQL, "utf8"));
+    const c80 = await db.exec(readFileSync(STICKER_SQL, "utf8")), r80 = c80[c80.length - 1].rows;
+    console.log("Kontrolle 080:\n  " + r80.map(r => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 080: bereit, Speicher geschützt, nichts direkt erreichbar", r80.map(r => r.ergebnis).join(",") === "bereit,ja,ja");
+
+    // Anlegen: Platz holen, hochladen, fertig
+    const platz = async (uid, art = "sticker", endung = "webp") => wert(uid, `public.sticker_neu('${art}', '${endung}', 512, 512)`);
+    const hoch = (pfad, groesse = 50000, typ = "image/webp") => `insert into storage.objects (bucket_id, name, metadata) values ('sticker', '${pfad}', '${JSON.stringify({ size: groesse, mimetype: typ })}') returning id`;
+    await darf("Gast holt einen Platz", null, `select public.sticker_neu('sticker', 'webp', 512, 512)`, false);
+    await darf("Gesperrtes Konto holt einen Platz", BANN, `select public.sticker_neu('sticker', 'webp', 512, 512)`, false, /gesperrt/);
+    for (const [t, werte] of [["HTML-Datei", "'sticker', 'html', 512, 512"], ["SVG-Datei", "'sticker', 'svg', 512, 512"], ["Sticker als Video", "'sticker', 'mp4', 512, 512"], ["riesiges Bild", "'sticker', 'webp', 9000, 512"], ["Bild ohne Größe", "'sticker', 'webp', null, 512"]])
+        await darf(`Platz für ${t}`, MACHER, `select public.sticker_neu(${werte})`, false, /unterstützt/);
+    const p1 = await platz(MACHER);
+    check("080: Dateiname ist zufällig und verrät niemanden", /^[0-9a-f-]{36}\.webp$/.test(p1.pfad) && !p1.pfad.includes(MACHER));
+    await darf("Fertig melden, bevor die Datei da ist", MACHER, `select public.sticker_fertig('${p1.id}')`, false, /nicht angekommen/);
+    await darf("Fremde Person lädt auf diesen Platz", FREUND, hoch(p1.pfad), false);
+    await darf("Hochladen ohne Platz", MACHER, hoch("11111111-1111-1111-1111-111111111111.webp"), false);
+    await darf("Gast lädt hoch", null, hoch(p1.pfad), false);
+    await darf("Hochladen auf den eigenen Platz", MACHER, hoch(p1.pfad));
+    await darf("Fremde Person meldet ihn fertig", FREUND, `select public.sticker_fertig('${p1.id}')`, false, /nicht mehr/);
+    const s1 = await wert(MACHER, `public.sticker_fertig('${p1.id}')`);
+    check("080: Sticker ist fertig und in der eigenen Sammlung", s1.pfad === p1.pfad && s1.eigen === true && (await wert(MACHER, "public.sticker_liste()")).length === 1, JSON.stringify(s1));
+    await darf("Datei nachträglich austauschen (noch einmal hochladen)", MACHER, hoch(p1.pfad), false);
+    await darf("Datei umbenennen", MACHER, `update storage.objects set name = 'x.webp' where name = '${p1.pfad}' returning id`, false);
+    await darf("Datei direkt löschen", MACHER, `delete from storage.objects where name = '${p1.pfad}' returning id`, false);
+    for (const [wer, uid] of [["Fremde Person", FREUND], ["Gast", null], ["Macher selbst", MACHER]]) await darf(`${wer} listet den Speicher auf`, uid, "select name from storage.objects where bucket_id = 'sticker'", false);
+    for (const t of ["sticker", "sticker_sammlung"]) await darf(`Tabelle ${t} direkt lesen`, MACHER, `select * from public.${t}`, false, /permission denied/);
+    for (const [t, groesse, typ, art, endung] of [["zu großer Sticker", 500000, "image/webp", "sticker", "webp"], ["Sticker mit falschem Typ", 5000, "text/html", "sticker", "webp"], ["zu großes GIF", 3000000, "video/mp4", "gif", "mp4"]]) {
+        const p = await platz(MACHER, art, endung);
+        await as(MACHER, () => q(hoch(p.pfad, groesse, typ)));
+        await darf(t, MACHER, `select public.sticker_fertig('${p.id}')`, false, /passt nicht/);
+    }
+    const g1p = await platz(MACHER, "gif", "mp4");
+    await as(MACHER, () => q(hoch(g1p.pfad, 900000, "video/mp4")));
+    const g1 = await wert(MACHER, `public.sticker_fertig('${g1p.id}')`);
+
+    // Senden
+    const m1 = (await darf("eigenen Sticker senden", MACHER, senden(MACHER, { id: s1.id }))).rows[0];
+    check("080: Adresse und Text setzt die Datenbank", m1?.sticker?.pfad === s1.pfad && m1.sticker.art === "sticker" && m1.text === "🏁 Sticker", JSON.stringify(m1));
+    const mg = (await darf("GIF senden", MACHER, senden(MACHER, { id: g1.id }))).rows[0];
+    check("080: GIF heißt in der Vorschau GIF", mg?.text === "🎞️ GIF" && mg.sticker.art === "gif");
+    const bad = (await darf("untergeschobene Adresse wird ersetzt", MACHER, senden(MACHER, { id: s1.id, pfad: "https://boese.example/x.webp", art: "gif", weg: true }))).rows[0];
+    check("080: nur die echte Adresse bleibt übrig", bad?.sticker?.pfad === s1.pfad && Object.keys(bad.sticker).sort().join() === "art,b,h,id,pfad", JSON.stringify(bad?.sticker));
+    const ms = (await darf("GSRA-Sticker senden", FREUND, senden(FREUND, { gsra: "box-box", pfad: "x" }))).rows[0];
+    check("080: vom GSRA-Sticker bleibt nur der Name", ms?.sticker?.gsra === "box-box" && Object.keys(ms.sticker).length === 2, JSON.stringify(ms?.sticker));
+    for (const [t, s] of [["Schadcode als Name", { gsra: "<img src=x>" }], ["Pfad als Name", { gsra: "../../x" }], ["leerer Name", { gsra: "" }], ["leerer Sticker", {}], ["Liste statt Sticker", [1]], ["unbekannte Nummer", { id: id(55) }], ["kaputte Nummer", { id: "x' or 1=1" }], ["kaputte Nachricht", { aus: "quatsch" }]])
+        await darf(t, MACHER, senden(MACHER, s), false, /ungültig|nicht mehr/);
+    await darf("fremden Sticker, ohne ihn zu haben", FREUND, senden(FREUND, { id: s1.id }), false, /nicht mehr/);
+    await darf("Sticker mit Bild zusammen", MACHER, senden(MACHER, { gsra: "gg" }, { extra: ", image_url", werte: ", 'https://x.example/a.png'" }), false);
+    await darf("Text eines Stickers ändern", MACHER, `update public.messages set text = 'Neu' where id = '${m1.id}' returning id`, false, /nicht bearbeiten/);
+    await darf("Sticker austauschen", MACHER, `update public.messages set sticker = '{"gsra":"gg"}' where id = '${m1.id}' returning id`, false, /nicht bearbeiten/);
+    await darf("Sticker einer fremden Nachricht ändern", FREUND, `update public.messages set sticker = '{"id":"x","pfad":"https://boese.example"}' where id = '${m1.id}' returning id`, false);
+    await darf("auf einen Sticker reagieren", FREUND, `update public.messages set reactions = '{"${FREUND}": "👍"}' where id = '${m1.id}' returning id`);
+
+    // Sammeln und weiterleiten
+    await darf("Außenstehender merkt sich den Sticker", GAST2, `select public.sticker_merken('${m1.id}')`, false, /nicht mehr/);
+    await darf("GSRA-Sticker merken", MACHER, `select public.sticker_merken('${ms.id}')`, false, /nicht mehr/);
+    await darf("weiterleiten, ohne ihn zu sammeln", FREUND, senden(FREUND, { aus: m1.id }, { chat: EIGEN }));
+    await darf("Außenstehender leitet aus einem fremden Chat weiter", GAST2, senden(GAST2, { aus: mg.id }, { chat: EIGEN }), false, /nicht mehr/);
+    await darf("empfangenen Sticker merken", FREUND, `select public.sticker_merken('${m1.id}')`);
+    const samml = await wert(FREUND, "public.sticker_liste()");
+    check("080: gemerkter Sticker ist da und gehört nicht mir", samml.length === 1 && samml[0].eigen === false && !JSON.stringify(samml).includes(MACHER));
+    await darf("gemerkten Sticker senden", FREUND, senden(FREUND, { id: s1.id }, { chat: EIGEN }));
+
+    // Gruppen: Recht „Dateien“
+    await db.exec(`insert into public.group_settings (chat_id, mitglied_rechte) values ('${GR}', array['schreiben']) on conflict (chat_id) do update set mitglied_rechte = excluded.mitglied_rechte`);
+    await darf("eigener Sticker ohne Datei-Recht", MACHER, senden(MACHER, { id: s1.id }, { chat: GR }), false, /keine Dateien/);
+    await darf("GSRA-Sticker ohne Datei-Recht", MACHER, senden(MACHER, { gsra: "gg" }, { chat: GR }));
+    await db.exec(`update public.chat_members set stumm_bis = now() + interval '1 hour' where chat_id = '${GR}' and user_id = '${STUMM}'`);
+    await darf("Stummgeschalteter sendet GSRA-Sticker", STUMM, senden(STUMM, { gsra: "gg" }, { chat: GR }), false);
+
+    // Löschen und Beweise
+    await as(MACHER, () => q(`update public.messages set text = 'Du hast diese Nachricht gelöscht', image_url = null where id = '${bad.id}'`));
+    const leer = (await db.query(`select sticker from public.messages where id = '${bad.id}'`)).rows[0], hist = (await db.query(`select sticker from public.message_history where message_id = '${bad.id}'`)).rows[0];
+    check("080: gelöschte Nachricht zeigt keinen Sticker mehr, die Beweissicherung behält ihn", leer.sticker === null && hist?.sticker?.pfad === s1.pfad, JSON.stringify([leer, hist]));
+    await darf("Mitglied ruft die Admin-Ansicht auf", FREUND, `select public.admin_sticker(array['${bad.id}'])`, false, /Administratoren/);
+    const admin = (fn) => as(ADMIN, async () => { await db.exec(`set request.jwt.claims = '${JSON.stringify({ sub: ADMIN, aal: "aal2" })}'`); try { return await fn(); } finally { await db.exec("set request.jwt.claims = ''"); } });
+    await darf("Admin ohne zweiten Faktor", ADMIN, `select public.admin_sticker(array['${bad.id}'])`, false, /Administratoren/);
+    const adm = (await admin(() => q(`select public.admin_sticker(array['${bad.id}', '${mg.id}', 'quatsch']) as w`))).rows[0]?.w ?? {};
+    check("080: Admin sieht den Sticker einer gelöschten Nachricht", adm[bad.id]?.pfad === s1.pfad && adm[mg.id]?.da === true && Object.keys(adm).length === 2, JSON.stringify(adm));
+    await darf("Fremde Person löscht überall", FREUND, `select public.sticker_loeschen('${s1.id}', true)`, false, /nur, wer/);
+    await darf("nur aus der eigenen Sammlung entfernen", FREUND, `select public.sticker_loeschen('${s1.id}')`);
+    check("080: beim Macher ist er noch da", (await wert(FREUND, "public.sticker_liste()")).length === 0 && (await wert(MACHER, "public.sticker_liste()")).length === 2);
+    await darf("Macher löscht überall", MACHER, `select public.sticker_loeschen('${s1.id}', true)`);
+    const weg = (await db.query(`select sticker ->> 'weg' as weg from public.messages where id = '${m1.id}'`)).rows[0], reihe = (await db.query(`select due_at > now() + interval '29 days' as spaeter from public.storage_cleanup_queue where bucket = 'sticker' and path = '${s1.pfad}'`)).rows[0];
+    check("080: überall ausgeblendet, Datei geht nach 30 Tagen", weg?.weg === "true" && reihe?.spaeter === true, JSON.stringify([weg, reihe]));
+    await darf("gelöschten Sticker weiterleiten", FREUND, senden(FREUND, { aus: m1.id }, { chat: EIGEN }), false, /nicht mehr/);
+    const ae = await admin(() => q(`select public.sticker_loeschen('${g1.id}', true)`));
+    check("080 erlaubt: Admin entfernt ein GIF überall", ae.error === null, ae.error || "");
+    const sofort = (await db.query(`select due_at <= now() as jetzt from public.storage_cleanup_queue where bucket = 'sticker' and path = '${g1.pfad}'`)).rows[0], log = (await db.query(`select count(*)::int as n from public.moderation_log where action = 'sticker_entfernt' and actor_id = '${ADMIN}'`)).rows[0];
+    check("080: Admin-Löschung sofort und mit Protokoll", sofort?.jetzt === true && log.n === 1, JSON.stringify([sofort, log]));
+
+    // Grenzen und Aufräumen
+    await db.exec(`insert into public.sticker (owner_id, art, pfad, breite, hoehe, bereit) select '${FREUND}', 'sticker', gen_random_uuid()::text || '.webp', 512, 512, true from generate_series(1, 30)`);
+    await darf("31. neuer Sticker in einer Stunde", FREUND, `select public.sticker_neu('sticker', 'webp', 512, 512)`, false, /kurzer Zeit/);
+    await db.exec(`update public.sticker set created_at = now() - interval '200 days' where owner_id = '${FREUND}'; insert into public.sticker (owner_id, art, pfad, breite, hoehe, created_at) values ('${FREUND}', 'gif', gen_random_uuid()::text || '.mp4', 480, 270, now() - interval '2 days');
+      insert into public.sticker_sammlung (user_id, sticker_id) select '${GAST2}', id from public.sticker where owner_id = '${FREUND}' and bereit limit 4`);
+    await darf("Mitglied startet das Aufräumen", FREUND, "select public.sticker_aufraeumen()", false, /permission denied/);
+    const n = (await db.query("select public.sticker_aufraeumen() as n")).rows[0].n, rest = (await db.query(`select count(*)::int as n from public.sticker where owner_id = '${FREUND}'`)).rows[0].n;
+    check("080: Aufräumen nimmt nur Unbenutztes und Abgebrochenes", rest === 4 && n >= 27, `${n} entfernt, ${rest} übrig`);
+    await db.exec(`delete from public.messages where chat_id in ('${PAAR}', '${EIGEN}', '${GR}'); delete from public.chats where id in ('${PAAR}', '${EIGEN}', '${GR}'); delete from public.moderation_log where action = 'sticker_entfernt';
+      delete from storage.objects where bucket_id = 'sticker'; delete from public.user_bans where user_id = '${BANN}'; delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")})`);
+    check("080: mit dem Konto verschwinden auch die Sticker", (await db.query("select count(*)::int as n from public.sticker")).rows[0].n === 0);
+    await db.exec("delete from public.storage_cleanup_queue where bucket = 'sticker'");
+} else check("080 fehlt im Ordner supabase/migrations", false);
 
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---
 // Vergleicht alle Funktionen, Prüfregeln, Zugriffsregeln (RLS) und Rechte vorher und nachher.

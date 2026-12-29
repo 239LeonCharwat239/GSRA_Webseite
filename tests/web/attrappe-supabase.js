@@ -278,10 +278,59 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     angepinnt.push({ id: ID(211), chat: K, kanal: ID(921), am: vor(200) }, { id: ID(204), chat: K, kanal: null, am: vor(5) });
   }
 
+  // ---------- SQL 080: Sticker und GIFs ----------
+  // ?ohne080=1: gibt es in der Datenbank noch nicht, ?ohne080=0: wieder da
+  if (new URLSearchParams(location.search).get("ohne080")) sessionStorage.setItem("attrappe-ohne080", new URLSearchParams(location.search).get("ohne080"));
+  const kann080 = kann079 && sessionStorage.getItem("attrappe-ohne080") !== "1";
+  const PROBE = "10000000-0000-4000-8000-000000000001.webp", stickerDateien = new Map(), stickerAlle = [
+    { id: ID(941), pfad: PROBE, art: "sticker", b: 512, h: 512, eigen: true, bereit: true, da: true }, { id: ID(942), pfad: PROBE.replace("1.webp", "2.webp"), art: "sticker", b: 512, h: 512, eigen: false, bereit: true, da: false },
+  ];
+  const stickerOeffentlich = ({ id, pfad, art, b, h, eigen }) => ({ id, pfad, art, b, h, eigen });
+  const neu080 = {
+    sticker_liste: () => stickerAlle.filter((s) => s.da && s.bereit).map(stickerOeffentlich),
+    sticker_neu: (w) => {
+      if (w._endung !== (w._art === "gif" ? "mp4" : "webp") && !(w._art === "sticker" && w._endung === "png")) return { __fehler: "Dieses Format wird nicht unterstützt." };
+      const s = { id: crypto.randomUUID(), pfad: `${crypto.randomUUID()}.${w._endung}`, art: w._art, b: w._breite, h: w._hoehe, eigen: true, bereit: false, da: true };
+      stickerAlle.unshift(s);
+      return { id: s.id, pfad: s.pfad };
+    },
+    sticker_fertig: (w) => { const s = stickerAlle.find((x) => x.id === w._id), d = stickerDateien.get(s.pfad); if (!d || d.size > (s.art === "gif" ? 2097152 : 409600)) return { __fehler: "Diese Datei passt nicht. Bitte versuche es noch einmal." }; s.bereit = true; return stickerOeffentlich(s); },
+    sticker_merken: (w) => { const s = stickerAlle.find((x) => x.id === tabellen.messages.find((m) => m.id === w._message)?.sticker?.id); if (!s) return { __fehler: "Diesen Sticker gibt es nicht mehr." }; s.da = true; stickerAlle.unshift(...stickerAlle.splice(stickerAlle.indexOf(s), 1)); },
+    sticker_loeschen: (w) => {
+      const s = stickerAlle.find((x) => x.id === w._id);
+      if (!w._ueberall) { s.da = false; return; }
+      if (!s.eigen && als !== "admin") return { __fehler: "Überall löschen kann nur, wer den Sticker gemacht hat." };
+      stickerAlle.splice(stickerAlle.indexOf(s), 1);
+      for (const m of tabellen.messages) if (m.sticker?.id === s.id) { m.sticker = { ...m.sticker, weg: true }; melden("messages", "UPDATE", m); }
+    },
+    admin_sticker: (w) => (als !== "admin" ? { __fehler: "Nur für Administratoren." } : Object.fromEntries(w._messages.map((id) => [id, tabellen.messages.find((m) => m.id === id)?.sticker]).filter(([, s]) => s).map(([id, s]) => [id, { ...s, da: stickerAlle.some((x) => x.id === s.id) }]))),
+  };
+  /** Wie der Wächter in der Datenbank: aus dem Verweis wird der echte Sticker */
+  const stickerPruefen = (z) => {
+    if (!z.sticker) return null;
+    if (!kann080) return "Could not find the 'sticker' column of 'messages' in the schema cache";
+    const { gsra, id, aus } = z.sticker, s = gsra ? null : stickerAlle.find((x) => x.id === (aus ? tabellen.messages.find((m) => m.id === aus)?.sticker?.id : x.da && id));
+    if (!gsra && !s) return "Diesen Sticker gibt es nicht mehr.";
+    z.sticker = gsra ? { gsra, art: "sticker" } : { id: s.id, pfad: s.pfad, art: s.art, b: s.b, h: s.h };
+    z.text = z.sticker.art === "gif" ? "🎞️ GIF" : "🏁 Sticker";
+    return null;
+  };
+  if (kann080) tabellen.messages.push(
+    { id: ID(231), chat_id: K, sender_id: ID(3), text: "🏁 Sticker", sticker: { gsra: "box-box", art: "sticker" }, created_at: vor(14.8) },
+    { id: ID(232), chat_id: K, sender_id: ID(2), text: "🏁 Sticker", sticker: { id: ID(942), pfad: stickerAlle[1].pfad, art: "sticker", b: 512, h: 512 }, created_at: vor(14) },
+    { id: ID(233), chat_id: K, sender_id: ID(2), text: "🏁 Sticker", sticker: { gsra: "gibt-es-nicht", art: "sticker" }, created_at: vor(13) },
+    { id: ID(234), chat_id: K, sender_id: ID(2), text: "🏁 Sticker", sticker: { id: ID(943), pfad: "javascript:alert(1)", art: "sticker", b: 512, h: 512 }, created_at: vor(12) },
+    { id: ID(235), chat_id: K, sender_id: ICH, text: "🎞️ GIF", sticker: { id: ID(944), pfad: PROBE.replace("1.webp", "4.mp4"), art: "gif", b: 480, h: 270, weg: true }, created_at: vor(11) },
+  );
+  const stickerSpeicher = {
+    getPublicUrl: (p) => ({ data: { publicUrl: stickerDateien.has(p) ? URL.createObjectURL(stickerDateien.get(p)) : p.endsWith(".webp") ? encodeURI(BILD) : "/gibt-es-nicht.mp4" } }),
+    upload: async (pfad, datei) => { aufrufe.push("speicher Sticker hochladen"); if (!stickerAlle.some((s) => s.pfad === pfad && !s.bereit)) return { data: null, error: { message: "new row violates row-level security policy" } }; stickerDateien.set(pfad, datei); return { data: { path: pfad }, error: null }; },
+  };
+
   const fehlt = (n) => () => ({ __fehler: `Could not find the function public.${n} in the schema cache` });
   Object.assign(rpc, { presence_ping: () => null, messenger_hinweis: ungelesen, mark_chats_delivered: () => null, mark_chat_read: (w) => { lesen(w._chat_id); } },
     sessionStorage.getItem("attrappe-alt") === "1" ? Object.fromEntries(Object.keys(neu076).map((n) => [n, fehlt(n)])) : neu076,
-    kann079 ? neu079 : Object.fromEntries(Object.keys(neu079).map((n) => [n, fehlt(n)])));
+    kann079 ? neu079 : Object.fromEntries(Object.keys(neu079).map((n) => [n, fehlt(n)])), kann080 ? neu080 : Object.fromEntries(Object.keys(neu080).map((n) => [n, fehlt(n)])));
 
   // Live-Verbindungen: Änderungen kommen bei den Kanälen an wie in der echten Datenbank, auch die eigenen
   const kanaele = new Set();
@@ -311,7 +360,8 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       aufrufe.push(`${art} ${tabelle}`);
       const alle = (tabellen[tabelle] ??= []);
       if (art === "insert" || art === "upsert") {
-        const neu = [daten].flat().map((z) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...z }));
+        const neu = [daten].flat().map((z) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...z })), abgelehnt = tabelle === "messages" && neu.map(stickerPruefen).find(Boolean);
+        if (abgelehnt) return { data: null, error: { message: abgelehnt }, count: null, status: 400 };
         alle.push(...neu);
         neu.forEach((z) => melden(tabelle, "INSERT", z));
         return { data: einzeln ? neu[0] : neu, error: null, count: neu.length, status: 201 };
@@ -380,7 +430,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     from: abfrage, rpc: rpcRufen, channel: kanal, removeChannel: async (k) => { kanaele.delete(k); return "ok"; }, removeAllChannels: async () => [], getChannels: () => [],
     realtime: { setAuth: () => {}, connect: () => {}, disconnect: () => {}, isConnected: () => true },
     functions: { invoke: nichts },
-    storage: { from: (bereich) => (bereich === "chat_attachments" ? chatDateien : { getPublicUrl: (p) => ({ data: { publicUrl: `/GSRA_Logo_ohne Hintergrund.png?${encodeURIComponent(p)}` } }), createSignedUrl: nichts, createSignedUrls: async () => ({ data: [], error: null }),
+    storage: { from: (bereich) => (bereich === "chat_attachments" ? chatDateien : bereich === "sticker" ? stickerSpeicher : { getPublicUrl: (p) => ({ data: { publicUrl: `/GSRA_Logo_ohne Hintergrund.png?${encodeURIComponent(p)}` } }), createSignedUrl: nichts, createSignedUrls: async () => ({ data: [], error: null }),
       upload: nichts, download: nichts, remove: nichts, list: async () => ({ data: [], error: null }) }) },
     auth: {
       getSession: async () => ({ data: { session: sitzung }, error: null }), getUser: async () => ({ data: { user: sitzung?.user ?? null }, error: null }),
@@ -390,6 +440,6 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: als === "admin" ? { currentLevel: "aal2", nextLevel: "aal2" } : { currentLevel: "aal1", nextLevel: "aal1" }, error: null }), listFactors: async () => ({ data: { all: [], totp: [] }, error: null }), enroll: nichts, challenge: nichts, verify: nichts, unenroll: nichts },
     },
   };
-  window.__attrappe = { gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, kanaele, BOESE, ID };
+  window.__attrappe = { gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, stickerDateien, stickerAlle, kanaele, BOESE, ID };
   window.supabase = { createClient: () => client };
 })();

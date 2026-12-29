@@ -1,9 +1,9 @@
--- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–079)
+-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–080)
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
 -- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
--- Erfasst: 352 Funktionen, 95 Tabellen, 0 Spalten-Rechte, 269 Zugriffsregeln,
---          403 Prüfregeln, 64 Trigger, 10 Speicher, 5 Zeitpläne.
+-- Erfasst: 364 Funktionen, 97 Tabellen, 0 Spalten-Rechte, 275 Zugriffsregeln,
+--          413 Prüfregeln, 67 Trigger, 11 Speicher, 6 Zeitpläne.
 with
 ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.acknowledge_warning(_warning_id uuid)', 'acknowledge_warning', '429a9e6981cb920f1240089aa6fb069d', true, 'search_path=public', false, true, true),
@@ -13,6 +13,7 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.admin_lift_ban(_user uuid)', 'admin_lift_ban', '6db5c47420afff5107238768d193a987', true, 'search_path=public', false, true, true),
     ('public.admin_report_window(_report_id uuid, _after timestamp with time zone, _limit integer, _only_reported boolean)', 'admin_report_window', '752cb8a90a0fb40730d4ddab38ab2c79', true, 'search_path=public', false, true, true),
     ('public.admin_set_role(_gsra_id bigint, _role text)', 'admin_set_role', 'd18a54a5befecb9d493d31389d2f1c31', true, 'search_path=public', false, true, true),
+    ('public.admin_sticker(_messages text[])', 'admin_sticker', '8df2f415c6289a45d5b929e7d0f21c79', true, 'search_path=public', false, true, true),
     ('public.admin_warn_user(_report_id uuid, _text text)', 'admin_warn_user', '13412667ef887554e02c22a77daea1c2', true, 'search_path=public', false, true, true),
     ('public.app_hat_pole(_user uuid)', 'app_hat_pole', 'a2f224aef74238b941c287492b001740', true, 'search_path=public', false, false, true),
     ('public.app_link_approve(_challenge text, _geraet text)', 'app_link_approve', '281ea6365d361201fd2f6c54199f5e7b', true, 'search_path=public', false, true, true),
@@ -216,6 +217,8 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.messages_keep_history()', 'messages_keep_history', 'e68c4b62a540ba064e6d59037781fd26', true, 'search_path=public', false, false, true),
     ('public.messages_nach_loeschen()', 'messages_nach_loeschen', '280b58237675b5620dc641180052b287', true, 'search_path=public', false, false, true),
     ('public.messages_set_expiry()', 'messages_set_expiry', 'e6c9d0c159687cbad4790978a8d79966', true, 'search_path=public', false, false, true),
+    ('public.messages_sticker_guard()', 'messages_sticker_guard', '6dfbf118ae7e8796865851a73f39cc4b', false, 'search_path=public', false, true, true),
+    ('public.messages_sticker_history()', 'messages_sticker_history', '5b0798939308ed7010cc47f0afc073aa', true, 'search_path=public', false, false, true),
     ('public.messages_zusatz_guard()', 'messages_zusatz_guard', 'a9981afe5a0a545a5061aa1f2caaaa7c', false, 'search_path=public', true, true, true),
     ('public.messenger_hinweis()', 'messenger_hinweis', '88c405dd8cba6e3fc064a5807af015e5', false, 'search_path=public', false, true, true),
     ('public.mfa_ok()', 'mfa_ok', '89a43abcc6a61d060b03b3bf8bffd881', true, 'search_path=public', false, true, true),
@@ -298,6 +301,15 @@ ef(sig, name, h, secdef, cfg, anon, auth, mig) as (values
     ('public.setups_validate()', 'setups_validate', 'adf07b67745ded08d7f53dd3a68d0156', false, 'search_path=public', true, true, true),
     ('public.shared_chats_with(_other uuid)', 'shared_chats_with', '47c8b66407a2be4d45855601ccee35eb', true, 'search_path=public', false, true, true),
     ('public.start_direct_chat(_other uuid, _intro text)', 'start_direct_chat', 'b4f2476c14ab2e07229b53d62fd0e639', true, 'search_path=public', false, true, true),
+    ('public.sticker_aufraeumen()', 'sticker_aufraeumen', '8580a67173cd0ceb97b775a8ba6e200b', true, 'search_path=public', false, false, true),
+    ('public.sticker_fertig(_id uuid)', 'sticker_fertig', '95c8e3a7b5ef889af3963b2f5a3ced2f', true, 'search_path=public', false, true, true),
+    ('public.sticker_liste()', 'sticker_liste', 'aad6901a03e4469583635d61edefdc58', true, 'search_path=public', false, true, true),
+    ('public.sticker_loeschen(_id uuid, _ueberall boolean)', 'sticker_loeschen', 'a448f9f1bb841c4d611a52fba2ae0927', true, 'search_path=public', false, true, true),
+    ('public.sticker_merken(_message uuid)', 'sticker_merken', 'aae25bd14eeb78a6502861fff56c8f13', true, 'search_path=public', false, true, true),
+    ('public.sticker_neu(_art text, _endung text, _breite integer, _hoehe integer)', 'sticker_neu', '9e17c087c8e42a549f78acd094f92134', true, 'search_path=public', false, true, true),
+    ('public.sticker_pruefen(_s jsonb, _chat uuid)', 'sticker_pruefen', 'a9c689acb12af7377aac267fc9c699b0', true, 'search_path=public', false, true, true),
+    ('public.sticker_upload_allowed(_name text)', 'sticker_upload_allowed', 'cfe644bb7ec7bb9bb0ed4a7aee6a1bd1', true, 'search_path=public', true, true, true),
+    ('public.sticker_weg()', 'sticker_weg', '3db642f12f66152313dcb78f078552be', true, 'search_path=public', false, false, true),
     ('public.stint_plan_delete(_id uuid)', 'stint_plan_delete', 'c07d6c2d29b662cbbd2524e158bb3d89', true, 'search_path=public', false, true, true),
     ('public.stint_plan_list()', 'stint_plan_list', '631987126495955e61e1f75d73e759a6', true, 'search_path=public', false, true, true),
     ('public.stint_plan_member_add(_plan uuid, _gsra_id bigint, _role text)', 'stint_plan_member_add', '07443a5e5482e81ee4ff8a707d3c5c86', true, 'search_path=public', false, true, true),
@@ -436,6 +448,8 @@ et(name, rls, a_s, a_i, a_u, a_d, m_s, m_i, m_u, m_d, mig) as (values
     ('setup_reviews', true, false, false, false, false, true, false, false, true, true),
     ('setup_votes', true, true, true, true, true, true, true, true, true, true),
     ('setups', true, true, true, true, true, true, true, true, true, false),
+    ('sticker', true, false, false, false, false, false, false, false, false, true),
+    ('sticker_sammlung', true, false, false, false, false, false, false, false, false, true),
     ('stint_plan_members', true, false, false, false, false, true, false, false, false, true),
     ('stint_plan_saves', true, false, false, false, false, false, false, false, false, true),
     ('stint_plans', true, false, false, false, false, true, false, false, false, true),
@@ -715,6 +729,12 @@ ep(schema, tab, name, cmd, perm, roles, hq, hw, mig, wc) as (values
     ('storage', 'objects', 'GSRA Startseite Bilder hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', 'c689175cf98bbf678dca95ca38c42e1e', true, false),
     ('storage', 'objects', 'GSRA Startseite Bilder löschen', 'd', true, 'authenticated', '1b79aeb6d47aa9b7d802c34c8b7a7b71', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Startseite nur Admins', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', '015dac29d67144d5fdf124481a530541', true, false),
+    ('storage', 'objects', 'GSRA Sticker hochladen', 'a', true, 'authenticated', 'd41d8cd98f00b204e9800998ecf8427e', '2cc04244bd6fb9fcecd2e9541fee1729', true, false),
+    ('storage', 'objects', 'GSRA Sticker lesen', 'r', true, 'authenticated', '2cc04244bd6fb9fcecd2e9541fee1729', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Sticker nicht auflisten (Sperre)', 'r', false, 'public', '473bde9aa804547d674dc3cce5adf67c', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Sticker nicht löschen (Sperre)', 'd', false, 'public', 'f2b67433440285481f864e57736b31bf', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
+    ('storage', 'objects', 'GSRA Sticker nicht ändern (Sperre)', 'w', false, 'public', 'f2b67433440285481f864e57736b31bf', 'f2b67433440285481f864e57736b31bf', true, false),
+    ('storage', 'objects', 'GSRA Sticker nur auf eigenen Platz (Sperre)', 'a', false, 'public', 'd41d8cd98f00b204e9800998ecf8427e', '473bde9aa804547d674dc3cce5adf67c', true, false),
     ('storage', 'objects', 'GSRA Team-Runden Dateien lesen', 'r', true, 'authenticated', '61c57ebfc7201b4488c8c30704c6dcc3', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
     ('storage', 'objects', 'GSRA Zwei-Faktor erforderlich', '*', false, 'authenticated', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', '2b0fc89c16f1a2e07a2a8bc387b5ffe5', true, false),
     ('storage', 'objects', 'GSRA eigene Bilder löschen', 'd', true, 'authenticated', 'a53573d1d3d0f1b4bd878e912bfc44f9', 'd41d8cd98f00b204e9800998ecf8427e', true, false),
@@ -1058,6 +1078,16 @@ ec(tab, name, typ, h, gueltig) as (values
     ('setup_votes', 'setup_votes_setup_id_fkey', 'f', 'cbcada0c710345fe9d254b9b65ddc69c', true),
     ('setup_votes', 'setup_votes_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
     ('setup_votes', 'setup_votes_vote_check', 'c', '133ed1465a56283cf9780d3439268339', true),
+    ('sticker', 'sticker_art_check', 'c', '047c0a4121826f46c7e4822d1c457437', true),
+    ('sticker', 'sticker_breite_check', 'c', '8d17ce5e51f3b3664f61f30bc7db6682', true),
+    ('sticker', 'sticker_hoehe_check', 'c', 'e5a4101f2cc4d688acf13914992aa095', true),
+    ('sticker', 'sticker_owner_id_fkey', 'f', '50d81623a219dd2c5064b1dd59c06929', true),
+    ('sticker', 'sticker_pfad_check', 'c', 'fe9e3ee5c48c83cd92c2c263fc25a633', true),
+    ('sticker', 'sticker_pfad_key', 'u', '1db8d5e298de0c8e9ecb5f2053a35b3e', true),
+    ('sticker', 'sticker_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
+    ('sticker_sammlung', 'sticker_sammlung_pkey', 'p', 'e5ca68902e1716754fa5b6ab8e362f55', true),
+    ('sticker_sammlung', 'sticker_sammlung_sticker_id_fkey', 'f', '089caa75048b19bea91c697ba2b1c21e', true),
+    ('sticker_sammlung', 'sticker_sammlung_user_id_fkey', 'f', '85d8b2f5f0c0f6b4dcb854efb61a8cb1', true),
     ('stint_plan_members', 'stint_plan_members_pkey', 'p', 'd6404faf754c08adb39770425f78b7a2', true),
     ('stint_plan_members', 'stint_plan_members_plan_id_fkey', 'f', 'bf0d14e46f2b68169241e0a25dba157a', true),
     ('stint_plan_members', 'stint_plan_members_role_check', 'c', 'ce5447363e0f80e186160a96e2a38696', true),
@@ -1069,7 +1099,7 @@ ec(tab, name, typ, h, gueltig) as (values
     ('stint_plans', 'stint_plans_owner_id_fkey', 'f', '50d81623a219dd2c5064b1dd59c06929', true),
     ('stint_plans', 'stint_plans_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
     ('stint_plans', 'stint_plans_updated_by_fkey', 'f', 'e0e8dee5c90c66c9bd5ac7c250a96799', true),
-    ('storage_cleanup_queue', 'storage_cleanup_queue_bucket_check', 'c', 'e4abc0f5b99ce85aa772c649e3532500', true),
+    ('storage_cleanup_queue', 'storage_cleanup_queue_bucket_check', 'c', '1c72384b9d8e9975abea31649b5374bd', true),
     ('storage_cleanup_queue', 'storage_cleanup_queue_bucket_path_key', 'u', '553141011be98bb7d70a4de4f8471b1e', true),
     ('storage_cleanup_queue', 'storage_cleanup_queue_path_check', 'c', '1b988812e19af75e8b9d8b4ad5596bac', true),
     ('storage_cleanup_queue', 'storage_cleanup_queue_pkey', 'p', '4c6419b3704337bbfe50f018842a9ad3', true),
@@ -1159,6 +1189,7 @@ etr(schema, tab, name, fn) as (values
     ('public', 'messages', 'gsra_messages_group_guard', 'messages_group_guard'),
     ('public', 'messages', 'gsra_messages_nach_loeschen', 'messages_nach_loeschen'),
     ('public', 'messages', 'gsra_messages_set_expiry', 'messages_set_expiry'),
+    ('public', 'messages', 'gsra_messages_sticker_guard', 'messages_sticker_guard'),
     ('public', 'messages', 'gsra_messages_zusatz_guard', 'messages_zusatz_guard'),
     ('public', 'messages', 'gsra_rate_limit', 'gsra_rate_limit'),
     ('public', 'messages', 'messages_datei_groesse', 'messages_datei_groesse'),
@@ -1166,6 +1197,7 @@ etr(schema, tab, name, fn) as (values
     ('public', 'messages', 'trg_messages_a_guard_delete', 'messages_guard_delete'),
     ('public', 'messages', 'trg_messages_a_guard_update', 'messages_guard_changes'),
     ('public', 'messages', 'trg_messages_keep_history', 'messages_keep_history'),
+    ('public', 'messages', 'trg_messages_keep_history_sticker', 'messages_sticker_history'),
     ('public', 'pro_creators', 'gsra_pro_creators_added_by', 'pro_creators_added_by'),
     ('public', 'pro_creators', 'gsra_pro_creators_log', 'pro_creators_log'),
     ('public', 'pro_painters', 'gsra_pro_painters_log', 'pro_painters_log'),
@@ -1185,6 +1217,7 @@ etr(schema, tab, name, fn) as (values
     ('public', 'setups', 'setups_https_only', 'setups_https_only'),
     ('public', 'setups', 'setups_protect_counters', 'setups_protect_counters'),
     ('public', 'setups', 'setups_validate', 'setups_validate'),
+    ('public', 'sticker', 'gsra_sticker_weg', 'sticker_weg'),
     ('public', 'track_profile_contributions', 'track_profile_halbe_zuruecksetzen', 'track_profile_halbe_zuruecksetzen'),
     ('public', 'track_profile_contributions', 'track_profile_nach_loeschen', 'track_profile_nach_loeschen'),
     ('public', 'user_bans', 'gsra_coach_license_ban', 'coach_license_auto_revoke'),
@@ -1204,13 +1237,15 @@ eb(id, public, groesse, mime, mig) as (values
     ('setups', true, 5242880::bigint, '', true),
     ('setups-pro', false, 5242880::bigint, '', true),
     ('startseite', true, 3145728::bigint, 'image/jpeg,image/png,image/webp', true),
+    ('sticker', true, 2097152::bigint, 'image/png,image/webp,video/mp4', true),
     ('videos', true, 1048576::bigint, 'image/jpeg,image/webp', true)),
 ez(name) as (values
     ('gsra-coaching-erinnerungen'),
     ('gsra-coaching-erstattungen'),
     ('gsra-geraete-hinweise'),
     ('gsra-nachrichten-ablauf'),
-    ('gsra-speicher-aufraeumen')),
+    ('gsra-speicher-aufraeumen'),
+    ('gsra-sticker-aufraeumen')),
 lf as (
   select n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as sig, p.proname::text as name,
          md5(replace(p.prosrc, chr(13), '')) as h, p.prosecdef as secdef, coalesce(array_to_string(p.proconfig, ';'), '') as cfg,
@@ -1395,7 +1430,7 @@ select nr, bereich, objekt, status, details from (
          else 'Bitte an Claude schicken' end as status,
     count(*) filter (where status = 'FEHLER') || ' Fehler, ' || count(*) filter (where status = 'WARNUNG') || ' Warnungen, '
       || count(*) filter (where status = 'ABWEICHUNG') || ' Abweichungen, ' || count(*) filter (where status = 'HINWEIS') || ' Hinweise – '
-      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 079' as details, 0 as rang
+      || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript 080' as details, 0 as rang
   from befunde
   union all
   select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,

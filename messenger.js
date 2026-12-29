@@ -10,6 +10,8 @@ window.gsraMessenger = {
     context: () => ({ chatId: activeChatId, kanal: kanalJetzt(), userId: currentUser?.id || null, istAdmin: isAdminUser, canPost: Boolean(activeChatId && messageInput && !messageInput.disabled) }),
     afterSend: (zeile) => { if (activeChatId) markChatAsRead(activeChatId); eigeneNachricht("INSERT", zeile); },
     eigeneNachricht: (zeile) => eigeneNachricht("INSERT", zeile),
+    antwortAuf: () => replyingToId, // „Antworten“ gilt auch für Sticker (src/sticker.ts)
+    antwortErledigt: () => cancelReplyBtn?.click(),
     kann079: () => allChatsCache.some(c => "kanal_stand" in c), // Kanäle, Anpinnen, Umfragen … (SQL 079)
     istForum: (id) => isOfficialForum(id),
     istGruppe: (id) => { const c = allChatsCache.find(x => x.id === id); return Boolean(c && c.title !== null && c.user1_id === c.user2_id && !isOfficialForum(c.id)); },
@@ -2106,7 +2108,7 @@ function setChatHeader(iconClass, title, subtitle, avatarUrl = null) {
 // Regeln, Rechte) direkt zeigen; bei Dateien nachfragen, ob die Tages- oder Monatsmenge erreicht ist (SQL 072).
 window.gsraSendeGrund = async (err) => {
     const text = err?.message || "";
-    if (/^(Zu viele|Langsam-Modus|In dieser Gruppe|Du bist in dieser Gruppe|In diesem Kanal|Diesen Kanal|Eine Umfrage|Jede Antwort|Die Frage|Das Ende der Umfrage)/.test(text)) return text;
+    if (/^(Zu viele|Langsam-Modus|In dieser Gruppe|Du bist in dieser Gruppe|In diesem Kanal|Diesen Kanal|Eine Umfrage|Jede Antwort|Die Frage|Das Ende der Umfrage|Diesen Sticker|Dieser Sticker|Ein Sticker)/.test(text)) return text;
     if (!/row-level security|violates|unauthorized/i.test(text)) return "";
     const { data } = await (window.supabaseClient || window.supabase).rpc("chat_upload_block").then(r => r, () => ({ data: null }));
     if (data === "tag") return "Für heute hast du sehr viele Dateien gesendet. Morgen geht es weiter – Text kannst du weiterhin schreiben.";
@@ -3158,6 +3160,7 @@ async function appendSingleMessage(msg, isSystem = false) {
             dropdownMenu.style.display = "none";
             navigator.clipboard.writeText((msg.audio_url && msg.transcript) || msg.text || "").then(() => showToast("Nachricht in die Zwischenablage kopiert.", "success"));
         });
+        copyOption.hidden = Boolean(msg.sticker);
         dropdownMenu.appendChild(copyOption);
 
         // Neueste Nachricht der anderen: Chat wieder als ungelesen markieren
@@ -3173,7 +3176,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         }
 
         if (isOwn) {
-            if (msg.text && !msg.audio_url && !msg.umfrage && !msg.text.includes("hat den Chat") && !msg.text.includes("hat das Forum")) {
+            if (msg.text && !msg.audio_url && !msg.umfrage && !msg.sticker && !msg.text.includes("hat den Chat") && !msg.text.includes("hat das Forum")) {
                 const editOption = document.createElement("button");
                 editOption.innerHTML = '<i class="fa-solid fa-pen"></i> Bearbeiten';
                 editOption.addEventListener("click", (e) => {
@@ -3247,6 +3250,7 @@ async function appendSingleMessage(msg, isSystem = false) {
             };
             const danach = copyOption.nextSibling;
             if (window.gsraChatExtras?.bereit() && !msg.umfrage) dazu("fa-share", "Weiterleiten", danach, () => window.gsraChatExtras.weiterleiten(msg));
+            if (window.gsraSticker?.kannBehalten(msg)) dazu("fa-note-sticky", msg.sticker.art === "gif" ? "Zu meinen GIFs" : "Zu meinen Stickern", danach, () => window.gsraSticker.behalten(msg));
             if (window.gsraKanaele?.darfAnpinnen()) {
                 const an = window.gsraKanaele.istAngepinnt(msg.id);
                 dazu("fa-thumbtack", an ? "Nicht mehr anpinnen" : "Anpinnen", danach, () => window.gsraKanaele.anpinnen(msg.id, !an));
@@ -3434,8 +3438,12 @@ async function appendSingleMessage(msg, isSystem = false) {
     const isUmfrage = Boolean(!isDeleted && msg.umfrage && window.gsraChatExtras);
     if (isUmfrage) window.gsraChatExtras.umfrageKarte(bubble, msg);
 
+    // Sticker und GIFs (SQL 080): Bild statt Text
+    const isSticker = Boolean(!isDeleted && msg.sticker && window.gsraSticker);
+    if (isSticker) window.gsraSticker.karte(bubble, msg);
+
     let longTextDiv = null;
-    if (msg.text && msg.text !== "[Medien]" && !isVoice && !isUmfrage && !(isSetup && msg.text.startsWith("[Setup] "))) {
+    if (msg.text && msg.text !== "[Medien]" && !isVoice && !isUmfrage && !isSticker && !(isSetup && msg.text.startsWith("[Setup] "))) {
         const textDiv = document.createElement("div");
         textDiv.className = "message-text";
         if (isSystem) {

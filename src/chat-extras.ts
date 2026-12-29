@@ -1,7 +1,7 @@
 // Weitere Funktionen im Messenger (SQL 079): Umfragen, Weiterleiten, Erwähnungen mit Vorschlägen, Chats stummschalten und
 // die Übersicht „Medien, Links und Setups“. messenger.js benutzt window.gsraChatExtras. Ohne SQL 079 erscheint nichts davon.
 
-import { anzahl, auswahlFeld, db, el, fenster, holen, kleinerKnopf, knopf, rufen, schalter, symbol, textFeld, toast, w, zeit } from "./gruppen-fenster";
+import { anzahl, auswahlFeld, db, einfuegen, el, fenster, holen, kleinerKnopf, knopf, lage, messenger, rufen, schalter, symbol, textFeld, toast, w, zeit } from "./gruppen-fenster";
 import { chatText, ohneFormat, type Erwaehnt } from "./chat-text";
 
 /** Nur ein bis drei Emojis: groß zeigen */
@@ -11,13 +11,11 @@ interface Umfrage { frage: string; optionen: string[]; mehrfach: boolean; bis: s
 interface Nachricht {
   id: string; chat_id: string; channel_id?: string | null; sender_id: string; text: string | null; created_at: string; umfrage?: Umfrage | null; erwaehnt?: string[] | null; alle_erwaehnt?: boolean;
   image_url?: string | null; audio_url?: string | null; voice_duration?: number | null; voice_waveform?: unknown; transcript?: string | null;
-  file_path?: string | null; file_name?: string | null; file_meta?: any;
+  file_path?: string | null; file_name?: string | null; file_meta?: any; sticker?: { gsra?: string } | null;
 }
 interface Mitglied { user_id: string; username: string }
 interface Stand { zahlen: number[]; personen: number; meine: number[]; bis: string | null; am: number }
 
-const messenger = () => w.gsraMessenger ?? {};
-const lage = (): { chatId: string | null; userId: string | null; canPost: boolean; kanal: string | null } => messenger().context?.() ?? { chatId: null, userId: null, canPost: false, kanal: null };
 const bereit = (): boolean => Boolean(messenger().kann079?.());
 const istGruppe = () => Boolean(messenger().istGruppe?.(lage().chatId));
 
@@ -180,18 +178,6 @@ function umfrageErstellen(): void {
   frage.focus();
 }
 
-/** Eine Nachricht einfügen; Ablehnungen der Datenbank verständlich zeigen */
-async function einfuegen(zeile: Record<string, unknown>, sonst: string): Promise<boolean> {
-  const { data, error } = await db().from("messages").insert([zeile]).select("*");
-  if (error) {
-    toast((await w.gsraSendeGrund?.(error)) || sonst, "error");
-    return false;
-  }
-  if (zeile.chat_id === lage().chatId) messenger().afterSend?.(data?.[0]);
-  else messenger().eigeneNachricht?.(data?.[0]);
-  return true;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Weiterleiten
 // ---------------------------------------------------------------------------------------------------------------------
@@ -214,6 +200,7 @@ async function kopie(pfad: string, chatId: string, vorschau: string | null): Pro
 async function weiterleitenAn(msg: Nachricht, chatId: string): Promise<boolean> {
   const medien = w.gsraChatMedia, speicher = db().storage.from("chat_attachments");
   const zeile: Record<string, unknown> = { chat_id: chatId, sender_id: lage().userId, text: msg.text || "[Medien]", weitergeleitet: true };
+  if (msg.sticker) return einfuegen({ ...zeile, sticker: w.gsraSticker.verweis(msg) }, "Der Sticker konnte nicht weitergeleitet werden.");
   try {
     const adresse = async (url: string) => {
       const pfad = medien.pathOf(url);

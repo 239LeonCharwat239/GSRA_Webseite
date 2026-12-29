@@ -55,6 +55,7 @@
     const neu = async (...a) => { const s = await messenger(...a); offen.push(s); return s; };
     try {
       // 1. Liste: eine Abfrage statt vieler; Live-Nachrichten ändern sie ohne neue Anfrage
+      Object.keys(localStorage).filter((k) => /^gsra_(last_read|ungelesen)_/.test(k)).forEach((k) => localStorage.removeItem(k)); // Reste eines früheren Durchlaufs
       let s = await neu();
       await warte(600);
       ok("Chatliste mit einer Abfrage", s.anzahl("chat_uebersicht") === 1 && s.anzahl("select messages") === 0 && s.anzahl("select chats") === 0, s.w.__attrappe.aufrufe.join(", "));

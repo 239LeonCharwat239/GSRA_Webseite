@@ -28,13 +28,14 @@ const server = http.createServer(async (anfrage, antwort) => {
   try {
     if (pfad === "/farbwelten.js") return senden(200, "text/javascript", `window.FARBWELTEN = ${JSON.stringify(farbwelten())};`);
     if (pfad === "/attrappe-supabase.js" || /^\/[a-z]+-pruefung\.js$/.test(pfad)) return senden(200, "text/javascript", await readFile(join(HIER, pfad.slice(1))));
+    if (pfad === "/mediabunny.mjs") return senden(200, "text/javascript", await readFile(join(WURZEL, "node_modules/mediabunny/dist/bundles/mediabunny.min.mjs")));
     let name = normalize(pfad === "/" ? "index.html" : pfad.slice(1));
     if (!extname(name)) name += /^src[\\/]/.test(name) ? ".ts" : ".html"; // Module ohne Endung (macht sonst Vite)
     const datei = resolve(WURZEL, name);
     if (!datei.startsWith(WURZEL + sep) || GESPERRT.test(name)) return senden(404, "text/plain", "nicht gefunden");
     const art = ART[extname(name)] ?? "application/octet-stream";
     let inhalt = await readFile(datei);
-    if (extname(name) === ".ts") inhalt = stripTypeScriptTypes(inhalt.toString("utf8"), { mode: "transform" });
+    if (extname(name) === ".ts") inhalt = stripTypeScriptTypes(inhalt.toString("utf8"), { mode: "transform" }).replace(/from "mediabunny"/g, 'from "/mediabunny.mjs"');
     if (extname(name) === ".html") {
       inhalt = inhalt.toString("utf8").replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase[^>]*><\/script>/g, '<script src="/attrappe-supabase.js"></script>');
     }

@@ -47,6 +47,22 @@ export async function rufen(name: string, werte: Record<string, unknown>, ok = "
   return Boolean(antwort);
 }
 
+/** Was messenger.js bereitstellt, und der gerade geöffnete Chat */
+export const messenger = () => w.gsraMessenger ?? {};
+export const lage = (): { chatId: string | null; userId: string | null; canPost: boolean; kanal: string | null } => messenger().context?.() ?? { chatId: null, userId: null, canPost: false, kanal: null };
+
+/** Eine Nachricht einfügen; Ablehnungen der Datenbank verständlich zeigen */
+export async function einfuegen(zeile: Record<string, unknown>, sonst: string): Promise<boolean> {
+  const { data, error } = await db().from("messages").insert([zeile]).select("*");
+  if (error) {
+    toast((await w.gsraSendeGrund?.(error)) || sonst, "error");
+    return false;
+  }
+  if (zeile.chat_id === lage().chatId) messenger().afterSend?.(data?.[0]);
+  else messenger().eigeneNachricht?.(data?.[0]);
+  return true;
+}
+
 /** Fenster mit Symbol, Überschrift und Kreuz; Esc und Klick daneben schließen nur das oberste */
 export function fenster(titel: string, icon: string, klasse = "", beimSchliessen?: () => void): { box: HTMLElement; zu: () => void } {
   const overlay = el("div", "gsra-dialog-overlay"), box = el("div", `gsra-dialog gr-dialog ${klasse}`.trim());

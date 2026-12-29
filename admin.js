@@ -190,6 +190,41 @@ document.addEventListener("DOMContentLoaded", async () => {
         return html;
     }
 
+    // Sticker und GIFs (SQL 080): In der Nachricht steht nur „🏁 Sticker“; welcher es war, sagt die Datenbank – auch nach dem Löschen
+    const STICKER_TEXTE = ["🏁 Sticker", "🎞️ GIF"];
+    const istSticker = (m) => STICKER_TEXTE.includes(m.text) || (Array.isArray(m.history) && m.history.some(h => STICKER_TEXTE.includes(h.text)));
+    async function stickerZeigen(bereich) {
+        const stellen = [...bereich.querySelectorAll(".admin-msg-sticker:empty")];
+        if (!stellen.length) return;
+        const { data, error } = await client.rpc("admin_sticker", { _messages: [...new Set(stellen.map(s => s.dataset.nachricht))].slice(0, 200) });
+        if (error || !data) return;
+        for (const stelle of stellen) {
+            const s = data[stelle.dataset.nachricht];
+            if (!s) continue;
+            if (s.gsra || !/^[0-9a-f-]{36}\.(webp|png|mp4)$/.test(s.pfad || "")) { stelle.textContent = s.gsra ? `GSRA-Sticker „${s.gsra}“` : ""; continue; }
+            const url = client.storage.from("sticker").getPublicUrl(s.pfad).data.publicUrl;
+            const bild = s.art === "gif" ? Object.assign(document.createElement("video"), { muted: true, controls: true, loop: true, preload: "metadata" })
+                : Object.assign(document.createElement("img"), { alt: "Gemeldeter Sticker" });
+            bild.src = url;
+            bild.addEventListener("error", () => bild.replaceWith("Die Datei ist nicht mehr da."));
+            stelle.append(bild);
+            if (!s.da) { stelle.append("Schon überall gelöscht."); continue; }
+            const knopf = document.createElement("button");
+            knopf.type = "button";
+            knopf.className = "admin-btn dismiss";
+            knopf.innerHTML = '<i class="fa-solid fa-trash"></i> Überall entfernen';
+            knopf.addEventListener("click", async () => {
+                const ja = await showDialog({ icon: "fa-trash", title: "Überall entfernen?", message: "Der Sticker verschwindet sofort aus allen Chats und Sammlungen. Das lässt sich nicht rückgängig machen.", confirmText: "Überall entfernen", cancelText: "Abbrechen", danger: true });
+                if (!ja) return;
+                const { error: fehler } = await client.rpc("sticker_loeschen", { _id: s.id, _ueberall: true });
+                if (fehler) return showToast(fehler.message, "error");
+                showToast("Sticker überall entfernt.", "success");
+                bereich.querySelectorAll(".admin-msg-sticker").forEach(x => { if (data[x.dataset.nachricht]?.id === s.id) x.textContent = "Überall entfernt."; });
+            });
+            stelle.append(knopf);
+        }
+    }
+
     function messageHtml(m, report) {
         const history = Array.isArray(m.history) ? m.history : [];
         const textOf = (text) => (text && text !== "[Medien]" && !/^🎤 Sprachnachricht/.test(text) ? escapeHtml(text) : "");
@@ -214,7 +249,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     <span class="admin-msg-time">${m.created_at ? formatDate(m.created_at) : ""}</span>
                     ${m.reported ? '<span class="admin-msg-flag"><i class="fa-solid fa-flag"></i> gemeldet</span>' : ""}
                 </div>
-                <div class="admin-msg-text">${body}</div>
+                <div class="admin-msg-text">${body}${m.id && istSticker(m) ? `<span class="admin-msg-sticker" data-nachricht="${escapeHtml(String(m.id))}"></span>` : ""}</div>
             </div>`;
     }
 
@@ -267,6 +302,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
             const rows = data || [];
             messageList.insertAdjacentHTML("beforeend", rows.map(m => messageHtml(m, report)).join(""));
+            stickerZeigen(messageList);
             total += rows.length;
             if (rows.length) after = rows[rows.length - 1].created_at;
             count.textContent = `${total} ${total === 1 ? "Nachricht" : "Nachrichten"} geladen`;
@@ -362,6 +398,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 <footer class="admin-actions"></footer>`;
 
             if (report.scope === "zeitraum") setupWindowView(card, report);
+            else stickerZeigen(card);
             const actions = card.querySelector(".admin-actions");
             if (report.status === "offen") {
                 const addAction = (cls, html, handler) => {
