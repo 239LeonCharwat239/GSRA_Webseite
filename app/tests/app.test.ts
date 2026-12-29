@@ -94,6 +94,9 @@ function punkteAus(p: Profil): Punkt[] {
   return out;
 }
 
+// Die Einheiten folgen sonst der Sprache des Rechners: Bei GitHub (en-US) wären es Fuß und mph. Tests für andere Einheiten stellen sie selbst um.
+einheitenFuerTest(VORGABEN.metrisch);
+
 test("Runden werden erkannt, Rundenzeit auf wenige Tausendstel genau", () => {
   const fahrt = new DemoFahrt(3);
   const { fertige, letzteSim } = fahren(fahrt, 6);
