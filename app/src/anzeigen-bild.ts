@@ -93,8 +93,8 @@ const gradText = (rad: number): string => { const w = Math.round((Math.abs(rad) 
 const bildDatei = (datei: string, name: string, alt = ""): HTMLImageElement => { const b = neu("img", name); b.src = datei; b.alt = alt; b.draggable = false; return b; };
 /** GSRA-Schriftzug auf dunkler Plakette; ist das Logo aus (Abo), bleibt davon ein Farbkeil */
 const plakette = (): HTMLElement => { const e = neu("span", "az-plakette"); e.append(bildDatei("gsra-schrift.svg", "", "GSRA")); return e; };
-/** groß und blass im Hintergrund */
-const wasserzeichen = (): HTMLImageElement => bildDatei("gsra-wasser.svg", "az-wasser");
+/** Typenschild am Rahmen des Cockpits. Regel (Rückmeldung 29.12.): je Anzeige höchstens ein Logo, nie hinter Werten oder Kurven */
+const schild = (): HTMLElement => { const e = neu("span", "az-schild"); e.append(bildDatei("gsra-schrift.svg", "", "GSRA")); return e; };
 /** Titelzeile: Logo (oder nur der Farbkeil, damit es nicht überall steht), Name, rechts kleine Angaben */
 function kopfZeile(titel: string, logo = true): { el: HTMLElement; rechts: HTMLElement } {
   const el = neu("header", "az-kopfzeile"), rechts = neu("span", "az-kopfrechts");
@@ -276,7 +276,7 @@ export class AnzeigenBild {
   }
 
   private tafel(el: HTMLElement, art: "abstand" | "rangliste", titel: string, leer: string): TeilBild {
-    const k = kopfZeile(titel), t = new AutoTafel(leer, () => this.o(art));
+    const k = kopfZeile(titel, art === "abstand"), t = new AutoTafel(leer, () => this.o(art));
     el.append(k.el, t.wurzel);
     return { el, stand: (s) => {
       const o = this.o(art);
@@ -292,7 +292,7 @@ export class AnzeigenBild {
     const verlauf = neu("canvas", "az-delta-verlauf"), zahl = neu("strong", "az-delta-zahl", "–"), balken = neu("div", "az-delta-balken"), fuell = neu("i"), unten = neu("div", "az-delta-unten"), links = neu("span"), mitte = neu("span"), rechts = neu("span");
     balken.append(fuell);
     unten.append(links, mitte, rechts);
-    el.append(wasserzeichen(), verlauf, zahl, balken, unten);
+    el.append(verlauf, zahl, balken, unten);
     const kurve: Array<{ t: number; d: number }> = [];
     return { el, stand: ({ delta: d }) => {
       const o = this.o("delta"), n = Number(o.stellen ?? 2), voll = Number(o.weite ?? 1), w = d.wert, halb = 0.5 * 10 ** -n;
@@ -341,11 +341,9 @@ export class AnzeigenBild {
     const mitte = neu("div", "az-mitte"), kopf = neu("div", "az-spurkopf"), quelle = neu("small", "az-quelle"), abs = neu("i", "az-abs", "ABS"), c = neu("canvas", "az-spur");
     tacho.append(ring, gang, tempo, einheit);
     lenk.append(rad);
-    kopf.append(quelle, abs, plakette());
-    const feld = neu("div", "az-spurfeld");
-    feld.append(wasserzeichen(), c);
-    mitte.append(kopf, feld);
-    el.append(mitte, tacho, lenk);
+    kopf.append(quelle, abs);
+    mitte.append(kopf, c);
+    el.append(schild(), mitte, tacho, lenk);
     let hoechste = 4000; // ohne genannte Schaltdrehzahl: die höchste, die dieses Auto bisher gezeigt hat
     return { el, stand: () => {
       const o = this.o("pedale"), v = this.vorlage;

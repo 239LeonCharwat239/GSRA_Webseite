@@ -33,13 +33,17 @@
 .az strong, .az b, .az em, .az-rating, .az-letzte, .az-nummer { font-family: var(--az-ziffern); }
 .az-leer { margin: auto !important; padding: 0 0.6em; text-align: center; font-size: 0.85em; color: #b6bdca; }
 
-/* GSRA-Logo (Wunsch 29.12.: in die Anzeige eingebaut): als Schriftzug in der Kopfzeile und groß und blass im Hintergrund */
+/* GSRA-Logo (Wunsch 29.12.: in die Anzeige eingebaut): Schriftzug in der Kopfzeile oder Typenschild am Rahmen, je Anzeige nur einmal */
 .az-plakette { position: relative; flex: none; align-self: stretch; display: flex; align-items: center; padding: 0 1.75em 0 0.8em; background: linear-gradient(180deg, #10172a, #04060c); clip-path: polygon(0 0, 100% 0, calc(100% - 0.85em) 100%, 0 100%); }
 .az-plakette::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, var(--az-blau), var(--az-blau) 60%, var(--az-akzent) 60%); clip-path: polygon(calc(100% - 0.24em) 0, 100% 0, calc(100% - 0.85em) 100%, calc(100% - 1.09em) 100%); }
 .az-plakette img { display: block; height: 1.02em; width: auto; user-select: none; }
-.az-wasser { position: absolute; left: 50%; top: 50%; width: 74%; height: auto; transform: translate(-50%, -50%); opacity: 0.1; pointer-events: none; user-select: none; }
-.az[data-flaeche="ohne"] .az-wasser { opacity: 0.2; filter: drop-shadow(0 0 0.2em #000); }
-.az-ohne-logo :is(.az-wasser, .az-plakette img) { display: none; }
+.az .az-schild { position: absolute; top: 0; left: 0; right: 0; box-sizing: border-box; display: flex; align-items: center; width: fit-content; height: 1.36em; margin-inline: auto; padding: 0.1em 1.5em 0; background: linear-gradient(90deg, var(--az-blau) 50%, var(--az-akzent) 86%) 0 0 / 100% 0.11em no-repeat, linear-gradient(180deg, rgb(26 34 58 / calc(var(--az-d) + 0.12)), rgb(13 18 32 / calc(var(--az-d) + 0.06))); clip-path: polygon(0.8em 0, calc(100% - 0.8em) 0, 100% 100%, 0 100%); }
+.az-schild img { display: block; height: 0.84em; width: auto; user-select: none; }
+.az.mit-tacho .az-schild { left: 9.375em; }
+.az.mit-rad .az-schild { right: 9.375em; }
+.az-pedale:not(.mit-tacho, .mit-rad) .az-schild { z-index: 1; top: 0.42em; left: auto; right: 0.85em; }
+.az-pedale:not(.mit-tacho, .mit-rad) .az-schild, .az[data-flaeche="ohne"] .az-schild { padding: 0; background: none; clip-path: none; }
+.az-ohne-logo :is(.az-schild, .az-plakette img) { display: none; }
 .az-keil { position: relative; flex: none; align-self: stretch; }
 .az-keil, .az-ohne-logo .az-plakette { width: 1.3em; padding: 0; background: var(--az-blau); clip-path: polygon(0 0, 100% 0, calc(100% - 0.85em) 100%, 0 100%); }
 .az-keil::after { content: ""; position: absolute; inset: 0; clip-path: polygon(calc(100% - 0.24em) 0, 100% 0, calc(100% - 0.85em) 100%, calc(100% - 1.09em) 100%); }
@@ -113,7 +117,7 @@
 /* Cockpit: links Drehzahl und Gang, rechts das Lenkrad, dazwischen die Pedale. Die runden Instrumente liegen über der Fläche. */
 .az-pedale, .az[data-flaeche].az-pedale { padding: 0; overflow: visible; background: none; box-shadow: none; }
 .az-mitte { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 0.2em; padding: 0.45em 0.8em 0.5em; overflow: hidden; background: var(--az-grund); border-radius: 0.8em; box-shadow: var(--az-rand), var(--az-schatten); }
-.az-pedale:is(.mit-tacho, .mit-rad) .az-mitte { top: 1em; bottom: 1em; }
+.az-pedale:is(.mit-tacho, .mit-rad) .az-mitte { top: 1.36em; bottom: 0.8em; }
 .az-pedale.mit-tacho .az-mitte { left: 4.6em; padding-left: 5.25em; }
 .az-pedale.mit-rad .az-mitte { right: 4.6em; padding-right: 5.25em; }
 .az-scheibe { position: absolute; top: 0; box-sizing: border-box; width: 9.375em; height: 9.375em; border-radius: 50%; background: var(--az-scheibe); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), inset 0 0.1em 0.35em rgba(255, 255, 255, 0.2), 0 0.35em 1.3em rgba(0, 0, 0, 0.5), 0 0 0 0.12em rgba(0, 0, 0, 0.35); }
@@ -127,13 +131,7 @@
 .az-tacho small { top: 11.1em; font-size: 0.74em; color: #aeb7c8; }
 .az-tacho.schalt strong { color: #a9d0ff; }
 .az-spurkopf { position: relative; flex: none; display: flex; align-items: center; gap: 0.6em; height: 1.35em; }
-.az-spurkopf .az-plakette { margin-left: auto; padding: 0; background: none; clip-path: none; }
-.az-spurkopf .az-plakette::after { display: none; }
-.az-spurkopf .az-plakette img { height: 0.98em; }
-.az-ohne-logo .az-spurkopf .az-plakette { display: none; }
-.az-spurfeld { position: relative; flex: 1; min-height: 0; }
-.az-spurfeld .az-wasser { width: 62%; opacity: 0.07; }
-.az-spur { position: absolute; inset: 0; width: 100%; height: 100%; }
+.az-spur { position: relative; flex: 1; width: 100%; min-height: 0; }
 .az-quelle { flex: none; display: flex; align-items: center; gap: 0.5em; font-size: 0.74em; line-height: 1; color: rgb(214 220 232 / 0.92); white-space: nowrap; }
 .az-quelle:empty { display: none; }
 .az-quelle::before { content: ""; width: 1.3em; height: 0.24em; border-radius: 0.12em; background: rgb(214 220 232 / 0.75); }
