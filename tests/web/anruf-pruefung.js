@@ -87,6 +87,11 @@ window.anrufPruefung = async function (nur, { stehen = false } = {}) {
       // Bildschirm
       b.$(".an-schirm").click();
       aus["Bildschirm teilen: große Kachel mit Namen"] = await bis(() => a.$(".an-kachel.schirm.vorn")?.textContent.includes("Bildschirm von Lena"));
+    // Fund 30.12.: in breiteren kleinen Fenstern lagen die kleinen Bilder auf dem geteilten Bildschirm
+    aus["Kacheln überdecken sich nicht"] = [a, b].every((s) => {
+        const k = [...s.w.document.querySelectorAll(".an-kachel")].map((e) => e.getBoundingClientRect());
+        return k.length >= 3 && k.every((r, i) => k.every((q, j) => i >= j || r.bottom <= q.top + 1 || q.bottom <= r.top + 1 || r.right <= q.left + 1 || q.right <= r.left + 1));
+    });
       aus["Kein Neuaufbau beim Umschalten"] = a.netz()[0].pc.connectionState === "connected" && window.__anrufZentrale.signale <= 10;
       if (stehen) return;
       b.$(".an-schirm").click();
