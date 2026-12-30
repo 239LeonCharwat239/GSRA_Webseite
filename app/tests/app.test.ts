@@ -5000,14 +5000,14 @@ async function autoDateiLesen(name: string) {
 }
 
 test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sitz und bleiben klein", async () => {
-  const { EINZELAUTOS, LICHT_ANTEIL } = await import("../src/auto-datei.ts");
+  const { EINZELAUTOS, LICHT_ANTEIL, imKaefig, ohneScheiben, raederFrei } = await import("../src/auto-datei.ts");
   const { COCKPIT, HALBE_LAENGE, autoTyp } = await import("../src/automodelle.ts");
   for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS] as const) {
     const typ = form === "cup" || form === "prototyp" ? form : autoTyp(form) === "formel" ? "formel" as const : "gt" as const, { roh, m } = await autoDateiLesen(form);
     assert.ok(m, `${form}: lesbar`);
     assert.equal(!!m.masse, form === "formel" || (EINZELAUTOS as string[]).includes(form), `${form}: Maße`);
     assert.ok(roh.length < 520_000, `${form}: ${roh.length} Bytes`);
-    assert.ok(m.glas >= m.haube && m.glas < m.folge.length && (m.folge.length - m.glas) % 3 === 0 || typ === "formel", `${form}: Scheiben am Ende`);
+    assert.ok(m.glas >= m.haube && m.glas < m.folge.length && (m.folge.length - m.glas) % 3 === 0 || typ === "formel" || imKaefig(form) && m.glas === m.folge.length, `${form}: Scheiben am Ende`);
     assert.ok(m.folge.length / 3 < 95_000 && m.folge.length % 3 === 0, `${form}: ${m.folge.length / 3} Dreiecke`);
     assert.ok(m.haube > 0 && m.haube <= m.folge.length && m.haube % 3 === 0, `${form}: Teil fürs Cockpit`);
     const mats = new Set<number>(), max = [0, 0, 0, 0], v = m.masse?.vorn ?? VORDERRAD[typ], h = m.masse?.hinten ?? HINTERRAD[typ], halb = m.masse?.halb ?? HALBE_LAENGE[typ];
@@ -5021,17 +5021,21 @@ test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sit
       max[0] = Math.max(max[0], Math.abs(x)); max[1] = Math.max(max[1], y); max[2] = Math.max(max[2], -y); max[3] = Math.max(max[3], z);
       unten = Math.min(unten, z);
       // die Räder stehen frei: nichts vom Aufbau steckt im Reifen (beim Formelwagen reichen die Radträger in die Felge)
-      for (const r of [v, h]) if (typ !== "formel" && Math.abs(x) > r.x - r.breite / 2 && Math.abs(x) < r.x + r.breite / 2 && Math.hypot(y - r.y, z - r.r) < r.r * 0.99) imRad++;
+      // (Naben und Achsen freistehender Räder dürfen hinein, Bleche nicht)
+      for (const r of [v, h]) if (typ !== "formel" && !(raederFrei(form) && [0, 9].includes(mat)) && Math.abs(x) > r.x - r.breite / 2 && Math.abs(x) < r.x + r.breite / 2 && Math.hypot(y - r.y, z - r.r) < r.r * 0.99) imRad++;
     }
     assert.ok(endlich && lichtOk, `${form}: Orte, Normalen und Himmelslicht im Rahmen`);
     assert.equal(imRad, 0, `${form}: ${imRad} Ecken stecken im Rad`);
-    assert.ok((typ === "formel" ? [1, 5, 11] : [1, 4, 5, 11]).every((k) => mats.has(k)), `${form}: Lack, Glas (nicht beim offenen Formelwagen), Leuchten, Karbon (${[...mats]})`);
-    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < (/clio|civic/.test(form) ? 1.62 : /truck/.test(form) ? 1.66 : 1.5) && unten > 0.02 && unten < 0.16, `${form}: Maße ${max} ${unten}`);
+    // alte Formelwagen haben keine Rückleuchte, Wagen für Schotter und Lehm oft weder Scheiben noch Leuchten oder Karbon
+    const muss = imKaefig(form) ? [1] : ohneScheiben(form) ? [1, 4] : /^(lotus-49|formula-vee)$/.test(form) ? [1, 11] : typ === "formel" ? [1, 5, 11] : [1, 4, 5, 11];
+    assert.ok(muss.every((k) => mats.has(k)), `${form}: Lack, Glas (nicht beim offenen Formelwagen), Leuchten, Karbon (${[...mats]})`);
+    const gelaende = imKaefig(form) || ohneScheiben(form), hoechstens = imKaefig(form) ? 2.35 : /^off-road/.test(form) ? 1.8 : /subaru|fiesta|beetle/.test(form) ? 1.75 : /clio|civic/.test(form) ? 1.62 : /truck/.test(form) ? 1.66 : 1.5;
+    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < hoechstens && unten > 0.02 && unten < (gelaende ? 0.22 : 0.16), `${form}: Maße ${max} ${unten}`);
     // Nullpunkt = Mitte des Radstands: beim Formelwagen steht das Heck weiter über als die Nase, die ganze Länge stimmt
     // Trucks und zweite NASCAR-Liga stehen laut Seitenansicht im Handbuch hinten weit über; dafür muss ihre Gesamtlänge genau stimmen
     const laenge = /^nascar-truck/.test(form) ? 4.877 : /^nascar-oreilly/.test(form) ? 4.953 : 0;
     if (laenge) assert.ok(Math.abs(max[1] + max[2] - laenge) < 0.08 && max[2] > max[1] && Math.abs(max[2] - halb) < 0.3, `${form}: Länge ${max[1] + max[2]} statt ${laenge}`);
-    else assert.ok(Math.abs(max[1] - halb) < (typ === "formel" ? 0.2 : 0.12) && Math.abs(max[2] - halb) < 0.25 && Math.abs(max[1] + max[2] - 2 * halb) < 0.25, `${form}: Länge ${max}`);
+    else assert.ok(Math.abs(max[1] - halb) < (typ === "formel" ? 0.2 : raederFrei(form) || imKaefig(form) ? 0.26 : 0.12) && Math.abs(max[2] - halb) < 0.25 && Math.abs(max[1] + max[2] - 2 * halb) < 0.25, `${form}: Länge ${max}`);
     const mittel = hell / (m.ecken.length / 10);
     assert.ok(mittel > 0.3 && mittel < 0.95, `${form}: Himmelslicht im Mittel ${mittel}`);
     // aus dem Cockpit gesehen steht nichts vor den Augen (die Haube bleibt unter der Blickrichtung)
@@ -5039,6 +5043,8 @@ test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sit
     let imBlick = 0;
     for (let k = 0; k < m.haube; k++) {
       const o = m.folge[k] * 10, x = m.ecken[o], y = m.ecken[o + 1], z = m.ecken[o + 2];
+      // die Schutzstäbe im offenen Fenster der Lehmwagen gehören dorthin
+      if (ohneScheiben(form) && [0, 9].includes(Math.floor(m.ecken[o + 9] + 0.002))) continue;
       if (typ !== "formel" && y > 0.5 && Math.abs(x - auge.x) < 0.25 && z > auge.z - (y - auge.y) * 0.04) imBlick++;
     }
     assert.equal(imBlick, 0, `${form}: Haube im Blick`);
@@ -5055,12 +5061,16 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
     "McLaren 720S GT3 EVO": "mclaren-720s-gt3-evo", "Chevrolet Corvette Z06 GT3.R": "corvette-z06-gt3r", "Aston Martin Vantage GT3 EVO": "aston-martin-vantage-gt3-evo",
     "Ford Mustang GT3": "ford-mustang-gt3", "Acura NSX GT3 EVO 22": "acura-nsx-gt3-evo",
     // andere Fassungen desselben Namens bekommen kein falsches Modell, sondern die passende Bauform
-    "Porsche 911 GT3 R": "gt-heck", "Ferrari 488 GT3 Evo 2020": "gt-mitte", "Mercedes-AMG GT3": "gt-front", "Audi R8 LMS": "gt-mitte", "BMW Z4 GT3": "gt-front", "McLaren MP4-12C GT3": "gt-mitte",
-    "Chevrolet Corvette C8.R": "gt-mitte", "BMW M8 GTE": "gt-front", "Porsche 911 RSR": "gt-heck", "Ford Mustang FR500S": "gt-front",
+    "Ford Mustang FR500S": "gt-front",
+    // GTE, GT3 der vorherigen Generation und GT1 (Wunsch 29.12.)
+    "Porsche 911 GT3 R": "porsche-911-gt3-r", "Ferrari 488 GT3 Evo 2020": "ferrari-488-gt3", "Ferrari 488 GT3": "ferrari-488-gt3", "Mercedes-AMG GT3": "mercedes-amg-gt3-2016", "Audi R8 LMS": "audi-r8-lms-gt3", "Audi R8 LMS GT3": "audi-r8-lms-gt3",
+    "BMW Z4 GT3": "bmw-z4-gt3", "McLaren MP4-12C GT3": "mclaren-mp4-12c-gt3", "Ford GT GT3": "ford-gt-gt3", "Ford GT-R": "ford-gt-gt3", "Ford GT": "ford-gt-gt3", "Ford GT GTE": "ford-gt-gte", "Ford GT - 2017": "ford-gt-gte",
+    "Chevrolet Corvette C8.R": "corvette-c8r", "Chevrolet Corvette C8.R GTE": "corvette-c8r", "BMW M8 GTE": "bmw-m8-gte", "Porsche 911 RSR": "porsche-911-rsr", "Ferrari 488 GTE": "ferrari-488-gte",
+    "Chevrolet Corvette C6.R GT1": "corvette-c6r", "Aston Martin DBR9 GT1": "aston-martin-dbr9",
     // GT4 und Markenpokale (Wunsch 23.12.)
     "BMW M4 G82 GT4 Evo": "bmw-m4-gt4", "BMW M4 GT4": "bmw-m4-gt4", "BMW M4 F82 GT4 - 2018": "bmw-m4-gt4-f82", "Mercedes-AMG GT4": "mercedes-amg-gt4", "Aston Martin Vantage GT4": "aston-martin-vantage-gt4",
     "Ford Mustang GT4": "ford-mustang-gt4", "McLaren 570S GT4": "mclaren-570s-gt4", "Porsche 718 Cayman GT4 Clubsport MR": "porsche-718-cayman-gt4",
-    "Porsche 911 GT3 Cup (992)": "porsche-992-cup", "Porsche 911 Cup (992.2)": "porsche-992-2-cup", "Porsche 911 GT3 Cup (992.2)": "porsche-992-2-cup", "[Legacy] Porsche 911 GT3 Cup": "porsche-992-cup",
+    "Porsche 911 GT3 Cup (992)": "porsche-992-cup", "Porsche 911 Cup (992.2)": "porsche-992-2-cup", "Porsche 911 GT3 Cup (992.2)": "porsche-992-2-cup", "[Legacy] Porsche 911 GT3 Cup": "porsche-991-cup",
     "Ferrari 296 Challenge": "ferrari-296-challenge", "Global Mazda MX-5 Cup": "mazda-mx5-cup", "[Legacy] Mazda MX-5 Cup - 2010": "mazda-mx5-cup-2010", "[Legacy] Mazda MX-5 Roadster - 2010": "mazda-mx5-cup-2010",
     // Prototypen, Tourenwagen, weitere Markenpokale und NASCAR (23.12.)
     "Porsche 963 GTP": "porsche-963", "BMW M Hybrid V8": "bmw-m-hybrid-v8", "Cadillac V-Series.R GTP": "cadillac-v-series-r", "Acura ARX-06 GTP": "acura-arx-06", "Ferrari 499P": "ferrari-499p",
@@ -5071,6 +5081,16 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
     "NASCAR Truck Chevrolet Silverado": "nascar-truck-silverado", "NASCAR Truck Ford F150": "nascar-truck-f150", "NASCAR Truck Toyota Tundra TRD Pro": "nascar-truck-tundra", "NASCAR Truck RAM": "nascar-truck-ram",
     "NASCAR O'Reilly Chevrolet Camaro": "nascar-oreilly-camaro", "NASCAR XFINITY Chevrolet Camaro": "nascar-oreilly-camaro", "NASCAR O’Reilly Ford Mustang": "nascar-oreilly-mustang", "NASCAR O'Reilly Toyota Supra": "nascar-oreilly-supra",
     "FIA F4": "fia-f4", "Super Formula SF23 - Honda": "super-formula-sf23", "Super Formula SF23 - Toyota": "super-formula-sf23", "Dallara IR18": "dallara-ir18",
+    "Dallara F3": "dallara-f3", "Super Formula Lights": "super-formula-lights", "Formula Renault 2.0": "formula-renault-2-0", "Formula Renault 3.5": "formula-renault-3-5", "Dallara IL-15": "dallara-il-15", "Indy NXT Dallara IL15": "dallara-il-15",
+    "Indy Pro 2000 PM-18": "indy-pro-2000", "USF 2000": "usf-2000", "Dallara iR-01": "dallara-ir-01", "Dallara IR-05": "dallara-ir-05", "Dallara DW12": "dallara-dw12", "Pro Mazda": "pro-mazda",
+    "Mercedes-AMG W12 E Performance": "mercedes-amg-w12", "Mercedes-AMG F1 W13 E Performance": "mercedes-amg-w13", "McLaren MP4-30": "mclaren-mp4-30", "Williams-Toyota FW31": "williams-fw31", "Lotus 49": "lotus-49", "Lotus 79": "lotus-79",
+    "Skip Barber Formula 2000": "skip-barber-f2000", "Ray FF1600": "ray-ff1600", "Formula Vee": "formula-vee",
+    // Dirt, Rallycross und Off-Road (30.12.)
+    "Dirt Sprint Car - 410 Winged": "dirt-sprint-410", "Dirt Sprint Car - 305": "dirt-sprint-410", "Dirt Sprint Car - 410 Non-Winged": "usac-sprint-410", "USAC Sprint Car - 360": "usac-sprint-410", "Sprint Car": "usac-sprint-410",
+    "Dirt Midget": "dirt-midget", "Dirt Micro Sprint Car - Winged": "dirt-micro-sprint", "Dirt Micro Sprint Car - Non-Winged": "dirt-micro-sprint-non-winged", "Dirt Outlaw Micro - Winged": "dirt-micro-sprint",
+    "Dirt Super Late Model": "dirt-late-model", "Dirt UMP Modified": "dirt-ump-modified", "Dirt Big Block Modified": "dirt-big-block-modified", "Dirt 358 Modified": "dirt-big-block-modified", "Dirt Street Stock": "dirt-street-stock", "Street Stock": "dirt-street-stock",
+    "Mini Stock": "dirt-mini-stock", "Legends Ford '34 Coupe": "dirt-legends", "Dirt Legends Ford '34 Coupe": "dirt-legends", "FIA Cross Car": "fia-cross-car", "Subaru WRX STI": "subaru-wrx-sti", "Ford Fiesta RS WRC": "ford-fiesta-rs-wrc",
+    "VW Beetle": "vw-beetle", "VW Beetle - Lite": "vw-beetle", "Lucas Oil Off Road Pro 2 Truck": "off-road-pro-2", "Lucas Oil Off Road Pro 2 Lite": "off-road-pro-2", "Lucas Oil Off Road Pro 4 Truck": "off-road-pro-4",
     // ältere Fassungen sehen anders aus: kein falsches Modell
     "[Legacy] NASCAR Truck Chevrolet Silverado - 2008": "gt-front", "NASCAR XFINITY Chevrolet Camaro - 2018": "gt-front", "[Legacy] NASCAR Cup Chevrolet Camaro ZL1 - 2018": "gt-front", "Audi R18": "gt-front", "Cadillac CTS-V Racecar": "gt-front",
   };
@@ -5083,10 +5103,10 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
   }
   for (const form of EINZELAUTOS) {
     const m = (await autoDateiLesen(form)).m!, rad = (await autoDateiLesen(m.masse!.felge)).m;
-    assert.ok(rad && rad.haube < rad.folge.length, `${form}: Felge ${m.masse!.felge}`);
+    assert.ok(rad && (rad.haube < rad.folge.length || /^felge-1[34]$/.test(m.masse!.felge)), `${form}: Felge ${m.masse!.felge}`); // an der Lehmfelge sitzt keine Bremszange
     // Fahrer, Lenkrad und Startnummer liegen im Auto
     const { auge, lenkrad, seite, dach, halb } = m.masse!;
-    assert.ok(auge.y < lenkrad.y && lenkrad.z < auge.z && Math.abs(auge.x) < 0.6 && auge.z > 0.6 && auge.z < 1.25, `${form}: Sitz`);
+    assert.ok(auge.y < lenkrad.y && lenkrad.z < auge.z && Math.abs(auge.x) < 0.6 && auge.z > 0.6 && auge.z < (/^off-road/.test(form) ? 1.5 : 1.25), `${form}: Sitz`);
     assert.ok(seite[0] < seite[1] && seite[2] < seite[3] && dach[1] < dach[2] && Math.max(...seite.map(Math.abs)) < halb, `${form}: Startnummer`);
   }
 });
@@ -5106,13 +5126,13 @@ function zumDreieck(p: [number, number, number], ...ecken: Array<[number, number
 }
 
 test("Spiegel hängen am Auto (Meldung 23.12.): außen auf der Karosserie, innen am Dachrahmen – bei jedem Auto", async () => {
-  const { EINZELAUTOS } = await import("../src/auto-datei.ts");
+  const { EINZELAUTOS, imKaefig, ohneScheiben } = await import("../src/auto-datei.ts");
   const { innenraumNach, innenraumFuer, autoTyp } = await import("../src/automodelle.ts");
   type P = [number, number, number];
   const weit = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   // alle, die einen Außenspiegel aus Blender haben: Glas suchen, Arm verfolgen, sein Fuß muss die Karosserie berühren
-  // (NASCAR Trucks und die zweite Liga haben auch in echt keine Außenspiegel)
-  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS.filter((f) => !/^nascar-(truck|oreilly)/.test(f))]) {
+  // (NASCAR Trucks, die zweite Liga, Dirt- und Off-Road-Wagen haben auch in echt keine Außenspiegel)
+  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS.filter((f) => !/^nascar-(truck|oreilly)/.test(f) && !imKaefig(f) && !ohneScheiben(f))]) {
     const e = (await autoDateiLesen(form)).m!.ecken, alle: Array<{ p: P; mat: number; glas: boolean }> = [];
     for (let i = 0; i < e.length; i += 10) if (e[i] > 0.2 && e[i + 2] > 0.4) alle.push({ p: [e[i], e[i + 1], e[i + 2]], mat: Math.floor(e[i + 9]), glas: Math.abs(e[i + 6] - 0.62) < 0.01 && Math.abs(e[i + 8] - 0.72) < 0.01 });
     const glas = alle.filter((a) => a.glas).map((a) => a.p);
@@ -5144,7 +5164,7 @@ test("Spiegel hängen am Auto (Meldung 23.12.): außen auf der Karosserie, innen
     assert.ok(nah < 0.012, `${form}: aus dem Cockpit hängt der Spiegel ${(nah * 100).toFixed(1)} cm neben der Tür`);
   }
   // Innenspiegel: lückenlos vom Gehäuse bis unter das Dach
-  const innen = [...await Promise.all(EINZELAUTOS.filter((f) => autoTyp(f) !== "formel").map(async (f) => [f, (await autoDateiLesen(f)).m!.masse!] as const))].map(([f, m]) => ({ name: f as string, daten: innenraumNach(m).daten, dachY: m.innen.dachY, dachZ: m.innen.dachZ, x: Math.min(0.06, m.auge.x + 0.4) }));
+  const innen = [...await Promise.all(EINZELAUTOS.filter((f) => autoTyp(f) !== "formel" && !imKaefig(f) && !/^dirt-/.test(f)).map(async (f) => [f, (await autoDateiLesen(f)).m!.masse!] as const))].map(([f, m]) => ({ name: f as string, daten: innenraumNach(m).daten, dachY: m.innen.dachY, dachZ: m.innen.dachZ, x: Math.min(0.06, m.auge.x + 0.4) }));
   innen.push({ name: "GT allgemein", daten: innenraumFuer("gt", false).daten, dachY: 0.1, dachZ: 1.28, x: 0.06 });
   for (const { name, daten, dachY, dachZ, x } of innen) {
     const nah: P[] = [];
@@ -5154,12 +5174,12 @@ test("Spiegel hängen am Auto (Meldung 23.12.): außen auf der Karosserie, innen
 });
 
 test("Innenraum bleibt unter der Karosserie (Fund 23.12.): nichts sticht durch Tür oder Radkasten – bei jedem Auto", async () => {
-  const { EINZELAUTOS } = await import("../src/auto-datei.ts");
+  const { EINZELAUTOS, imKaefig } = await import("../src/auto-datei.ts");
   const { innenraumNach, autoTyp } = await import("../src/automodelle.ts");
   const { einpassen, hautRaster } = await import("../src/einpassen.ts");
   const nummern = (n: number) => Uint32Array.from({ length: n }, (_, i) => i);
   let vorher = 0;
-  for (const form of EINZELAUTOS.filter((f) => autoTyp(f) !== "formel")) { // Formelwagen haben ihr eigenes offenes Cockpit
+  for (const form of EINZELAUTOS.filter((f) => autoTyp(f) !== "formel" && !imKaefig(f))) { // Formelwagen und Käfigwagen haben ihr eigenes offenes Cockpit
     const m = (await autoDateiLesen(form)).m!, roh = innenraumNach(m.masse!, true), neu = einpassen(roh, m);
     assert.ok(neu.ecken % 3 === 0 && neu.ecken >= roh.ecken && neu.ecken < 70_000, `${form}: ${neu.ecken} Ecken`);
     for (const seite of [1, -1] as const) {

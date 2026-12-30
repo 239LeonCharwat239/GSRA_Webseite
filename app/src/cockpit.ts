@@ -151,6 +151,10 @@ export type InnenMasse = {
   aussen?: boolean;
   /** Wagen ohne Dach (MX-5 Cup): über dem Fahrer nur Scheibenrahmen und Käfig */
   offen?: boolean;
+  /** Dirt-Wagen fahren ohne Rückspiegel */
+  ohneSpiegel?: boolean;
+  /** Einsitzer im Rohrkäfig (Sprint Car): alles außer dem Armaturenbrett gehört zum Modell */
+  kaefig?: boolean;
 };
 
 /** Geschlossenes Cockpit (GT, Tourenwagen, Prototyp): Armaturenbrett, Schalttafel, A-Säulen, Dach, Türen, Käfig; davor die
@@ -173,6 +177,7 @@ export function innenraumBauen(b: Bauer, p: InnenMasse) {
       { y: t.y + 0.26, w: t.breite / 2, z0: t.z - h / 2 - 0.05, z1: armZ - 0.004, r: 0.45 }], INNEN, 0, fahrerX, 24, 3);
     b.mit([fahrerX, t.y - 0.042, t.z], 0.14, 0, () => bildschirm(b, 0, 0, 0, t.breite));
   }
+  if (p.kaefig) return;
   // Schalttafel rechts vom Lenkrad, zum Fahrer gedreht: zwei Reihen Taster, Regler, Kippschalter
   b.mit([fahrerX + 0.41, armY0 - 0.03, armZ - 0.175], 0.3, 0.3, () => {
     b.platte(rechteck(0, 0, 0.27, 0.15, 0.014), -0.008, 0.05, 0.003, KARBON, 11);
@@ -222,6 +227,7 @@ export function innenraumBauen(b: Bauer, p: InnenMasse) {
     b.schlauch([[s * (hb - 0.13), -0.8, 0.36], [s * (hb - 0.14), -0.15, 0.53], [s * (hb - 0.14), 0.05, 0.55], [s * (hb - 0.13), armY1 - 0.2, armZ - 0.12]], 0.019, KAEFIG, 9, { bezug: [1, 0, 0] });
     b.schlauch([[s * (hb - 0.13), -0.8, armZ - 0.08], [s * (hb - 0.14), -0.15, 0.6], [s * (hb - 0.14), 0.05, 0.58], [s * (hb - 0.13), armY1 - 0.2, 0.36]], 0.019, KAEFIG, 9, { bezug: [1, 0, 0] });
   }
+  if (p.ohneSpiegel) return;
   // Rückspiegel: gebogener Halter vom Dachrahmen bis hinter das Gehäuse (Meldung 23.12.: er schwebte)
   const sx = Math.min(0.06, fahrerX + 0.4);
   b.quader(sx - 0.03, sx + 0.03, dachY + 0.03, dachY + 0.078, dachZ - 0.038, dachZ - 0.02, KARBON, 11);

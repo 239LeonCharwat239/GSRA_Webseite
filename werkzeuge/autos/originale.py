@@ -18,7 +18,7 @@ from formen import auspuff, heckfluegel, kreis, lamellen, spiegel
 # ---------------------------------------------------------------- Porsche 911 GT3 R (992)
 # Länge 4619 mm, Radstand 2507 mm, Breite 2039 mm (vorn) / 2050 mm (hinten), Reifen 30/68-18 und 31/71-18. Aus dem Seitenfoto
 # (228 Bildpunkte je Meter): Überhang vorn nur 0,87 m, hinten 1,24 m; Räder stehen fast ohne Luft in den Kotflügeln.
-def porsche_992_gt3r(a, cup=False):
+def porsche_992_gt3r(a, cup=False, art=""):
     a.ablage([(-0.7, 0.8), (-0.4, 0.91), (0.0, 0.94), (0.4, 0.91), (0.7, 0.8)], 0.84, 0.75)
     a.splitter(0.985, 1.86, 0.1 if cup else 0.056, 0.12 if cup else 0.072, 0.03 if cup else 0.05, 0.2, not cup)
     if not cup:
@@ -60,13 +60,18 @@ def porsche_992_gt3r(a, cup=False):
     # Heck: Lamellen über dem Motor, Lichtband rundum, schwarze Schürze, zwei Endrohre in der Mitte
     lamellen(a, 0.02, 0.4, -1.63, -1.97, 7, 0.02)
     band = [(-0.9, 0.7), (-0.75, 0.742), (-0.6, 0.776), (-0.3, 0.791), (0.3, 0.791), (0.6, 0.776), (0.75, 0.742), (0.9, 0.7)]
-    streifen(a, [(x, z + 0.008) for x, z in band], 0.013, "vorn", 0.006, "rot", -1)
+    if art:  # Baureihe 991: zwei getrennte Leuchten
+        streifen(a, [(0.42, 0.79), (0.6, 0.782), (0.78, 0.742), (0.9, 0.7)], 0.013, "vorn", 0.007, "rot", -1, True)
+        streifen(a, [(0.44, 0.768), (0.6, 0.758), (0.76, 0.722)], 0.008, "vorn", 0.007, "rot", -1, True)
+    else:
+        streifen(a, [(x, z + 0.008) for x, z in band], 0.013, "vorn", 0.006, "rot", -1)
     kaefig(a, 0.92, -0.42, -1.3)
     waben(a, [(-0.44, 0.44), (0.44, 0.44), (0.46, 0.31), (-0.46, 0.31)], 0.02, -1, 0.042)
     a.platte([(-0.17, 0.33), (-0.19, 0.43), (-0.13, 0.475), (0.13, 0.475), (0.19, 0.43), (0.17, 0.33)], "vorn", a.haut_y(0.1, 0.45, -1) - 0.004, a.haut_y(0.1, 0.45, -1) + 0.03, "karbon", 0.006)
     a.kasten(-0.04, 0.04, a.haut_y(0.0, 0.66, -1) + 0.02, a.haut_y(0.0, 0.66, -1) + 0.04, 0.625, 0.685, "dunkelmetall", 0.004)
     unterboden(a, -1.55, -2.27, 0.68, 0.25, (0.21, 0.45))
-    auspuff(a, 0.078, a.haut_y(0.08, 0.38, -1) - 0.03, 0.375, 0.047)
+    if art != "rsr":
+        auspuff(a, 0.078, a.haut_y(0.08, 0.38, -1) - 0.03, 0.375, 0.047)
     a.kasten(-0.03, 0.03, -2.32, -2.29, 0.2, 0.25, "rot", 0.004)
     a.fluegel(0.93, -1.93, 1.27, 0.4, -0.2, "karbon", 0.1, 0.05, 0.02)
     a.platte([(-1.9, 1.255), (-1.93, 1.33), (-2.3, 1.405), (-2.345, 1.385), (-2.32, 1.25), (-2.23, 1.16), (-2.05, 1.135), (-1.94, 1.17)], "seite", 0.93, 0.939, "karbon", 0.003, True)

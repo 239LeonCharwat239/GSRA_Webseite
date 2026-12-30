@@ -27,6 +27,22 @@ const EINZELN = {
   "ford-mustang-gt3": /ford mustang gt3/,
   "acura-nsx-gt3-evo": /(acura|honda) nsx gt3/,
   "lamborghini-temerario-gt3": /lamborghini temerario/,
+  // GTE und GT3 der vorherigen Generation (nach den neuen GT3: die erste passende Zeile gilt)
+  "porsche-911-gt3-r": /porsche.*gt3 r\b/,
+  "porsche-911-rsr": /porsche.*\brsr\b/,
+  "ferrari-488-gte": /ferrari 488 gte/,
+  "ferrari-488-gt3": /ferrari 488 gt3/,
+  "corvette-c8r": /corvette c8\.?r/,
+  "bmw-m8-gte": /bmw m8/,
+  "ford-gt-gte": /ford gt (gte|lm)|ford gt - 2017/,
+  "mercedes-amg-gt3-2016": /mercedes.*amg gt3/,
+  "audi-r8-lms-gt3": /audi r8/,
+  "mclaren-mp4-12c-gt3": /mp4-?12c/,
+  "bmw-z4-gt3": /bmw z4/,
+  "ford-gt-gt3": /ford gt( ?r| ?-r| gt[23]|$)/,
+  // GT1
+  "corvette-c6r": /corvette c6\.?r/,
+  "aston-martin-dbr9": /aston martin dbr9/,
   // GT4
   "bmw-m4-gt4-f82": /bmw m4.*gt4.*2018|bmw m4.*f82/,
   "bmw-m4-gt4": /bmw m4.*gt4/,
@@ -37,7 +53,8 @@ const EINZELN = {
   "porsche-718-cayman-gt4": /cayman/,
   // Markenpokale
   "porsche-992-2-cup": /porsche.*\bcup\b.*992[ .-]2|porsche.*992[ .-]2.*\bcup\b/,
-  "porsche-992-cup": /porsche.*\bcup\b/,
+  "porsche-992-cup": /porsche.*\bcup\b.*992/,
+  "porsche-991-cup": /porsche.*\bcup\b/,
   "ferrari-296-challenge": /ferrari 296 challenge/,
   "mazda-mx5-cup-2010": /mx-?5.*(2010|roadster)/,
   "mazda-mx5-cup": /mx-?5/,
@@ -72,12 +89,57 @@ const EINZELN = {
   "fia-f4": /\bfia f4\b/,
   "super-formula-sf23": /\bsf ?23\b/,
   "dallara-ir18": /\bir-?18\b/,
+  "dallara-f3": /\bdallara f3\b/,
+  "super-formula-lights": /super formula lights/,
+  "formula-renault-2-0": /formula renault 2|\bfr ?2\.0/,
+  "formula-renault-3-5": /formula renault 3|\bfr ?3\.5/,
+  "dallara-il-15": /\bil-?15\b|indy (nxt|lights)/,
+  "indy-pro-2000": /indy pro 2000|\bpm-?18\b/,
+  "usf-2000": /\busf ?2000/,
+  "dallara-ir-01": /dallara ir-?01\b/,
+  "dallara-ir-05": /dallara ir-?05\b/,
+  "dallara-dw12": /\bdw-?12\b/,
+  "pro-mazda": /(pro|star) mazda/,
+  "mercedes-amg-w12": /mercedes.*\bw12\b/,
+  "mercedes-amg-w13": /mercedes.*\bw13\b/,
+  "mclaren-mp4-30": /mclaren.*mp4-?30/,
+  "williams-fw31": /\bfw ?31\b/,
+  "lotus-49": /lotus 49/,
+  "lotus-79": /lotus 79/,
+  "skip-barber-f2000": /skip barber/,
+  "ray-ff1600": /\bff ?1600\b/,
+  "formula-vee": /formula vee/,
+  // Dirt: ohne Flügel jeweils vor der Fassung mit Flügeln (die erste passende Zeile gilt)
+  "usac-sprint-410": /usac.*sprint|^(?!.*micro).*sprint car.*non.?wing|^(?!.*(micro|dirt)).*sprint car/,
+  "dirt-sprint-410": /^(?!.*micro).*dirt.*sprint/,
+  "dirt-micro-sprint-non-winged": /micro sprint.*non.?wing/,
+  "dirt-micro-sprint": /micro sprint|outlaw micro/,
+  "dirt-midget": /\bmidget\b/,
+  "dirt-late-model": /dirt.*late model/,
+  "dirt-ump-modified": /\bump\b.*modified/,
+  "dirt-big-block-modified": /(big ?block|\b358\b).*modified/,
+  "dirt-street-stock": /street stock/,
+  "dirt-mini-stock": /mini stock/,
+  "dirt-legends": /legends.*(ford|\b34\b)|legends (dirt )?car|dirt legends/,
+  // Rallycross und Off-Road
+  "fia-cross-car": /cross ?car/,
+  "subaru-wrx-sti": /subaru.*wrx/,
+  "ford-fiesta-rs-wrc": /ford fiesta/,
+  "vw-beetle": /beetle/,
+  "off-road-pro-2": /\bpro ?-?2\b/,
+  "off-road-pro-4": /\bpro ?-?4\b/,
 } as const satisfies Record<string, RegExp>;
 export type Einzelauto = keyof typeof EINZELN;
 export const EINZELAUTOS = Object.keys(EINZELN) as Einzelauto[];
 export type AutoForm = Bauform | Einzelauto;
 /** Wagen ohne Dach */
-export const ohneDach = (f: AutoForm | undefined) => f === "mazda-mx5-cup" || f === "mazda-mx5-cup-2010";
+export const ohneDach = (f: AutoForm | undefined) => f === "mazda-mx5-cup" || f === "mazda-mx5-cup-2010" || imKaefig(f);
+/** Einsitzer im Rohrkäfig: Fahrer, Sitz und Räder gehören wie beim Formelwagen zum Modell und sind immer zu sehen */
+export const imKaefig = (f: AutoForm | undefined) => !!f && /^(usac-|dirt-(sprint|micro|midget)|fia-cross)/.test(f);
+/** Vorderräder stehen frei neben der Haube: auch aus dem Cockpit zu sehen */
+export const raederFrei = (f: AutoForm | undefined) => imKaefig(f) || (!!f && /^dirt-(ump|big|legends)/.test(f));
+/** Wagen, die ohne Scheiben fahren (Gitter oder nichts): die Fensterflächen bleiben offen */
+export const ohneScheiben = (f: AutoForm | undefined) => !!f && /^(dirt-(late|ump|big|street|mini|legends)|off-road-)/.test(f);
 export type Lenkradform = `lenkrad-${AutoTyp}`;
 export type Felge = `felge-${number}`;
 type Datei = AutoForm | Lenkradform | Felge;

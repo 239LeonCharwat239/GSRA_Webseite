@@ -130,4 +130,27 @@ def fuenf_doppel(a, werkstoff="felge"):
             speiche(a, [(0.11, w + s * 0.05, 0.085, 0.0095, 0.026), (0.165, w + s * 0.16, 0.097, 0.0095, 0.023), (0.23, w + s * 0.23, 0.109, 0.0115, 0.021)], werkstoff)
 
 
-FELGEN = {"felge-11": lambda a: formel_schwarz(a, 10, 0.95, "metall"), "felge-8": fuenf_doppel, "felge-1": lambda a: zehn_y(a, "felgedunkel"), "felge-2": lambda a: sieben_doppel(a, "felgeschwarz"), "felge-3": lambda a: zehn_y(a, "felgeschwarz"), "felge-4": gerade, "felge-5": lambda a: gerade(a, 14, 0.66, "felgeschwarz"), "felge-6": formel_felge, "felge-7": formel1_felge, "felge-9": formel_schwarz, "felge-10": stahlfelge}
+def fuenf_breit(a):
+    """13 bis 15 Zoll: fünf breite Speichen in Silber (ältere Formelwagen, Schulwagen)"""
+    a.felge = 0.87
+    gerade(a, 5, 2.3, "felge")
+    ring(a, [(0.082, 0.05), (0.092, 0.046), (0.098, 0.036), (0.098, 0.0)], "felgedunkel", 30)
+
+
+def schuessel(a, werkstoff="felge", schrauben=True):
+    """15 Zoll, tiefe geschlossene Aluminiumschüssel mit verschraubtem Klemmring (Dirt-Wagen)"""
+    a.felge = 0.87
+    reifen(a, werkstoff)
+    ring(a, [(0.108, 0.232), (0.092, 0.222), (0.06, 0.2), (0.045, 0.16), (0.045, 0.115), (0.062, 0.085), (0.068, 0.055), (0.09, 0.048), (0.092, 0.0)], werkstoff, 44)
+    ring(a, [(0.1375, 0.258), (0.1435, 0.254), (0.1435, 0.238), (0.1375, 0.234)], werkstoff, 44)
+    for k in range(6):
+        w = 2 * math.pi * k / 6
+        y, z = math.cos(w) * 0.07 * a.felge, math.sin(w) * 0.07 * a.felge
+        a.rohr([(0.05, y, z), (0.076, y, z)], 0.0085, "dunkelmetall", 6)
+    for k in range(16 if schrauben else 0):
+        w = 2 * math.pi * k / 16
+        y, z = math.cos(w) * halbmesser(a, 0.246), math.sin(w) * halbmesser(a, 0.246)
+        a.rohr([(0.14, y, z), (0.1475, y, z)], 0.0055, "dunkelmetall", 6)
+
+
+FELGEN = {"felge-12": fuenf_breit, "felge-13": schuessel, "felge-14": lambda a: schuessel(a, "felgeschwarz"), "felge-11": lambda a: formel_schwarz(a, 10, 0.95, "metall"), "felge-8": fuenf_doppel, "felge-1": lambda a: zehn_y(a, "felgedunkel"), "felge-2": lambda a: sieben_doppel(a, "felgeschwarz"), "felge-3": lambda a: zehn_y(a, "felgeschwarz"), "felge-4": gerade, "felge-5": lambda a: gerade(a, 14, 0.66, "felgeschwarz"), "felge-6": formel_felge, "felge-7": formel1_felge, "felge-9": formel_schwarz, "felge-10": stahlfelge}

@@ -151,8 +151,8 @@ def cockpit_oeffnung(*mehr):
     return [{"umrisse": [(OEFFNUNG, "oben", 0.3, 1.2)], "tiefe": None, "r": 0.05, "wand": "schwarz"}, *mehr]
 
 
-def airbox(b, z0, z1, tief=0.12):
-    return {"umrisse": [([(-b * 0.75, z1), (b * 0.75, z1), (b, (z0 + z1) / 2), (b * 0.6, z0), (-b * 0.6, z0), (-b, (z0 + z1) / 2)], "vorn", -0.8, 0.2)], "tiefe": tief, "r": 0.025}
+def airbox(b, z0, z1, tief=0.12, ab=-0.8):
+    return {"umrisse": [([(-b * 0.75, z1), (b * 0.75, z1), (b, (z0 + z1) / 2), (b * 0.6, z0), (-b * 0.6, z0), (-b, (z0 + z1) / 2)], "vorn", ab, 0.2)], "tiefe": tief, "r": 0.025}
 
 
 def formel(linien, stellen, teile, masse, oeffnungen, fugen=(), kante=None, quer=None):

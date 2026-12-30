@@ -3,7 +3,7 @@
 import copy
 import math
 
-from formen import spiegel
+from formen import kreis, spiegel
 
 
 def buckel(*orte):
@@ -247,6 +247,25 @@ def rennteile(a, t):
     unterboden(a, *t["diffusor"], ueber=t.get("diffusor_ueber", 0.02))
     if t.get("fluegel"):
         (fluegel_unten if t.get("stuetzen") == "unten" else heckfluegel_gt)(a, *t["fluegel"])
+
+
+def linsen(a, orte, r=0.03, hoch=1.0, tief=0.022, ring="metall"):
+    """Scheinwerfer-Einsätze: heller Ring mit leuchtender Linse, links und rechts"""
+    for x, z in orte:
+        a.auflegen(kreis(x, z, r, 14, hoch), "vorn", tief, ring, 1, 0.004, True, 0.05)
+        a.auflegen(kreis(x, z, r * 0.55, 10, hoch), "vorn", tief - 0.004, "led", 1, 0.004, True, 0.05)
+
+
+def rundlicht(a, x, z, r=0.07, innen="rotglas"):
+    """rundes Rücklicht mit leuchtendem Ring (Ferrari, Ford GT, Corvette)"""
+    a.auflegen(kreis(x, z, r, 26), "vorn", 0.003, "schwarz", -1, 0.004, True, 0.05)
+    a.auflegen(kreis(x, z, r * 0.93, 26), "vorn", 0.0015, "rot", -1, 0.004, True, 0.05)
+    a.auflegen(kreis(x, z, r * 0.68, 22), "vorn", 0.0, innen, -1, 0.004, True, 0.05)
+
+
+def rennserie(basis, ohne=(), dazu=(), abbild=None, masse=None, **neu):
+    """wie serie, aber die Rennkarosserie (abgesetzte Kotflügel, Dachluke) bleibt: andere GT3 und GTE derselben Bauart"""
+    return serie(basis, ohne, dazu, abbild, masse, **{**{k: basis[k] for k in ("absatz", "luke") if k in basis}, **neu})
 
 
 def beide(umriss):

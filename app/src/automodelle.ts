@@ -28,10 +28,10 @@ const mat = (m: boolean | Mat): Mat => (m === true ? 1 : m === false ? 0 : m);
 /** Fahrzeugart aus dem Namen (iRacing CarScreenName); unbekannt = GT */
 export function autoTyp(name: string | null | undefined): AutoTyp {
   const n = (name ?? "").toLowerCase();
-  if (/(formula|formel|\bf[1-4]\b|fr2\.0|fr3\.5|super formula|sf2[0-9]|dallara (f3|ir|dw)|\bir-?(18|01|05)\b|indy|skip barber|pro mazda|usf ?2000|star mazda|lotus (49|79)|williams fw|mclaren mp4|mercedes-amg w1[0-9]|\bvee\b)/.test(n)) return "formel";
+  if (/(formula|formel|\bf[1-4]\b|fr2\.0|fr3\.5|super formula|sf2[0-9]|dallara[ -](f3|ir|il|dw)|\bir-?(18|01|05)\b|indy|skip[ -]barber|(pro|star)[ -]mazda|usf[ -]?2000|lotus[ -](49|79)|williams.*fw|mp4-?30|mercedes-amg.* w1[0-9]|mercedes-amg-w1[0-9]|\bvee\b|ff ?1600|\bdw-?12)/.test(n)) return "formel";
   if (/(lmp|lmdh|\bgtp\b|hypercar|\bdpi\b|ligier js|radical|v-series\.r|arx-0|m hybrid|\b963\b|\b499p\b|p217|p320|riley|r18|\b919\b|ts0[0-9]0)/.test(n)) return "prototyp";
   if (/gt[1-4e]\b|gt3|gt4/.test(n)) return "gt";
-  if (/(gr ?86|\bbrz\b|mx-5|miata|clio|\bm2\b|tcr\b|\btc\b|rs ?3 lms|jetta|wrx|optima|solstice|cruze|civic|elantra|i30|\bcup\b|nascar|stock|camaro|mustang|xfinity|truck|legends|late model|street stock|charger|silverado|tundra|sports? ?coupe)/.test(n) && !/porsche|\b992\b|\b991\b|ferrari|lamborghini/.test(n)) return "cup";
+  if (/(gr ?86|\bbrz\b|mx-5|miata|clio|\bm2\b|tcr\b|\btc\b|rs ?3 lms|jetta|wrx|optima|solstice|cruze|civic|elantra|i30|\bcup\b|nascar|stock|camaro|mustang|xfinity|truck|legends|late model|street stock|sprint car|micro|midget|modified|beetle|fiesta|subaru|cross ?car|off.?road|pro ?-?[24]\b|charger|silverado|tundra|sports? ?coupe)/.test(n) && !/porsche|\b992\b|\b991\b|ferrari|lamborghini/.test(n)) return "cup";
   return "gt";
 }
 
@@ -559,10 +559,10 @@ export function innenraumFuer(typ: AutoTyp, haube = true): Modell {
   });
 }
 
-/** Innenraum eines einzelnen Autos nach seinen Maßen (die Haube kommt aus seinem Modell) */
-export function innenraumNach(m: AutoMasse, aussen = false, offen = false): Modell {
+/** Innenraum eines einzelnen Autos nach seinen Maßen (die Haube kommt aus seinem Modell); kaefig = nur das Armaturenbrett */
+export function innenraumNach(m: AutoMasse, aussen = false, offen = false, kaefig = false, ohneSpiegel = false): Modell {
   const b = new Bauer();
-  innenraumBauen(b, { form: null, ...m.innen, fahrerX: m.auge.x, aussen, offen });
+  innenraumBauen(b, { form: null, ...m.innen, fahrerX: m.auge.x, aussen, offen, kaefig, ohneSpiegel });
   return b.fertig();
 }
 

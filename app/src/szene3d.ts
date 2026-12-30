@@ -24,7 +24,7 @@ import { tempoName, tempoWert } from "./einheiten.ts";
 import { eckenTeilen } from "./ecken-teilen.ts";
 import { gangText, LenkradAnzeige } from "./lenkrad-anzeige.ts";
 import { COCKPIT, FELGE_MASS, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, SCHLEIER_HOCH, VORDERRAD, innenraumFuer, fahrerNach, innenraumNach, koerperFuer, lenkradFuer, lenkradZierFuer, radFuer, radSchleier, type AutoTyp } from "./automodelle.ts";
-import { autoBereit, autoFuer, ohneDach, type AutoDatei, type AutoForm } from "./auto-datei.ts";
+import { autoBereit, autoFuer, imKaefig, ohneDach, ohneScheiben, raederFrei, type AutoDatei, type AutoForm } from "./auto-datei.ts";
 import { einpassen } from "./einpassen.ts";
 import { RADHAUS_LUFT } from "./karosserie.ts";
 import { Gitter, halmBueschel, hoeheQuer, M, streckenBauen, type Stueck } from "./strecken-bau.ts";
@@ -926,7 +926,7 @@ export class Szene3d {
     const neu = autoFuer(a.bau), echt = neu && { p: this.modell(`auto-${a.bau}`, () => neu), m, rad: 0, koerper: true, echt: true };
     const masse = neu?.masse, felge = masse && autoFuer(masse.felge);
     const liste: Teil[] = innen && echt
-      ? [{ p: masse && a.typ !== "formel" ? this.modell(`innen-${a.bau}`, () => innenraumNach(masse, false, ohneDach(a.bau)).daten) : this.modell(`innen-${a.typ}-ohne-haube`, () => innenraumFuer(a.typ, false).daten), m, rad: 0 }, { ...echt, bis: neu.haube }]
+      ? [{ p: masse && a.typ !== "formel" ? this.modell(`innen-${a.bau}`, () => innenraumNach(masse, false, ohneDach(a.bau), imKaefig(a.bau), /^dirt-/.test(a.bau ?? "")).daten) : this.modell(`innen-${a.typ}-ohne-haube`, () => innenraumFuer(a.typ, false).daten), m, rad: 0 }, { ...echt, bis: neu.haube }]
       : [innen
       ? { p: this.modell(`innen-${a.typ}`, () => innenraumFuer(a.typ).daten), m, rad: 0 }
       : echt ? echt
@@ -938,7 +938,7 @@ export class Szene3d {
       if (rad) liste.push({ p: this.modell(`lenkrad-neu-${a.typ}`, () => rad), m: this.lenkradLage(a, m), rad: 0, echt: true, hell: 0.6 });
     }
     // im geschlossenen Cockpit sieht man die Räder nicht
-    if (innen && a.typ !== "formel") return liste;
+    if (innen && a.typ !== "formel" && !raederFrei(a.bau)) return liste;
     const s = this.strecke!, w = radEinschlag(a), unscharf = this.dreh[k]?.unscharf ?? false;
     const weg = (a.stelle / RASTER) * s.laenge;
     for (const achse of ["vorn", "hinten"] as const) {
@@ -1344,7 +1344,7 @@ export class Szene3d {
     };
     // nahe Autos mit eigenem Modell: durch die Scheiben sieht man Innenraum und Fahrer
     const weit = (k2: number) => Math.hypot(lagen[k2].x - auge[0], lagen[k2].y - auge[1]);
-    const offen = (a: Auto3d, k2: number) => this.profil.details && a.typ !== "formel" && !!eigene(a) && !(imAuto && k2 === folgen) && !geist(k2) && weit(k2) < 32;
+    const offen = (a: Auto3d, k2: number) => this.profil.details && a.typ !== "formel" && !imKaefig(a.bau) && !!eigene(a) && !(imAuto && k2 === folgen) && !geist(k2) && weit(k2) < 32;
     autos.forEach((a, k2) => {
       if (imAuto && k2 === folgen) {
         const gebaut = autoFuer(`lenkrad-${a.typ}`);
@@ -1466,7 +1466,7 @@ export class Szene3d {
       flaeche(this.schatten, matrizen[k2], [1, 1, 1], (geist(k2) ? 0.25 : unter) * nah(k2));
     });
     // Scheiben: durchsichtig, darum erst jetzt (hinter ihnen steht schon alles), die fernen zuerst
-    autos.map((a, k2) => ({ a, k2, w: weit(k2) })).filter((x) => offen(x.a, x.k2)).sort((x, y) => y.w - x.w).forEach(({ a, k2 }) => {
+    autos.map((a, k2) => ({ a, k2, w: weit(k2) })).filter((x) => offen(x.a, x.k2) && !ohneScheiben(x.a.bau)).sort((x, y) => y.w - x.w).forEach(({ a, k2 }) => {
       const neu = autoFuer(a.bau);
       if (!neu) return;
       autoArt(a.typ);
