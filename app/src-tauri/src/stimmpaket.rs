@@ -21,15 +21,15 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// Fertige Stimmen: Datei „<Name>.stimme“ und wie sie in der App heißt. Größe und Prüfsumme stehen nach der Aufnahme im
 /// Vorab-Release „stimmen-paket-<Nummer>“ (<Name>.json). Solange die Liste leer ist, zeigt die App die Auswahl nicht.
 const PAKETE: &[(Datei, &str)] = &[
-    (("w-klar-1.stimme", 9_107_491, "4d56deaf7dc03b99182a4e2353854e204104112ecce710e0b33b6acd493259b0", RELEASE), "Klar 1 (Frau)"),
-    (("w-klar-3.stimme", 10_023_834, "43cafb322aeaa58e15646539d9e439da30b8e96f10cb7f6d321324d736cd6dd1", RELEASE), "Klar 2 (Frau)"),
-    (("w-herzlich-1.stimme", 9_025_431, "8717cdf0a0930f277f57eeeeaaa26f2c77cbe7ff4992000d84bfd9974c18996c", RELEASE), "Herzlich (Frau)"),
-    (("w-wach-8.stimme", 8_478_473, "a2e2d5236207eac2edc4c436e44ab8de580d55fa49d09abeb04fc91640fb19d4", RELEASE), "Wach (Frau)"),
-    (("m-klar-2.stimme", 8_561_144, "9b8cafe834d013c85ecce49858f9efaab8d783c966f125d002aa841e79c71ffe", RELEASE), "Klar (Mann)"),
-    (("m-warm-2.stimme", 10_195_002, "be9fa27dc46ddf644e4fb909100eb07cd0dbc1e32edbfb8c1886d830f69a7b9f", RELEASE), "Warm (Mann)"),
-    (("m-trocken-1.stimme", 8_909_417, "be630cc063976bb1f9e65d9c055b2542a958c00a643f2a3cee874eff5c3967ca", RELEASE), "Trocken (Mann)"),
+    (("w-klar-1.stimme", 32_065_456, "58dbfdd0d3c32c471aa1bfa8fd1f60a434a23e5b3a539136a96a179087525b72", RELEASE), "Klar 1 (Frau)"),
+    (("w-klar-3.stimme", 26_484_155, "585ad1ddc2aaa6794b5c5faceaf1708affcdde57551207c260a84a81e63cfa9f", RELEASE), "Klar 2 (Frau)"),
+    (("w-herzlich-1.stimme", 31_903_900, "3ffb7ec9d7edaa86e7f68ea9ac4fd69cb46568ef3ab6d24e1c32e8feb744ebd4", RELEASE), "Herzlich (Frau)"),
+    (("w-wach-8.stimme", 29_333_066, "74709602970a9f9c819d896dae6db1262c5c3c4f2be392879a396c959af23fb8", RELEASE), "Wach (Frau)"),
+    (("m-klar-2.stimme", 28_566_640, "2bef708e9089c41d8668ccb9112175a17c52be2b8087b9b6926635f3ad0f1c35", RELEASE), "Klar (Mann)"),
+    (("m-warm-2.stimme", 30_759_297, "41218bd845a8d5c9f1002393a21dfbcbef1246d7f4d3a9b023e4d2dc1d3014f8", RELEASE), "Warm (Mann)"),
+    (("m-trocken-1.stimme", 29_423_581, "2754c0c851b9e4d19f38d36475a0253327c1d6b579170a32843b306e03f972cc", RELEASE), "Trocken (Mann)"),
 ];
-const RELEASE: &str = "https://github.com/239LeonCharwat239/GSRA_Webseite/releases/download/stimmen-paket-2";
+const RELEASE: &str = "https://github.com/239LeonCharwat239/GSRA_Webseite/releases/download/stimmen-paket-3";
 const ENDUNG: &str = ".stimme";
 const EREIGNIS: &str = "gsra://stimmpaket-laden";
 const VORLAGE: &str = "@vorlage";

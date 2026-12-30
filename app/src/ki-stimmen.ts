@@ -180,7 +180,7 @@ export async function kiStimmenEinrichten(istApp: boolean, hinweis: (t: string, 
   await listen<Fortschritt>("gsra://stimmpaket-laden", fortschritt("stimme"));
   await listen<Fortschritt>("gsra://stimme-laden", fortschritt("modell"));
   $("kiLaden").addEventListener("click", () => { auffrischen = false; void starten(gewaehlt()?.installiert ? "modell" : "stimme"); });
-  // Gemerkt wird nur, was schon geladen war. Fehlt es, kennt die App jetzt eine neuere Fassung (rund 9 MB) – ohne das spräche
+  // Gemerkt wird nur, was schon geladen war. Fehlt es, kennt die App jetzt eine neuere Fassung (rund 30 MB) – ohne das spräche
   // nach dem Update plötzlich wieder die Windows-Stimme
   if (wahl && !gewaehlt()?.installiert && !liste.laedt) { auffrischen = true; await starten("stimme"); }
   $("kiProbe").addEventListener("click", () => {
