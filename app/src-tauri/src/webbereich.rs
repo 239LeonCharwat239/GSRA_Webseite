@@ -330,8 +330,9 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
     let s_laden = seite.to_string();
     let (farb_skript, hell) = bereiche.farben.lock().ok().and_then(|f| f.clone()).unwrap_or_default();
     let bauplan = WebviewBuilder::new(&label, WebviewUrl::External(url))
-        // sagt den GSRA-Seiten, was diese App-Fassung kann („In iRacing laden“, „Pole testen“, Anrufe in der App, Lackierungen ins Spiel legen); keine Rechte, keine Daten
-        .initialization_script("window.gsraAppKann = Object.freeze(['setups','probe','anruf','lack']);")
+        // sagt den GSRA-Seiten, was diese App-Fassung kann („In iRacing laden“, „Pole testen“, Anrufe in der App, Lackierungen ins
+        // Spiel legen, in der App bezahlen); keine Rechte, keine Daten
+        .initialization_script("window.gsraAppKann = Object.freeze(['setups','probe','anruf','lack','zahlung']);")
         // Farbwelt der App, noch bevor die Seite gezeichnet wird (kein blaues Aufblitzen)
         .initialization_script(farb_skript)
         .on_navigation(move |ziel_url| match ziel(ziel_url) {

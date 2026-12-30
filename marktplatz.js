@@ -144,7 +144,7 @@ async function startCheckout(body, button) {
             message = message || "Die Bezahlung ist noch nicht eingerichtet oder gerade nicht erreichbar.";
         }
         if (!data?.url) throw new Error(message || "Die Bezahlseite konnte nicht geöffnet werden.");
-        window.location.href = data.url;
+        if (window.gsraBezahlseite(data.url) && button) button.disabled = false;
     } catch (err) {
         showToast(err.message, "error");
         if (button) button.disabled = false;

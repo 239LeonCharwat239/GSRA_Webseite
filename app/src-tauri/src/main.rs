@@ -23,8 +23,18 @@ mod telemetriedateien;
 mod vr;
 mod webbereich;
 
+/// Schutz der eigenen Oberfläche: Niemand kann die Grundbausteine von JavaScript nachträglich verändern. Nur in der App selbst.
+/// Fund 30.12.: Der Schalter „freezePrototype“ in tauri.conf.json gilt auch für eingebettete fremde Seiten. Die Bezahlseite
+/// stürzte damit beim Start ab („Something went wrong“) – Abos ließen sich in der App nicht buchen.
+const SCHUTZ: &str = "if(location.hostname==='tauri.localhost'||location.hostname==='localhost')Object.freeze(Object.prototype);";
+
+fn schutz<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("gsra-schutz").js_init_script(SCHUTZ).build()
+}
+
 fn main() {
     tauri::Builder::default()
+        .plugin(schutz())
         .plugin(tauri_plugin_opener::init())
         // Updates nur von GitHub-Releases und nur mit gültiger Signatur (öffentlicher Schlüssel in tauri.conf.json)
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -120,4 +130,14 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("GSRA-App konnte nicht starten");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fremde_seiten_bleiben_unveraendert() {
+        let e: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert!(e["app"]["security"].get("freezePrototype").is_none(), "gilt auch für die Bezahlseite und legt sie lahm – siehe SCHUTZ");
+        assert!(super::SCHUTZ.starts_with("if(location.hostname==='tauri.localhost'"), "nur die eigene Oberfläche");
+    }
 }

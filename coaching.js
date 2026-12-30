@@ -2099,7 +2099,7 @@
         try {
             const data = await invokeFn("coaching-checkout", { booking_id: b.id });
             if (!data?.url) throw new Error("Die Bezahlseite konnte nicht geöffnet werden.");
-            window.location.href = data.url;
+            if (window.gsraBezahlseite(data.url)) btn.disabled = false;
         } catch (err) {
             btn.disabled = false;
             showToast(err.message, "error");
@@ -2410,7 +2410,7 @@
                 kind: kind || btn.closest(".co-payout")?.querySelector(".co-payout-kind")?.value || "privat"
             });
             if (!res?.url) throw new Error("Die Einrichtung bei Stripe konnte nicht geöffnet werden.");
-            window.location.href = res.url;
+            if (window.gsraBezahlseite(res.url)) btn.disabled = false;
         } catch (err) {
             btn.disabled = false;
             showToast(err.message, "error");

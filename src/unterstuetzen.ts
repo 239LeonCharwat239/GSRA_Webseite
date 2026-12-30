@@ -19,6 +19,8 @@ const GRENZEN: Record<Art, { min: number; max: number; vorschlaege: number[]; st
 };
 
 // eslint-artige Hilfen ohne Abhängigkeiten
+/** Bezahlseite öffnen, auch in älteren App-Fassungen (supabase-client.js) */
+const bezahlseite = (url: string) => (window as unknown as { gsraBezahlseite: (u: string) => boolean }).gsraBezahlseite(url);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: string): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -102,7 +104,7 @@ async function weiter(knopf: HTMLButtonElement) {
       try { meldung = (await error.context?.json())?.error || meldung; } catch { /* keine Details */ }
     }
     if (!data?.url || !/^https:\/\//.test(data.url)) throw new Error(meldung || "Die Bezahlseite ist gerade nicht erreichbar. Bitte versuche es später erneut.");
-    location.href = data.url;
+    if (bezahlseite(data.url)) knopf.disabled = false;
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), "error");
     knopf.disabled = false;
@@ -118,7 +120,7 @@ async function portalOeffnen(knopf: HTMLButtonElement) {
       try { meldung = (await error.context?.json())?.error || meldung; } catch { /* keine Details */ }
     }
     if (!data?.url || !/^https:\/\//.test(data.url)) throw new Error(meldung || "Die Verwaltung ist gerade nicht erreichbar.");
-    location.href = data.url;
+    if (bezahlseite(data.url)) knopf.disabled = false;
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), "error");
     knopf.disabled = false;

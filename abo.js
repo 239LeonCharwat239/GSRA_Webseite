@@ -82,7 +82,7 @@
     async function goToCheckout(kind, button) {
         button.disabled = true;
         try {
-            window.location.href = await callFunction("create-checkout", { kind, return_page: onDashboard ? "dashboard" : "abo" });
+            if (window.gsraBezahlseite(await callFunction("create-checkout", { kind, return_page: onDashboard ? "dashboard" : "abo" }))) button.disabled = false;
         } catch (err) {
             showToast(err.message, "error");
             button.disabled = false;
@@ -92,7 +92,7 @@
     async function openBillingPortal(button) {
         button.disabled = true;
         try {
-            window.location.href = await callFunction("billing-portal");
+            if (window.gsraBezahlseite(await callFunction("billing-portal"))) button.disabled = false;
         } catch (err) {
             showToast(err.message, "error");
             button.disabled = false;

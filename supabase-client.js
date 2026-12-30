@@ -5,6 +5,19 @@
 const SUPABASE_URL = 'https://mqqyvpmddaastacldbyy.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1xcXl2cG1kZGFhc3RhY2xkYnl5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc0MzAzNzUsImV4cCI6MjEwMzAwNjM3NX0.OWY2FUS7n9Jw-6FP0Hp1B9aY6AUAkEpZ6Xd7MpS0GLI';
 
+// Bezahlseite öffnen (Abo, Marktplatz, Coaching, Unterstützung). App-Fassungen bis 30.12. können sie nicht anzeigen (Fund:
+// „Something went wrong“, main.rs): Dort geht sie im normalen Browser auf – http-Adressen gibt die App immer dorthin, der
+// Browser macht daraus sofort wieder https. Antwort: true = im Browser geöffnet, die Seite hier bleibt stehen
+window.gsraBezahlseite = (/** @type {string} */ url) => {
+    const w = /** @type {any} */ (window), alteApp = Boolean(w.chrome?.webview) && window.top === window.self && !(Array.isArray(w.gsraAppKann) && w.gsraAppKann.includes("zahlung"));
+    if (!/^https:\/\//.test(url)) throw new Error("Die Bezahlseite konnte nicht geöffnet werden.");
+    if (!alteApp) { window.location.href = url; return false; }
+    window.location.href = url.replace(/^https:/, "http:");
+    w.showToast?.("Die Bezahlseite öffnet sich in deinem Browser. Komm danach einfach hierher zurück.", "info", 10000);
+    window.setTimeout(() => window.addEventListener("focus", () => window.location.reload(), { once: true }), 3000);
+    return true;
+};
+
 // Ladefehler sichtbar machen (Fund 22.12.: an rund 55 Stellen sah ein Ladefehler aus wie „nichts vorhanden“).
 // Alle Seiten laden über diesen einen Client. Schlägt eine Leseanfrage fehl, versucht er es einmal erneut (Lesen ändert
 // nichts, das ist gefahrlos). Klappt es wieder nicht, steht unten auf der Seite ein Hinweis mit „Neu laden“.
