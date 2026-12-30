@@ -35,7 +35,8 @@ import type { Karte } from "./strecke.ts";
 import type { AutoLack } from "./lackierung.ts";
 import { FS_AUTO, FS_BODEN, FS_HIMMEL, FS_REGEN, FS_TIEFE, LICHT_GLSL, VS, VS_HIMMEL, VS_REGEN, VS_TIEFE } from "./szene-shader.ts";
 import { messfarben, sehen } from "./farbsehen.ts";
-import { bildFarben } from "./farbwelt.ts";
+import { bildFarben, type BildFarben } from "./farbwelt.ts";
+import { schriftzug } from "../../src/renn-schrift.ts";
 import { Himmel } from "./himmel.ts";
 import { Nachbild, type NachBereich } from "./nachbild.ts";
 import { asphaltTextur, fleckenTextur, gummiBild, gummiHochladen, rasenTextur, type GummiSpur } from "./oberflaechen.ts";
@@ -351,7 +352,7 @@ function bremsGlut(a: Auto3d, laenge: number): number {
   return Math.max(0, Math.min(1, (w - 0.35) / 0.5));
 }
 /** echt = Modell aus Blender (auto-datei.ts); bis = nur die ersten Ecken zeichnen (Haube im Cockpit); hell = Licht darin */
-type Teil = { p: Puffer; m: M4; rad: number; koerper?: boolean; echt?: boolean; bis?: number; hell?: number };
+type Teil = { p: Puffer; m: M4; rad: number; koerper?: boolean; echt?: boolean; bis?: number; hell?: number; /** Rad aus Blender */ felge?: boolean };
 const KEIN_RADHAUS = [0, 0, 0, 0] as const;
 /** Öffnungen der Radhäuser: [y vorn, y hinten, Halbmesser vorn, hinten]; Formelwagen haben keine */
 const radhausMasse = (t: AutoTyp) => (t === "formel" ? KEIN_RADHAUS
@@ -413,7 +414,67 @@ const NUMMER_FELD: Record<AutoTyp, { seite: [number, number, number, number]; se
   formel: { seite: [-1.15, -0.45, 0.62, 0.95], seiteX: [0.05, 0.3], dach: [0.13, 1.5, 2.25, 0.33] },
   prototyp: { seite: [-2.45, -1.85, 0.77, 1.0], seiteX: [0.0, 0.1], dach: [0.3, 1.3, 1.95, 0.38] },
 };
-/** Bild der Startnummer (256×128): helles Feld mit dunkler Zahl – Schrift über die Leinwand, Text nie als HTML */
+/** Blendstreifen oben in der Frontscheibe (1024×96) */
+function blendstreifenMalen(f: BildFarben): HTMLCanvasElement | null {
+  const c = document.createElement("canvas");
+  c.width = 1024;
+  c.height = 96;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = "#0b0c10";
+  g.fillRect(0, 0, 1024, 96);
+  // schräge Balken in den Farben der Welt, in der Mitte der Schriftzug
+  const balken = (x: number, breit: number, farbe: string) => {
+    g.fillStyle = farbe;
+    g.beginPath();
+    g.moveTo(x + 26, 0);
+    g.lineTo(x + 26 + breit, 0);
+    g.lineTo(x + breit, 96);
+    g.lineTo(x, 96);
+    g.fill();
+  };
+  balken(-60, 330, f.beruehrt);
+  balken(284, 16, f.aktion);
+  balken(728, 330, f.beruehrt);
+  balken(698, 16, f.aktion);
+  schriftzugMalen(g, "GSRA", 512, 50, 52, "#ffffff", 11);
+  return c;
+}
+/** gerade Schrift im Rennlook (renn-schrift.ts), Mitte bei x, y; hoch = Höhe der Buchstaben */
+function schriftzugMalen(g: CanvasRenderingContext2D, text: string, x: number, y: number, hoch: number, farbe: string, dick: number) {
+  const z = schriftzug(text), k = hoch / 10;
+  g.save();
+  g.translate(x - (z.breite * k) / 2, y - hoch / 2);
+  g.scale(k, k);
+  g.strokeStyle = farbe;
+  g.lineWidth = dick / k;
+  g.lineJoin = "miter";
+  g.lineCap = "butt";
+  g.stroke(new Path2D(z.d));
+  g.restore();
+}
+const blenden = new WeakMap<AutoDatei, [number, number, number, number] | null>();
+/** Blendstreifen aus der Frontscheibe des Modells: Oberkante in der Mitte, Abfall nach außen, Höhe, halbe Breite */
+export function blendeFuer(a: AutoDatei): [number, number, number, number] | null {
+  let b = blenden.get(a);
+  if (b !== undefined) return b;
+  const e = a.ecken, mitte: number[] = [], aussen: Array<[number, number]> = [];
+  let neig = 0, zahl = 0, breit = 0;
+  for (let i = a.glas; i < a.folge.length; i++) {
+    const o = a.folge[i] * 10, x = Math.abs(e[o]), y = e[o + 1], z = e[o + 2];
+    if (y < 0 || y > 1.35 || z < 0.8 || e[o + 4] < 0.2 || Math.abs(e[o + 3]) > 0.75) continue;
+    if (x < 0.12) mitte.push(z);
+    else aussen.push([x, z]);
+    breit = Math.max(breit, x);
+    neig += e[o + 4];
+    zahl++;
+  }
+  const oben = Math.max(...mitte, 0), rand = Math.max(...aussen.filter(([x]) => x > breit * 0.55 && x < breit * 0.7).map(([, z]) => z), 0);
+  b = zahl > 30 && oben > 0.9 && rand > 0.8 && breit > 0.4 ? [oben, Math.max(0, (oben - rand) / (breit * 0.625) ** 2), 0.115 * Math.max(0.3, neig / zahl), breit] : null;
+  blenden.set(a, b);
+  return b;
+}
+/** Bild der Startnummer (256×128): helles Feld mit dunkler Zahl, unten ein Band mit GSRA */
 function nummerBildMalen(nummer: string): HTMLCanvasElement | null {
   const c = document.createElement("canvas");
   c.width = 256;
@@ -423,14 +484,22 @@ function nummerBildMalen(nummer: string): HTMLCanvasElement | null {
   g.clearRect(0, 0, 256, 128);
   g.fillStyle = "rgba(246,246,242,1)";
   g.beginPath();
-  g.roundRect(40, 6, 176, 116, 22);
+  g.roundRect(40, 6, 176, 116, 18);
   g.fill();
+  g.save();
+  g.clip();
+  g.fillStyle = bildFarben().beruehrt;
+  g.fillRect(40, 96, 176, 26);
+  g.fillStyle = bildFarben().aktion;
+  g.fillRect(40, 93, 176, 3);
+  g.restore();
+  schriftzugMalen(g, "GSRA", 128, 109.5, 12.5, "#ffffff", 3);
   g.fillStyle = "#111";
   g.textAlign = "center";
   g.textBaseline = "middle";
-  const groesse = nummer.length >= 3 ? 78 : 98;
+  const groesse = nummer.length >= 3 ? 74 : 88;
   g.font = `800 ${groesse}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
-  g.fillText(nummer.slice(0, 3), 128, 70, 164);
+  g.fillText(nummer.slice(0, 3), 128, 54, 160);
   return c;
 }
 export type Bild3d = {
@@ -527,6 +596,7 @@ export class Szene3d {
   neuZeichnen: (() => void) | null = null;
   /** Bilder der Startnummern (höchstens ein paar – meist nur deine) */
   private nummern = new Map<string, WebGLTexture>();
+  private zier: { schl: string; t: WebGLTexture } | null = null;
   verloren = false;
   /** Qualitätsstufe (grafik.ts); setzen mit grafikSetzen */
   private profil: GrafikProfil = PROFILE.niedrig;
@@ -636,7 +706,7 @@ export class Szene3d {
       e.u = {};
       for (const n of ["uVP", "uM", "uFarbe", "uLicht", "uAuge", "uDichte", "uAlpha", "uHell", "uAo", "uBremse", "uFarbe2", "uFarbe3", "uStil", "uNummer", "uMitNummer", "uSeite", "uSeiteX", "uDach",
         "uSonnenLicht", "uNass", "uSchattenKarte", "uLichtVP", "uSchattenZahl", "uSchattenTexel", "uSchattenVersatz", "uProben", "uDetail", "uRadR",
-        "uPano", "uMitPano", "uAsphalt", "uRasen", "uGummi", "uMitGummi", "uLaenge", "uAnzeige", "uRadhaus", "uGlut", "uHdr", "uHalmWeit", "uFlecken", "uEcht", "uKlar"]) e.u[n] = gl.getUniformLocation(e.p, n);
+        "uPano", "uMitPano", "uAsphalt", "uRasen", "uGummi", "uMitGummi", "uLaenge", "uAnzeige", "uRadhaus", "uGlut", "uHdr", "uHalmWeit", "uFlecken", "uEcht", "uKlar", "uRad", "uBlende", "uZier"]) e.u[n] = gl.getUniformLocation(e.p, n);
     }
     return e as { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
   }
@@ -882,7 +952,7 @@ export class Szene3d {
         if (felge) {
           // Rad aus Blender: auf die Maße des Autos gestreckt, Außenseite nach außen; schnell = ohne Speichen, davor der Schleier
           const an = mal(mal(m, mal(lage, drehen)), mal(verschieben(seite * r.x, 0, r.r), mal(drehZ(seite > 0 ? 0 : Math.PI), strecken(r.breite / FELGE_MASS.breite, r.r / FELGE_MASS.r, r.r / FELGE_MASS.r))));
-          liste.push({ p: this.modell(masse!.felge, () => felge), m: an, rad: 0, echt: true, ...(unscharf ? { bis: felge.haube } : {}) });
+          liste.push({ p: this.modell(masse!.felge, () => felge), m: an, rad: 0, echt: true, felge: true, ...(unscharf ? { bis: felge.haube } : {}) });
           if (unscharf) liste.push({ p: this.modell("schleier", () => radSchleier().daten), m: mal(an, verschieben(0, 0, -SCHLEIER_HOCH)), rad: SCHLEIER_HOCH });
           continue;
         }
@@ -898,9 +968,29 @@ export class Szene3d {
     return mal(mal(mal(m, verschieben(l.x, l.y, l.z)), drehX(-l.neigung)), drehY(-(a.lenkung ?? 0)));
   }
 
+  /** Blendstreifen mit GSRA in der gewählten Farbwelt */
+  private zierTextur(): WebGLTexture | null {
+    const f = bildFarben(), schl = `${f.beruehrt}|${f.aktion}`;
+    if (this.zier?.schl === schl) return this.zier.t;
+    const bild = blendstreifenMalen(f);
+    if (!bild) return null;
+    const gl = this.gl, t = gl.createTexture()!;
+    if (this.zier) gl.deleteTexture(this.zier.t);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bild);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.zier = { schl, t };
+    return t;
+  }
+
   /** Startnummer als Textur (gemerkt); null ohne Leinwand */
   private nummerTextur(nummer: string): WebGLTexture | null {
-    let t = this.nummern.get(nummer);
+    const f = bildFarben(), schl = `${nummer}|${f.beruehrt}|${f.aktion}`;
+    let t = this.nummern.get(schl);
     if (t) return t;
     const bild = nummerBildMalen(nummer);
     if (!bild) return null;
@@ -917,7 +1007,7 @@ export class Szene3d {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    this.nummern.set(nummer, t);
+    this.nummern.set(schl, t);
     return t;
   }
 
@@ -925,6 +1015,8 @@ export class Szene3d {
   private lackSetzen(a: Auto3d | null) {
     const gl = this.gl, l = a?.lack;
     gl.uniform1f(this.u.uStil, l && l.stil >= 0 ? l.stil : -1);
+    const neu = a && autoFuer(a.bau), b = neu ? blendeFuer(neu) : null;
+    gl.uniform4f(this.u.uBlende, b?.[0] ?? 0, b?.[1] ?? 0, b?.[2] ?? 1, b?.[3] ?? 0);
     if (l) {
       gl.uniform3f(this.u.uFarbe2, l.farben[1][0], l.farben[1][1], l.farben[1][2]);
       gl.uniform3f(this.u.uFarbe3, l.farben[2][0], l.farben[2][1], l.farben[2][2]);
@@ -1186,6 +1278,10 @@ export class Szene3d {
     gl.uniform4f(this.u.uRadhaus, 0, 0, 0, 0);
     gl.uniform1f(this.u.uGlut, 0);
     gl.uniform1f(this.u.uEcht, 0);
+    gl.uniform1f(this.u.uRad, 0);
+    gl.uniform1f(this.u.uKlar, 0);
+    binden(8, f === "boden" ? null : this.zierTextur(), this.u.uZier);
+    gl.uniform4f(this.u.uBlende, 0, 0, 1, 0);
     binden(0, null, this.u.uNummer);
     gl.uniform1i(this.u.uSchattenZahl, this.schattenZahl);
     if (this.schattenZahl) gl.uniformMatrix4fv(this.u.uLichtVP, false, this.lichtVP);
@@ -1241,8 +1337,10 @@ export class Szene3d {
       gl.uniform4f(this.u.uRadhaus, o2[0], o2[1], o2[2], o2[3]);
       gl.uniform1f(this.u.uRadR, t.rad);
       gl.uniform1f(this.u.uEcht, t.echt ? 1 : 0);
+      gl.uniform1f(this.u.uRad, t.felge ? 1 : 0);
       flaeche(t.p, t.m, farbe, alpha, hell * (t.hell ?? 1), 1, t.bis);
       gl.uniform1f(this.u.uEcht, 0);
+      gl.uniform1f(this.u.uRad, 0);
     };
     // nahe Autos mit eigenem Modell: durch die Scheiben sieht man Innenraum und Fahrer
     const weit = (k2: number) => Math.hypot(lagen[k2].x - auge[0], lagen[k2].y - auge[1]);
@@ -1372,11 +1470,13 @@ export class Szene3d {
       const neu = autoFuer(a.bau);
       if (!neu) return;
       autoArt(a.typ);
+      this.lackSetzen(a);
       gl.uniform1f(this.u.uKlar, 1);
       gl.uniform1f(this.u.uEcht, 1);
       flaeche(this.modell(`auto-${a.bau}`, () => neu), matrizen[k2], [1, 1, 1], 1, 1, 1, neu.folge.length - neu.glas, neu.glas);
       gl.uniform1f(this.u.uKlar, 0);
       gl.uniform1f(this.u.uEcht, 0);
+      this.lackSetzen(null);
     });
     autos.forEach((a, k2) => {
       if (!geist(k2) || (imAuto && k2 === folgen) || nah(k2) <= 0) return;

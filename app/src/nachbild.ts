@@ -86,7 +86,9 @@ void main() {
   if (dot(n, p) > 0.0) n = -n;
   float R = 0.55, rp = min(R / (uProj.y * p.z) * uBereich.w * 0.5, 110.0);
   if (rp < 2.0) { farbe = vec4(1.0, p.z, 0.0, 1.0); return; }
-  float dreh = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) * 6.2831853;
+  // sechzehn Drehungen im Feld von 4 × 4 Punkten: genau über dieses Feld mittelt das fertige Bild, so bleibt kein Punktmuster
+  ivec2 feld = ivec2(gl_FragCoord.xy) & 3;
+  float dreh = float(((feld.x * 4 + feld.y) * 7) & 15) / 16.0 * 6.2831853;
   float s = 0.0;
   for (int i = 0; i < 16; i++) {
     if (i >= uProben) break;

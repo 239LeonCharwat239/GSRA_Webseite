@@ -4,7 +4,7 @@ import { PANO_GLSL } from "./himmel.ts";
 export const VS = `#version 300 es
 in vec3 aPos; in vec3 aNor; in vec4 aCol; in vec4 aInst;
 uniform mat4 uVP; uniform mat4 uM; uniform vec3 uFarbe; uniform highp vec3 uAuge; uniform float uHalmWeit;
-out vec3 vNor; out vec3 vCol; out vec3 vWelt; out float vHoehe; flat out float vMat; out vec3 vObj; out vec3 vObjNor; out float vAo;
+out vec3 vNor; out vec3 vCol; out vec3 vWelt; out float vHoehe; flat out float vMat; out vec3 vObj; out vec3 vObjNor; out float vAo; out vec3 vBlick;
 invariant gl_Position;
 void main() {
   if (aCol.a > 15.5 && aCol.a < 16.5) {
@@ -15,7 +15,7 @@ void main() {
     vec2 fuss = aInst.xy + vec2(cos(w1), sin(w1)) * 0.17 * sqrt(fract(a * 17.3)), neig = vec2(cos(w2), sin(w2));
     float breit = max(0.0035, d * 0.00075) * (1.0 - aPos.y);
     vec3 o = vec3(fuss + vec2(-neig.y, neig.x) * aPos.x * breit + neig * aPos.y * aPos.y * h * (0.35 + 0.8 * a), aInst.z - 0.008 + aPos.y * h);
-    vWelt = o; vObj = o; vObjNor = vec3(0.0, 0.0, 1.0); vHoehe = aPos.y; vAo = 1.0;
+    vWelt = o; vObj = o; vObjNor = vec3(0.0, 0.0, 1.0); vHoehe = aPos.y; vAo = 1.0; vBlick = vec3(0.0, 0.0, 1.0);
     vNor = normalize(vec3(neig * 0.45, 1.0));
     float trocken = step(0.9, fract(s * 37.0 + aPos.z * 5.0));
     vCol = mix(mix(vec3(0.225, 0.265, 0.14), vec3(0.385, 0.43, 0.22), aPos.y), vec3(0.55, 0.5, 0.31), trocken * 0.7) * (0.88 + 0.24 * a);
@@ -29,6 +29,7 @@ void main() {
   vObjNor = aNor;
   vHoehe = aPos.z;
   vNor = mat3(uM) * aNor;
+  vBlick = transpose(mat3(uM)) * (uAuge - w.xyz);
   // Nachkommateil des Materials: fehlendes Himmelslicht (auto-datei.ts, LICHT_ANTEIL)
   float stoff = floor(aCol.a + 0.002);
   vAo = clamp(1.0 - (aCol.a - stoff) / 0.9, 0.0, 1.0);
@@ -74,9 +75,12 @@ const FS_TEXT = (fassung: "BODEN" | "AUTO", typ = -1) => `#version 300 es
 #define ${fassung}
 precision highp float;
 precision highp sampler2DShadow;
-in vec3 vNor; in vec3 vCol; in vec3 vWelt; in float vHoehe; flat in float vMat; in vec3 vObj; in vec3 vObjNor; in float vAo;
+in vec3 vNor; in vec3 vCol; in vec3 vWelt; in float vHoehe; flat in float vMat; in vec3 vObj; in vec3 vObjNor; in float vAo; in vec3 vBlick;
 uniform float uEcht; // 1 = Modell aus Blender: Einlässe, Scheiben und Leuchten sind Geometrie, Himmelslicht steht je Ecke
 uniform float uKlar; // 1 = Scheiben durchsichtig über dem schon gezeichneten Innenraum
+uniform float uRad; // 1 = Rad aus Blender: Felge mit Klarlack, Felgenhorn in der Farbe des Autos
+// Blendstreifen oben in der Frontscheibe: Oberkante in der Mitte, Abfall nach außen (je m²), Höhe, halbe Breite (0 = keiner)
+uniform vec4 uBlende; uniform sampler2D uZier; uniform vec3 uFarbe;
 uniform vec3 uLicht; uniform vec3 uAuge; uniform float uDichte; uniform float uAlpha; uniform float uHell; uniform float uAo; uniform float uBremse;
 // Lackierung (Wunsch 07.12.): Stil −1 = einfarbig, sonst eigener Stil je iRacing-Muster in deren Farben; Startnummer als
 // Bild auf einer Seitenfläche (Türen bzw. Finne/Motorabdeckung: y0, y1, z0, z1 und |x| von–bis) und oben (halbe Breite, y0, y1, z ab)
@@ -106,6 +110,10 @@ vec3 umgebung(vec3 r, float rau) {
   vec3 oben = himmelBild(normalize(vec3(r.xy, max(r.z, 0.0) + 0.004)), rau * 6.5);
   vec3 unten = mix(vec3(0.1, 0.135, 0.05), vec3(0.115, 0.115, 0.12), smoothstep(0.06, 0.4, -r.z));
   float w = 0.015 + rau * 0.35;
+#ifdef AUTO
+  float a = atan(r.x, r.y) * 9.0, rand = 0.05 + 0.028 * rauschen(vec2(a, 0.5)) + 0.014 * rauschen(vec2(a * 4.3, 7.5));
+  oben = mix(mix(vec3(0.028, 0.042, 0.03), oben, 0.16), oben, smoothstep(rand - w, rand + w * 1.3, r.z));
+#endif
   return mix(unten, oben, smoothstep(-w, w, r.z));
 }
 // Glanz der Sonne auf einer Fläche mit Rauheit a (GGX, vereinfachte Abschattung)
@@ -291,12 +299,33 @@ vec4 leuchten(vec3 p, vec3 nn) {
   return l;
 }
 #endif
+#ifdef AUTO
+// Blendstreifen mit GSRA oben in der Frontscheibe: rgb und Deckkraft
+vec4 blendstreifen(vec3 p, vec3 nObj) {
+  if (uBlende.w <= 0.0 || nObj.y < 0.12 || p.y < 0.0 || abs(p.x) > uBlende.w) return vec4(0.0);
+  float hoch = (uBlende.x - uBlende.y * p.x * p.x - p.z) / uBlende.z;
+  if (hoch < -0.6 || hoch > 1.0) return vec4(0.0);
+  vec2 uv = vec2(0.5 - p.x / (2.0 * 0.62), clamp(hoch, 0.0, 1.0));
+  vec3 c = textureLod(uZier, vec2(clamp(uv.x, 0.0, 1.0), uv.y), log2(max(1.0, 1024.0 / 1.24 * pw.w))).rgb;
+  return vec4(c, clamp((1.0 - hoch) * uBlende.z / pw.z * 0.6, 0.0, 1.0));
+}
+// Tiefe im dunklen Glas der Scheinwerfer: feine Rippen und Reflektorfelder liegen fünf Zentimeter hinter dem Glas und
+// wandern mit dem Blick mit
+float reflektor(vec3 p, vec3 nObj, vec3 blick) {
+  vec3 t = refract(-normalize(blick), nObj, 0.66);
+  vec3 q = p + t * (0.05 / max(0.3, abs(dot(t, nObj))));
+  float w = pw.w * 34.0, rippe = smoothstep(0.32 - w, 0.42 + w, abs(fract(q.z * 34.0 + q.y * 9.0) - 0.5));
+  vec2 f = fract(vec2(abs(q.x) * 13.0, q.z * 13.0)) - 0.5;
+  return clamp(1.0 - w * 1.6, 0.0, 1.0) * (rippe * 0.55 + 0.45 * smoothstep(0.5, 0.1, length(f)));
+}
+#endif
 // Sonnenschatten: 1 = volle Sonne, 0 = im Schatten. Punkt leicht entlang der Normale versetzt (keine Streifen auf der
 // eigenen Fläche), je Feld 1, 4 oder 9 gefilterte Proben (weicher Rand)
 float sonnenSicht(vec3 w, vec3 n) {
   if (uSchattenZahl == 0) return 1.0;
   float sicht = 1.0;
-  vec3 p = w + n * uSchattenVersatz;
+  float flach = 1.0 - clamp(dot(n, uLicht), 0.0, 1.0);
+  vec3 p = w + n * uSchattenVersatz * (1.0 + 3.0 * flach * flach);
   for (int k = 0; k < 4; k++) {
     if (k >= uSchattenZahl) break;
     vec3 d = (uLichtVP[k] * vec4(p, 1.0)).xyz * 0.5 + 0.5;
@@ -484,7 +513,7 @@ void main() {
 #ifdef BODEN
   if (uDetail > 0.5) sicht *= 1.0 - 0.42 * smoothstep(0.52, 0.7, texture(uFlecken, vWelt.xy * 0.00027 + 0.7).g * 0.8 + texture(uFlecken, vWelt.xy * 0.0009).g * 0.2);
 #endif
-  float nl = max(dot(n, uLicht), 0.0), diff = nl * sicht;
+  float nl = max(dot(n, uLicht), 0.0), diff = nl * mix(1.0, sicht, smoothstep(0.0, 0.05, nl));
   vec3 himmelL = mix(vec3(0.085, 0.092, 0.065), vec3(0.36, 0.45, 0.64), smoothstep(-0.8, 0.7, n.z));
 #ifdef AUTO
   // Innenseite der Karosserie, durch die Scheiben gesehen: roher, dunkler Karbon
@@ -499,7 +528,7 @@ void main() {
 #ifdef AUTO
   if (m == 1) {
     // Lack: farbige Grundschicht mit Metallic-Schimmer, darüber Klarlack (spiegelt Himmel und Wolken, scharfer Sonnenglanz)
-    float F = (0.045 + 0.955 * fres) * glanz;
+    float F = (0.06 + 0.94 * fres) * glanz;
     vec3 grund = c * (SONNE_LICHT * diff * mix(1.0, ao, 0.4) * 0.8 + himmelL * ao * 0.85)
       + (c * 0.75 + 0.012) * (sonneG * glanzGgx(nh, lh, 0.3) * 0.1 + umgebung(r, 0.62) * 0.42 * ao) * glanz;
     if (uDetail > 0.5) {
@@ -518,10 +547,27 @@ void main() {
   } else if (m == 4) {
     // Scheiben: getönt, spiegeln Himmel und Wolken
     float F = (uEcht > 0.5 ? 0.11 : 0.05) + 0.88 * fres;
+    if (uEcht > 0.5 && uKlar < 0.5) {
+      vec3 no = normalize(vObjNor);
+      vec4 bs = blendstreifen(vObj, no);
+      if (bs.a > 0.0) col = mix(col, linear(bs.rgb) * (SONNE_LICHT * diff + himmelL * ao) * 2.0, bs.a);
+      else if (uDetail > 0.5 && abstand < 16.0 && vObj.y > 1.3 && cs.r < 0.1) {
+        float t = reflektor(vObj, no, vBlick);
+        col += vec3(0.5, 0.52, 0.56) * t * (SONNE_LICHT * 0.05 + himmelL * 0.42) * ao;
+      }
+    }
     col = col * 0.5 + min(umgebung(r, 0.0), vec3(3.0)) * F * (uEcht > 0.5 ? 1.25 * (0.3 + 0.7 * vAo) : 1.0) + sonneG * glanzGgx(nh, lh, 0.03) * F * 0.5;
   } else if (m == 9 || m == 10) {
     // Metall: die Spiegelung trägt die Farbe des Metalls
     float rau = m == 9 ? 0.28 : 0.45;
+    if (uRad > 0.5) {
+      float rr = length(vObj.yz);
+      ao = mix(ao, 1.0, 0.4);
+      if (vObj.x > 0.1165 && rr > 0.185 && c.r > 0.2) c = linear(uFarbe) * 0.9 + 0.02;
+      else c = max(c * 1.25, vec3(0.03, 0.031, 0.034));
+      col = c * (SONNE_LICHT * diff * 0.55 + himmelL * 0.7) * ao + c * umgebung(r, 0.4) * 0.9 * ao + c * sonneG * glanzGgx(nh, lh, 0.16)
+        + umgebung(r, 0.1) * (0.045 + 0.8 * fres) * ao + sonneG * glanzGgx(nh, lh, 0.05) * 0.03;
+    } else
     col = c * (SONNE_LICHT * diff * 0.2 + himmelL * 0.18) * ao + c * umgebung(r, rau) * 1.1 * ao + c * sonneG * glanzGgx(nh, lh, rau * rau * 1.6);
   } else if (m == 11) {
     float F = 0.04 + 0.6 * fres;
@@ -545,9 +591,9 @@ void main() {
 #endif
 #ifdef AUTO
   // Leuchten; rote Rücklichter leuchten beim Bremsen hell auf (Bremspedal der Runde, Wunsch 06.12.)
-  if (m == 5) col = (cs.r > 0.6 && cs.g < 0.3) ? mix(c * 0.6 + umgebung(r, 0.1) * 0.06, vec3(9.0, 0.42, 0.2), uBremse) : c * 2.6;
+  if (m == 5) col = (cs.r > 0.6 && cs.g < 0.3) ? mix(c * 0.6 + umgebung(r, 0.1) * 0.06, vec3(9.0, 0.42, 0.2), uBremse) : c * (1.5 + 2.6 * nv * nv);
   // Bremsscheiben: glühen nach hartem Bremsen (aus Bremspedal und Tempo der letzten Sekunden)
-  if (m == 15) col = c * umgebung(r, 0.4) * 0.9 + c * sonneG * 0.2 + vec3(2.6, 0.5, 0.06) * uGlut * uGlut;
+  if (m == 15) col = c * umgebung(r, 0.4) * 1.25 * (0.88 + 0.24 * rauschen(vec2(length(vObj.yz) * 260.0, 3.5))) + c * himmelL * 0.35 + c * sonneG * 0.2 + vec3(2.6, 0.5, 0.06) * uGlut * uGlut;
 #endif
   // Fahrlinien: kräftig und gut lesbar, im Schatten etwas dunkler
   if (m == 8) col = c * (1.2 + 0.85 * diff);
@@ -557,6 +603,11 @@ void main() {
     // getönte Scheibe: dahinter bleibt gut die Hälfte des Lichts, davor spiegeln sich Himmel und Sonne
     float F = 0.06 + 0.94 * fres, a = 1.0 - 0.6 * (1.0 - F);
     vec3 s = min(umgebung(r, 0.0), vec3(3.0)) * F * (0.35 + 0.65 * vAo) + sonneG * glanzGgx(nh, lh, 0.03) * F * 0.5;
+    vec4 bs = blendstreifen(vObj, normalize(vObjNor));
+    if (bs.a > 0.0) {
+      s = mix(s, linear(bs.rgb) * (SONNE_LICHT * diff + himmelL * ao) + umgebung(r, 0.02) * F * 0.6, bs.a);
+      a = mix(a, 1.0, bs.a);
+    }
     farbe = vec4(uHdr > 0.5 ? min(s / a, vec3(16.0)) : abbilden(s / a), a);
     return;
   }
