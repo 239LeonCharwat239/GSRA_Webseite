@@ -1424,6 +1424,30 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
 .live-schritte { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .live-schritte li { display: flex; align-items: center; gap: 12px; color: var(--text); font-weight: 600; }
 .live-schritte b { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--gelb); color: var(--gelb-schrift); font-size: 13px; }
+/* Welche Simulationen gehen? Ein Klick zeigt, was mit ihr geht und was man im Spiel einschaltet (sim-ansicht.ts) */
+.live-sims { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 16px; align-items: center; padding-top: 18px; border-top: 1px solid var(--rand); }
+.live-sims-titel { font-size: 13px; font-weight: 700; color: var(--leise); }
+.live-sims-wahl { display: flex; flex-wrap: wrap; gap: 8px; }
+.sim-knopf { padding: 7px 13px; border: 1px solid var(--rand); border-radius: 999px; background: var(--flaeche-3); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color 0.15s, color 0.15s, background-color 0.15s; }
+.sim-knopf:hover { border-color: var(--rand-stark); color: var(--text-stark); }
+.sim-knopf[aria-expanded="true"], .sim-knopf[aria-expanded="true"]:hover { border-color: var(--gelb); background: var(--gelb); color: var(--auf-gelb); }
+.sim-knopf.laeuft::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--gruen); }
+.live-sim-mehr { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 28px; align-items: start; padding: 18px 20px; border: 1px solid var(--rand); border-radius: 12px; background: var(--vertieft); }
+.live-sim-mehr[hidden] { display: none; }
+.live-sim-mehr h3 { grid-column: 1 / -1; margin: 0; font-size: 17px; }
+.live-sim-mehr h4 { margin: 0 0 8px; font-size: 13px; color: var(--text-2); }
+.live-sim-mehr :is(ul, ol) { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; font-size: 14px; line-height: 1.45; counter-reset: schritt; }
+.live-sim-mehr li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; color: var(--text); }
+.live-sim-mehr li::before { font-weight: 800; }
+.sim-geht li::before { content: "✓"; color: var(--gruen-schrift); }
+.live-sim-mehr .sim-fehlt li { color: var(--leise); }
+.sim-fehlt li::before { content: "–"; }
+.sim-ein li::before { counter-increment: schritt; content: counter(schritt) "."; color: var(--gelb-schrift); }
+.live-sim-mehr .sim-tipp { grid-column: 1 / -1; font-size: 13.5px; }
+.live-warten-text .sim-tipp, #lStartTipp { margin-top: 10px; font-size: 13.5px; }
+.sim-tipp[hidden] { display: none; }
+.rs-zonen.eins { grid-template-columns: 1fr; }
+.rs-zonen.eins > span { border-radius: 6px; }
 .seite[data-seite="live"].wartet .cockpit, .seite[data-seite="live"].wartet .werte-reihe { opacity: 0.45; }
 /* Ohne Simulation, aber mit gespeicherten Runden (23.12.): letzte Fahrt statt leerer Anzeigen */
 .seite[data-seite="live"].wartet.mit-fahrt :is(.cockpit, .werte-reihe, .zweispaltig), .seite[data-seite="live"]:not(.wartet) .letzte-fahrt,
@@ -1504,8 +1528,10 @@ body.signalwort-an .verbindung::after { content: "Mikro an (Signalwort)"; margin
   .fahrt-text h2 { font-size: 18px; }
   .fahrt-knoepfe { display: flex; flex-wrap: wrap; }
 }
+@media (min-width: 1101px) and (max-width: 1500px) { .live-warten-knoepfe { flex-direction: column; align-items: stretch; } }
 @media (max-width: 1100px) {
-  .live-warten { grid-template-columns: 1fr; }
+  .live-warten { grid-template-columns: minmax(0, 1fr); }
+  .live-sims { grid-template-columns: minmax(0, 1fr); }
   .cockpit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cockpit > div:nth-child(3) { border-left: 0; }
   .cockpit > div:nth-child(n + 3) { border-top: 1px solid var(--rand); }

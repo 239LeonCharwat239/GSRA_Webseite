@@ -15,7 +15,7 @@ import { alsKurven, kurvenBezeichnung, type OffizielleKurve } from "./kurven-off
 import { kurvenDerStrecke, kurvenLernen, zaehlungGeprueft } from "./kurven-strecken.ts";
 import { Abspieler, abstandBei, stelleBeiZeit, zeitBeiStelle } from "./abspielen.ts";
 import { bandBauen, zeichnen3d, type Band } from "./ansicht3d.ts";
-import { reifenRat, VORHERSAGE, wetterBericht, wetterFrage, wetterLage } from "./wetter.ts";
+import { reifenRat, VORHERSAGE, vorhersageSatz, wetterBericht, wetterFrage, wetterLage } from "./wetter.ts";
 import { bisZiel, rundenzeitRennen, rundenzeitSchnitt, verbrauchProRunde, verbrauchStrategie } from "./sprit.ts";
 import { DemoQuelle } from "./demo.ts";
 import { Diagramme, verlaufZeichnen, type Plot } from "./diagramm.ts";
@@ -55,6 +55,9 @@ import { spracheName, spracheVonText } from "./sprachen.ts";
 import { gedaechtnisVerdichten, kiFragen, kiVerfuegbar, merkenSpeichern, persoenlichkeitLaden, type Persoenlichkeit } from "./ki.ts";
 import { messwerteKodieren } from "../../src/stint-messwerte.ts";
 import { setupAnker } from "../../src/setup-passend.ts";
+import { NaesseSchaetzer } from "./naesse-schaetzung.ts";
+import { startKarteEinrichten } from "./sim-ansicht.ts";
+import { istIracing, kennungVon, kennungZuName, simDerStrecke, simFuerKi, simFunk, simHat, simName, SIMS, simSetzen, streckeOhneSim } from "./simulationen.ts";
 import "../../src/hinweise.ts";
 import { bremspunkte, sparAuswerten, sparBasis, sparText, sparTipp, type Bremspunkt, type SparAuswertung, type SparBasis } from "./sparen.ts";
 import { Chat, pruefSatz, pruefSaetze } from "./chat.ts";
@@ -527,7 +530,7 @@ function wetterPruefen(p: Probe) {
   const g = jetztGruppe(), neu = sitzungsWetter.fahrbahn != null && g !== letzteGruppe;
   const dazu = neu ? gruppeGewechselt() : "";
   if (neu) letzteGruppe = g;
-  const satz = [e ? wetterMeldung(e, ansageSprache() !== "de") : "", dazu].filter(Boolean).join(" ");
+  const satz = [e ? wetterMeldung(e, ansageSprache() !== "de", p.naesseGeschaetzt) : "", dazu].filter(Boolean).join(" ");
   if (satz) chat?.melden(satz, "", true);
 }
 
@@ -764,7 +767,7 @@ function boxFunk(frage: string): string | null {
     const stand = boxStand(zaehler.jetzt?.boxHaken, zaehler.jetzt?.boxSprit, en);
     const m = zaehler.jetzt?.boxMischung, namen = sitzung?.reifenMischungen ?? [];
     const mischung = stand && m != null && namen[m] ? (en ? ` Tyre compound: ${namen[m]}.` : ` Reifenmischung: ${/wet|rain/i.test(namen[m]) ? "Regenreifen" : namen[m]}.`) : "";
-    return stand ? `${stand}${mischung}` : (en ? "I can't see the pit settings right now." : "Die Box-Einstellung sehe ich gerade nicht.");
+    return stand ? `${stand}${mischung}` : (en ? (simHat("box") ? "I can't see the pit settings right now." : `${simFunk()} doesn't show me the pit settings.`) : simHat("box") ? "Die Box-Einstellung sehe ich gerade nicht." : `Die Box-Einstellung zeigt mir ${simFunk()} nicht.`);
   }
   if (art === "sprit") {
     const pflicht = boxPflichtJetzt();
@@ -773,6 +776,11 @@ function boxFunk(frage: string): string | null {
   if (art === "sprit") return empfehlung(boxLage(), en) ?? (en ? "I need a few clean laps to know your fuel use and the laps left." : "Dafür brauche ich ein paar Runden Verbrauch und die Restzeit oder Restrunden des Rennens.");
   const wunsch = boxWunschLesen(frage);
   if (!wunsch) return null;
+  if (!simHat("box")) {
+    // andere Simulationen lassen Apps nicht an die Box – die Empfehlung hilft trotzdem
+    const rat = empfehlung(boxLage(), en), s = simFunk();
+    return (en ? `I can't set the pit stop in ${s}, you do that in the game.` : `In ${s} kann ich die Box nicht einstellen, das machst du im Spiel selbst.`) + (rat ? ` ${rat}` : "");
+  }
   if (!istApp || demo.laeuft || ausWiedergabe || !status?.verbunden) return en ? "I can only set the box while iRacing is running." : "Die Box kann ich nur einstellen, wenn iRacing läuft.";
   const lage = boxLage();
   const { befehle, liter } = boxBefehle(wunsch, lage);
@@ -794,9 +802,8 @@ function wetterAntwort(frage: string): string | null {
   const p = zaehler.jetzt;
   if (art === "reifen") return reifenRat(p, sitzung?.reifenMischungen, en);
   const bericht = wetterBericht(p, en);
-  if (!bericht) return en ? "iRacing isn't sending weather data right now." : "Wetterdaten liefert iRacing gerade nicht.";
-  const vorhersage = VORHERSAGE.test(frage) ? (en ? " iRacing doesn't give out a forecast – that's the current state." : " Eine Vorhersage gibt iRacing nicht heraus – das ist der Stand jetzt.") : "";
-  return `${bericht}${vorhersage}`;
+  if (!bericht) return en ? `${simFunk()} isn't sending weather data right now.` : `Wetterdaten liefert ${simFunk()} gerade nicht.`;
+  return VORHERSAGE.test(frage) ? `${bericht} ${vorhersageSatz(letztesFeld?.zustand?.vorhersage, p?.regen, en)}` : bericht;
 }
 
 /** Eigene Strafe, Verwarnung oder Fleischball sofort ansagen */
@@ -909,7 +916,7 @@ async function kontoAufzeichnungenZeigen() {
 const wiedergabe = new Wiedergabe(
   (liste) => proben(liste),
   (f) => feldAufnehmen(f),
-  (s) => statusSetzen({ simulation: "iracing", verbunden: true, meldung: "Wiedergabe einer Aufzeichnung", sitzung: s }),
+  (s) => statusSetzen({ simulation: kennungVon(s.simulation), verbunden: true, meldung: "Wiedergabe einer Aufzeichnung", sitzung: s }),
   () => wiedergabeBeenden(true),
 );
 let wiedergabeName = "";
@@ -920,14 +927,14 @@ function wiedergabeStarten(a: Aufnahme, name: string) {
   ausWiedergabe = true;
   wiedergabeName = name;
   statusSetzen({ simulation: "iracing", verbunden: false, meldung: null, sitzung: null });
-  statusSetzen({ simulation: "iracing", verbunden: true, meldung: "Wiedergabe einer Aufzeichnung", sitzung: a.sitzungen[0]?.sitzung ?? null });
+  statusSetzen({ simulation: kennungVon(a.sitzungen[0]?.sitzung.simulation), verbunden: true, meldung: "Wiedergabe einer Aufzeichnung", sitzung: a.sitzungen[0]?.sitzung ?? null });
   wiedergabe.start(a);
   hinweis(`Wiedergabe: ${name} – ${Math.round((a.proben.length / 60 / 60) * 10) / 10} min. Ohne KI-Kosten, ohne Uploads.`, "ok");
   reiterZeigen("live");
 }
 function wiedergabeBeenden(amEnde = false) {
   if (wiedergabe.laeuft) wiedergabe.stop();
-  if (status?.verbunden && ausWiedergabe) statusSetzen({ simulation: "iracing", verbunden: false, meldung: null, sitzung: null });
+  if (status?.verbunden && ausWiedergabe) statusSetzen({ simulation: status.simulation, verbunden: false, meldung: null, sitzung: null });
   if (amEnde) hinweis(`Wiedergabe von ${wiedergabeName} fertig – die Nachbesprechung folgt wie nach einem echten Rennen.`, "ok");
 }
 async function wiedergabeAusDatei(datei: File) {
@@ -1021,7 +1028,7 @@ let simulation: { name: string; live: boolean } | null = null;
  *  nicht das iRacing-Startprogramm, nicht Demo oder Wiedergabe */
 function aktuellesSpiel(): string | null {
   if (demo.laeuft || ausWiedergabe) return null;
-  if (status?.verbunden) return "iRacing";
+  if (status?.verbunden) return SIMS[kennungVon(status.simulation)].name;
   return simulation && !/Startprogramm/.test(simulation.name) ? simulation.name : null;
 }
 const praesenz = new Praesenz(angemeldet, aktuellesSpiel, punktSetzen);
@@ -1038,7 +1045,11 @@ async function simulationPruefen() {
 setInterval(() => void simulationPruefen(), 5_000);
 void simulationPruefen();
 
+/** Welche Simulation gilt gerade? Demo und alles ohne Angabe = iRacing; nach der Fahrt die der letzten Sitzung */
+const simBestimmen = () => simSetzen(demo.laeuft ? "iracing" : status?.verbunden ? status.simulation : sitzung?.simulation);
+const startKarte = startKarteEinrichten();
 function statusZeigen() {
+  simBestimmen();
   const led = $("led");
   const text = $("statusText");
   const knopf = $<HTMLButtonElement>("demoKnopf");
@@ -1050,12 +1061,13 @@ function statusZeigen() {
     text.textContent = "Demo läuft";
   } else if (status?.verbunden) {
     led.className = "led an";
-    text.textContent = "Verbunden mit iRacing";
+    text.textContent = `Verbunden mit ${simName()}`;
   } else if (istApp) {
     led.className = "led warten";
-    // Läuft eine andere Simulation, sagen wir das ehrlich (Live-Werte gibt es vorerst für iRacing)
+    // Läuft ein Spiel, das die App nicht lesen kann, sagen wir das ehrlich
     text.textContent = simulation && !simulation.live
-      ? `${simulation.name} erkannt – Live-Werte dafür kommen bald`
+      ? `${simulation.name} läuft – kann die App noch nicht lesen`
+      : status?.einschalten ? `${SIMS[kennungVon(status.simulation)].name} gibt noch keine Werte heraus`
       : simulation?.live ? `${simulation.name} erkannt – verbinde …` : status?.meldung ?? "Warte auf eine Simulation …";
   } else {
     led.className = "led aus";
@@ -1064,6 +1076,12 @@ function statusZeigen() {
   // Ohne Simulation und ohne Demo: Startkarte statt lauter Striche
   const leer = !demo.laeuft && !status?.verbunden && !zaehler.runden.length;
   $("lWarten").hidden = !leer;
+  if (leer) {
+    startKarte({
+      kennung: status?.einschalten ? kennungVon(status.simulation) : kennungZuName(simulation?.name),
+      fremd: simulation && !simulation.live ? simulation.name : null, einschalten: status?.einschalten === true,
+    });
+  }
   document.querySelector<HTMLElement>('[data-seite="live"]')?.classList.toggle("wartet", leer);
   letzteFahrtZeigen();
   const s = sitzung;
@@ -1184,7 +1202,7 @@ async function appVerbinden() {
       if (aufzeichnungAn()) aufzeichnerHolen().sitzung(e.payload);
       statusZeigen();
     }
-    void probeAbgleichen().catch(() => undefined); // jetzt kennt die App das iRacing-Konto (nur in der Probezeit gefragt)
+    if (!e.payload.simulation) void probeAbgleichen().catch(() => undefined); // jetzt kennt die App das iRacing-Konto (nur in der Probezeit gefragt)
   });
   await listen<Status>("gsra://status", (e) => {
     // die echte Simulation hat immer Vorrang vor einer Wiedergabe
@@ -1220,6 +1238,7 @@ function sitzungUebernehmen(neu: Sitzung) {
  *  Vergleich, X-Zählung, Strafen, Strategie und Zielflagge gehören zur alten Sitzung. Anderes Auto oder andere Strecke:
  *  zusätzlich Runden, Piepton und Kurven neu. */
 function neueSitzung(autoOderStrecke: boolean) {
+  naesseSchaetzer.zuruecksetzen();
   void aufzeichnungSichern(); // eigene Datei je Sitzung
   reifenStint.zuruecksetzen(); // jede Sitzung beginnt auf frischen Reifen
   fahrverhalten.zuruecksetzen();
@@ -1336,7 +1355,13 @@ function sitzungPruefen(p: Probe) {
 function statusSetzen(s: Status) {
   const vorher = status?.verbunden;
   status = s;
-  if (Boolean(vorher) !== Boolean(s.verbunden)) praesenz.spielGeaendert();
+  simBestimmen();
+  if (Boolean(vorher) !== Boolean(s.verbunden)) {
+    // vorher erkanntes Programm vergessen, sonst steht nach der Fahrt noch das Spiel von davor da (Fund 30.12.)
+    if (s.verbunden) simulation = null;
+    else void simulationPruefen();
+    praesenz.spielGeaendert();
+  }
   sprachSim?.(Boolean(s.verbunden) && !ausWiedergabe);
   if (s.verbunden && !vorher) {
     // Simulation erkannt (oder Wiedergabe gestartet): Demo beenden, alles neu – auch Schaden, X, Strafen, Piepton
@@ -1359,8 +1384,14 @@ function statusSetzen(s: Status) {
 
 // ---------------------------------------------------------------- Messpunkte
 let geplant = false;
+/** für Simulationen, die nur den Regen oder nur die Reifen melden (naesse-schaetzung.ts) */
+const naesseSchaetzer = new NaesseSchaetzer();
 function proben(liste: Probe[]) {
   for (const p of liste) {
+    if (!demo.laeuft && p.naesse == null && !simHat("naesse")) {
+      const n = naesseSchaetzer.aufnehmen(p, sitzung?.reifenMischungen?.[p.reifenMischung ?? -1]);
+      if (n != null) { p.naesse = n; p.naesseGeschaetzt = true; }
+    }
     if (!demo.laeuft) {
       sitzungPruefen(p);
       startPruefen(p);
@@ -1530,22 +1561,22 @@ function ursacheVon(r: Runde, v: VorfallStelle): Ursache | null {
 function stellenFuer(r: Runde, code = "de", knapp = false): StelleAnsage[] {
   const nah = 80 / (laenge() ?? 4000), i = zaehler.runden.indexOf(r), bisher = i < 0 ? [...zaehler.runden, r] : zaehler.runden.slice(0, i + 1);
   return (r.vorfaelle ?? []).map((v) => ({
-    ort: ortFuer(v.a, code), x: v.x, art: v.art, ursache: knapp ? null : ursacheVon(r, v),
+    ort: ortFuer(v.a, code), x: v.x, art: v.art, ...(v.spiel ? { spiel: true as const } : {}), ursache: knapp ? null : ursacheVon(r, v),
     male: knapp || v.a == null ? 0 : bisher.filter((x) => x.vorfaelle?.some((w) => w.a != null && Math.abs(w.a - v.a!) <= nah)).length,
   }));
 }
 /** die laufende Runde, soweit gefahren – für ihre Vorfälle */
 function laufendeRunde(): Runde | null {
   const l = zaehler.laufend;
-  return l && { nr: l.nr, zeit: l.t, gueltig: !l.grund && !l.vorfaelle.length, grund: l.vorfaelle.length ? "Vorfallpunkte in der Runde" : l.grund, sprit: null, spritEnde: null, inBox: false,
+  return l && { nr: l.nr, zeit: l.t, gueltig: !l.grund && !l.abseits, grund: l.abseits && l.vorfaelle.length ? "Vorfallpunkte in der Runde" : l.grund ?? l.abseits, sprit: null, spritEnde: null, inBox: false,
     punkte: l.punkte, vorfaelle: l.vorfaelle, ...(l.bedingungen ? { bedingungen: l.bedingungen } : {}) };
 }
 /** „Warum ist die Runde ungültig?“, „Wofür habe ich das X?“ – die laufende Runde, sonst die letzte, in der etwas war; null = Sache der KI */
 function vorfallAntwort(code: string): string | null {
   if (code !== "de" && code !== "en") return null;
   const l = laufendeRunde(), en = code === "en";
-  if (l?.vorfaelle?.length) return ungueltigSatz(l, stellenFuer(l, code), code);
-  const r = [...zaehler.runden].reverse().find((x) => x.vorfaelle?.length || (!x.gueltig && !x.ausBox && !x.inBox));
+  if (l?.vorfaelle?.length && !l.gueltig) return ungueltigSatz(l, stellenFuer(l, code), code);
+  const r = [...zaehler.runden].reverse().find((x) => !x.gueltig && (x.vorfaelle?.length || (!x.ausBox && !x.inBox)));
   if (!r) return zaehler.runden.length && !meineX() && !vorfallZaehler.liste.length ? nichtsWarSatz(meineX() === 0, en) : null;
   // Outlap und Boxenrunde zählen sowieso nicht – gefragt ist nach dem Vorfall
   const satz = ungueltigSatz(r.vorfaelle?.length ? { ...r, gueltig: false, ausBox: false, inBox: false, grund: "Vorfallpunkte in der Runde" } : r, stellenFuer(r, code), code);
@@ -1687,7 +1718,7 @@ const runden3 = (x: number | null | undefined) => (x == null || !Number.isFinite
  *  Startnummer ersetzt (Spotter, Vorlagen-Funk und Anzeigen bleiben auf dem PC und behalten die Namen) */
 function kiLage(roh: Record<string, unknown>): Record<string, unknown> {
   // Bei „Automatisch“: Funk ohne Frage in der Sprache, in der zuletzt gefragt wurde (Regel 7 der Edge Function)
-  const lage = persoenlichkeit?.sprache === "auto" && frageSprache ? { ...roh, sprache_letzte_frage: frageSprache } : roh;
+  const lage = { ...roh, ...(persoenlichkeit?.sprache === "auto" && frageSprache ? { sprache_letzte_frage: frageSprache } : {}), ...simFuerKi() };
   if (funkE.namenAnKi) return lage;
   return namenErsetzen(lage, sitzung?.fahrer ?? []) as Record<string, unknown>;
 }
@@ -2271,7 +2302,7 @@ function setupVorschlaege(setup: Setup, alle: readonly Runde[], g: Fahrbahn, L: 
 }
 /** Setup und Vorschläge für die Strecke, auf der du gerade fährst (auch kurz danach, wenn iRacing schon zu ist) */
 function setupHier(): { setup: Setup; v: SetupVorschlag; wo: { strecke: string | null; auto: string | null } } | null {
-  const letzte = zaehler.runden.at(-1), setup = demo.laeuft || ausWiedergabe ? null : setups.jetzt() ?? (letzte ? setupVon(letzte) : null), L = laenge();
+  const letzte = zaehler.runden.at(-1), setup = demo.laeuft || ausWiedergabe || !simHat("setup") ? null : setups.jetzt() ?? (letzte ? setupVon(letzte) : null), L = laenge();
   if (!setup) return null;
   return { setup, v: L ? setupVorschlaege(setup, [...gespeicherteHier(), ...zaehler.runden], jetztGruppe(), L) : { raete: [], runden: 0 }, wo: { strecke: sitzung?.strecke ?? null, auto: sitzung?.fahrzeug ?? null } };
 }
@@ -2290,6 +2321,8 @@ function setupFragenAntwort(frage: string, code: string): string | null {
   const f = setupFrage(frage), s = setupHier();
   if (!f || code !== "de") return null;
   if (f === "welches") return setupSatz(s?.setup ?? null);
+  // ohne Setup-Werte rät der Renningenieur aus dem Fahrverhalten (KI), statt nur abzulehnen
+  if (!s && !simHat("setup")) return f === "rat" && pole() ? null : setupSatz(null);
   if (!s) return "Dein Setup sehe ich gerade nicht. Steig in iRacing ins Auto, oder öffne im Vergleich den Reiter Setup: Dort steht, was ich zu deinen gespeicherten Runden herausgefunden habe.";
   if (!pole()) return "Setup-Vorschläge aus deinen Messwerten und das Setup-Tagebuch gehören zum Pole-Abo.";
   return f === "wirkung" ? wirkungAntwort(setups.kapitel(s.wo, jetztGruppe())) : ratGesprochen(s.v.raete, s.v.runden);
@@ -2416,13 +2449,13 @@ function chatLage(frage = ""): Record<string, unknown> {
     vor_mir: nachbarLage(vor, true),
     hinter_mir: nachbarLage(hinter, false),
     // das ganze Feld: Spitze, die Autos um dich herum und jeder, nach dem gefragt wird
-    feld: feldAuszug(letztesFeld, sitzung?.fahrer ?? [], {
+    feld: !simHat("feld") ? null : feldAuszug(letztesFeld, sitzung?.fahrer ?? [], {
       rennen: istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null)), rundenzeit: kurvenRunde()?.zeit ?? typischeRundenzeit(),
       zeitBei: ((k) => (k ? (a: number) => zeitBei(k.punkte, a) : null))(kurvenRunde()), frage, zeitText, mischungen: sitzung?.reifenMischungen, strafe: strafeAus,
     }),
     schnellste_runde_im_feld: (() => {
       const s = schnellsteImFeld(letztesFeld, sitzung?.fahrer ?? []), ich = letztesFeld?.ich, meine = meineBesteZeit();
-      if (!s) return null;
+      if (!s || !simHat("feld")) return null;
       const x = (sitzung?.fahrer ?? []).find((y) => y.idx === s.idx);
       return { wer: s.idx === ich ? "du" : x ? `${x.nummer ? `#${x.nummer} ` : ""}${x.name}` : `Auto ${s.idx}`, zeit_text: zeitText(s.zeit), schneller_als_deine_bestzeit_s: s.idx !== ich && meine != null ? runden3(meine - s.zeit) : null };
     })(),
@@ -2438,7 +2471,7 @@ function chatLage(frage = ""): Record<string, unknown> {
     ich: meineFahrerLage(),
     boxenstopp: boxenstoppLage(),
     strategie: strategieLageKi(),
-    wetter: ((w) => (w ? { ...w, ...sitzungsWetter.lage() } : null))(wetterLage(zaehler.jetzt, { uhr: simUhr(letztesFeld?.zustand?.uhrzeit), gummi: sitzung?.gummi, nebel: letztesFeld?.zustand?.nebel, dichte: letztesFeld?.zustand?.luftDichte })),
+    wetter: ((w) => (w ? { ...w, ...sitzungsWetter.lage() } : null))(wetterLage(zaehler.jetzt, { uhr: simUhr(letztesFeld?.zustand?.uhrzeit), gummi: sitzung?.gummi, vorhersage: letztesFeld?.zustand?.vorhersage, nebel: letztesFeld?.zustand?.nebel, dichte: letztesFeld?.zustand?.luftDichte })),
     vergleich: vergleichFuerKi,
     // Unter-/Übersteuern der letzten Runde je Kurve (Art, Phase, Pedal, Fahrweise oder Setup, kurzer Rat)
     fahrverhalten: fahrverhaltenFuerKi(),
@@ -2545,7 +2578,7 @@ function meineFahrerLage(): Record<string, unknown> {
     // eigene Zählung der App (iRacing zählt X nicht in jeder Sitzungsart, z. B. nicht im Test Drive)
     ausfluege_neben_strecke_gezaehlt: fahrverhalten.ausfluege,
     einschlaege_gemessen: crashWaechter.letzter ? 1 : 0,
-    ungueltige_runden: zaehler.runden.filter((r) => !r.gueltig && r.grund && /Strecke|Vorfall/.test(r.grund)).length,
+    ungueltige_runden: zaehler.runden.filter((r) => !r.gueltig && r.grund && /Strecke|Vorfall|gestrichen/.test(r.grund)).length,
     strafe: strafe === "strafe" ? "Strafe offen (schwarze Flagge) – Details in der Black Box" : strafe === "verwarnung" ? "Verwarnung (schwarz-weiße Flagge)" : strafe === "reparatur" ? "Fleischball: Pflicht-Reparatur" : p?.flaggen != null ? "keine" : null,
   };
 }
@@ -2578,6 +2611,8 @@ function lokaleAntwort(frage: string): string | null {
   if ((a === "vor" || a === "hinter") && phase === "nachbesprechung") return ansage(code, "nachbesprechung");
   if (a === "vor" || a === "hinter") {
     const n = nachbarn()[a];
+    // Manche Simulationen verraten nichts über die anderen Autos: dann nicht behaupten, da wäre niemand
+    if (!n && !simHat("feld")) return code === "de" ? `Wer vor oder hinter dir fährt, verrät mir ${simFunk()} nicht.` : code === "en" ? `${simFunk()} doesn't tell me who's ahead or behind.` : null;
     if (!n) return ansage(code, "niemand");
     if (n.abstand_s == null) return ansage(code, "nochNichts");
     // mit iRating, Lizenz/SR und X (Wunsch 28.11.) und – falls offen – Strafe oder Verwarnung
@@ -2614,7 +2649,7 @@ function wegAntwort(z: Zuordnung, frage: string): string | null {
     case "danke": return funksatz(code, "gern");
     case "verstanden": return ""; // „Okay“ braucht am Funk keine Antwort
     case "ruhe": return ruheUmschalten(ruheBefehl(t) === "still");
-    case "briefing": return briefingText(code) ?? (code === "de" ? "Für ein Briefing brauche ich die Daten der Sitzung. Steig in iRacing ins Auto, dann lege ich los." : code === "en" ? "I need the session data for a briefing. Get in the car in iRacing and I'll run through it." : null);
+    case "briefing": return briefingText(code) ?? (code === "de" ? `Für ein Briefing brauche ich die Daten der Sitzung. Steig in ${simFunk()} ins Auto, dann lege ich los.` : code === "en" ? `I need the session data for a briefing. Get in the car in ${simFunk()} and I'll run through it.` : null);
     case "coach": return coachUmschalten(coachBefehl(t) === "an", frage);
     case "modus": return mitfahrModusSetzen(ansageModusBefehl(t) ?? "wichtig", frage);
     case "mitfahren": return mitfahrenUmschalten(mitfahrBefehl(t) === "an", /n(ä|ae)chste\w*\s+runde|next\s+lap/i.test(t));
@@ -2716,7 +2751,10 @@ function autoWerteZeigen() {
   if (kp != null && kp > 0) k.unshift({ titel: "Klasse", wert: `P${kp}` });
   // Regen und Nässe, sobald es nicht einfach trocken ist (22.12.)
   const fb = fahrbahnVon(zaehler.jetzt?.naesse), regen = regenProzent(zaehler.jetzt?.regen) ?? 0;
-  if (fb && (fb !== "trocken" || regen >= 2)) k.unshift({ titel: "Strecke", wert: FAHRBAHN_NAME[fb], mehr: regen >= 2 ? `${regenWort(regen)}, ${Math.round(regen)} %` : "kein Regen" });
+  if (fb && (fb !== "trocken" || regen >= 2)) k.unshift({ titel: "Strecke", wert: FAHRBAHN_NAME[fb], mehr: [regen >= 2 ? `${regenWort(regen)}, ${Math.round(regen)} %` : zaehler.jetzt?.regen == null ? "" : "kein Regen", zaehler.jetzt?.naesseGeschaetzt ? "geschätzt" : ""].filter(Boolean).join(" · ") });
+  // Vorhersage, sobald sich etwas ändert (nur Simulationen, die eine nennen)
+  const bald = letztesFeld?.zustand?.vorhersage?.find(([min, r]) => min >= 1 && r * 100 >= 5 !== regen >= 5);
+  if (bald) k.unshift({ titel: "Vorhersage", wert: bald[1] * 100 >= 5 ? "Regen" : "Trocken", mehr: `in ${Math.round(bald[0])} min` });
   const stand = JSON.stringify(k);
   if (stand === autoWerteStand) return;
   autoWerteStand = stand;
@@ -2760,7 +2798,7 @@ function live() {
     const t = zeitBei(beste.punkte, l.a);
     if (t != null) d = l.t - t;
   }
-  deltaEl.textContent = d == null ? "–" : sekunden(d).replace(/(\d),(\d{2})\d/, "$1,$2");
+  deltaEl.textContent = d == null ? "–" : Math.abs(d) < 0.005 ? "±0,00 s" : sekunden(d).replace(/(\d),(\d{2})\d/, "$1,$2");
   deltaEl.className = d == null ? "" : d > 0.005 ? "langsamer" : d < -0.005 ? "schneller" : "";
   // Delta-Balken: Mitte = gleich schnell, volle Breite = 1 Sekunde
   const anteil = d == null ? 0 : Math.max(-1, Math.min(1, d));
@@ -2775,7 +2813,7 @@ function live() {
   $("lPlatzInfo").textContent = platz != null ? (feld > 1 ? `von ${feld}` : "im Feld") : "nur im Rennen";
   autoWerteZeigen();
   // gewertete Stellen gleich nennen, nicht erst nach der Linie (Fund 25.12.: Hier stand nur, was schon als Grund feststand)
-  const laufend = l?.vorfaelle.length ? laufendeRunde() : null, weg = (laufend && stellenKurz(stellenFuer(laufend, "de", true))) || l?.grund;
+  const laufend = l?.abseits && l.vorfaelle.length ? laufendeRunde() : null, weg = (laufend && stellenKurz(stellenFuer(laufend, "de", true))) || l?.grund || l?.abseits;
   $("lDeltaInfo").textContent = weg ? `Diese Runde zählt nicht: ${weg}` : !beste ? (nass === "trocken" ? "Noch keine gültige Runde" : "Noch keine gültige Runde bei dieser Nässe") : nass === "trocken" ? "Plus = langsamer als deine Bestzeit" : "Plus = langsamer als deine schnellste bei dieser Nässe";
 
   const v = verbrauchProRunde(zaehler.runden);
@@ -3500,7 +3538,7 @@ function letzteFahrtZeigen() {
   bericht.addEventListener("click", () => reiterZeigen("bericht"));
   knoepfe.append(ansehen, bericht);
   // Layout nur, wenn es noch dieselbe Strecke wie in der letzten Sitzung ist; Nässe der letzten Runde
-  const anker = setupAnker(f.fahrzeug ?? "", f.strecke, sitzung?.strecke === f.strecke ? sitzung.variante : null, f.runden[0]?.nass ?? "trocken");
+  const anker = setupAnker(f.fahrzeug ?? "", streckeOhneSim(f.strecke), sitzung?.strecke === f.strecke ? sitzung.variante : null, f.runden[0]?.nass ?? "trocken", SIMS[simDerStrecke(f.strecke)].hub);
   if (anker) {
     const setups = neu("button", "knopf leise", "Passende Setups");
     setups.type = "button";
@@ -3815,12 +3853,12 @@ async function vermessBasisLaden(strecke: string) {
 }
 const vermessText = (): string => {
   const z = letztesFeld?.zustand;
-  if (z?.aufzeichnungAn == null) return "– (liefert iRacing nicht)";
+  if (z?.aufzeichnungAn == null) return `– (liefert ${simName()} nicht)`;
   return `${z.aufzeichnungAn ? (z.aufzeichnungLaeuft ? "wird geschrieben" : "eingeschaltet") : "aus"}${vermesser.selbst ? " – von der App" : ""}`;
 };
 if (istApp) {
   window.setInterval(() => {
-    if (demo.laeuft || wiedergabe.laeuft) return;
+    if (demo.laeuft || wiedergabe.laeuft || !istIracing()) return; // nur iRacing schreibt Telemetrie-Dateien
     const strecke = sitzung?.strecke ?? null, verbunden = status?.verbunden === true;
     if (verbunden && strecke && vermessBasis?.strecke !== strecke) return void vermessBasisLaden(strecke);
     if (zaehler.runden.length < vermessStart) vermessStart = 0; // neue Sitzung, die Rundenliste beginnt von vorn
@@ -3848,7 +3886,7 @@ function messStandZeigen() {
   const profil = vKarteDaten?.profil && vKarteDaten.profil.strecke === archiv.strecke ? vKarteDaten.profil : archiv.profil;
   const text = messStand(profil);
   const fehlt = !profil && archiv.strecke ? "Höhen und genaue Form dieser Strecke fehlen noch." : "";
-  const weg = !istApp ? "" : vermessHinweis || !vermessenAn() ? "Schalte im Auto mit Alt+L die Aufzeichnung ein, dann misst die App den Rest." : "Beim nächsten Fahren misst die App den Rest von selbst.";
+  const weg = !istApp || simDerStrecke(archiv.strecke) !== "iracing" ? "" : vermessHinweis || !vermessenAn() ? "Schalte im Auto mit Alt+L die Aufzeichnung ein, dann misst die App den Rest." : "Beim nächsten Fahren misst die App den Rest von selbst.";
   const fertig = profil?.quer && (profil.seiten?.gemessen ?? 0) > 0.9;
   e.textContent = [text || fehlt, (text || fehlt) && !fertig ? weg : ""].filter(Boolean).join(" ");
   e.hidden = !e.textContent;
@@ -4486,6 +4524,7 @@ const unterschiedText = (ref: number, du: number, stellen: number) => {
   return Math.abs(d) < 0.5 / f ? "±0" : `${d > 0 ? "+" : "−"}${zahl(Math.abs(d), stellen)}`;
 };
 
+const inIracing = (r: Runde) => simDerStrecke(archiv.info.get(r)?.strecke ?? sitzung?.strecke) === "iracing";
 /** Vorschläge, eigenes Setup und Tagebuch zur gezeigten Runde (setup-ansicht.ts) */
 function setupKacheln(ref: Runde, x: Runde, L: number) {
   for (const id of ["sRat", "sSetup", "sTagebuch"]) $(id).hidden = webAnsicht;
@@ -4493,7 +4532,7 @@ function setupKacheln(ref: Runde, x: Runde, L: number) {
   const g = gruppe(x), auto = autoDerRunde(x), wo = { strecke: archiv.info.get(x)?.strecke ?? sitzung?.strecke ?? null, auto }, du = setupVon(x);
   setupKachelnFuellen({
     rat: kachel("sRat", "Das kannst du ausprobieren", "aus deinen Messwerten"), setup: kachel("sSetup", "Dein Setup", ""), tagebuch: kachel("sTagebuch", "Setup-Tagebuch", auto ?? ""),
-    du, ref: setupVon(ref), fremd: herkunft(ref) != null, demo: demo.laeuft || istDemoRunde({ strecke: wo.strecke ?? "", fahrzeug: auto }), poleKasten: (text) => poleKasten(text, aboOeffnen), zeitText,
+    du, ref: setupVon(ref), fremd: herkunft(ref) != null, demo: demo.laeuft || istDemoRunde({ strecke: wo.strecke ?? "", fahrzeug: auto }), simulation: simDerStrecke(wo.strecke), poleKasten: (text) => poleKasten(text, aboOeffnen), zeitText,
     vorschlaege: pole() ? () => (du ? setupVorschlaege(du, rundenVonHier(x), g, L) : { raete: [], runden: 0 }) : null,
     kapitel: pole() ? setups.kapitel(wo, g) : [], fahrbahn: g, nachschlagen: (id, text) => begriffVerweis(id, text),
     leeren: () => { setups.leeren(wo); vergleichZeigen(); },
@@ -4532,10 +4571,10 @@ function setupZeigen(sr: Spur, sx: Spur, v: Vergleich, ref: Runde, x: Runde, lae
   if (!pole()) {
     fk.append(poleKasten("Wie hoch liegt dein Auto bei Tempo, wo kommt es der Strecke zu nah und wie arbeiten die Dämpfer? Pole zeigt es dir im Vergleich zur Referenz – und sagt, was es fürs Setup heißt.", aboOeffnen, true));
   } else if (!fw) {
-    fk.append(neu("p", "t-text", "Zu diesen Runden gibt es keine Fahrwerksdaten. Sie kommen mit jeder neuen Runde, soweit das Auto sie nennt – am vollständigsten aus der Telemetrie-Datei von iRacing: im Auto mit Alt + L einschalten, die App übernimmt die Datei nach der Fahrt von selbst."));
+    fk.append(neu("p", "t-text", `Zu diesen Runden gibt es keine Fahrwerksdaten. Sie kommen mit jeder neuen Runde, soweit das Auto sie nennt${inIracing(x) ? " – am vollständigsten aus der Telemetrie-Datei von iRacing: im Auto mit Alt + L einschalten, die App übernimmt die Datei nach der Fahrt von selbst" : ""}.`));
   } else {
     const auto = autoDerRunde(x), typ = autoTyp(auto), form = autoForm(auto, typ);
-    fahrwerkFuellen(fk, { ...fw, bauform: typ === "formel" ? "formel" : "gt", foto: autoSeite(form), oben: autoOben(form), refName: refName(), kopf: setupKopf, zeile: setupZeile, verweise: [begriffVerweis("rake", "Anstellung"), begriffVerweis("daempfer-histogramm", "Dämpfer lesen"), begriffVerweis("bodenfreiheit-verlauf", "Fahrhöhe")] });
+    fahrwerkFuellen(fk, { ...fw, datei: inIracing(x), bauform: typ === "formel" ? "formel" : "gt", foto: autoSeite(form), oben: autoOben(form), refName: refName(), kopf: setupKopf, zeile: setupZeile, verweise: [begriffVerweis("rake", "Anstellung"), begriffVerweis("daempfer-histogramm", "Dämpfer lesen"), begriffVerweis("bodenfreiheit-verlauf", "Fahrhöhe")] });
   }
 
   const f = fairness(ref.bedingungen, x.bedingungen);
@@ -6478,8 +6517,8 @@ $("sStintKnopf").addEventListener("click", async () => {
     live: laeuft ? { minuten: (dauer! - p!.restZeit!) / 60, runde: Math.max(0, (p!.runde ?? 1) - 1), sprit: p!.sprit! } : null,
     luft: p?.luftTemp ?? null, asphalt: p?.streckeTemp ?? null,
     rundenzeit, verbrauch, runden: Math.min(5, gueltige.length),
-    simulation: echt ? "iRacing" : "",
-    strecke: sitzung?.strecke ?? "", fahrzeug: sitzung?.fahrzeug ?? "",
+    simulation: echt ? simName() : "",
+    strecke: streckeOhneSim(sitzung?.strecke ?? ""), fahrzeug: sitzung?.fahrzeug ?? "",
   });
   if (istApp) {
     anzeige.textContent = "Der Stint-Planer öffnet sich hier in der App – bestätige dort die Übernahme.";
@@ -6516,7 +6555,7 @@ window.setInterval(() => {
   const w = p?.motorWarnung ?? 0;
   const letzte = zaehler.runden.at(-1);
   const zeilen: Array<[string, string]> = [
-    ["X (Telemetrie)", p?.vorfaelle != null ? `${p.vorfaelle} X` : "– (liefert iRacing nicht)"],
+    ["X (Telemetrie)", p?.vorfaelle != null ? `${p.vorfaelle} X` : `– (liefert ${simName()} nicht)`],
     ["X (Fahrerliste)", info?.vorfaelle != null ? `${info.vorfaelle} X` : "–"],
     ["X (Ergebnisliste)", info?.vorfaelleErgebnis != null ? `${info.vorfaelleErgebnis} X` : "–"],
     ["X (je Vorfall gezählt)", `${vorfallZaehler.liste.length && !vorfallZaehler.summe ? `${vorfallZaehler.liste.length} Vorfälle ohne X-Angabe` : `${vorfallZaehler.summe} X`}${vorfallZaehler.liste.length ? ` – zuletzt: ${vorfallZaehler.liste.at(-1)!.text}` : ""}`],
@@ -6537,11 +6576,11 @@ window.setInterval(() => {
     ["Piepton", mitfahrer ? `an – ${mitfahrer.stellen.length} Bremspunkte` : "aus"],
     ["Live-Coaching", !coachAn ? "aus" : liveCoach.plan.length ? `an – ${liveCoach.plan.map((h) => kurveText(h.kurve)).join(", ")}` : "an – wartet auf eine saubere Runde mit Zeitverlust"],
     // Wunsch 29.11.: Wetter, Reifen, Kurven
-    ["Wetter", wetterBericht(p, false)?.replace(/^Wetter: /, "") ?? "– (liefert iRacing nicht)"],
+    ["Wetter", wetterBericht(p, false)?.replace(/^Wetter: /, "") ?? `– (liefert ${simName()} nicht)`],
     ["Reifen jetzt / nächster Stopp", p?.reifenMischung != null ? `${sitzung?.reifenMischungen?.[p.reifenMischung] ?? `Mischung ${p.reifenMischung}`} / ${p.boxMischung != null ? (sitzung?.reifenMischungen?.[p.boxMischung] ?? `Mischung ${p.boxMischung}`) : "–"}` : "–"],
     ["Reifenmischungen des Autos", sitzung?.reifenMischungen?.length ? sitzung.reifenMischungen.join(", ") : "–"],
-    ["Kurven (iRacing / erkannt)", `${sitzung?.kurvenAnzahl ?? "–"} / ${offizielleKurven.length || "–"}`],
-    ["Reifen (Mitte der Lauffläche)", letztesFeld?.zustand?.reifenTemp.some((x) => x != null) ? `${letztesFeld.zustand.reifenTemp.map((x) => (x == null ? "–" : tempText(x))).join(" / ")} (Stand Box)` : "–"],
+    ["Kurven (vom Spiel / erkannt)", `${sitzung?.kurvenAnzahl ?? "–"} / ${offizielleKurven.length || "–"}`],
+    ["Reifen (Mitte der Lauffläche)", letztesFeld?.zustand?.reifenTemp.some((x) => x != null) ? `${letztesFeld.zustand.reifenTemp.map((x) => (x == null ? "–" : tempText(x))).join(" / ")}${letztesFeld.zustand.reifenLive ? "" : " (Stand Box)"}` : "–"],
     ["Verstellbar im Auto", letztesFeld?.zustand?.einstellungen?.length ? `${letztesFeld.zustand.einstellungen.length} Werte` : "–"],
     ["Sonne", p?.sonneHoehe != null ? `${zahl((p.sonneHoehe * 180) / Math.PI, 0)}° hoch, Uhrzeit ${simUhr(letztesFeld?.zustand?.uhrzeit) ?? "–"}` : "–"],
     ["Gummi auf der Strecke", sitzung?.gummi ?? "–"],
@@ -6549,10 +6588,10 @@ window.setInterval(() => {
     ["Räder auf dem Randstein", p?.randsteinRaeder != null ? (["VL", "VR", "HL", "HR"].filter((_, i) => (p.randsteinRaeder! >> i) & 1).join(", ") || "keins") : "–"],
     ["Boxengasse (gemessen)", boxMesser.werte().gasse != null ? `${zahl(boxMesser.werte().gasse!, 1)} s Verlust` : "noch kein Stopp"],
     ["Tanken (gemessen)", boxMesser.werte().tankrate != null ? `${zahl(boxMesser.werte().tankrate!, 2)} l pro s` : "noch nicht getankt"],
-    ["Telemetrie-Datei von iRacing", vermessText()],
+    istIracing() ? ["Telemetrie-Datei von iRacing", vermessText()] : ["Runde zählt laut Spiel", p?.rundeGueltig == null ? "– (sagt das Spiel nicht)" : p.rundeGueltig ? "ja" : "nein"],
     ["Sitzungskennung", p?.sitzungId != null ? String(p.sitzungId) : "–"],
     ["Aufzeichnung", wiedergabe.laeuft ? `Wiedergabe ${wiedergabeName}: ${Math.round(wiedergabe.stand * 100)} %`
-      : aufzeichner ? `läuft – ${Math.round(aufzeichner.anzahl / 60 / 6) / 10} min, wird beim Sitzungsende gespeichert` : aufzeichnungAn() ? "wartet auf iRacing" : "aus"],
+      : aufzeichner ? `läuft – ${Math.round(aufzeichner.anzahl / 60 / 6) / 10} min, wird beim Sitzungsende gespeichert` : aufzeichnungAn() ? "wartet auf deine Simulation" : "aus"],
   ];
   $("lRohListe").replaceChildren(...zeilen.flatMap(([k, v]) => [neu("dt", "", k), neu("dd", "", v)]));
 }, 500);
@@ -6570,7 +6609,7 @@ window.setInterval(async () => {
   const { invoke } = await import("@tauri-apps/api/core");
   const stand = await invoke<{ werte: AlleWert[]; sitzung: string } | null>("telemetrie_alle").catch(() => null);
   if (!stand) {
-    $("lAlleHinweis").textContent = "Noch keine Daten – läuft iRacing und bist du im Auto?";
+    $("lAlleHinweis").textContent = "Noch keine Daten – läuft deine Simulation und bist du im Auto?";
     return;
   }
   const suche = ($<HTMLInputElement>("lAlleSuche").value || "").trim().toLowerCase();

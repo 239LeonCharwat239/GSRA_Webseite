@@ -3,7 +3,7 @@ import { passung, setupAnkerLesen } from "./setup-passend.ts";
 
 declare global {
   interface Window {
-    gsraSetupWunsch?: { auto: string; strecke: string; layout?: string; wetter?: string; passung: (auto: string, strecke: string, wetter?: string) => number } | null;
+    gsraSetupWunsch?: { auto: string; strecke: string; layout?: string; wetter?: string; simulation?: string; passung: (auto: string, strecke: string, wetter?: string) => number } | null;
   }
 }
 

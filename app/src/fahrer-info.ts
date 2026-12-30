@@ -2,6 +2,8 @@
 // Vorfallpunkte („X“) dazu, offene Strafen und Verwarnungen – und automatisch, wenn ein neues Auto vor oder hinter dir
 // auftaucht. Eigene Strafen, Verwarnungen und die Fleischball-Flagge sagt der Renningenieur sofort an. Alles aus
 // iRacing (Fahrerliste der Sitzung, SessionFlags / CarIdxSessionFlags), fertige Sätze ohne KI-Kosten.
+import { simFunk, simHat } from "./simulationen.ts";
+
 /** Was für die Ansage reicht (aus der Fahrerliste der Sitzung) */
 type Info = { irating?: number | null; lizenz?: string | null; vorfaelle?: number | null };
 
@@ -173,9 +175,11 @@ type Kurzinfo = { name: string; nummer: string; irating?: number | null; lizenz?
 
 export function detailAntwort(f: DetailFrage, info: Kurzinfo, en: boolean): string {
   const ich = f.wer === "ich";
-  if (!info) return ich ? (en ? "iRacing isn't giving me that for you right now." : "Das liefert mir iRacing für dich gerade nicht.") : en ? "There's nobody there." : "Da ist gerade niemand.";
+  if (!simHat("irating") && f.was !== "x") return en ? `There's no ${f.was === "irating" ? "iRating" : "safety rating"} in ${simFunk()}.` : `${f.was === "irating" ? "Ein iRating" : "Ein Safety Rating"} gibt es in ${simFunk()} nicht.`;
+  if (!ich && !simHat("feld")) return en ? `${simFunk()} doesn't tell me anything about the other cars.` : `Über die anderen Autos verrät mir ${simFunk()} nichts.`;
+  if (!info) return ich ? (en ? `${simFunk()} isn't giving me that for you right now.` : `Das liefert mir ${simFunk()} für dich gerade nicht.`) : en ? "There's nobody there." : "Da ist gerade niemand.";
   const name = ich ? null : `${info.nummer ? `#${info.nummer} ` : ""}${info.name}`;
-  const fehlt = en ? "iRacing isn't showing that right now." : "Das zeigt iRacing gerade nicht.";
+  const fehlt = en ? `${simFunk()} isn't showing that right now.` : `Das zeigt ${simFunk()} gerade nicht.`;
   if (f.was === "irating") {
     if (!info.irating) return fehlt;
     const z = info.irating.toLocaleString(en ? "en-US" : "de-DE");

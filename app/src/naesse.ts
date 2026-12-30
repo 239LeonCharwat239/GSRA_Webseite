@@ -143,10 +143,12 @@ export class SitzungsWetter {
   private regenNeu: number | null = null;
   private regen: { von: number; runde: number | null; bis: number | null; bisRunde: number | null; max: number }[] = [];
   private stufen: { t: number; n: number }[] = [];
+  /** meldet die Simulation überhaupt Regen? Sonst nie „bisher keiner“ behaupten */
+  private regenBekannt = false;
 
   zuruecksetzen() {
     this.fahrbahn = this.zeit = this.neu = this.regenNeu = null;
-    this.regnet = false;
+    this.regnet = this.regenBekannt = false;
     this.regen = [];
     this.stufen = [];
   }
@@ -161,6 +163,7 @@ export class SitzungsWetter {
     }
     const r = regenProzent(p.regen);
     if (r != null) {
+      this.regenBekannt = true;
       const jetzt = r >= 2, lauf = this.regen[this.regen.length - 1];
       if (this.regnet && lauf) lauf.max = Math.max(lauf.max, r);
       if (jetzt === this.regnet) this.regenNeu = null;
@@ -198,16 +201,22 @@ export class SitzungsWetter {
     return {
       ...(this.regnet && l ? { es_regnet_seit_min: min(l.von), regen_begann_in_runde: l.runde, staerkster_regen_prozent: Math.round(l.max) } : {}),
       ...(!this.regnet && l?.bis != null ? { letzter_regen_endete_vor_min: min(l.bis), letzter_regen_von_runde: l.runde, letzter_regen_bis_runde: l.bisRunde } : {}),
-      ...(!l && this.stufen.length ? { regen_in_dieser_sitzung: "bisher keiner" } : {}),
+      ...(!l && this.regenBekannt && this.stufen.length ? { regen_in_dieser_sitzung: "bisher keiner" } : {}),
       ...(letzte && vor ? { strecke_wird: letzte.n > vor.n ? "nasser" : "trockener", letzte_aenderung_vor_min: min(letzte.t), vorher: STUFE[vor.n] } : {}),
     };
   }
 }
 
-/** Funkspruch zu einem Wetterwechsel (null = nicht der Rede wert) */
-export function wetterMeldung(e: WetterEreignis, en: boolean): string | null {
+/** Funkspruch zu einem Wetterwechsel (null = nicht der Rede wert). geschaetzt = die Nässe ist nur aus dem Regen abgeleitet
+ *  (naesse-schaetzung.ts): dann auch so sagen */
+export function wetterMeldung(e: WetterEreignis, en: boolean, geschaetzt = false): string | null {
   if (e.art === "regen_beginnt") return en ? "It's starting to rain." : "Es fängt an zu regnen.";
   if (e.art === "regen_endet") return en ? "The rain has stopped." : "Der Regen hat aufgehört.";
+  if (geschaetzt) {
+    if (e.nach === "trocken") return en ? "The track should be dry again. I'm comparing you with your dry laps from now on." : "Die Strecke dürfte wieder trocken sein. Ab jetzt vergleiche ich dich wieder mit deinen trockenen Runden.";
+    if (e.von === "trocken") return en ? "After this much rain the track should be wet. From now on I only compare you with laps in similar conditions." : "Nach so viel Regen dürfte die Strecke nass sein. Ab jetzt vergleiche ich dich nur noch mit Runden bei ähnlicher Nässe.";
+    return e.nach === "nass" ? (en ? "The rain keeps going, the track should be properly wet now." : "Es regnet weiter, die Strecke dürfte jetzt richtig nass sein.") : en ? "The track should be drying a little." : "Die Strecke dürfte langsam abtrocknen.";
+  }
   if (e.nach === "trocken") return en ? "The track is dry again. I'm comparing you with your dry laps from now on." : "Die Strecke ist wieder trocken. Ab jetzt vergleiche ich dich wieder mit deinen trockenen Runden.";
   if (e.von === "trocken") return en ? "The track is getting wet. From now on I only compare you with laps in similar conditions." : "Die Strecke wird nass. Ab jetzt vergleiche ich dich nur noch mit Runden bei ähnlicher Nässe.";
   return e.nach === "nass" ? (en ? "The track is properly wet now." : "Die Strecke ist jetzt richtig nass.") : en ? "The track is drying a little." : "Die Strecke trocknet langsam ab.";

@@ -15,6 +15,8 @@ import type { Runde } from "./runden.ts";
 import { waehle } from "./abwechslung.ts";
 import { auf5, tempoAnsage, tempoText, wegAnsage, wegText } from "./einheiten.ts";
 import { FUNKSAETZE } from "./funksaetze.ts";
+import { GESTRICHEN } from "./runden.ts";
+import { simFunk } from "./simulationen.ts";
 
 const meter = (m: number, en: boolean) => `${Math.round(m).toLocaleString(en ? "en-GB" : "de-DE")} m`;
 
@@ -48,6 +50,8 @@ export type StelleAnsage = {
   ort: string | null; x: number; art: VorfallArt | null; ursache?: Ursache | null;
   /** in so vielen Runden dieser Sitzung ist es hier schon passiert (mit dieser) */
   male?: number;
+  /** das Spiel selbst hat die Runde hier gestrichen (Simulationen ohne X) */
+  spiel?: true;
 };
 
 // ---------------------------------------------------------------- Woran lag es?
@@ -124,16 +128,23 @@ function wiederHier(male: number | undefined, en: boolean): string {
 function eineStelle(s: StelleAnsage, en: boolean): string {
   const x = xText(s.x), u = s.ursache ? ursacheSatz(s.ursache, en) : null;
   const wo = !s.ort ? "" : en ? ` ${s.ort}` : `, ${s.ort}`, warum = (u ? (en ? ` That's where ${u}.` : ` ${u}`) : "") + wiederHier(s.male, en);
+  if (s.spiel) {
+    // ohne X: Das Spiel hat die Runde gestrichen – sofort, nicht erst nach ein paar Sekunden
+    const neben = s.art === "neben";
+    return (en
+      ? waehle("spiel-en", [`That lap doesn't count, ${neben ? "you went off" : "the game cancelled it"}${wo}.`, `Lap invalid, ${neben ? "you were off track" : "the game took it away"}${wo}.`])
+      : waehle("spiel-de", [`Die Runde zählt nicht, ${neben ? "du warst neben der Strecke" : "das Spiel hat sie gestrichen"}${wo}.`, `Runde ungültig, ${neben ? "du warst neben der Strecke" : "das Spiel wertet sie nicht"}${wo}.`])) + warum;
+  }
   if (s.x <= 0) return (en ? `That lap doesn't count – you were off track${wo} for a couple of seconds.` : `Die Runde zählt nicht, du warst ein paar Sekunden neben der Strecke${wo}.`) + warum;
   if (!s.art) {
-    return (en ? waehle("vorfall-en", [`That lap doesn't count, ${x}${wo}.`, `Lap invalid, iRacing gave you ${x}${wo}.`])
+    return (en ? waehle("vorfall-en", [`That lap doesn't count, ${x}${wo}.`, `Lap invalid, ${simFunk()} gave you ${x}${wo}.`])
       : waehle("vorfall-de", [`Die Runde zählt nicht, ${x}${wo}.`, `Runde ungültig, du hast ${x} bekommen${wo}.`])) + warum;
   }
   const was = wasWar(s.art, 1, en), neben = s.art === "neben";
   return en
     ? waehle("abseits-x-en", [
-      `That lap doesn't count – ${was}${wo}, iRacing gave you ${x}.${warum}`,
-      `Lap invalid: ${neben ? "four wheels off" : was}${wo}, ${x} from iRacing.${warum}`,
+      `That lap doesn't count – ${was}${wo}, ${simFunk()} gave you ${x}.${warum}`,
+      `Lap invalid: ${neben ? "four wheels off" : was}${wo}, ${x} from ${simFunk()}.${warum}`,
       `Lap's gone – ${neben ? "off track" : was}${wo}, that's ${x}.${warum}`,
     ])
     : waehle("abseits-x-de", [
@@ -184,7 +195,7 @@ function mehrereStellen(stellen: readonly StelleAnsage[], en: boolean): string {
 
 const ANDERE_GRUENDE: Record<string, [string, string]> = {
   "Zurückgesetzt": ["das Auto wurde zurückgesetzt", "the car was reset"],
-  "Datenlücke": ["zwischendurch fehlten Daten aus dem Spiel", "iRacing stopped sending data for a moment"],
+  "Datenlücke": ["zwischendurch fehlten Daten aus dem Spiel", "the game stopped sending data for a moment"],
   "Rückwärts über die Linie": ["du bist rückwärts über die Linie gefahren", "you crossed the line backwards"],
   "Nicht auf der Strecke": ["das Auto war zwischendurch nicht auf der Strecke", "the car left the track session for a moment"],
 };
@@ -203,6 +214,7 @@ export function ungueltigSatz(r: Runde, stellen: readonly StelleAnsage[], sprach
   if (g) return en ? `That lap doesn't count – ${g[1]}.` : `Die Runde zählt nicht – ${g[0]}.`;
   if (stellen.length) return stellen.length === 1 ? eineStelle(stellen[0], en) : mehrereStellen(stellen, en);
   if (r.grund === "Neben der Strecke") return eineStelle({ ort: null, x: 0, art: "neben" }, en);
+  if (r.grund === GESTRICHEN) return eineStelle({ ort: null, x: 0, art: null, spiel: true }, en);
   return r.grund === "Vorfallpunkte in der Runde" ? (en ? "That lap doesn't count, incident points." : "Die Runde zählt nicht, Vorfallpunkte.") : null;
 }
 
@@ -231,7 +243,7 @@ export function letzteRundeSatz(sprache: string): string | null {
 /** Eine schon angesagte Runde wird nachträglich ungültig (iRacing gab das X erst nach der Ziellinie) */
 export function korrekturSatz(s: StelleAnsage, sprache: string): string | null {
   const en = sprache === "en", u = s.ursache ? ursacheSatz(s.ursache, en) : null;
-  if (en) return `Correction: the last lap doesn't count after all – iRacing flagged the ${s.art === "neben" ? "off-track" : s.art === "wand" || s.art === "auto" ? "contact" : "incident"}${s.ort ? ` ${s.ort}` : ""}${s.x ? ` with ${xText(s.x)}` : ""}.${u ? ` That's where ${u}.` : ""}`;
+  if (en) return `Correction: the last lap doesn't count after all – ${simFunk()} flagged the ${s.art === "neben" ? "off-track" : s.art === "wand" || s.art === "auto" ? "contact" : "incident"}${s.ort ? ` ${s.ort}` : ""}${s.x ? ` with ${xText(s.x)}` : ""}.${u ? ` That's where ${u}.` : ""}`;
   if (sprache === "de") return `Korrektur: Die Runde eben zählt doch nicht, der ${s.art === "neben" ? "Ausflug" : s.art === "wand" || s.art === "auto" ? "Kontakt" : "Vorfall"} wurde gewertet${s.x ? `, ${xText(s.x)}` : ""}${s.ort ? `, ${s.ort}` : ""}.${u ? ` ${u}` : ""}`;
   return null;
 }

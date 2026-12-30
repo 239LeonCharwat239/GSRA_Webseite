@@ -1,21 +1,22 @@
 //! Welche Simulation läuft gerade? (Wunsch 26.11.) – nur die Namen der laufenden Programme, sonst nichts.
-//! Die App zeigt damit „iRacing läuft“ oder z. B. „ACC erkannt – Live-Werte dafür kommen bald“.
+//! Die App zeigt damit „iRacing läuft“ oder z. B. „BeamNG.drive erkannt – Live-Werte dafür kommen bald“, und der Live-Thread
+//! weiß, welche Simulation er lesen soll (live.rs).
 
 /// (Programmdatei in Kleinbuchstaben, Anzeigename, Live-Telemetrie in der App?)
 pub const SIMULATIONEN: &[(&str, &str, bool)] = &[
     ("iracingsim64dx11.exe", "iRacing", true),
     ("iracingsim64.exe", "iRacing", true),
-    ("ac2-win64-shipping.exe", "Assetto Corsa Competizione", false),
-    ("acs.exe", "Assetto Corsa", false),
-    ("acs_x86.exe", "Assetto Corsa", false),
+    ("ac2-win64-shipping.exe", "Assetto Corsa Competizione", true),
+    ("acs.exe", "Assetto Corsa", true),
+    ("acs_x86.exe", "Assetto Corsa", true),
     ("assettocorsaevo.exe", "Assetto Corsa EVO", false),
-    ("le mans ultimate.exe", "Le Mans Ultimate", false),
-    ("rfactor2.exe", "rFactor 2", false),
-    ("ams2avx.exe", "Automobilista 2", false),
-    ("ams2.exe", "Automobilista 2", false),
-    ("rrre64.exe", "RaceRoom", false),
-    ("rrre.exe", "RaceRoom", false),
-    ("f1_25.exe", "F1 25", false),
+    ("le mans ultimate.exe", "Le Mans Ultimate", true),
+    ("rfactor2.exe", "rFactor 2", true),
+    ("ams2avx.exe", "Automobilista 2", true),
+    ("ams2.exe", "Automobilista 2", true),
+    ("rrre64.exe", "RaceRoom", true),
+    ("rrre.exe", "RaceRoom", true),
+    ("f1_25.exe", "F1 25", true),
     ("f1_24.exe", "F1 24", false),
     ("wrc.exe", "EA SPORTS WRC", false),
     ("dirtrally2.exe", "DiRT Rally 2.0", false),
@@ -72,6 +73,12 @@ pub fn pids(namen: &[&str]) -> Vec<u32> {
     programme().into_iter().filter(|(n, _)| namen.iter().any(|m| n.eq_ignore_ascii_case(m))).map(|(_, p)| p).collect()
 }
 
+/// Läuft eine der weiteren Simulationen, die die App lesen kann (gsra_telemetrie::andere)?
+pub fn andere_laufende() -> Option<&'static gsra_telemetrie::andere::Sim> {
+    let namen: Vec<String> = programme().into_iter().map(|(n, _)| n.to_ascii_lowercase()).collect();
+    gsra_telemetrie::andere::laufende(&namen)
+}
+
 /// Läuft das Spiel selbst (nicht nur sein Startprogramm)?
 pub fn iracing_laeuft() -> bool {
     programme().iter().any(|(n, _)| SIMULATIONEN[..2].iter().any(|(exe, _, _)| n.eq_ignore_ascii_case(exe)))
@@ -92,8 +99,17 @@ mod tests {
     fn simulation_vor_startprogramm() {
         let p = ["explorer.exe", "iRacingUI.exe", "iRacingSim64DX11.exe"];
         assert_eq!(aus_programmen(p.into_iter()), Some(Erkannt { name: "iRacing", live: true }));
-        assert_eq!(aus_programmen(["AC2-Win64-Shipping.exe"].into_iter()), Some(Erkannt { name: "Assetto Corsa Competizione", live: false }));
+        assert_eq!(aus_programmen(["AC2-Win64-Shipping.exe"].into_iter()), Some(Erkannt { name: "Assetto Corsa Competizione", live: true }));
         assert_eq!(aus_programmen(["Le Mans Ultimate.exe"].into_iter()).map(|e| e.name), Some("Le Mans Ultimate"));
         assert_eq!(aus_programmen(["chrome.exe", "discord.exe"].into_iter()), None);
+    }
+
+    /// Was die App als „live“ ankündigt, kann der Live-Thread auch lesen – und umgekehrt
+    #[test]
+    fn live_heisst_auch_lesbar() {
+        for (exe, name, live) in SIMULATIONEN.iter().filter(|(_, n, _)| !n.starts_with("iRacing")) {
+            let sim = gsra_telemetrie::andere::laufende(&[exe.to_string()]);
+            assert_eq!(sim.map(|s| s.name), live.then_some(*name), "{exe}");
+        }
     }
 }

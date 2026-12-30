@@ -202,7 +202,7 @@ const zeitKurz = (s: number) => {
 export type Unsauber = { kurve: Kurve; bis: number; runden: number; von: number; warum: string | null };
 /** Auslauf nach der Kurve, der noch zu ihr zählt: Wer am Ausgang hinausgetragen wird, hat den Fehler in der Kurve gemacht */
 const AUSLAUF_M = 100;
-const gewertet = (r: TrainingsRunde) => (r.vorfaelle ?? []).filter((v) => v.x > 0);
+const gewertet = (r: TrainingsRunde) => (r.vorfaelle ?? []).filter((v) => v.x > 0 || v.spiel);
 
 /**
  * Die Kurve mit den meisten Runden mit Vorfallpunkten unter den letzten 20 (ab zwei Runden und jeder fünften); null = keine auffällig.

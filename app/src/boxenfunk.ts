@@ -3,6 +3,8 @@
 // ob sich das lohnt: wie viel Sprit bis ins Ziel nötig ist, ob er reicht, was ein Stopp ungefähr kostet.
 // Alles ohne KI (sofort, kostenlos); Fragen wie „Wie viel soll ich nachtanken?“ beantwortet die Empfehlung.
 
+import { istIracing, simFunk } from "./simulationen.ts";
+
 export type BoxArt = "alles_loeschen" | "scheibe" | "tanken" | "reifen_vl" | "reifen_vr" | "reifen_hl" | "reifen_hr"
   | "keine_reifen" | "fast_repair" | "keine_scheibe" | "kein_fast_repair" | "nicht_tanken" | "reifenmischung";
 export type BoxBefehl = { art: BoxArt; wert?: number };
@@ -205,6 +207,10 @@ export function setupFrage(text: string): "rat" | "welches" | "wirkung" | null {
 /** „Stell die Fahrzeughöhe höher“: iRacing erlaubt über die Schnittstelle nur Box-Einstellungen – ehrlich sagen, was geht */
 export function setupAntwort(text: string, en: boolean): string | null {
   if (!SETUP.test(text) || !SETUP_AUFTRAG.test(text)) return null;
+  if (!istIracing()) {
+    return en ? `I can't change that: ${simFunk()} doesn't let apps touch the car. You set that yourself in the game.`
+      : `Das kann ich nicht verstellen: ${simFunk()} lässt Apps nicht ans Auto. Das stellst du im Spiel selbst ein.`;
+  }
   return en
     ? "I can't change that one: iRacing only lets apps set pit service – fuel, each tyre, tyre pressure, wet or dry tyres, tear-off and fast repair. Ride height, wing and the rest of the setup you change in the garage; brake bias, traction control and ABS on your in-car buttons."
     : "Das kann ich leider nicht verstellen: iRacing lässt Apps nur die Box einstellen – Sprit, jeden Reifen einzeln, Reifendruck, Regen- oder Trockenreifen, Scheibe und Fast Repair. Fahrzeughöhe, Flügel und das übrige Setup änderst du in der Garage, Bremsbalance, Traktionskontrolle und ABS mit den Tasten im Auto.";

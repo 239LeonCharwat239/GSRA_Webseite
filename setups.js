@@ -412,7 +412,7 @@ function renderSetups(resetPaging = true) {
     const score = (s) => (Number(s.likes) || 0) - (Number(s.dislikes) || 0);
     // Aus der App (setup-passend.ts): nur das eigene Auto, die eigene Strecke zuerst
     const wunsch = window.gsraSetupWunsch;
-    const passt = (s) => wunsch && (s.simulation || 'iRacing') === 'iRacing' ? wunsch.passung(s.car_model || '', s.track_name || '', s.wetter || '') : 0;
+    const passt = (s) => wunsch && (s.simulation || 'iRacing') === (wunsch.simulation || 'iRacing') ? wunsch.passung(s.car_model || '', s.track_name || '', s.wetter || '') : 0;
     const filter = window.gsraSetupFilter;
     let items = loadedSetups.filter(s => {
         if (filter && !filter.passt(s)) return false;

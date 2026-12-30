@@ -128,6 +128,8 @@ type Laufend = {
   wetter: WetterPunkt[];
   /** die fertige Runde (für Wertungen, die erst nach der Ziellinie ankommen) */
   fertig?: Runde;
+  /** Seit wann und wo das Spiel sie für ungültig hält */
+  strich?: { seit: number; a: number | null; neben: boolean; fest: boolean };
 };
 
 /** neue Vorfallpunkte (X) in dieser Runde laut iRacing */
@@ -141,11 +143,15 @@ export function vorfaellePruefen(x: unknown): VorfallStelle[] | undefined {
   const gut = x.slice(0, 30).flatMap((v): VorfallStelle[] => {
     const { a, x: punkte, art } = (v ?? {}) as Record<string, unknown>;
     if (typeof punkte !== "number" || !(punkte >= 0 && punkte <= 99)) return [];
-    return [{ a: typeof a === "number" && a >= 0 && a <= 1 ? a : null, x: Math.round(punkte), art: VORFALL_ARTEN.find((k) => k === art) ?? null }];
+    return [{ a: typeof a === "number" && a >= 0 && a <= 1 ? a : null, x: Math.round(punkte), art: VORFALL_ARTEN.find((k) => k === art) ?? null, ...((v as { spiel?: unknown }).spiel === true ? { spiel: true as const } : {}) }];
   });
   return gut.length ? gut : undefined;
 }
 
+/** Grund, wenn das Spiel selbst die Runde streicht (alle Simulationen außer iRacing) */
+export const GESTRICHEN = "Vom Spiel gestrichen";
+const GESTRICHEN_S = 0.3; // so lange muss „ungültig“ dastehen
+const LINIE_S = 1; // direkt nach der Linie steht oft noch das Urteil über die vorige Runde
 const MAX_LUECKE = 1.0; // Sekunden ohne Daten → Runde ungültig
 const MIN_RUNDE = 10; // kürzere „Runden“ sind Messfehler
 
@@ -216,17 +222,31 @@ export class Rundenzaehler {
     this.nachtraeglich?.(r);
   }
 
+  /** Das Spiel sagt selbst, ob die Runde zählt. Steht das Urteil schon kurz nach der Linie da, kam es aus der Runde davor
+   *  (letzte Kurve abgekürzt) – dann ohne Ort. Boxenrunden haben ihren eigenen Grund */
+  private urteil(l: Laufend, p: Probe, amEnde = false) {
+    if (p.rundeGueltig !== false || l.inBox || l.ausBox) { if (!l.strich?.fest) l.strich = undefined; return; }
+    const t = (p.zeit ?? l.start) - l.start;
+    l.strich ??= { seit: t, a: t <= LINIE_S ? null : p.anteil, neben: p.lage === 0, fest: false };
+    const s = l.strich;
+    if (p.lage === 0) s.neben = true;
+    if (s.fest || t < LINIE_S || (!amEnde && t - s.seit < GESTRICHEN_S)) return;
+    s.fest = true;
+    l.abseits ??= GESTRICHEN;
+    l.vorfaelle.push({ a: s.a, x: 0, art: s.neben ? "neben" : null, spiel: true });
+  }
+
   /** Letzter Messpunkt (für die Live-Ansicht) */
   get jetzt(): Probe | null {
     return this.letzte;
   }
 
   /** Laufende Runde: Nummer, Sekunden seit Rundenbeginn, Punkte */
-  get laufend(): { nr: number; t: number; a: number; punkte: Punkt[]; grund: string | null; vorfaelle: VorfallStelle[]; bedingungen?: Bedingungen } | null {
+  get laufend(): { nr: number; t: number; a: number; punkte: Punkt[]; grund: string | null; /** zählt nicht: neben der Strecke, X oder vom Spiel gestrichen */ abseits: string | null; vorfaelle: VorfallStelle[]; bedingungen?: Bedingungen } | null {
     const l = this.aktuell;
     const p = this.letzte;
     if (!l || !p || p.zeit == null || p.anteil == null) return null;
-    return { nr: l.nr, t: p.zeit - l.start, a: p.anteil, punkte: l.punkte, grund: l.grund, vorfaelle: l.vorfaelle, ...(l.bedingungen ? { bedingungen: l.bedingungen } : {}) };
+    return { nr: l.nr, t: p.zeit - l.start, a: p.anteil, punkte: l.punkte, grund: l.grund, abseits: l.abseits, vorfaelle: l.vorfaelle, ...(l.bedingungen ? { bedingungen: l.bedingungen } : {}) };
   }
 
   /** Beste gültige Runde */
@@ -268,7 +288,11 @@ export class Rundenzaehler {
     if (l && dt > MAX_LUECKE) l.grund ??= "Datenlücke";
     // Neben der Strecke / Vorfallpunkte – nur, was auch iRacing wertet (ausflug.ts, Fund 29.11. Monza)
     const w = this.ausflug.aufnehmen(p.zeit, p.lage, p.vorfaelle, l, p.anteil, vorfallArt(p.vorfallLog));
-    if (w?.marke) this.markieren(w.marke, w);
+    if (w?.marke) {
+      // Entscheidet das Spiel selbst, ob die Runde zählt, streicht die App sie nicht – die Stelle bleibt nur gemerkt
+      if (p.rundeGueltig == null) this.markieren(w.marke, w);
+      else if (w.neu && w.stelle.x > 0) w.marke.vorfaelle.push(w.stelle);
+    }
 
     const ueberLinie = q.anteil > 0.9 && p.anteil < 0.1;
     if (!ueberLinie) {
@@ -280,6 +304,7 @@ export class Rundenzaehler {
         l.grund ??= "Boxengasse";
       }
       if (p.aufStrecke === false) l.grund ??= "Nicht auf der Strecke";
+      this.urteil(l, p);
       // Randsteine / neben der Strecke: zusammenhängende Abschnitte merken (kurze Lücken bis 15 m gehören dazu)
       const belag = belagUnter(p.untergrund, p.randsteinRaeder);
       if (belag && p.anteil >= q.anteil) flaecheAnhaengen(l.flaechen, belag, q.anteil, p.anteil);
@@ -304,6 +329,7 @@ export class Rundenzaehler {
     let fertig: Runde | null = null;
     if (l) {
       const zeit = tLinie - l.start;
+      this.urteil(l, q, true); // auf den letzten Metern gestrichen
       l.punkte.push(zwischen(q, p, f, 1, zeit));
       l.roh.push(rohMischen(rohBewegung(q), rohBewegung(p), f));
       bewegungEintragen(l.punkte, l.roh);

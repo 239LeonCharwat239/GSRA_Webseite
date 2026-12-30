@@ -1,4 +1,4 @@
-//! Öffnet den Speicherbereich von iRacing – NUR LESEND (FILE_MAP_READ).
+//! Öffnet die Speicherbereiche der Simulationen – NUR LESEND (FILE_MAP_READ), nur feste Namen (iRacing und andere.rs).
 //!
 //! Der einzige `unsafe`-Code der Telemetrie steht hier: Windows-Aufrufe und das Kopieren aus dem Bereich.
 //! Jede Kopie wird vorher gegen die Größe des Bereichs geprüft; gelesen wird Byte für Byte „volatile“,
@@ -12,21 +12,26 @@ use windows_sys::Win32::System::Memory::{
     MEMORY_MAPPED_VIEW_ADDRESS,
 };
 
-const NAME: &str = "Local\\IRSDKMemMapFileName";
+const IRACING: &str = "Local\\IRSDKMemMapFileName";
 
-pub struct IracingSpeicher {
+pub struct Bereich {
     handle: HANDLE,
     ansicht: MEMORY_MAPPED_VIEW_ADDRESS,
     groesse: usize,
 }
 
 // Der Bereich gehört nur diesem Objekt; es wird nur daraus kopiert.
-unsafe impl Send for IracingSpeicher {}
+unsafe impl Send for Bereich {}
 
-impl IracingSpeicher {
+impl Bereich {
     /// `None`, solange iRacing nicht läuft
-    pub fn oeffnen() -> Option<IracingSpeicher> {
-        let name: Vec<u16> = NAME.encode_utf16().chain(std::iter::once(0)).collect();
+    pub fn iracing() -> Option<Bereich> {
+        Self::oeffnen(IRACING, KOPF_LAENGE)
+    }
+
+    /// `None`, solange es den Bereich nicht gibt oder er kleiner ist als `mindestens`
+    pub fn oeffnen(name: &'static str, mindestens: usize) -> Option<Bereich> {
+        let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
         // SAFETY: Name ist nullterminiert; alle Rückgaben werden geprüft und bei Fehlern wieder freigegeben.
         unsafe {
             let handle = OpenFileMappingW(FILE_MAP_READ, 0, name.as_ptr());
@@ -40,17 +45,17 @@ impl IracingSpeicher {
             }
             let mut info: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
             let n = VirtualQuery(ansicht.Value, &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>());
-            if n == 0 || info.RegionSize < KOPF_LAENGE {
+            if n == 0 || info.RegionSize < mindestens {
                 UnmapViewOfFile(ansicht);
                 CloseHandle(handle);
                 return None;
             }
-            Some(IracingSpeicher { handle, ansicht, groesse: info.RegionSize })
+            Some(Bereich { handle, ansicht, groesse: info.RegionSize })
         }
     }
 }
 
-impl Speicher for IracingSpeicher {
+impl Speicher for Bereich {
     fn groesse(&self) -> usize {
         self.groesse
     }
@@ -71,7 +76,7 @@ impl Speicher for IracingSpeicher {
     }
 }
 
-impl Drop for IracingSpeicher {
+impl Drop for Bereich {
     fn drop(&mut self) {
         // SAFETY: beide wurden in `oeffnen` erfolgreich angelegt und werden genau einmal freigegeben.
         unsafe {
@@ -89,7 +94,8 @@ mod tests {
     fn oeffnen_ohne_absturz_und_grenzen_geprueft() {
         // Ohne laufende Simulation gibt es den Bereich nicht → sauber `None`.
         // Läuft iRacing doch, muss Kopieren innerhalb klappen und außerhalb abgelehnt werden.
-        if let Some(s) = super::IracingSpeicher::oeffnen() {
+        assert!(super::Bereich::oeffnen("Local\\GSRA-gibt-es-nicht", 1).is_none());
+        if let Some(s) = super::Bereich::iracing() {
             let mut b = [0u8; 4];
             assert!(s.kopieren(0, &mut b));
             assert!(!s.kopieren(s.groesse() - 2, &mut b));

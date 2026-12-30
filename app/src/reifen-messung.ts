@@ -23,7 +23,7 @@ export type RundenReifen = { rest: Vier; zonen: Vier; druck: Vier; live: { rest:
 
 /** Was der Wächter je Messpunkt und je Stand des Autos braucht */
 export type WaechterProbe = Pick<Probe, "runde" | "lage" | "aufStrecke" | "inBox" | "tempo"> & { boxHaken?: number | null };
-export type WaechterWerte = Pick<Zustand, "reifenRest" | "reifenMeter" | "reifenTempZonen" | "reifenDruck" | "boxArbeit">;
+export type WaechterWerte = Pick<Zustand, "reifenRest" | "reifenMeter" | "reifenTempZonen" | "reifenDruck" | "boxArbeit" | "reifenLive">;
 
 const standAus = (z: WaechterWerte): Reifenstand => ({
   rest: leer4().map((_, i) => z.reifenRest?.[i] ?? null), meter: leer4().map((_, i) => z.reifenMeter?.[i] ?? null),
@@ -43,6 +43,8 @@ export class ReifenWaechter {
   /** je Rad: Das gemeldete Profil gehört noch zum abgenommenen Reifen */
   veraltet: boolean[] = keins();
   private messungen = new Map<number, ReifenMessung>();
+  /** Werte kommen laufend (alle Simulationen außer iRacing): Dann ist nie etwas veraltet, gewechselt ist ein Rad mit mehr Profil */
+  private live = false;
   private stand: Reifenstand | null = null;
   private alt: Reifenstand | null = null;
   private getauscht = keins();
@@ -62,7 +64,7 @@ export class ReifenWaechter {
     this.veraltet = keins();
     this.getauscht = keins();
     this.start = leer4();
-    this.box = this.steht = this.garage = false;
+    this.box = this.steht = this.garage = this.live = false;
     this.haken = this.bestellt = this.runde = null;
     this.runden = 0;
   }
@@ -100,6 +102,11 @@ export class ReifenWaechter {
     if (!z || !z.reifenRest?.some(da)) return;
     const neu = standAus(z), v = this.stand;
     this.stand = neu;
+    if (z.reifenLive) {
+      this.live = true;
+      if (v && this.box) for (let i = 0; i < 4; i++) if (da(neu.rest[i]) && da(v.rest[i]) && neu.rest[i]! > v.rest[i]! + 0.01) this.getauscht[i] = true;
+      return;
+    }
     if (z.boxArbeit && this.box) {
       this.steht = true;
       this.bestellt ??= this.haken != null ? this.haken & 15 : null;
@@ -129,6 +136,10 @@ export class ReifenWaechter {
   /** Aus der Box auf die Strecke: neuer Satz, sobald ein Rad gewechselt wurde (oder es niemand sicher sagen kann) */
   private ausfahrt(): void {
     this.box = false;
+    if (this.live) {
+      if (this.getauscht.some(Boolean)) { this.satz++; this.runden = 0; }
+      return;
+    }
     const s = this.stand, halt = this.steht || this.garage;
     const neu = leer4().map((_, i) => {
       if (!halt) return false; // nur durchgefahren
@@ -160,6 +171,20 @@ export function profilJeRunde(m: ReifenMessung, laengeM: number | null): Vier {
     if (da(meter) && laengeM && laengeM > 200 && meter > laengeM * 1.5) return (1 - r) / (meter / laengeM);
     return da(vorher) && vorher > r && m.runden >= 2 ? (vorher - r) / m.runden : null;
   });
+}
+
+/** Laufend gemeldete Reifenwerte als Zeile für den ReifenSammler. Kennt die Simulation nur eine Temperatur je Reifen, steht sie an
+ *  allen drei Stellen – die Anzeige macht daraus wieder eine. Der Druck steht an beiden Stellen (warm und kalt): Bewegt er sich in
+ *  der Runde kaum, nähme der Sammler sonst den kalten, den es hier nicht gibt */
+export function reifenZeile(z: Pick<Zustand, "reifenRest" | "reifenTemp" | "reifenTempZonen" | "reifenDruck">): Array<number | null> {
+  const drei = (l: Array<number | null> | undefined) => Array.from({ length: 12 }, (_, i) => l?.[Math.floor(i / 3)] ?? null), leer = (n: number) => Array<number | null>(n).fill(null);
+  const druck = leer4().map((_, i) => z.reifenDruck?.[i] ?? null);
+  return [...drei(z.reifenRest), ...(z.reifenTempZonen?.length === 12 ? z.reifenTempZonen : drei(z.reifenTemp)), ...leer(12), ...druck, ...druck];
+}
+/** Runde aus laufenden Werten: Was da ist, ist während der Fahrt gemessen – auch wenn es sich kaum bewegt hat */
+export function reifenLaufend(s: ReifenSammler): RundenReifen | undefined {
+  const r = s.fertig();
+  return r && { ...r, live: { rest: r.rest.some(da), temp: r.zonen.some(da), druck: r.druck.some(da) } };
 }
 
 /** Sammelt die Reifenwerte einer Runde aus einer Telemetrie-Datei: je Aufruf 12 × Profil, 12 × Temperatur (links/Mitte/rechts je

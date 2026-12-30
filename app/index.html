@@ -157,6 +157,7 @@
       <li>Knopf am Lenkrad: Die App liest nur, welcher Knopf gedrückt wird (keine Achsen, keine Tastatur) und nur, um deine Sprechtaste zu erkennen.</li>
       <li>Welche Simulation läuft, erkennt die App am Namen des laufenden Programms. Die Liste deiner Programme verlässt den PC nie.</li>
       <li>Die Telemetrie-Dateien von iRacing selbst. Die App liest sie nur aus.</li>
+      <li>Werte anderer Simulationen: Die App liest nur, was das Spiel selbst für solche Programme bereitstellt, und ändert nichts daran. F1 25 schickt seine Werte über dein Netzwerk; die App nimmt sie nur von diesem PC an.</li>
       <li>Updates: Die App fragt beim Start und alle paar Stunden bei GitHub nach, ob es eine neue Version gibt (dabei sieht GitHub, wie bei jedem Seitenaufruf, deine IP-Adresse). Neue Versionen werden nur installiert, wenn sie mit dem Schlüssel der GSRA signiert sind.</li>
       <li>KI-Stimmen: künstlich erzeugte, frei erfundene Stimmen, keine echten Personen. Die Aufnahmen werden erst nach deinem Klick von GitHub geladen (dabei sieht GitHub, wie bei jedem Seitenaufruf, deine IP-Adresse) und nur mit richtiger Prüfsumme benutzt. Gesprochen wird auf deinem PC. Erzeugt mit Qwen3-TTS (Apache 2.0), freie Sätze mit Kyutai Pocket TTS (CC BY 4.0).</li>
       <li>Eigene Stimme: Die Aufnahme (höchstens 20 Sekunden) wird nur angenommen, wenn du bestätigst, dass die Person zugestimmt hat oder es deine eigene Stimme ist. Sie liegt nur im Datenordner der App auf diesem PC, wird nie hochgeladen und ist mit „Aufnahme löschen“ sofort weg. Die Stimme entsteht auf deinem PC (Kyutai Pocket TTS, CC BY 4.0, ausgeführt mit sherpa-onnx).</li>
@@ -240,7 +241,7 @@
       <fieldset class="anz-gruppe">
         <legend>Lackierung in 3D</legend>
         <div class="anz-raster">
-          <label class="anz-feld"><span>Dein Auto</span><select id="anzLackEigen"><option value="iracing">Wie in iRacing</option><option value="farbe">Eigene Farbe</option></select></label>
+          <label class="anz-feld"><span>Dein Auto</span><select id="anzLackEigen"><option value="iracing">Wie im Spiel</option><option value="farbe">Eigene Farbe</option></select></label>
           <label class="anz-feld" id="anzLackFarbeFeld"><span>Eigene Farbe</span><input type="color" id="anzLackFarbe" value="#ffcc00"></label>
           <label class="anz-feld"><span>Referenz</span><select id="anzLackRef"><option value="blau">Blau – zum Unterscheiden</option><option value="lack">Lackierung ihrer Runde</option></select></label>
           <label class="anz-haken"><input type="checkbox" id="anzLackNummer" checked> Startnummer zeigen</label>
@@ -270,11 +271,12 @@
       <div class="karte live-warten" id="lWarten">
         <div class="live-warten-text">
           <span class="live-warten-marke">Live-Telemetrie</span>
-          <h2 class="live-warten-titel">Bereit, wenn du es bist</h2>
-          <p>Starte iRacing und fahr auf die Strecke – die App verbindet sich von selbst. Tempo, Delta, Spotter und dein Renningenieur laufen dann automatisch.</p>
+          <h2 class="live-warten-titel" id="lStartTitel">Bereit, wenn du es bist</h2>
+          <p id="lStartText">Starte deine Simulation und fahr auf die Strecke – die App verbindet sich von selbst. Tempo, Delta, Spotter und dein Renningenieur laufen dann automatisch.</p>
+          <p class="sim-tipp" id="lStartTipp" hidden></p>
         </div>
-        <ol class="live-schritte">
-          <li><b>1</b><span>iRacing starten</span></li>
+        <ol class="live-schritte" id="lSchritte">
+          <li><b>1</b><span>Simulation starten</span></li>
           <li><b>2</b><span>Auf die Strecke fahren</span></li>
           <li><b>3</b><span>Losfahren – der Rest läuft von selbst</span></li>
         </ol>
@@ -282,6 +284,12 @@
           <button class="knopf" type="button" id="lDemo">Mit der Demo ausprobieren</button>
           <label class="knopf leise datei" title="Aufzeichnung abspielen – wie ein echtes Rennen, ohne Uploads">Aufzeichnung abspielen
             <input type="file" id="wDatei" accept=".gsra"></label>
+        </div>
+        <!-- Welche Simulation kann was? (sim-ansicht.ts, 30.12.) -->
+        <div class="live-sims">
+          <span class="live-sims-titel">Läuft mit</span>
+          <div class="live-sims-wahl" id="lSims"></div>
+          <div class="live-sim-mehr" id="lSimMehr" hidden></div>
         </div>
       </div>
 
@@ -365,7 +373,7 @@
       </div>
       <!-- Prüf-Fenster (Fund 28.11.: X und Schaden kamen nicht an) – zeigt, was iRacing gerade liefert -->
       <details class="karte roh-werte" id="lRoh">
-        <summary>Werte aus iRacing prüfen <small>X, Strecke, Flaggen, Schaden – zum Testen</small></summary>
+        <summary>Werte aus der Simulation prüfen <small>X, Strecke, Flaggen, Schaden – zum Testen</small></summary>
         <dl class="roh-liste" id="lRohListe"></dl>
         <div class="aufz-leiste">
           <label class="schalter" title="Speichert deine letzten 30 Sitzungen – enthält die Fahrernamen"><input type="checkbox" id="lAufzAn"> Sitzungen aufzeichnen</label>
@@ -379,13 +387,13 @@
           <ul class="aufz-liste" id="lKontoAufzListe"></ul>
         </details>
         <details class="alle-werte" id="lAlle">
-          <summary>Alle Werte aus iRacing <small id="lAlleAnzahl">jede Variable, die iRacing gerade liefert</small></summary>
+          <summary>Alle Werte aus der Simulation <small id="lAlleAnzahl">jede Variable, die sie gerade liefert</small></summary>
           <div class="alle-leiste">
             <input type="search" id="lAlleSuche" placeholder="Suchen, z. B. Incident, Repair, Tire, rideHeight" aria-label="Werte durchsuchen">
             <button type="button" class="knopf leise" id="lAlleSpeichern" title="In Dokumente/GSRA speichern – enthält die Fahrernamen">Als Datei speichern</button>
           </div>
           <div class="alle-tabelle"><table><thead><tr><th>Name</th><th>Wert</th><th>Einheit</th><th>Bedeutung</th></tr></thead><tbody id="lAlleZeilen"></tbody></table></div>
-          <p class="hinweis" id="lAlleHinweis">Nur in der App mit laufendem iRacing. Diese Liste bleibt auf deinem PC.</p>
+          <p class="hinweis" id="lAlleHinweis">Nur in der App mit laufender Simulation. Diese Liste bleibt auf deinem PC.</p>
         </details>
       </details>
     </section>
@@ -400,7 +408,7 @@
         <div class="wert"><span class="titel">Konstanz</span><strong id="rKonstanz">–</strong><small id="rKonstanzInfo">Streuung deiner Runden</small></div>
       </div>
       <div class="karte">
-        <h2>Deine Runden <small>Ungültig sind Runden mit Vorfallpunkten, neben der Strecke, durch die Boxengasse, nach Zurücksetzen oder mit Datenlücke</small></h2>
+        <h2>Deine Runden <small>Ungültig sind Runden mit Vorfallpunkten, vom Spiel gestrichene, neben der Strecke, durch die Boxengasse, nach Zurücksetzen oder mit Datenlücke</small></h2>
         <p class="leer" id="rLeer">Noch keine Runde in dieser Sitzung. Fahr los – oder starte unten links die Demo.</p>
         <table class="tabelle" id="rTabelle" hidden>
           <thead><tr><th>Runde</th><th>Zeit</th><th class="r-abstand-kopf">zur Besten</th><th>Sprit</th><th>Status</th><th></th></tr></thead>
@@ -692,7 +700,7 @@
             <p class="zusammenfassung" id="vZusammen"></p>
             <div class="befunde" id="vBefunde"></div>
             <div class="staerken" id="vStaerken"></div>
-            <p class="hinweis">Kurvennummern: bei geprüften Strecken wie auf dem offiziellen Plan, sonst aus deinen Runden gezählt (jede Richtungsänderung eine Kurve, die Anzahl kommt von iRacing). Einmal festgelegt, heißt dieselbe Stelle immer gleich, auch im Regen.</p>
+            <p class="hinweis">Kurvennummern: bei geprüften Strecken wie auf dem offiziellen Plan, sonst aus deinen Runden gezählt (jede Richtungsänderung eine Kurve, die Anzahl kommt von der Simulation, wenn sie eine nennt). Einmal festgelegt, heißt dieselbe Stelle immer gleich, auch im Regen.</p>
           </div>
           <!-- Training aus deinen Runden (Wunsch 05.12.): optimale Runde als Geist, Konstanz je Kurve, Unter-/Übersteuern,
                Übungsplan mit Abzeichen – seit 07.12. als eigener Reiter „Training“ -->
@@ -917,7 +925,7 @@
           <p class="hinweis" id="azInfo"></p>
         </div>
         <div class="az-knoepfe">
-          <label class="schalter"><input type="checkbox" id="azAn"> <span>Über iRacing einblenden</span></label>
+          <label class="schalter"><input type="checkbox" id="azAn"> <span>Über dem Spiel einblenden</span></label>
           <button type="button" class="knopf leise" id="azProbe">Kurz ausprobieren</button>
           <button type="button" class="knopf" id="azSchieben">Im Spiel verschieben</button>
         </div>
@@ -1008,7 +1016,7 @@
             <label class="feld-klein">Signalwörter <small>(mit Komma getrennt; der Name deines Renningenieurs ist immer dabei)</small>
               <input type="text" id="sSignalwoerter" maxlength="120" placeholder="Renningenieur, Box" autocomplete="off"></label>
             <p class="signal-aktiv" id="sSignalAktiv" aria-live="polite"></p>
-            <p class="hinweis">Dafür hört das Mikrofon mit, solange iRacing läuft – nur auf deinem PC, nichts wird gespeichert oder gesendet. Ohne iRacing bleibt es aus, damit z. B. Musik über Bluetooth-Kopfhörer nicht in den Telefon-Klang wechselt. Erst ein Satz, der mit dem Signalwort beginnt, geht an deinen Renningenieur. Tipp: Namen mit zwei Silben werden sicherer erkannt.</p>
+            <p class="hinweis">Dafür hört das Mikrofon mit, solange deine Simulation läuft – nur auf deinem PC, nichts wird gespeichert oder gesendet. Ohne sie bleibt es aus, damit z. B. Musik über Bluetooth-Kopfhörer nicht in den Telefon-Klang wechselt. Erst ein Satz, der mit dem Signalwort beginnt, geht an deinen Renningenieur. Tipp: Namen mit zwei Silben werden sicherer erkannt.</p>
           </div>
           <div class="sprech-mikrofon">
             <label class="feld-klein">Mikrofon <small>(nimm das Headset – Webcam- und Laptop-Mikrofone hören den Raum mit)</small>

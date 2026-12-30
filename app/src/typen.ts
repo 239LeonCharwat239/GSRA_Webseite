@@ -93,6 +93,10 @@ export type Probe = {
    *  liefert. Was „einfedern“ heißt, prüft fahrwerk.ts an den Daten */
   daempferWeg?: Array<number | null>;
   daempferTempo?: Array<number | null>;
+  /** Zählt die laufende Runde? Nur Simulationen, die es selbst melden (nicht iRacing, dort entscheidet das X) */
+  rundeGueltig?: boolean | null;
+  /** Die Nässe ist geschätzt (naesse-schaetzung.ts), weil die Simulation sie nicht meldet */
+  naesseGeschaetzt?: true;
 };
 
 /** Zustand des eigenen Autos (viermal je Sekunde); fehlt, was das Auto nicht hat. Reifen: VL, VR, HL, HR – iRacing
@@ -120,6 +124,10 @@ export type Zustand = {
   vornM?: number | null; hintenM?: number | null;
   /** alle Einstellungen im Auto, wie iRacing sie nennt: ["dcAntiRollFront", 3] */
   einstellungen?: Array<[string, number]>;
+  /** Reifenwerte kommen laufend, nicht nur in der Box (alle Simulationen außer iRacing) */
+  reifenLive?: boolean | null;
+  /** Vorhersage: [in wie vielen Minuten, Regen 0…1] – nur, wenn die Simulation sie nennt */
+  vorhersage?: Array<[number, number]>;
 };
 
 /** Eckdaten der Veranstaltung für das Briefing; fehlende Angaben = unbekannt oder unbegrenzt */
@@ -144,6 +152,8 @@ export type FahrerInfo = {
 };
 
 export type Sitzung = {
+  /** Kennung der Simulation (simulationen.ts); fehlt bei iRacing */
+  simulation?: string;
   strecke: string | null;
   streckenlaengeM: number | null;
   fahrzeug: string | null;
@@ -211,4 +221,6 @@ export type Status = {
   verbunden: boolean;
   meldung: string | null;
   sitzung: Sitzung | null;
+  /** Das Spiel läuft, gibt aber keine Werte heraus: zeigen, wie man das im Spiel einschaltet */
+  einschalten?: boolean;
 };

@@ -109,7 +109,7 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
     }
     $("sSignal").hidden = art !== "signalwort";
     $("sSignalAktiv").textContent = `Hört auf: ${signalwoerter().map((w) => `„${w}“`).join(", ")} – auch mit „Hey“, „Hallo“ oder „Okay“ davor.`
-      + (simLaeuft ? " Das Mikrofon hört jetzt mit." : " Das Mikrofon hört erst mit, wenn iRacing läuft – bis dahin bleibt es aus (Knopf und Taste gehen trotzdem).");
+      + (simLaeuft ? " Das Mikrofon hört jetzt mit." : " Das Mikrofon hört erst mit, wenn deine Simulation läuft – bis dahin bleibt es aus (Knopf und Taste gehen trotzdem).");
     $("sBelegung").textContent = belegung ? belegung.name : "Keine";
     $("sEntfernen").hidden = !belegung;
     $<HTMLButtonElement>("sFestlegen").disabled = !stand.installiert;
@@ -122,7 +122,7 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
       await aufrufen("hoermodus_setzen", { modus: wirksameArt(neuArt, simLaeuft), signalwoerter: signalwoerter() });
       art = neuArt;
       schreiben(SPEICHER.art, art);
-      if (!still) hinweis(neuArt === "signalwort" ? (simLaeuft ? `Sag „Hey ${name()}“ und dann deine Frage.` : `Sobald iRacing läuft: „Hey ${name()}“ und dann deine Frage.`) :neuArt === "antippen" ? "Einmal drücken – ich höre zu, bis du fertig bist." : "Taste halten, sprechen, loslassen.", "ok");
+      if (!still) hinweis(neuArt === "signalwort" ? (simLaeuft ? `Sag „Hey ${name()}“ und dann deine Frage.` : `Sobald deine Simulation läuft: „Hey ${name()}“ und dann deine Frage.`) :neuArt === "antippen" ? "Einmal drücken – ich höre zu, bis du fertig bist." : "Taste halten, sprechen, loslassen.", "ok");
     } catch (e) {
       hinweis(typeof e === "string" ? e : "Das ging nicht.", "fehler");
     }

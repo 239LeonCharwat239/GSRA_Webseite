@@ -157,6 +157,8 @@ function vonOben(quelle: string): HTMLImageElement {
 type Zeile = (titel: string, einheit: string, hilfe: string, ref: string, du: string, diff: string, art: string) => HTMLElement;
 export type FahrwerkKachel = {
   ref: Fahrwerk | null; du: Fahrwerk | null; refWerte: FahrwerkWerte | null; duWerte: FahrwerkWerte | null;
+  /** in iRacing gefahren – dort gibt es Telemetrie-Dateien mit mehr Werten */
+  datei: boolean;
   /** selbes Auto bei gleicher Nässe? */
   gleich: boolean;
   hinweise: FahrwerkHinweis[]; worte: Worte; bauform: FahrwerkForm;
@@ -204,7 +206,7 @@ export function fahrwerkFuellen(k: HTMLElement, o: FahrwerkKachel): void {
   mitte.append(kennwerte(r, d, w));
   if (!hr && !hd) mitte.classList.add("ohne-bild");
   k.append(mitte);
-  if (!hr && !hd) k.append(neu("p", "t-text", `${d ? `${sinkText(d, false)} ` : ""}Wie hoch es über der Strecke liegt, nennt dieses Auto während der Fahrt nicht. Oft steht es in der Telemetrie-Datei von iRacing (im Auto Alt + L).`));
+  if (!hr && !hd) k.append(neu("p", "t-text", `${d ? `${sinkText(d, false)} ` : ""}Wie hoch es über der Strecke liegt, nennt dieses Auto während der Fahrt nicht.${o.datei ? " Oft steht es in der Telemetrie-Datei von iRacing (im Auto Alt + L)." : ""}`));
   const tr = o.ref?.tempo ?? null, td = o.du?.tempo ?? null;
   if (tr || td) {
     const max = Math.max(0.01, ...[tr, td].flatMap((x) => (x ? RAEDER.flatMap((_, i) => balken(x, i)) : []))), teil = neu("section", "fw-daempfer"), vier = neu("div", "fw-raeder"), mittig = neu("div", "fw-oben-feld");

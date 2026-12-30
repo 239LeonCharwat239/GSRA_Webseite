@@ -101,6 +101,8 @@ const SPALTEN: Spalte[] = [
     lesen: (p) => stufen(p[feld]?.[i], feld === "daempferWeg" ? FEIN_WEG : FEIN_TEMPO),
     schreiben: (p, x) => { if (x != null || p[feld]) (p[feld] ??= [null, null, null, null])[i] = x; },
   }))),
+  // 30.12.: andere Simulationen melden selbst, ob die Runde zählt
+  { name: "rundeGueltig", typ: "f32", lesen: (p) => bool(p.rundeGueltig), schreiben: (p, x) => { if (x != null) p.rundeGueltig = x !== 0; } },
 ];
 const FELD_WERTE = ["anteil", "runde", "platz", "inBox", "letzte", "beste", "flaggen", "klassenplatz", "mischung",
   "schaetzZeit", "rueckstand", "gang", "drehzahl", "lenkung", "lage", "belag", "klasse", "besteNr", "fastRepairs", "p2pAn", "p2p", "qualiMischung"] as const;

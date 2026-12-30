@@ -8,6 +8,7 @@
 import type { Probe } from "./typen.ts";
 import { CRASH_VARIANTEN, waehle } from "./abwechslung.ts";
 import { AusflugErkennung } from "./ausflug.ts";
+import { istIracing, simName } from "./simulationen.ts";
 
 const G = 9.81;
 const SPITZE_G = 4.5; // so stark muss die Spitze sein …
@@ -169,7 +170,7 @@ export function schadenBild(p: Probe | null, einschlag: Einschlag | null, jetzt:
     ...(einschlagText ? { letzter_einschlag: einschlagText } : {}),
     ...(spuerbar ? { am_auto_gemessen: spuerbar } : {}),
     ...(laeuft ? { messung_laeuft: laeuft } : {}),
-    hinweis: "iRacing zeigt die genaue Reparaturzeit oft erst in der Box. Nach einem harten Einschlag ist Schaden an Aufhängung oder Lenkung wahrscheinlich.",
+    hinweis: `${istIracing() ? "iRacing zeigt die genaue Reparaturzeit oft erst in der Box." : `${simName()} nennt keine Reparaturzeit.`} Nach einem harten Einschlag ist Schaden an Aufhängung oder Lenkung wahrscheinlich.`,
   };
 }
 

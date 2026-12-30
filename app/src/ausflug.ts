@@ -26,7 +26,9 @@ export const vorfallArt = (log: number | null | undefined): VorfallArt | null =>
 
 /** Eine gewertete Stelle: Streckenanteil, an dem es begann, alle X dafür und was iRacing dazu meldet (bei mehreren Meldungen
  *  die schwerste). Kommt noch etwas dazu, wächst derselbe Eintrag mit */
-export type VorfallStelle = { a: number | null; x: number; art: VorfallArt | null };
+export type VorfallStelle = { a: number | null; x: number; art: VorfallArt | null;
+  /** das Spiel selbst hat die Runde hier gestrichen (Simulationen ohne X) */
+  spiel?: true };
 const SCHWERE: Record<VorfallArt, number> = { neben: 0, kontrolle: 1, wand: 2, auto: 3 };
 const schwerer = (neu: VorfallArt, alt: VorfallArt | null) => (!alt || SCHWERE[neu] > SCHWERE[alt] ? neu : alt);
 

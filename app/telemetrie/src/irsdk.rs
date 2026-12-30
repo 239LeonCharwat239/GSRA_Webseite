@@ -450,6 +450,12 @@ pub struct Zustand {
     pub hinten_m: Option<f64>,
     /// alle Einstellungen im Auto, wie iRacing sie nennt (z. B. „dcAntiRollFront“ → 3)
     pub einstellungen: Vec<(String, f64)>,
+    /// Reifenwerte gelten jetzt (andere Simulationen); fehlt bei iRacing: dort ist es der Stand vom letzten Halt in der Box
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reifen_live: Option<bool>,
+    /// Regen in den nächsten Minuten, wenn die Simulation ihn vorhersagt: (Minuten, Anteil 0…1)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub vorhersage: Vec<(f64, f64)>,
 }
 
 /// Stand aller Autos (Index = Startnummer-unabhängiger Platz im Feld der Simulation, „CarIdx“)
@@ -689,6 +695,7 @@ impl Karte {
                 .iter()
                 .filter_map(|v| wert(zeile, v).filter(|x| x.is_finite() && x.abs() < 100_000.0).map(|x| (v.name.clone(), x)))
                 .collect(),
+            ..Default::default()
         }
     }
 
@@ -816,6 +823,7 @@ impl Karte {
             sonne_richtung: z(69).filter(|x| x.abs() < 6.4),
             daempfer_weg: vier(70, 2.0),
             daempfer_tempo: vier(74, 50.0),
+            runde_gueltig: None,
         }
     }
 }
@@ -924,6 +932,9 @@ pub struct Probe {
     pub daempfer_weg: Vec<Option<f64>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub daempfer_tempo: Vec<Option<f64>>,
+    /// Sagt die Simulation selbst, ob die laufende Runde zählt (Streckenbegrenzung)? Fehlt bei iRacing
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runde_gueltig: Option<bool>,
 }
 
 /// Strecke und Fahrzeug aus der Sitzungsinfo (nur, was die App anzeigt)
@@ -959,6 +970,9 @@ pub struct Sitzung {
     pub rundenzeit_typisch: Option<f64>,
     pub drehzahl_max: Option<f64>,
     pub schalt_drehzahl: Option<f64>,
+    /// Kennung der Simulation („acc“, „ams2“ …); leer = iRacing
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub simulation: String,
 }
 
 /// Lage der Strecke in der Welt (Grad, Meter über dem Meer) und Drehung ihres Netzes gegen Nord (Bogenmaß)
@@ -1391,6 +1405,7 @@ pub fn sitzung_lesen(yaml: &str) -> Sitzung {
         rundenzeit_typisch: zahl_vor("DriverCarEstLapTime").filter(|x| (5.0..3600.0).contains(x)),
         drehzahl_max: zahl_vor("DriverCarRedLine").filter(|x| (500.0..30_000.0).contains(x)),
         schalt_drehzahl: zahl_vor("DriverCarSLShiftRPM").filter(|x| (500.0..30_000.0).contains(x)),
+        simulation: String::new(),
     }
 }
 

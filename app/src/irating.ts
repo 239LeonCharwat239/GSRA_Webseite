@@ -3,6 +3,8 @@
 // Gemeinschaft aus iRacing nachgebaut hat (Elo-ähnlich, br1 = 1600 / ln 2) – iRacing selbst veröffentlicht sie nicht,
 // deshalb immer als SCHÄTZUNG ansagen. Gewertet wird je Fahrzeugklasse.
 
+import { simFunk, simHat } from "./simulationen.ts";
+
 const BR1 = 1600 / Math.LN2;
 
 /** Wahrscheinlichkeit, dass Fahrer mit iRating a vor Fahrer mit iRating b landet */
@@ -72,6 +74,7 @@ export function iratingFrage(text: string): IratingFrage | null {
 
 /** Antwort auf eine iRating-Frage (nur das Gefragte); platz = aktueller Platz in der Klasse (für die Schätzung) */
 export function iratingAntwort(f: IratingFrage, l: IratingLage, platz: number | null, en: boolean): string {
+  if (!simHat("irating")) return en ? `There's no iRating in ${simFunk()}.` : `Ein iRating gibt es in ${simFunk()} nicht.`;
   if (!l.klasse.length) return en ? "iRacing isn't giving me iRatings in this session." : "iRacing liefert mir in dieser Sitzung keine iRatings.";
   if (f === "staerkster" && l.staerkster) return en ? `${wer(l.staerkster)}, with ${tausend(l.staerkster.irating ?? 0, en)} iRating.` : `${wer(l.staerkster)} mit ${tausend(l.staerkster.irating ?? 0, en)} iRating.`;
   if (f === "sof") return en ? `Strength of field: ${tausend(l.sof ?? 0, en)}.` : `Die Stärke des Felds liegt bei ${tausend(l.sof ?? 0, en)}.`;

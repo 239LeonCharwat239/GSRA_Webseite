@@ -4,6 +4,7 @@
 // Wechsel zeigt iRacing bis zum nächsten Halt die Werte der alten Reifen – die kommen hier nicht mehr an (reifen-messung.ts).
 import type { Zustand } from "./typen.ts";
 import { einheiten, tempText } from "./einheiten.ts";
+import { simFunk } from "./simulationen.ts";
 
 const RAD = { de: ["vorne links", "vorne rechts", "hinten links", "hinten rechts"], en: ["front left", "front right", "rear left", "rear right"] };
 const da = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
@@ -30,7 +31,7 @@ export function autoFrage(t: string): AutoFrage | null {
 
 /** Antwort aus den Messwerten; liefert das Auto den Wert nicht, sagt er genau das */
 export function autoAntwort(was: AutoFrage, z: Zustand | null | undefined, en: boolean): string {
-  const nicht = en ? "iRacing doesn't send that value for this car." : "Den Wert liefert iRacing für dieses Auto nicht.";
+  const nicht = en ? `${simFunk()} doesn't send that value for this car.` : `Den Wert liefert ${simFunk()} für dieses Auto nicht.`;
   if (!z) return en ? "I'm not getting any car data right now." : "Ich bekomme gerade keine Werte vom Auto.";
   if (was === "bremsbalance") return da(z.bremsbalance) ? (en ? `Brake bias is at ${komma(z.bremsbalance, 1, true)}.` : `Die Bremsbalance steht auf ${komma(z.bremsbalance, 1, false)}.`) : nicht;
   if (was === "tc") return da(z.tc) ? (en ? `Traction control is on ${komma(z.tc, 0, true)}.` : `Die Traktionskontrolle steht auf ${komma(z.tc, 0, false)}.`) : nicht;
@@ -52,6 +53,11 @@ export function autoAntwort(was: AutoFrage, z: Zustand | null | undefined, en: b
   if (r.heissester != null) {
     const t = tempText(z.reifenTemp[r.heissester] as number);
     teile.push(en ? `the hottest is the ${namen[r.heissester]} at ${t}` : `am heißesten ist ${namen[r.heissester]} mit ${t}`);
+  }
+  if (z.reifenLive) {
+    // laufend gemessen: kein „Stand aus der Box“; der Druck gehört dazu
+    const satz = teile.join(", ");
+    return `${satz.charAt(0).toUpperCase()}${satz.slice(1)}.`;
   }
   const satz = teile.join(", ") + (frisch ? (en ? `. The other ${frisch === 1 ? "tyre is" : `${frisch} tyres are`} new${strecke}` : `. ${frisch === 1 ? "Der andere Reifen ist" : `Die anderen ${frisch} Reifen sind`} neu${strecke}`) : "");
   return en ? `${satz.charAt(0).toUpperCase()}${satz.slice(1)}. That's from the last time in the pits, iRacing doesn't update tyres on track.`
@@ -100,13 +106,13 @@ export function zustandLage(z: Zustand | null | undefined): Record<string, unkno
   const reifen = reifenBild(z) || neue ? Object.fromEntries(raeder.map((k, i) => [k, { ...(z.reifenNeu?.[i] ? { neu_seit_letztem_halt: true } : {}), profil_prozent: da(z.reifenRest[i]) ? Math.round((z.reifenRest[i] as number) * 100) : null, temperatur_grad: rund(z.reifenTemp[i] ?? null),
     // links, Mitte, rechts über die Lauffläche – zeigt Sturz und Druck
     ...(z.reifenTempZonen?.slice(i * 3, i * 3 + 3).filter(da).length === 3 ? { temperatur_links_mitte_rechts: z.reifenTempZonen.slice(i * 3, i * 3 + 3).map((t) => rund(t)) } : {}),
-    ...(da(z.reifenDruck?.[i]) ? { druck_kalt_kpa: rund(z.reifenDruck![i]) } : {}),
+    ...(da(z.reifenDruck?.[i]) ? { [z.reifenLive ? "druck_jetzt_kpa" : "druck_kalt_kpa"]: rund(z.reifenDruck![i]) } : {}),
     ...(da(z.reifenMeter?.[i]) && (z.reifenMeter![i] as number) > 500 ? { gefahren_km: rund((z.reifenMeter![i] as number) / 1000) } : {}) }])) : null;
   return {
     bremsbalance: rund(z.bremsbalance, 10), traktionskontrolle: rund(z.tc), abs: rund(z.abs),
     oel_grad: rund(z.oelTemp), wasser_grad: rund(z.wasserTemp),
     reifensaetze_frei: z.reifensaetze, abschleppen_dauert_noch_s: da(z.abschleppen) && z.abschleppen > 0 ? Math.round(z.abschleppen) : null,
-    reifen, reifen_stand: reifen ? `gemessen beim letzten Halt in der Box, nicht live${neue ? "; neue Reifen misst iRacing erst beim nächsten Halt" : ""}` : null,
+    reifen, reifen_stand: reifen ? z.reifenLive ? "laufend gemessen, gilt jetzt" : `gemessen beim letzten Halt in der Box, nicht live${neue ? "; neue Reifen misst iRacing erst beim nächsten Halt" : ""}` : null,
     // seit 22.12.: alles, was das Auto sonst noch meldet – nur vorhandene Werte
     ...weglassen({
       einstellungen_im_auto: einstellungenLage(z.einstellungen), oeldruck_bar: rund(z.oelDruck, 10), benzindruck_bar: rund(z.benzinDruck, 10), spannung_v: rund(z.spannung, 10),
@@ -131,7 +137,7 @@ export function zustandKacheln(z: Zustand | null | undefined): Array<{ titel: st
   if (da(z.wasserTemp)) k.push({ titel: "Wasser", wert: tempText(z.wasserTemp) });
   const r = reifenBild(z), km = Math.max(0, ...(z.reifenMeter ?? []).filter(da)) / 1000;
   if (z.reifenNeu?.every(Boolean)) k.push({ titel: "Reifen", wert: "neu", mehr: km >= 1 ? `${wegKm(km, false)} gefahren` : "gerade gewechselt" });
-  else if (r?.schlechtester != null) k.push({ titel: "Reifen", wert: `${Math.round((z.reifenRest[r.schlechtester] as number) * 100)} %`, mehr: `${RAD.de[r.schlechtester]}, Stand Box` });
+  else if (r?.schlechtester != null) k.push({ titel: "Reifen", wert: `${Math.round((z.reifenRest[r.schlechtester] as number) * 100)} %`, mehr: `${RAD.de[r.schlechtester]}${z.reifenLive ? "" : ", Stand Box"}` });
   if (da(z.reifensaetze) && z.reifensaetze < 100) k.push({ titel: "Reifensätze", wert: String(z.reifensaetze), mehr: "noch frei" });
   return k;
 }

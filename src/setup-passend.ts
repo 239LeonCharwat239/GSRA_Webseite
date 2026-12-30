@@ -2,17 +2,18 @@
 // Link: …/setups.html#fuer=<base64url(JSON)>. Der Anker geht nie an einen Server; gelesen werden nur zwei kurze Texte.
 // iRacing nennt Autos und Strecken etwas anders als die Auswahllisten im Setup Hub („BMW M4 GT3 EVO“ und
 // „BMW M4 GT3 / GT3 EVO“), deshalb wird nach Wörtern verglichen statt nach dem genauen Text.
-import { gleichesLayout, WETTER, wetterPasst, type Wetter } from "./strecken-daten.ts";
+import { gleichesLayout, SIMS_MIT_STRECKEN, WETTER, wetterPasst, type Wetter } from "./strecken-daten.ts";
 
-export type SetupWunsch = { auto: string; strecke: string; layout?: string; wetter?: Wetter };
+/** simulation = Schlüssel im Setup Hub („ACC“); fehlt bei iRacing */
+export type SetupWunsch = { auto: string; strecke: string; layout?: string; wetter?: Wetter; simulation?: string };
 
 const sauber = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>`]/g, "").replace(/\s+/g, " ").trim().slice(0, 80) : "");
 
 /** Anker für setups.html (ohne „#“); null ohne Auto */
-export function setupAnker(auto: string, strecke: string, layout?: string | null, wetter?: Wetter | null): string | null {
+export function setupAnker(auto: string, strecke: string, layout?: string | null, wetter?: Wetter | null, simulation = "iRacing"): string | null {
   const a = sauber(auto);
   if (!a) return null;
-  const b = new TextEncoder().encode(JSON.stringify({ v: 1, a, s: sauber(strecke), ...(sauber(layout) ? { l: sauber(layout) } : {}), ...(wetter ? { w: wetter } : {}) }));
+  const b = new TextEncoder().encode(JSON.stringify({ v: 1, a, s: sauber(strecke), ...(sauber(layout) ? { l: sauber(layout) } : {}), ...(wetter ? { w: wetter } : {}), ...(simulation !== "iRacing" ? { g: simulation } : {}) }));
   return `fuer=${btoa(Array.from(b, (x) => String.fromCharCode(x)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
 }
 
@@ -24,7 +25,8 @@ export function setupAnkerLesen(anker: string): SetupWunsch | null {
     const auto = sauber(roh?.a);
     if (roh?.v !== 1 || !auto) return null;
     const layout = sauber(roh.l), wetter = WETTER.find((x) => x.wert === roh.w)?.wert;
-    return { auto, strecke: sauber(roh.s), ...(layout ? { layout } : {}), ...(wetter ? { wetter } : {}) };
+    const simulation = SIMS_MIT_STRECKEN.find((x) => x === roh.g && x !== "iRacing");
+    return { auto, strecke: sauber(roh.s), ...(layout ? { layout } : {}), ...(wetter ? { wetter } : {}), ...(simulation ? { simulation } : {}) };
   } catch {
     return null;
   }

@@ -5,12 +5,13 @@
 import { zahl, type Kurve } from "./analyse.ts";
 import { druckText, einheitenKennung, mengeText, tempText, tempWert } from "./einheiten.ts";
 import type { LenkModell } from "./fahrverhalten.ts";
-import { ohneAlteReifen, RAD_NAMEN, ReifenWaechter, type ReifenMessung } from "./reifen-messung.ts";
+import { ohneAlteReifen, RAD_NAMEN, reifenLaufend, ReifenSammler, ReifenWaechter, reifenZeile, type ReifenMessung, type RundenReifen } from "./reifen-messung.ts";
 import {
-  gleicherStint, grad, istNass, lohnt, MIN_STINT, profilSatz, reifenDesStints, stintAufnehmen, stintAuswerten, stintBauen, stintKopf, stintSaetze, stintsLesen, stintsPacken, stintsTeilen, stintVergleich, temperaturRat, zaehlt,
+  eineTemperatur, gleicherStint, grad, istNass, lohnt, MIN_STINT, profilSatz, reifenDesStints, stintAufnehmen, stintAuswerten, stintBauen, stintKopf, stintSaetze, stintsLesen, stintsPacken, stintsTeilen, stintVergleich, temperaturRat, zaehlt,
   type Abschnitt, type ReifenBild, type Stint, type StintBild, type StintPunkt, type Trend,
 } from "./reifen-stint.ts";
 import type { Runde } from "./runden.ts";
+import { istIracing, simDerStrecke } from "./simulationen.ts";
 import type { Probe, Zustand } from "./typen.ts";
 
 const SVG = "http://www.w3.org/2000/svg", SPEICHER = "gsra_stints";
@@ -131,10 +132,12 @@ function reifenKacheln(b: ReifenBild): HTMLElement {
     } else k.append(titel);
     if (r.zonen) {
       const zonen = neu("div", "rs-zonen");
-      r.zonen.forEach((t, z) => {
+      const eins = eineTemperatur(r);
+      if (eins) zonen.classList.add("eins");
+      r.zonen.slice(0, eins ? 1 : 3).forEach((t, z) => {
         const feld = neu("span");
         feld.style.setProperty("--warm", String(Math.round((0.05 + 0.42 * ((t - lo) / (hi - lo))) * 100) / 100));
-        feld.append(neu("b", "", `${Math.round(tempWert(t))}°`), neu("small", "", z === 1 ? "Mitte" : (z === 0) === (i % 2 === 0) ? "außen" : "innen"));
+        feld.append(neu("b", "", `${Math.round(tempWert(t))}°`), neu("small", "", eins ? "Kern" : z === 1 ? "Mitte" : (z === 0) === (i % 2 === 0) ? "außen" : "innen"));
         zonen.append(feld);
       });
       k.append(zonen);
@@ -206,7 +209,8 @@ export type StintKarte = {
 
 export function stintEinrichten(o: StintOptionen): StintKarte {
   const inhalt = document.getElementById("rsInhalt"), was = document.getElementById("rsWas");
-  const waechter = new ReifenWaechter(), satzVon = new WeakMap<Runde, number>();
+  const waechter = new ReifenWaechter(), satzVon = new WeakMap<Runde, number>(), laufend = new WeakMap<Runde, RundenReifen>();
+  let sammler: ReifenSammler | null = null;
   const beginn = new Map<number, { d: number; sitzung: string | null }>(), fest = new Map<number, { ab: Abschnitt[]; m: LenkModell | null }>();
   let buch: Stint[] = [], gemessen: ReifenMessung | null = null, memo: { schluessel: string; liste: Stint[] } = { schluessel: "", liste: [] };
   let gewaehlt = "", daneben = "", tabelleOffen = false, breite = 0, gezeigt: unknown[] = [];
@@ -225,7 +229,7 @@ export function stintEinrichten(o: StintOptionen): StintKarte {
     const liste = stintsTeilen(alle, (r) => satzVon.get(r) ?? null).flatMap((g, i): Stint[] => {
       const satz = satzVon.get(g[0]) ?? -1 - i, f = fest.get(satz), start = beginn.get(satz), m = f ? f.m : o.modell(g[g.length - 1]);
       const s = stintBauen(g, { d: start?.d ?? i, strecke: a.strecke ?? "Strecke", auto: a.auto ?? "Auto", sitzung: start ? start.sitzung : a.sitzung, quelle: "live", laengeM: a.laengeM,
-        kurven: f ? [] : o.kurven(), modell: m, messung: waechter.messung(satz), abschnitte: f?.ab });
+        kurven: f ? [] : o.kurven(), modell: m, messung: waechter.messung(satz), abschnitte: f?.ab, reifen: (r) => laufend.get(r) });
       if (s && !f && lohnt(s)) fest.set(satz, { ab: s.abschnitte, m });
       return s ? [s] : [];
     });
@@ -280,7 +284,7 @@ export function stintEinrichten(o: StintOptionen): StintKarte {
     }
     const teile: HTMLElement[] = [];
     if (!wahl || !bild) {
-      inhalt.replaceChildren(neu("p", "leer", `Fahr ${rundenWort(MIN_STINT)} am Stück, dann sehe ich, wie sich deine Reifen entwickeln. Fährst du mit Telemetrie-Aufzeichnung (im Auto Alt + L), kommen nach der Fahrt auch Temperatur und Druck dazu.`));
+      inhalt.replaceChildren(neu("p", "leer", `Fahr ${rundenWort(MIN_STINT)} am Stück, dann sehe ich, wie sich deine Reifen entwickeln.${istIracing() ? " Fährst du mit Telemetrie-Aufzeichnung (im Auto Alt + L), kommen nach der Fahrt auch Temperatur und Druck dazu." : ""}`));
       return;
     }
     teile.push(neu("p", "rs-satz", stintKopf(bild, wahl.vorbei)));
@@ -311,7 +315,7 @@ export function stintEinrichten(o: StintOptionen): StintKarte {
     const fuss = neu("p", "t-begriff"), hinweise = ["Verglichen wird immer die Zeit durch dieselben Kurven mit deiner zweiten bis vierten Runde."];
     if (bild.punkte.some((p) => p.r.art === "fehler")) hinweise.push("Offene Punkte: neben der Strecke.");
     if (bild.punkte.some((p) => p.r.art === "langsam")) hinweise.push("Runden, die mehr als 7 % langsamer sind als deine beste, zählen nicht mit.");
-    if (!reifen) hinweise.push("Profil und Temperatur misst iRacing beim nächsten Halt in der Box. Mit Telemetrie-Aufzeichnung (im Auto Alt + L) kommen sie nach der Fahrt auch ohne Halt dazu.");
+    if (!reifen && simDerStrecke(wahl.s.strecke) === "iracing") hinweise.push("Profil und Temperatur misst iRacing beim nächsten Halt in der Box. Mit Telemetrie-Aufzeichnung (im Auto Alt + L) kommen sie nach der Fahrt auch ohne Halt dazu.");
     fuss.append(`${hinweise.join(" ")} `, o.nachschlagen("stint-analyse", "Stint-Analyse"), " · ", o.nachschlagen("reifentemperatur", "Reifentemperatur"));
     teile.push(fuss);
     inhalt.replaceChildren(...teile);
@@ -323,6 +327,7 @@ export function stintEinrichten(o: StintOptionen): StintKarte {
     werte(z) {
       if (!z) return z;
       waechter.werte(z);
+      if (z.reifenLive) (sammler ??= new ReifenSammler()).dazu(reifenZeile(z));
       const m = waechter.messung();
       if (m && m !== gemessen) {
         gemessen = m;
@@ -333,11 +338,16 @@ export function stintEinrichten(o: StintOptionen): StintKarte {
     },
     runde(r) {
       satzVon.set(r, waechter.satz);
+      const w = sammler && reifenLaufend(sammler);
+      if (w) laufend.set(r, w);
+      sammler = null;
+      memo = { schluessel: "", liste: [] };
       if (!beginn.has(waechter.satz)) beginn.set(waechter.satz, { d: Math.round(Date.now() - r.zeit * 1000), sitzung: o.angaben().sitzung });
       aufheben();
     },
     zuruecksetzen() {
       waechter.zuruecksetzen();
+      sammler = null;
       gemessen = null;
       gewaehlt = daneben = "";
     },

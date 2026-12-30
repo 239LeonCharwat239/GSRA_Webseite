@@ -16,6 +16,7 @@ import { ziehenEinrichten, type Aenderung } from "./anzeigen-ziehen.ts";
 import { BEISPIEL_FUNK, beispielBremse, beispielKarte, beispielProbe, beispielStand, beispielVorlage } from "./anzeigen-beispiel.ts";
 import { farben } from "./farbwelt.ts";
 import { sehen } from "./farbsehen.ts";
+import { simName } from "./simulationen.ts";
 
 const SCHLUESSEL = "gsra_anzeigen";
 /** so lange zeigt „Ausprobieren“ die Anzeigen über dem Bildschirm */
@@ -27,10 +28,10 @@ export type FensterStand = { spiel: boolean; vollbild: boolean; offen: boolean; 
 export const VR_TEXT: Readonly<Record<string, string>> = {
   aus: "Ausgeschaltet. Am Bildschirm siehst du die Anzeigen weiter.",
   fehlt: "Dafür brauchst du SteamVR, auf diesem PC ist es nicht installiert. Ohne Brille kannst du das so lassen.",
-  wartet: "Starte SteamVR und wähl in iRacing oben rechts „OpenVR“. Dann stehen deine Anzeigen vor dir im Cockpit, genauso angeordnet wie hier.",
+  wartet: "Starte SteamVR und wähl in iRacing oben rechts „OpenVR“ (andere Simulationen: im Startfenster „SteamVR“). Dann stehen deine Anzeigen vor dir im Cockpit, genauso angeordnet wie hier.",
   alt: "Dein SteamVR ist zu alt dafür. Aktualisiere es in Steam, dann klappt es.",
   fehler: "Die Brille nimmt das Bild gerade nicht an. Starte SteamVR einmal neu.",
-  bereit: "Brille verbunden. Die Anzeigen kommen, sobald iRacing läuft.",
+  bereit: "Brille verbunden. Die Anzeigen kommen, sobald deine Simulation läuft.",
   laeuft: "Läuft in deiner Brille. Sitzen sie schief, sag „Anzeigen vor mich“ oder drück Strg+Umschalt+H.",
 };
 const VR_REGLER: ReadonlyArray<readonly [keyof VrLage, string, number, (w: number) => string]> = [
@@ -307,10 +308,10 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
     schiebKnopf.title = "Im Spiel auch mit Strg+Umschalt+G oder per Stimme: „Anzeigen verschieben“";
     info.classList.toggle("fehler", wahl.an && fenster.vollbild);
     info.textContent = !u.istApp ? "Die Anzeigen laufen in der GSRA-App am PC. Hier siehst du, wie sie aussehen."
-      : fenster.vollbild && wahl.an ? "iRacing läuft im exklusiven Vollbild, darüber kann Windows nichts anzeigen. Stell in iRacing unter Optionen, Grafik auf „Randloses Fenster“, dann klappt es."
-      : !wahl.an ? "Ausgeschaltet. Einmal einschalten genügt, danach erscheinen sie von selbst, sobald iRacing läuft."
-      : fenster.offen && fenster.spiel ? "Läuft gerade über iRacing. Sag „Karte ausblenden“ oder „Anzeigen aus“, wenn du etwas nicht sehen willst."
-      : "Eingeschaltet. Sie erscheinen, sobald iRacing läuft.";
+      : fenster.vollbild && wahl.an ? `${simName()} läuft im exklusiven Vollbild, darüber kann Windows nichts anzeigen. Stell im Spiel unter Optionen, Grafik auf „Randloses Fenster“, dann klappt es.`
+      : !wahl.an ? "Ausgeschaltet. Einmal einschalten genügt, danach erscheinen sie von selbst, sobald deine Simulation läuft."
+      : fenster.offen && fenster.spiel ? `Läuft gerade über ${simName()}. Sag „Karte ausblenden“ oder „Anzeigen aus“, wenn du etwas nicht sehen willst.`
+      : "Eingeschaltet. Sie erscheinen, sobald deine Simulation läuft.";
     vrZeigen();
   }
 
@@ -461,7 +462,7 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
       fenster = s;
       infoZeigen();
       if (s.offen && !war.offen) { vorlageGeschickt = undefined; aufbauSenden(true); }
-      if (s.vollbild && !war.vollbild && wahl.an) u.hinweis("Deine Anzeigen kommen nicht über das exklusive Vollbild. Stell iRacing auf „Randloses Fenster“.", "fehler");
+      if (s.vollbild && !war.vollbild && wahl.an) u.hinweis(`Deine Anzeigen kommen nicht über das exklusive Vollbild. Stell ${simName()} auf „Randloses Fenster“.`, "fehler");
     };
     await listen<FensterStand>("gsra://anzeigen-stand", (e) => uebernehmenStand(e.payload));
     // Das Fenster ist geladen und hört zu: Aufbau und ersten Stand schicken

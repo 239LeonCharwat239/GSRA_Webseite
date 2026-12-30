@@ -5,6 +5,7 @@
 import { GRUPPEN, setupKennung, setupName, setupPruefen, setupUnterschiede, setupZeilen, type Setup, type SetupUnterschied } from "./fahrzeug-setup.ts";
 import type { Fahrbahn } from "./naesse.ts";
 import { MIN_RUNDEN, type Aenderung, type SetupRat } from "./setup-rat.ts";
+import { simFunk, simHat, SIMS, type Kennung } from "./simulationen.ts";
 import { buchLesen, buchPacken, eintragen, kapitel, setupDerRunde, setupsHier, type Kapitel, type SetupEintrag, type SetupRunde } from "./setup-tagebuch.ts";
 
 const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: string) => {
@@ -60,6 +61,8 @@ export type SetupSicht = {
   /** Setup deiner Runde und der Referenz; null = unbekannt. fremd = die Referenz ist nicht von dir */
   du: Setup | null; ref: Setup | null; fremd: boolean;
   demo: boolean;
+  /** Simulation, in der die Runde gefahren wurde */
+  simulation: Kennung;
   /** Vorschläge rechnen; null = nicht freigeschaltet (Pole-Abo) */
   vorschlaege: (() => { raete: SetupRat[]; runden: number }) | null;
   poleKasten: (text: string) => HTMLElement;
@@ -84,6 +87,7 @@ function ratFuellen(k: HTMLElement, s: SetupSicht): void {
   }
   if (!s.du) {
     k.append(neu("p", "t-text", s.demo ? "In der Demo gibt es kein echtes Setup. Sobald du in iRacing fährst, rechnet die App hier mit deinen Werten."
+      : !simHat("setup", s.simulation) ? `${SIMS[s.simulation].name} gibt das Setup nicht heraus. Vorschläge zum Setup gibt es deshalb nur für Runden aus iRacing.`
       : "Dafür muss die App dein Setup kennen. Sie liest es aus iRacing, sobald du fährst, und aus jeder Telemetrie-Datei. Ältere Dateien kannst du einfach noch einmal übernehmen."));
     return;
   }
@@ -218,6 +222,7 @@ export function tagebuchFuerKi(l: readonly Kapitel[]): Record<string, unknown> |
 }
 /** „Welches Setup fahre ich?“ */
 export function setupSatz(s: Setup | null): string {
+  if (!s && !simHat("setup")) return `Dein Setup sehe ich nicht, ${simFunk()} gibt es nicht heraus.`;
   if (!s) return "Dein Setup sehe ich gerade nicht. Steig in iRacing ins Auto, dann lese ich es aus.";
   const wert = (hebel: string, achse?: string) => setupZeilen(s.werte).find((z) => z.hebel === hebel && (!achse || z.achse === achse));
   const teile = [wert("fluegel", "vorn"), wert("fluegel", "hinten"), wert("stabi", "vorn"), wert("stabi", "hinten"), wert("bremsbalance")].flatMap((z) => (z ? [`${z.name} ${z.wert}`] : []));

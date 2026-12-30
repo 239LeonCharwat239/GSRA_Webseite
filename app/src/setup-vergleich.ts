@@ -209,7 +209,7 @@ export function fairness(ref: Bedingungen | undefined, du: Bedingungen | undefin
   };
   // Nässe zuerst: Sie macht mehr aus als alles andere zusammen
   const nr = nassWort(ref), nd = nassWort(du), misch = gemischt({ bedingungen: ref }, { bedingungen: du });
-  if (nr || nd) zeilen.push({ id: "fahrbahn", titel: "Fahrbahn", hilfe: "Nässe der ganzen Strecke im Schnitt, nasseste Stufe der Runde (iRacing kennt sieben Stufen)", ref: nr ?? "–", du: nd ?? "–", diff: null, auffaellig: !!misch?.sicher });
+  if (nr || nd) zeilen.push({ id: "fahrbahn", titel: "Fahrbahn", hilfe: "Nässe der ganzen Strecke im Schnitt, nasseste Stufe der Runde (sieben Stufen von trocken bis extrem nass)", ref: nr ?? "–", du: nd ?? "–", diff: null, auffaellig: !!misch?.sicher });
   if (misch?.sicher) hinweise.push(`${misch.titel}: ${misch.text}`);
   const rr = staerksterRegen(ref), rd = staerksterRegen(du);
   if (rr >= 2 || rd >= 2) zeilen.push({ id: "regen", titel: "Regen", hilfe: "Stärkster Regen in der Runde, gemessen an Start und Ziel", ref: wetterBekannt(ref) ? `${ganz(rr)} %` : "–", du: wetterBekannt(du) ? `${ganz(rd)} %` : "–", diff: Math.abs(rd - rr) >= 1 ? mitZeichen(rd - rr) : null, auffaellig: Math.abs(rd - rr) >= 20 });

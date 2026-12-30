@@ -687,6 +687,9 @@ export function zumSprechen(text: string, code: string): string {
   let t = text
     // Aussprache (Fund 29.11.: „iRacing“ klang wie „E-Racing“): wie ein Simracer es sagt
     .replace(/\biRacing\b/gi, code === "de" ? "Ei-Rehsing" : "eye-racing")
+    .replace(/\bRaceRoom\b/g, code === "de" ? "Rehs Ruhm" : "Race Room")
+    .replace(/\brFactor\b/g, code === "de" ? "Ar-Fäcktor" : "R Factor")
+    .replace(/\bF1\b/g, code === "de" ? "Formel eins" : "F one")
     // Lizenz „A 4.99“ (auch in Antworten der KI) → „A-Lizenz mit Safety Rating 4,99“: die nackte Zahl versteht niemand
     .replace(/(?<!Safety[- ]?Rating\s)\b(R|[A-D]|P)\s(\d)[.,](\d\d)\b(?!\s*(?:seconds?|litres?|laps?|Sekunden?|Liter|Runden?|s\b|l\b))/g, (alt, k: string, a: string, b: string) => (code === "de" || code === "en" ? lizenzText(`${k} ${a}.${b}`, code) ?? alt : alt))
     // Tausender: „2.345 iRating“ las die Stimme als „zwei Punkt drei vier fünf“

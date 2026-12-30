@@ -124,7 +124,7 @@ export type Stint = {
 };
 
 const istBox = (r: Runde) => !!r.inBox || !!r.ausBox || /box/i.test(r.grund ?? "");
-const zaehltNicht = (r: Runde) => istBox(r) || r.punkte.length < 100 || (!r.gueltig && !/neben|vorfall/i.test(r.grund ?? ""));
+const zaehltNicht = (r: Runde) => istBox(r) || r.punkte.length < 100 || (!r.gueltig && !/neben|vorfall|gestrichen/i.test(r.grund ?? ""));
 
 /** zählt diese Runde für den Verlauf? */
 export const zaehlt = (r: StintRunde) => r.art === "gut" || r.art === "fehler";
@@ -271,6 +271,8 @@ function abWann(l: readonly StintPunkt[], streuung: number): number | null {
 export type RadBild = { rest: number | null; jeRunde: number | null; /** links, Mitte, rechts */ zonen: [number, number, number] | null; druck: number | null; /** so viel wärmer als am Anfang des Stints (°C) */ waermer: number | null };
 export type ReifenBild = { raeder: RadBild[]; profil: "box" | "fahrt" | null; temperatur: "box" | "fahrt" | null; druck: "kalt" | "warm" | null };
 
+/** nur eine Temperatur für den ganzen Reifen bekannt (Assetto Corsa, F1 25)? */
+export const eineTemperatur = (r: RadBild) => !!r.zonen && r.zonen[0] === r.zonen[1] && r.zonen[1] === r.zonen[2];
 /** Alles, was über die Reifen dieses Stints bekannt ist; null, wenn es nichts gibt */
 export function reifenDesStints(s: Stint): ReifenBild | null {
   const m = s.messung, mit = s.runden.filter((r) => r.reifen && zaehlt(r)), l = mit.slice(-3).map((r) => r.reifen!), a = mit.slice(1, 4).map((r) => r.reifen!);
@@ -421,7 +423,7 @@ export function stintFuerKi(s: Stint): Record<string, unknown> | null {
   });
   if (r) aus.reifen = Object.fromEntries(r.raeder.map((x, i) => [RAD_NAMEN[i].replace(" ", "_"), {
     ...(x.rest != null ? { profil_prozent: Math.round(x.rest * 100) } : {}), ...(x.jeRunde != null ? { profil_je_runde_prozent: r1(x.jeRunde * 100, 100) } : {}),
-    ...(x.zonen ? { temperatur_links_mitte_rechts: x.zonen.map(Math.round) } : {}), ...(x.druck != null ? { [`druck_${r.druck}_kpa`]: Math.round(x.druck) } : {}),
+    ...(x.zonen ? (eineTemperatur(x) ? { temperatur: Math.round(x.zonen[1]) } : { temperatur_links_mitte_rechts: x.zonen.map(Math.round) }) : {}), ...(x.druck != null ? { [`druck_${r.druck}_kpa`]: Math.round(x.druck) } : {}),
   }]));
   const wo = (x: "box" | "fahrt") => (x === "fahrt" ? "während der Fahrt" : "beim Halt in der Box");
   if (r) aus.reifen_gemessen = { ...(r.profil ? { profil: wo(r.profil) } : {}), ...(r.temperatur ? { temperatur: wo(r.temperatur) } : {}) };

@@ -209,7 +209,9 @@ mod fenster {
     };
 
     /// Simulation, über die sich die Anzeigen legen (nur die mit Live-Werten)
-    const PROGRAMME: [&str; 2] = ["iracingsim64dx11.exe", "iracingsim64.exe"];
+    fn spiele() -> Vec<&'static str> {
+        crate::simulation::SIMULATIONEN.iter().filter(|(exe, _, live)| *live && *exe != "iracingui.exe").map(|(exe, _, _)| *exe).collect()
+    }
     /// In der Brille immer gleich groß: Die Schrift soll dort nicht von der Größe des Spielfensters am Bildschirm abhängen
     const BRILLE: (i32, i32) = (1920, 1080);
 
@@ -327,7 +329,7 @@ mod fenster {
             let probe = bearbeiten || s.probe_bis.lock().map(|p| p.is_some_and(|t| Instant::now() < t)).unwrap_or(false);
             // Programmliste nur alle zwei Sekunden ansehen, die Lage des Fensters bei jedem Durchgang
             if gesucht.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
-                pids = crate::simulation::pids(&PROGRAMME);
+                pids = crate::simulation::pids(&spiele());
                 gesucht = Some(Instant::now());
             }
             let mut spiel = spiel_suchen(&pids);
