@@ -3,18 +3,21 @@
 //  * Je Paar baut genau ein Gerät auf (das mit der kleineren Nummer) – so gibt es keine doppelten Angebote.
 //  * Drei feste Leitungen von Anfang an: Ton, Kamera, Bildschirm. An- und Ausschalten tauscht nur den Inhalt der Leitung,
 //    die Verbindung bleibt dieselbe und nichts ruckelt.
+//  * Lässt ein Netz keine direkte Verbindung zu, geht es über den Vermittler („Umweg“). Das kostet Geld: Dort senden wir
+//    sparsamer, zählen mit (messen) und können das Bild weglassen (umwegBild), während direkte Verbindungen alles behalten.
 // Oberfläche und Datenbank kennt dieses Modul nicht (src/anruf.ts).
 
 export type Leitung = "ton" | "kamera" | "schirm";
 export type Lage = "verbindet" | "verbunden" | "gestoert";
 export interface Partner { id: string; sitzung: string }
 /** Was die Geräte austauschen: Angebot/Antwort, gesammelte Wege, Bitte um neuen Aufbau */
-export interface Signal { angebot?: string; antwort?: string; wege?: RTCIceCandidateInit[]; neu?: true }
-export interface Guete { ton: number; kamera: number; schirm: number; bilderKamera: number; bilderSchirm: number }
+export interface Signal { angebot?: string; antwort?: string; wege?: RTCIceCandidateInit[]; neu?: true; /** „Von mir kommt gerade kein Bild zu dir“ */ ohneBild?: boolean }
+export interface Guete { ton: number; kamera: number; schirm: number; bilderKamera: number; bilderSchirm: number; /** Höchstens so viel über den Vermittler */ umweg?: { kamera: number; schirm: number } }
 
 interface Paar {
   partner: Partner; pc: RTCPeerConnection; baue: boolean; sender: Partial<Record<Leitung, RTCRtpSender>>; stroeme: Partial<Record<Leitung, MediaStream>>;
   wege: RTCIceCandidateInit[]; wegUhr: number; frueh: RTCIceCandidateInit[]; versuche: number; stoerUhr: number; lage: Lage; kette: Promise<void>;
+  umweg: boolean; gezaehlt: Map<string, number>; ohneBild: boolean; ohneGesagt: boolean;
 }
 export interface Optionen {
   ich: string;
@@ -25,12 +28,13 @@ export interface Optionen {
 }
 
 const LEITUNGEN: Leitung[] = ["ton", "kamera", "schirm"];
-const WEGE_SAMMELN_MS = 250, GEDULD_MS = 12_000, VERSUCHE = 4;
+const WEGE_SAMMELN_MS = 250, GEDULD_MS = 12_000, VERSUCHE = 4, WEG_ANSEHEN_MS = 1200;
 
 export function verbindungen(o: Optionen) {
   const paare = new Map<string, Paar>(), spuren: Partial<Record<Leitung, MediaStreamTrack | null>> = {};
-  let guete: Guete = { ton: 40_000, kamera: 500_000, schirm: 1_200_000, bilderKamera: 24, bilderSchirm: 15 }, zu = false;
+  let guete: Guete = { ton: 40_000, kamera: 500_000, schirm: 1_200_000, bilderKamera: 24, bilderSchirm: 15 }, zu = false, eis = o.eis, umwegBild = true;
 
+  let liegen = 0; // gezählt, aber noch nicht abgeholt (messen)
   const lageSetzen = (p: Paar, lage: Lage) => { if (p.lage !== lage) { p.lage = lage; o.aufLage(p.partner.id, lage); } };
   /** Schritte eines Paares nacheinander – Signale können sich überholen */
   const danach = (p: Paar, tun: () => Promise<void>) => { p.kette = p.kette.then(async () => { if (paare.get(p.partner.id) === p) await tun(); }).catch((e) => { console.warn("Anruf:", e); }); return p.kette; };
@@ -38,16 +42,47 @@ export function verbindungen(o: Optionen) {
   async function spurSetzen(p: Paar, l: Leitung): Promise<void> {
     const s = p.sender[l];
     if (!s) return;
-    if (s.track !== (spuren[l] ?? null)) await s.replaceTrack(spuren[l] ?? null);
+    const spur = l !== "ton" && p.umweg && !umwegBild ? null : spuren[l] ?? null;
+    if (s.track !== spur) await s.replaceTrack(spur);
     const w = s.getParameters();
     if (!w.encodings?.length) return;
     // Bild kostet jedes weitere Gerät noch einmal Leitung: mit mehr Teilnehmern je Verbindung weniger
     const teiler = l === "ton" ? 1 : Math.max(1, paare.size * 0.6);
-    w.encodings[0].maxBitrate = Math.round(guete[l] / teiler);
+    w.encodings[0].maxBitrate = Math.round((l !== "ton" && p.umweg && guete.umweg ? Math.min(guete[l], guete.umweg[l]) : guete[l]) / teiler);
     if (l !== "ton") w.encodings[0].maxFramerate = l === "kamera" ? guete.bilderKamera : guete.bilderSchirm;
     await s.setParameters(w).catch(() => {}); // manche Browser erlauben das erst nach dem Verbinden
   }
   const alleSpuren = async (p: Paar) => { for (const l of LEITUNGEN) await spurSetzen(p, l); };
+  /** Die andere Seite soll statt eines stehenden Bildes das Gesicht zeigen, wenn von hier kein Bild kommt */
+  async function bildAnsagen(p: Paar): Promise<void> {
+    const ohne = p.umweg && !umwegBild;
+    if (ohne === p.ohneGesagt) return;
+    p.ohneGesagt = ohne;
+    await o.senden(p.partner, { ohneBild: ohne });
+  }
+
+  /** Läuft dieses Paar über den Vermittler? Und wie viele Bytes haben wir seit dem letzten Mal dorthin gesendet? */
+  async function wegAnsehen(p: Paar): Promise<number> {
+    const berichte = new Map<string, any>();
+    (await p.pc.getStats()).forEach((r: any) => berichte.set(r.id, r));
+    const gewaehlt = [...berichte.values()].find((r) => r.type === "transport" && r.selectedCandidatePairId)?.selectedCandidatePairId;
+    let bytes = 0, umweg = p.umweg, sicher = false;
+    for (const r of berichte.values()) {
+      if (r.type !== "candidate-pair") continue;
+      const fremd = [r.localCandidateId, r.remoteCandidateId].some((id) => berichte.get(id)?.candidateType === "relay");
+      if (gewaehlt ? r.id === gewaehlt : r.selected || (r.nominated && r.state === "succeeded" && !sicher)) { umweg = fremd; sicher = true; }
+      if (!fremd) continue;
+      const jetzt = Number(r.bytesSent) || 0, vorher = p.gezaehlt.get(r.id) ?? 0;
+      bytes += Math.max(0, jetzt - vorher);
+      p.gezaehlt.set(r.id, jetzt);
+    }
+    if (umweg !== p.umweg && paare.get(p.partner.id) === p) {
+      p.umweg = umweg;
+      void danach(p, async () => { await alleSpuren(p); await bildAnsagen(p); });
+      o.aufLage(p.partner.id, p.lage);
+    }
+    return bytes;
+  }
 
   function leitungenMerken(p: Paar): void {
     p.pc.getTransceivers().slice(0, 3).forEach((t, i) => {
@@ -83,8 +118,8 @@ export function verbindungen(o: Optionen) {
   }
 
   function aufnehmen(partner: Partner): Paar {
-    const pc = new RTCPeerConnection(o.eis);
-    const p: Paar = { partner, pc, baue: o.ich < partner.id, sender: {}, stroeme: {}, wege: [], wegUhr: 0, frueh: [], versuche: 0, stoerUhr: 0, lage: "verbindet", kette: Promise.resolve() };
+    const pc = new RTCPeerConnection(eis);
+    const p: Paar = { partner, pc, baue: o.ich < partner.id, sender: {}, stroeme: {}, wege: [], wegUhr: 0, frueh: [], versuche: 0, stoerUhr: 0, lage: "verbindet", kette: Promise.resolve(), umweg: false, gezaehlt: new Map(), ohneBild: false, ohneGesagt: false };
     paare.set(partner.id, p);
     pc.onicecandidate = (e) => {
       if (!e.candidate) { wegeSenden(p); return; }
@@ -93,7 +128,7 @@ export function verbindungen(o: Optionen) {
     };
     pc.onconnectionstatechange = () => {
       if (paare.get(partner.id) !== p) return;
-      if (pc.connectionState === "connected") { clearTimeout(p.stoerUhr); p.versuche = 0; lageSetzen(p, "verbunden"); void danach(p, () => alleSpuren(p)); }
+      if (pc.connectionState === "connected") { clearTimeout(p.stoerUhr); p.versuche = 0; lageSetzen(p, "verbunden"); void danach(p, () => alleSpuren(p)); window.setTimeout(() => { if (paare.get(partner.id) === p) void wegAnsehen(p).then((b) => { liegen += b; }, () => {}); }, WEG_ANSEHEN_MS); }
       else if (pc.connectionState === "failed") { lageSetzen(p, "verbindet"); neuVersuchen(p); }
       else if (pc.connectionState === "disconnected") { clearTimeout(p.stoerUhr); p.stoerUhr = window.setTimeout(() => { if (pc.connectionState !== "connected") { lageSetzen(p, "verbindet"); neuVersuchen(p); } }, 4000); }
     };
@@ -136,6 +171,7 @@ export function verbindungen(o: Optionen) {
       const paar = p;
       await danach(paar, async () => {
         const pc = paar.pc;
+        if (typeof s.ohneBild === "boolean") { if (paar.ohneBild !== s.ohneBild) { paar.ohneBild = s.ohneBild; o.aufLage(von.id, paar.lage); } return; }
         if (s.neu && paar.baue) { await anbieten(paar, true); return; }
         if (s.angebot && !paar.baue) {
           await pc.setRemoteDescription({ type: "offer", sdp: s.angebot });
@@ -155,6 +191,26 @@ export function verbindungen(o: Optionen) {
       await Promise.all([...paare.values()].map((p) => danach(p, () => spurSetzen(p, l))));
     },
     gueteSetzen(neu: Guete): void { guete = neu; for (const p of paare.values()) void danach(p, () => alleSpuren(p)); },
+    /** Megabyte, die seit dem letzten Aufruf über den Vermittler gesendet wurden */
+    async messen(): Promise<number> {
+      const werte = await Promise.all([...paare.values()].map((p) => wegAnsehen(p).catch(() => 0)));
+      const mb = (werte.reduce((a, b) => a + b, 0) + liegen) / 1e6;
+      liegen = 0;
+      return mb;
+    },
+    /** Bild über den Vermittler senden? Direkte Verbindungen sind davon nie betroffen */
+    umwegBild(an: boolean): void { if (an !== umwegBild) { umwegBild = an; for (const p of paare.values()) void danach(p, async () => { await alleSpuren(p); await bildAnsagen(p); }); } },
+    /** Fehlt bei dieser Person gerade unser Bild (hin) oder uns ihres (her)? */
+    ohneBild: (id: string): { hin: boolean; her: boolean } => { const p = paare.get(id); return { hin: Boolean(p?.umweg && !umwegBild), her: Boolean(p?.ohneBild) }; },
+    /** Neue Zugangsdaten für den Vermittler, bevor die alten ablaufen: Umwege ziehen im laufenden Gespräch um */
+    eisNeu(neu: RTCConfiguration): void {
+      eis = neu;
+      for (const p of paare.values()) {
+        try { p.pc.setConfiguration(neu); } catch { continue; }
+        if (!p.umweg) continue;
+        if (p.baue) void danach(p, () => anbieten(p, true)); else void o.senden(p.partner, { neu: true }).catch(() => {});
+      }
+    },
     lage: (id: string): Lage | null => paare.get(id)?.lage ?? null,
     /** Wie laut spricht diese Person gerade? 0 bis 1 */
     pegel(id: string): number {

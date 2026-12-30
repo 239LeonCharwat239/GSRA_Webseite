@@ -13,6 +13,7 @@ interface Ort { chat: string; kanal: string | null; titel: string; direkt: boole
 interface Laufend {
   id: string | null; ort: Ort; sitzung: string; seit: number; angenommen: boolean; spricht: boolean; liste: Person[]; netz: Verbindungen | null;
   strom: Partial<Record<Leitung, MediaStream>>; stumm: boolean; allein: number; stand: number; stufe: string;
+  umweg: { mb: number; bild: boolean; gesagt: boolean; bis: number; uhr: number }; // Vermittler: noch nicht gemeldet, Bild erlaubt?, gültig bis
 }
 interface Ruf { anruf: string; chat: string; video: boolean; von: string; name: string; avatar: string | null; gruppe: string | null; uhr: number; karte: HTMLElement }
 export interface Raum { id: string; kanal: string | null; video: boolean; seit: string; liste: Person[] }
@@ -21,9 +22,10 @@ interface Merken { mikro?: string; kamera?: string; ausgabe?: string; leise?: bo
 const STUN: RTCConfiguration = { iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] };
 const KLINGELN_MS = 45_000, PULS_MS = 30_000, ALLEIN_MS = 10 * 60_000, RAEUME_MS = 20_000, VIDEO_PERSONEN = 4;
 const GUETE: Record<"frei" | "abo", Guete & { kameraHoehe: number; schirmHoehe: number }> = {
-  frei: { ton: 40_000, kamera: 600_000, schirm: 1_500_000, bilderKamera: 24, bilderSchirm: 15, kameraHoehe: 360, schirmHoehe: 720 },
-  abo: { ton: 64_000, kamera: 1_800_000, schirm: 4_000_000, bilderKamera: 30, bilderSchirm: 30, kameraHoehe: 720, schirmHoehe: 1080 },
+  frei: { ton: 40_000, kamera: 600_000, schirm: 1_500_000, bilderKamera: 24, bilderSchirm: 15, kameraHoehe: 360, schirmHoehe: 720, umweg: { kamera: 300_000, schirm: 800_000 } },
+  abo: { ton: 64_000, kamera: 1_800_000, schirm: 4_000_000, bilderKamera: 30, bilderSchirm: 30, kameraHoehe: 720, schirmHoehe: 1080, umweg: { kamera: 900_000, schirm: 2_500_000 } },
 };
+const MELDEN_AB_MB = 5, ERNEUERN_VOR_MS = 30 * 60_000, ERNEUERN_NOCHMAL_MS = 5 * 60_000;
 
 let bereit = false, person: any = null, personId = "", offen: Chat | null = null, jetzt: Laufend | null = null, beginnt = false;
 const rufe = new Map<string, Ruf>(), frueh: any[] = [], raeume = new Map<string, Raum[]>(), laut = new Map<string, number>();
@@ -273,18 +275,57 @@ async function hinweisZeigen(): Promise<boolean> {
   return Boolean(ja);
 }
 
-/** Einen Vermittlungs-Server gibt es nur, wenn er eingerichtet ist (gsra_werte „anruf_relay“) */
-async function wege(relay: boolean, verbergen: boolean): Promise<RTCConfiguration> {
+/** Einen Vermittlungs-Server gibt es nur, wenn er eingerichtet ist (gsra_werte „anruf_relay“) und der Rahmen der Stufe noch
+ *  reicht (SQL 084). Direkte Verbindungen gehen immer. */
+async function wege(j: Laufend, relay: boolean, verbergen: boolean): Promise<RTCConfiguration> {
   merke({ vermittler: relay && verbergen });
   if (!relay) return STUN;
   try {
     const { data, error } = await db().functions.invoke("anruf-verbindung", { body: {} });
     if (error || !Array.isArray(data?.iceServers)) throw error ?? new Error("leer");
+    j.umweg.bild = data.bild !== false;
+    const dauer = Number(data.gueltig) > 0 ? Number(data.gueltig) * 1000 : 3 * 3_600_000;
+    j.umweg.bis = Date.now() + dauer;
+    erneuernPlanen(j, verbergen, Math.max(dauer / 2, dauer - ERNEUERN_VOR_MS)); // nie öfter als nach der halben Zeit
     return { iceServers: data.iceServers, iceTransportPolicy: verbergen ? "relay" : "all" };
   } catch (e) {
     if (verbergen) throw e; // sonst würden die Adressen doch sichtbar
+    if (!j.umweg.bis) j.umweg.bild = false; // läuft es über den Vermittler der anderen Person, dann von hier nur Ton
     return STUN;
   }
+}
+/** Die Zugangsdaten laufen nach einigen Stunden ab. Lange Anrufe (24-Stunden-Rennen) holen rechtzeitig neue */
+function erneuernPlanen(j: Laufend, verbergen: boolean, inMs: number): void {
+  clearTimeout(j.umweg.uhr);
+  j.umweg.uhr = window.setTimeout(async () => {
+    if (jetzt !== j) return;
+    const bis = j.umweg.bis;
+    const eis = await wege(j, true, verbergen).catch(() => STUN);
+    if (jetzt !== j) return;
+    if (eis !== STUN) { j.netz?.umwegBild(j.umweg.bild); j.netz?.eisNeu(eis); umwegSagen(); }
+    else if (bis - Date.now() > ERNEUERN_NOCHMAL_MS) erneuernPlanen(j, verbergen, ERNEUERN_NOCHMAL_MS); // Netz kurz weg
+  }, Math.max(1000, inMs));
+}
+/** Was dieses Gerät über den Vermittler gesendet hat, an die Datenbank melden; sie antwortet, was noch geht */
+async function umwegMelden(j: Laufend, ende = false): Promise<void> {
+  if (!j.id || !j.netz) return;
+  if (!ende) j.umweg.mb += await j.netz.messen().catch(() => 0);
+  if (j.umweg.mb < (ende ? 0.05 : MELDEN_AB_MB)) return;
+  const mb = j.umweg.mb;
+  j.umweg.mb = 0;
+  const { data, error } = await db().rpc("anruf_vermittelt", { _anruf: j.id, _sitzung: j.sitzung, _mb: Math.round(mb * 100) / 100 });
+  if (error) { if (!/could not find the function|schema cache/i.test(error.message ?? "")) j.umweg.mb += mb; return; }
+  if (jetzt !== j || typeof data !== "number") return;
+  j.umweg.bild = data >= 2;
+  j.netz.umwegBild(j.umweg.bild);
+  umwegSagen();
+}
+/** Kommt unser Bild irgendwo nicht an, einmal ehrlich sagen */
+function umwegSagen(): void {
+  const j = jetzt;
+  if (!j || j.umweg.gesagt || !(j.strom.kamera || j.strom.schirm) || !j.liste.some((p) => j.netz?.ohneBild(p.id).hin)) return;
+  j.umweg.gesagt = true;
+  toast(j.liste.length > 2 ? "Nicht alle sehen gerade dein Bild. Der Ton läuft normal weiter." : "Dein Bild kommt gerade nicht an. Der Ton läuft normal weiter.", "info");
 }
 
 async function beitreten(ort: Ort, video = false, nurHoeren = false): Promise<void> {
@@ -295,7 +336,7 @@ async function beitreten(ort: Ort, video = false, nurHoeren = false): Promise<vo
   try {
     if (!(await hinweisZeigen())) return;
     if (jetzt) await auflegen();
-    const j: Laufend = { id: null, ort, sitzung: crypto.randomUUID(), seit: Date.now(), angenommen: false, spricht: true, liste: [], netz: null, strom: {}, stumm: nurHoeren, allein: Date.now(), stand: 0, stufe: "paddock" };
+    const j: Laufend = { id: null, ort, sitzung: crypto.randomUUID(), seit: Date.now(), angenommen: false, spricht: true, liste: [], netz: null, strom: {}, stumm: nurHoeren, allein: Date.now(), stand: 0, stufe: "paddock", umweg: { mb: 0, bild: true, gesagt: false, bis: 0, uhr: 0 } };
     jetzt = j;
     frueh.length = 0;
     fensterZeigen(video ? "gross" : "klein");
@@ -313,11 +354,12 @@ async function beitreten(ort: Ort, video = false, nurHoeren = false): Promise<vo
     j.seit = Date.parse(a.seit) || Date.now();
     if (!j.spricht) { stromWeg(j, "ton"); j.stumm = true; }
     let eis: RTCConfiguration;
-    try { eis = await wege(a.relay === true, a.verbergen === true); } catch { j.id = a.id; await auflegen(); toast("Die geschützte Verbindung ist gerade nicht möglich. Bitte versuche es später noch einmal.", "error"); return; }
+    try { eis = await wege(j, a.relay === true, a.verbergen === true); } catch { j.id = a.id; await auflegen(); toast("Anrufe in öffentlichen Gruppen sind gerade nicht möglich. In privaten Gruppen und mit Freunden kannst du weiter telefonieren.", "error"); return; }
     if (jetzt !== j) return;
     j.netz = verbindungen({ ich: ich(), eis, senden: async (an, daten) => { const { error } = await db().rpc("anruf_signal", { _anruf: a.id, _an: an.id, _sitzung: j.sitzung, _daten: daten }); if (error) throw new Error(error.message); },
-      aufStrom: stromAngekommen, aufLage: () => kachelnZeigen() });
+      aufStrom: stromAngekommen, aufLage: () => { kachelnZeigen(); umwegSagen(); } });
     j.netz.gueteSetzen(gueteJetzt());
+    j.netz.umwegBild(j.umweg.bild);
     if (j.strom.ton) { await j.netz.spur("ton", j.strom.ton.getAudioTracks()[0]); lautstaerkeMessen(); }
     j.id = a.id;
     listeSetzen(a.liste);
@@ -345,6 +387,7 @@ function freizeichen(): void {
 async function puls(): Promise<void> {
   const j = jetzt;
   if (!j?.id) return;
+  void umwegMelden(j);
   const stand = j.stand;
   const { data, error } = await db().rpc("anruf_puls", { _anruf: j.id, _sitzung: j.sitzung, _ton: Boolean(j.strom.ton) && !j.stumm, _bild: Boolean(j.strom.kamera), _schirm: Boolean(j.strom.schirm) });
   if (jetzt !== j || error) return; // Netz kurz weg: das nächste Lebenszeichen kommt in 30 Sekunden
@@ -383,7 +426,7 @@ async function auflegen(): Promise<void> {
   const j = jetzt;
   if (!j) return;
   abbauen();
-  if (j.id) { try { await db().rpc("anruf_verlassen", { _anruf: j.id, _sitzung: j.sitzung }); } catch { /* das Lebenszeichen fehlt dann, der Anruf endet von selbst */ } }
+  if (j.id) { void umwegMelden(j, true).catch(() => {}); try { await db().rpc("anruf_verlassen", { _anruf: j.id, _sitzung: j.sitzung }); } catch { /* das Lebenszeichen fehlt dann, der Anruf endet von selbst */ } }
   void raeumeLaden();
 }
 /** Alles Eigene beenden, ohne der Datenbank Bescheid zu geben */
@@ -394,6 +437,7 @@ function abbauen(): void {
   for (const u of [pulsUhr, pegelUhr, freiUhr]) clearInterval(u);
   clearTimeout(warteUhr);
   clearTimeout(meldeUhr);
+  clearTimeout(j.umweg.uhr);
   j.netz?.ende();
   (["ton", "kamera", "schirm"] as Leitung[]).forEach((l) => stromWeg(j, l));
   messer?.quelle.disconnect();
@@ -555,7 +599,8 @@ function kachelnZeigen(): void {
   const box = f.querySelector<HTMLElement>(".an-kacheln")!, soll: HTMLElement[] = [], gebraucht = new Set<string>();
   const liste: Person[] = j.liste.length ? j.liste : [{ id: ich(), name: messenger().name?.(ich()) ?? "Du", avatar: null, sitzung: j.sitzung, seit: "", ton: !j.stumm, bild: false, schirm: false, spricht: true }];
   for (const p of liste) {
-    const eigen = p.id === ich(), kamera = eigen ? j.strom.kamera ?? null : p.bild ? bilder.get(`${p.id}/kamera`) ?? null : null, schirm = eigen ? j.strom.schirm ?? null : p.schirm ? bilder.get(`${p.id}/schirm`) ?? null : null;
+    const eigen = p.id === ich(), da = !eigen && !j.netz?.ohneBild(p.id).her; // über den Vermittler kommt manchmal nur Ton
+    const kamera = eigen ? j.strom.kamera ?? null : p.bild && da ? bilder.get(`${p.id}/kamera`) ?? null : null, schirm = eigen ? j.strom.schirm ?? null : p.schirm && da ? bilder.get(`${p.id}/schirm`) ?? null : null;
     const k = kachelFuer(p.id, p, false), lage = eigen ? "verbunden" : j.netz?.lage(p.id) ?? "verbindet", stumm = eigen ? j.stumm : !p.ton;
     gebraucht.add(p.id);
     lautStellen(p.id);

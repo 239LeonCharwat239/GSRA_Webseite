@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
 const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL, KANAELE_SQL, STICKER_SQL, ANRUFE_SQL, LACK_SQL, WETTER_SQL] =
-    Array.from({ length: 83 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 83);
+    Array.from({ length: 84 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 84);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -6609,6 +6609,9 @@ if (KANAELE_SQL) {
     const K2 = (await as(VIZE, () => q(kanalSql("Geheim", { rechte: [{ rolle: null, stufe: 0 }] })))).rows[0]?.id, mG = await mid(VIZE, K2);
     for (const alt of [GRUPPEN_SQL, KOSTEN_SQL]) await db.exec(readFileSync(alt, "utf8"));
     check("079: nach versehentlichem zweiten Lauf von 073 und 076 bleibt der private Kanal zu", Boolean(mG) && !await sieht(MIT, mG) && (await as(MIT, () => q(senden(MIT, K2)))).rows.length === 0);
+    // Alles, was nach 073 und 076 kommt, wieder in der richtigen Reihenfolge (Fund 30.12.: 077 und 078 fehlten hier, die
+    // Prüfung für die Live-Datenbank erwartete dadurch veraltete Fassungen)
+    for (const danach of [RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL]) await db.exec(readFileSync(danach, "utf8"));
     const wieder = await db.exec(readFileSync(KANAELE_SQL, "utf8"));
     check("079 danach erneut ausgeführt: wieder bereit", wieder[wieder.length - 1].rows.map(r => r.ergebnis).join(",") === "bereit,ja,ja");
     await db.exec(`delete from storage.objects where name like '${GR}/%'; delete from public.messages where chat_id in ('${GR}', '${DIREKT}', '${ANDERE}'); delete from public.chats where id in ('${GR}', '${DIREKT}', '${ANDERE}'); delete from auth.users where id in ('${alle.join("','")}')`);
@@ -7055,6 +7058,15 @@ if (LACK_SQL) {
     const weg = (await eins("select public.lack_aufraeumen() as n")).n;
     check("082: Abgebrochene Uploads verschwinden nach einem Tag", weg >= 9 && (await eins("select count(*)::int as n from public.lackierungen where not bereit")).n === 0, String(weg));
     await darf("Aufräumen von Hand", FAN, "select public.lack_aufraeumen()", false, /permission denied/);
+
+    // Live am 30.12.: 080 kam erst nach 082 dran – darf das Aufräumen der Lackierungen nicht kaputt machen
+    if (STICKER_SQL) {
+        const spaet = await db.exec(readFileSync(STICKER_SQL, "utf8"));
+        check("080 erst nach 082 ausgeführt: bereit", spaet[spaet.length - 1].rows.map((r) => r.ergebnis).join(",") === "bereit,ja,ja");
+        const merk = await q("insert into public.storage_cleanup_queue (bucket, path, reason, due_at) values ('lackierungen', 'test/x.webp', 'Test', now()) returning id");
+        check("080 nach 082: gelöschte Lackierungen lassen sich weiter vormerken", merk.error === null, merk.error || "");
+        await db.exec("delete from public.storage_cleanup_queue where path = 'test/x.webp'");
+    }
 }
 
 // --- 083: Setups nach Wetter, weitere Simulationen, Längengrenzen (Wunsch 29.12.) ---
@@ -7102,6 +7114,101 @@ if (WETTER_SQL) {
     await db.exec(`delete from public.setups where uploader_id in ('${ICH}', '${ANDERE}'); delete from public.profiles where id in ('${ICH}', '${ANDERE}'); delete from auth.users where id in ('${ICH}', '${ANDERE}');`);
 }
 
+// --- 084: Anrufe über den Vermittler – Rahmen je Abo-Stufe (Wunsch 30.12.) ---
+{
+    const id = (n) => `84840000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`, S = (n) => `94840000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
+    const [FREI, POLE, TEAM, BANN, FREI2, ADMIN, WECHSEL] = [1, 2, 3, 4, 5, 6, 7].map(id), GR = id(90), alle = [FREI, POLE, TEAM, BANN, FREI2, ADMIN, WECHSEL];
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((x, i) => `('${x}', 'Weg${i}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      update public.profiles set role = 'admin' where id = '${ADMIN}';
+      insert into public.chats (id, user1_id, user2_id, title) values ('${GR}', '${POLE}', '${POLE}', 'Umweg-Test');
+      insert into public.chat_members (chat_id, user_id, role) values ${[FREI, TEAM, BANN, FREI2, WECHSEL].map((x) => `('${GR}', '${x}', 'member')`).join(", ")};
+      insert into public.user_plans (user_id, status, current_period_end) values ('${POLE}', 'active', now() + interval '20 days');
+      insert into public.teams (owner_id, status, current_period_end) values ('${TEAM}', 'active', now() + interval '20 days');
+      insert into public.team_members (team_id, user_id) select id, owner_id from public.teams where owner_id = '${TEAM}' on conflict do nothing;`);
+    await db.exec(readFileSync(BY_NUMBER["084"], "utf8"));
+    const c84 = await db.exec(readFileSync(BY_NUMBER["084"], "utf8")), r84 = c84[c84.length - 1].rows;
+    console.log("Kontrolle 084:\n  " + r84.map((r) => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 084: bereit, nichts direkt erreichbar, in der Freimenge", r84.map((r) => r.ergebnis).join(",") === "bereit,ja,ja");
+
+    const wert = async (uid, sql) => { const r = await as(uid, () => q(`select ${sql} as w`)); return r.error ? { fehler: r.error } : r.rows[0]?.w; };
+    const holen = (uid) => wert(uid, "public.anruf_weg_holen()"), melden = (uid, a, s, mb) => wert(uid, `public.anruf_vermittelt('${a}', '${s}', ${mb})`);
+    const kb = async (uid) => Number((await one(`select coalesce(sum(kb), 0) as n from public.anruf_vermittlung where user_id = '${uid}'`)).n), topf = async () => (await db.query("select frei_kb::int as frei, abo_kb::int as abo from public.anruf_vermittlung_monat")).rows[0] ?? { frei: 0, abo: 0 };
+    const setze = (uid, mb) => db.exec(`update public.anruf_vermittlung set kb = ${mb * 1000}, am_tag = 0, im_fenster = 0 where user_id = '${uid}'`);
+    const rein = (uid, n) => wert(uid, `public.anruf_beitreten('${GR}', null, false, '${S(n)}')`);
+
+    const a = await rein(POLE, 2);
+    await rein(FREI, 1); await rein(TEAM, 3); await rein(FREI2, 5); await rein(WECHSEL, 7);
+    check("084: Vermittler ausgeschaltet – es gibt nichts", (await holen(POLE)).grund === "aus");
+    await db.exec("update public.gsra_werte set zahl = 1 where name = 'anruf_relay'");
+    const p1 = await holen(POLE);
+    check("084 erlaubt: im Anruf mit Pole – Ton und Bild, zufällige Kennung", p1.ok === true && p1.bild === true && /^[0-9a-f-]{36}$/.test(p1.kennung) && p1.kennung !== POLE, JSON.stringify(p1));
+    check("084 erlaubt: kostenlos im Anruf – auch mit Bild", (await holen(FREI)).bild === true);
+    check("084 verboten: als Gast", /denied|melde/.test((await holen(null)).fehler ?? ""));
+    check("084 verboten: ohne laufenden Anruf", (await holen(ADMIN)).grund === "kein_anruf");
+    await db.exec(`update public.anruf_teilnehmer set zuletzt = now() - interval '2 minutes' where user_id = '${FREI2}'`);
+    check("084 verboten: Lebenszeichen fehlt seit 2 Minuten", (await holen(FREI2)).grund === "kein_anruf");
+    await db.exec(`update public.anruf_teilnehmer set zuletzt = now() where user_id = '${FREI2}'; insert into public.user_bans (user_id, reason) values ('${BANN}', 'Test')`);
+    check("084 verboten: gesperrtes Konto", /gesperrt/.test((await holen(BANN)).fehler ?? ""));
+    for (const [text, sql] of [["Verbrauch lesen", "select * from public.anruf_vermittlung"], ["Verbrauch zurücksetzen", "update public.anruf_vermittlung set kb = 0 returning kb"], ["Summen lesen", "select * from public.anruf_vermittlung_monat"], ["Verbrauch löschen", "delete from public.anruf_vermittlung returning kb"],
+        ["Stufe anderer abfragen", `select public.anruf_vermittlung_stufe('${POLE}')`], ["Rahmen erhöhen", "update public.gsra_werte set zahl = 1e9 where name = 'anruf_mb_paddock' returning zahl"]]) {
+        const r = await as(FREI, () => q(sql)); check(`084 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || (r.rows.length ? "durchgelassen!" : ""));
+    }
+
+    // Melden
+    check("084: 100 MB gemeldet, Bild geht weiter", (await melden(FREI, a.id, S(1), 100)) === 2 && (await kb(FREI)) === 100_000 && (await topf()).frei === 100_000);
+    check("084: Abos zählen getrennt von den kostenlosen Konten", (await melden(POLE, a.id, S(2), 50)) === 2 && (await topf()).abo === 50_000 && (await topf()).frei === 100_000);
+    check("084 verboten: für fremde Sitzung oder fremden Anruf melden", /keinem Anruf/.test((await melden(FREI, a.id, S(2), 5)).fehler ?? "") && /keinem Anruf/.test((await melden(ADMIN, a.id, S(1), 5)).fehler ?? "") && /denied|melde/.test((await melden(null, a.id, S(1), 5)).fehler ?? ""));
+    await melden(FREI, a.id, S(1), -500);
+    await melden(FREI, a.id, S(1), "null");
+    check("084: negative und leere Meldungen ändern nichts", (await kb(FREI)) === 100_000);
+    await melden(FREI, a.id, S(1), "'NaN'::numeric");
+    await melden(FREI, a.id, S(1), 1e12);
+    check("084: höchstens 500 MB je Meldung, auch bei Unsinn", (await kb(FREI)) === 1_100_000, String(await kb(FREI)));
+    check("084: Rahmen voll – nichts mehr über den Vermittler", (await holen(FREI)).grund === "spaeter" && (await melden(FREI, a.id, S(1), 0)) === 0);
+    await setze(FREI, 799); check("084: kurz vor 80 % noch mit Bild", (await holen(FREI)).bild === true);
+    await setze(FREI, 800); const nurTon = await holen(FREI); check("084: ab 80 % nur noch Ton", nurTon.ok === true && nurTon.bild === false, JSON.stringify(nurTon));
+    // Stufen
+    await holen(TEAM); await setze(POLE, 6399); await setze(TEAM, 6399);
+    check("084: Pole und Alliance haben den achtfachen Rahmen", (await holen(POLE)).bild === true && (await holen(TEAM)).bild === true);
+    await setze(POLE, 8000); check("084: auch Pole hat eine Grenze", (await holen(POLE)).grund === "spaeter");
+    await holen(WECHSEL); await setze(WECHSEL, 1000);
+    check("084: kostenlos aufgebraucht …", (await holen(WECHSEL)).grund === "spaeter");
+    await db.exec(`insert into public.user_plans (user_id, status, current_period_end) values ('${WECHSEL}', 'active', now() + interval '20 days')`);
+    check("084: … und mit einem Abo geht es sofort weiter", (await holen(WECHSEL)).bild === true);
+    // Gemeinsamer Topf der kostenlosen Konten
+    await db.exec("update public.anruf_vermittlung_monat set frei_kb = 700000000");
+    await setze(FREI, 0); await setze(POLE, 0);
+    check("084: Topf der kostenlosen Konten leer – Abos merken davon nichts", (await holen(FREI)).grund === "spaeter" && (await holen(POLE)).bild === true);
+    await db.exec("update public.anruf_vermittlung_monat set frei_kb = 0");
+    await setze(FREI, 2000); await melden(FREI, a.id, S(1), 500);
+    check("084: Eine einzelne Person leert den Topf nicht", (await topf()).frei === 0 && (await kb(FREI)) === 2_500_000);
+    // Grenzen für Zugangsdaten
+    await holen(FREI2); await setze(FREI2, 0);
+    const viele = []; for (let i = 0; i < 13; i++) viele.push(await holen(FREI2));
+    check("084 verboten: mehr als 12 Zugangsdaten in 10 Minuten", viele.slice(0, 12).every((x) => x.ok) && viele[12].grund === "zu_oft", viele.map((x) => x.grund ?? "ok").join(","));
+    await db.exec(`update public.anruf_vermittlung set fenster_ab = now() - interval '11 minutes', am_tag = 59 where user_id = '${FREI2}'`);
+    check("084: nach 10 Minuten wieder, aber höchstens 60 am Tag", (await holen(FREI2)).ok === true && (await holen(FREI2)).grund === "zu_oft");
+    await db.exec(`update public.anruf_vermittlung set tag = tag - 1 where user_id = '${FREI2}'`);
+    check("084: am nächsten Tag geht es weiter", (await holen(FREI2)).ok === true);
+    // Neuer Monat, alte Zahlen, Auflegen
+    await setze(POLE, 8000);
+    await db.exec(`update public.anruf_vermittlung set monat = (monat - interval '1 month')::date where user_id = '${POLE}'; insert into public.anruf_vermittlung (user_id, monat, kb) values ('${POLE}', '2026-01-01', 5)`);
+    const neu = await holen(POLE);
+    check("084: neuer Monat – neuer Rahmen, neue Kennung, sehr alte Zahlen sind weg", neu.bild === true && neu.kennung !== p1.kennung && (await one(`select count(*)::int as n from public.anruf_vermittlung where user_id = '${POLE}'`)).n === 2);
+    await as(TEAM, () => q(`select public.anruf_verlassen('${a.id}', '${S(3)}')`));
+    const nachher = await melden(TEAM, a.id, S(3), 3);
+    await db.exec(`update public.anruf_teilnehmer set zuletzt = now() - interval '5 minutes' where user_id = '${TEAM}'`);
+    check("084: letzte Meldung kurz nach dem Auflegen zählt (6.402 MB: ab jetzt nur Ton), später nicht mehr", nachher === 1 && /keinem Anruf/.test((await melden(TEAM, a.id, S(3), 3)).fehler ?? ""), JSON.stringify(nachher));
+    // Kostenübersicht
+    const k = (await as(ADMIN, async () => { await db.exec(`set request.jwt.claims = '${JSON.stringify({ sub: ADMIN, aal: "aal2" })}'`); try { return await q("select public.kosten_uebersicht() as k"); } finally { await db.exec("set request.jwt.claims = ''"); } })).rows[0]?.k;
+    check("084: Kostenübersicht zeigt die Anrufe", k?.anruf_an === true && Number(k.anruf_topf_gb) === 700 && Number(k.anruf_abo_gb) > 0 && k.anruf_personen >= 2 && Number(k.topf_heute) >= 0, JSON.stringify(k));
+    check("084 verboten: Kostenübersicht als Mitglied", /Admins/.test((await wert(FREI, "public.kosten_uebersicht()")).fehler ?? ""));
+    await db.exec(`update public.gsra_werte set zahl = 0 where name = 'anruf_relay'; delete from public.messages where chat_id = '${GR}'; delete from public.chats where id = '${GR}'; delete from public.user_bans where user_id = '${BANN}';
+      delete from public.teams where owner_id = '${TEAM}'; delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")}); delete from public.anruf_vermittlung_monat; delete from realtime.messages`);
+    check("084: mit dem Konto verschwindet der Verbrauch", (await one("select count(*)::int as n from public.anruf_vermittlung")).n === 0);
+}
+
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---
 // Vergleicht alle Funktionen, Prüfregeln, Zugriffsregeln (RLS) und Rechte vorher und nachher.
 if (UNTERSTUETZER_SQL && RE_MERKEN_SQL) {
@@ -7136,6 +7243,28 @@ await as(U.lena, async () => {
 await db.exec(`set request.jwt.claims = ''`);
 const lenaVotes = Number((await one(`select count(*) as n from public.setup_votes where user_id = '${U.lena}'`)).n);
 check("Stimmen gelöschter Konten verschwinden", lenaVotes === 0, String(lenaVotes));
+
+// --- Der Nachbau steht am Ende wirklich auf dem Stand der letzten Skripte (Fund 30.12.) ---
+{
+    // Diese bessern 021 und 024 mit Absicht nach, ohne den ganzen Text zu wiederholen
+    const nachgebessert = new Set(["admin_ban_user", "admin_dismiss_report", "admin_lift_ban", "admin_report_window", "admin_warn_user", "delete_own_account", "start_direct_chat"]);
+    const letzte = new Map(), angaben = (p) => { const t = p.replace(/--[^\n]*/g, "").replace(/\([^()]*\)/g, "").trim(); return t ? t.split(",").length : 0; };
+    for (const n of Object.keys(BY_NUMBER).sort()) {
+        const t = readFileSync(BY_NUMBER[n], "utf8").replace(/\r/g, ""), hier = new Map();
+        for (const m of t.matchAll(/^create or replace function public\.(\w+)\s*\(((?:[^()]|\([^()]*\))*)\)[\s\S]*?\bas (\$\w*\$)([\s\S]*?)\3/gm)) { const k = `${m[1]}/${angaben(m[2])}`; hier.set(k, [...(hier.get(k) ?? []), m[4]]); }
+        for (const [name, texte] of hier) letzte.set(name, { n, texte: new Set(texte) });
+    }
+    const da = (await db.query("select p.proname as name, p.proname || '/' || p.pronargs as k, replace(p.prosrc, chr(13), '') as text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'")).rows;
+    const alt = da.filter((f) => letzte.has(f.k) && !nachgebessert.has(f.name) && !letzte.get(f.k).texte.has(f.text)).map((f) => `${f.name} (zuletzt in ${letzte.get(f.k).n})`);
+    check("Alle Funktionen stehen auf dem Stand ihres letzten Skripts", letzte.size > 250 && alt.length === 0, `${letzte.size} verglichen${alt.length ? " – veraltet: " + alt.join(", ") : ""}`);
+
+    // Der Supabase-Editor fragt nach, wenn eine neue Tabelle keinen sichtbaren Zugriffsschutz hat (er sieht nicht in do-Blöcke)
+    for (const n of Object.keys(BY_NUMBER).filter((n) => n === "080" || n >= "084").sort()) {
+        const t = readFileSync(BY_NUMBER[n], "utf8").replace(/(\$\w*\$)[\s\S]*?\1/g, "$1$1").replace(/--[^\n]*/g, "");
+        const ohne = [...t.matchAll(/create table (?:if not exists )?(public\.\w+)/gi)].map((m) => m[1]).filter((x) => !new RegExp(`alter table ${x.replace(".", "\\.")} enable row level security`, "i").test(t));
+        check(`${n}: jede neue Tabelle hat ihren Zugriffsschutz als eigene Zeile`, ohne.length === 0, ohne.join(", "));
+    }
+}
 
 // --- Prüf-SQL für die Live-Datenbank (Wunsch 26.11.): vergleicht live alles mit diesem getesteten Stand ---
 // Neu erzeugen nach jeder neuen Migration: PRUEFUNG_SCHREIBEN=1 (nur in der Standard-Variante).
@@ -7172,6 +7301,7 @@ check("Stimmen gelöschter Konten verschwinden", lenaVotes === 0, String(lenaVot
                 grant execute on function public.home_post_delete(uuid) to anon;
                 alter table public.messages disable trigger gsra_messages_set_expiry;
                 update storage.buckets set file_size_limit = null where id = 'startseite';
+                drop function public.sticker_liste() cascade; drop table public.sticker_sammlung cascade;
                 create function public.offen() returns int language sql security definer as $$ select 1 $$;`);
             const kaputt = await q(datei ?? sql);
             const finde = (bereich, teil, status) => kaputt.rows.some((r) => r.nr === 2 && r.bereich === bereich && r.objekt.includes(teil) && r.status === status);
@@ -7185,6 +7315,8 @@ check("Stimmen gelöschter Konten verschwinden", lenaVotes === 0, String(lenaVot
             check("Gegentest: Trigger abgeschaltet → FEHLER", finde("Trigger", "gsra_messages_set_expiry", "FEHLER"));
             check("Gegentest: Speicher ohne Größengrenze → WARNUNG", finde("Speicher", "startseite", "WARNUNG"));
             check("Gegentest: fremde Funktion mit Besitzerrechten ohne search_path → WARNUNG", finde("Funktion", "public.offen()", "WARNUNG"));
+            const tun = kaputt.rows.filter((r) => r.nr === 1);
+            check("Gegentest: die Prüfung nennt oben die Datei, die fehlt", kaputt.rows[1]?.nr === 1 && tun.some((r) => r.objekt === "080_sticker_und_gifs.sql" && r.status === "bitte ausführen" && /^\d+ /.test(r.details)), JSON.stringify(tun));
             check("Gegentest: GESAMT meldet Probleme", kaputt.rows.find((r) => r.bereich === "GESAMT")?.status === "Bitte an Claude schicken");
         } finally {
             await db.exec("rollback");

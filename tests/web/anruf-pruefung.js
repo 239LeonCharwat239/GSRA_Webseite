@@ -3,6 +3,7 @@
 //   await anrufPruefung("einzel")   klingeln, annehmen, Ton, Kamera, Bildschirm, stumm, auflegen, ablehnen, verpassen
 //   await anrufPruefung("gruppe")   Gruppenanruf, Sprachräume, nur zuhören, entfernen, Raum anlegen
 //   await anrufPruefung("rand")     ohne SQL 081, ohne Mikrofon, Forum, Abbrechen, voller Raum, Schadcode
+//   await anrufPruefung("umweg")    über einen echten kleinen Vermittler (vermittler.ts): Rahmen je Stufe, nur Ton, erneuern (SQL 084)
 "use strict";
 
 window.anrufPruefung = async function (nur, { stehen = false } = {}) {
@@ -197,6 +198,87 @@ window.anrufPruefung = async function (nur, { stehen = false } = {}) {
       a.dialog().querySelector("input[type=text]").value = "Strategie";
       await a.druecken("Sprachraum anlegen");
       aus["Neuer Raum erscheint in der Leiste"] = await bis(() => a.$$(".kn-kanal.raum").some((k) => k.textContent.includes("Strategie")));
+      aus["Kein Schadcode ausgeführt"] = a.w.__boese === undefined && b.w.__boese === undefined;
+    },
+    async umweg() {
+      localStorage.setItem("gsra_anruf", JSON.stringify({ gewusst: true }));
+      const a = await laden(1), b = await laden(2), z = window.__anrufZentrale, namen = { 1: [], 2: [] };
+      const stand = async () => (await fetch("/vermittler-stand.json")).json(), summe = async (wer) => { const s = await stand(); return namen[wer].reduce((n, x) => n + s[x].vonGeraet, 0); };
+      let gueltig = 600, laut = null;
+      z.vermittler = { noch: 2, verbergen: true, zugang: async (wer) => { const w = wer === ID(1) ? 1 : 2, d = await (await fetch(`/vermittler.json?gueltig=${gueltig}`)).json(); namen[w].push(d.name); return { iceServers: d.iceServers, bild: z.vermittler.noch === 2, gueltig: laut ?? gueltig }; } };
+      const tonFliesst = async (s) => { const zahl = async () => { let n = 0; (await s.netz()[0].pc.getStats()).forEach((r) => { if (r.type === "inbound-rtp" && r.kind === "audio") n += r.packetsReceived; }); return n; }, vorher = await zahl(); return bis(async () => (await zahl()) > vorher + 10, 5000); };
+      const bitrate = (s, i) => s.netz()[0].pc.getTransceivers()[i].sender.getParameters().encodings[0].maxBitrate;
+      const video = (s) => s.$$(".an-kachel:not(.eigen) video")[0];
+      const meldenLassen = (s, mb) => { const n = s.w.gsraAnruf._netz(), echt = n.messen; n.messen = async () => { n.messen = echt; await echt(); return mb; }; s.$(".an-mikro").click(); };
+      const anrufen = async () => { await warte(400); a.$$("#chatActions .an-start")[0].click(); await bis(() => b.ruf()); await b.druecken("Annehmen", b.ruf()); return (await a.verbunden()) && (await b.verbunden()); };
+      const auflegen = async () => { a.$(".an-weg").click(); return bis(() => !a.stand() && !b.stand()); };
+      await a.chat("Lena");
+      await b.chat("TestFahrer");
+      sessionStorage.setItem("attrappe-abo", "pole"); // gilt für alle, die danach beitreten
+
+      // Adressen verborgen: alles läuft über den Vermittler
+      aus["Verbindung über den Vermittler steht"] = await anrufen();
+      aus["Beide Seiten erkennen den Umweg"] = await bis(() => a.netz()[0].umweg && b.netz()[0].umweg);
+      aus["Keine eigene Adresse verraten"] = [a, b].every((s) => { const sdp = s.netz()[0].pc.localDescription.sdp; return !/typ (host|srflx)/.test(sdp) && /typ relay/.test(sdp); });
+      aus["Ton kommt an"] = (await tonFliesst(a)) && (await tonFliesst(b));
+      a.$(".an-kamera").click();
+      aus["Kamera kommt an"] = await bis(async () => { let n = 0; (await b.netz()[0].pc.getStats()).forEach((r) => { if (r.type === "inbound-rtp" && r.kind === "video") n += r.framesDecoded ?? 0; }); return n > 5 && !video(b).hidden; }, 9000);
+      aus["Mit Abo über den Umweg: Kamera 900 kbit/s, Bildschirm 2,5 Mbit/s"] = (await bis(() => bitrate(a, 1) === 900_000 && bitrate(a, 2) === 2_500_000)) || `${bitrate(a, 1)} ${bitrate(a, 2)}`;
+      // Zählt die Seite dasselbe wie der Vermittler?
+      const vor = await summe(1), erst = await a.w.gsraAnruf._netz().messen();
+      await warte(3000);
+      const mb = await a.w.gsraAnruf._netz().messen(), echt = ((await summe(1)) - vor) / 1e6;
+      aus["Gezählt wird, was wirklich über den Vermittler läuft"] = (erst > 0 && mb > 0.05 && Math.abs(mb / echt - 1) < 0.15) || `Seite ${mb.toFixed(3)} MB, Vermittler ${echt.toFixed(3)} MB`;
+
+      // Rahmen fast leer: nur noch Ton
+      z.vermittler.noch = 1;
+      meldenLassen(a, 6);
+      aus["Verbrauch wird gemeldet"] = await bis(() => z.gemeldet?.some((m) => m.wer === ID(1) && m.mb >= 6 && m.mb < 9));
+      aus["Danach nur noch Ton: das Gesicht statt eines stehenden Bildes"] = await bis(() => b.netz()[0].ohneBild === true && video(b).hidden && !a.netz()[0].pc.getTransceivers()[1].sender.track);
+      aus["Wer sendet, erfährt es einmal – ohne Zahlen"] = await bis(() => a.toast().includes("Dein Bild kommt gerade nicht an") && !/\d+ ?(MB|GB)/.test(a.toast()));
+      a.$(".an-mikro").click();
+      aus["Der Ton läuft weiter"] = (await tonFliesst(b)) && (await tonFliesst(a));
+      aus["Die eigene Vorschau bleibt"] = !a.$(".an-kachel.eigen video").hidden;
+      z.vermittler.noch = 2;
+      meldenLassen(a, 6);
+      aus["Wieder Platz: das Bild ist zurück"] = await bis(() => b.netz()[0].ohneBild === false && !video(b).hidden && Boolean(a.netz()[0].pc.getTransceivers()[1].sender.track));
+      if (stehen) return;
+      aus["Auflegen klappt"] = await auflegen();
+      aus["Zugangsdaten nur einmal geholt"] = (namen[1].length === 1 && namen[2].length === 1) || `${namen[1].length} ${namen[2].length}`;
+
+      // Zugangsdaten laufen im Gespräch ab: rechtzeitig erneuert, nichts reißt ab
+      sessionStorage.setItem("attrappe-abo", "paddock");
+      namen[1].length = namen[2].length = 0;
+      gueltig = 7; laut = 5;
+      const steht = anrufen();
+      await bis(() => namen[1].length && namen[2].length, 9000);
+      gueltig = 600; laut = 10800;
+      const verbunden = await steht, alt = [namen[1][0], namen[2][0]];
+      aus["Neue Zugangsdaten kommen von selbst"] = verbunden && (await bis(() => namen[1].length === 2 && namen[2].length === 2, 8000));
+      aus["Kostenlos über den Umweg: Kamera 300 kbit/s"] = (await bis(() => bitrate(a, 1) === 300_000)) || bitrate(a, 1);
+      await warte(8500);
+      const s2 = await stand();
+      aus["Nach dem Ablauf der alten läuft das Gespräch weiter"] = [a, b].every((s) => s.stand() && s.netz()[0].pc.connectionState === "connected") && (await tonFliesst(a)) && (await tonFliesst(b));
+      aus["… und zwar über die neuen"] = ([namen[1][1], namen[2][1]].every((n) => s2[n].vonGeraet > 5000) && alt.every((n) => s2[n].zuteilungen > 0) && namen[1].length === 2) || JSON.stringify([...namen[1], ...namen[2]].map((n) => s2[n]));
+      await auflegen();
+
+      // Normale Gruppe: Der Vermittler steht bereit, wird aber nur benutzt, wenn es nötig ist
+      z.vermittler.verbergen = false;
+      z.gemeldet = [];
+      await anrufen();
+      await warte(1800);
+      aus["Direkt geht vor: kein Umweg, volle Bildqualität, nichts gezählt"] = (!a.netz()[0].umweg && bitrate(a, 1) === 600_000 && (await a.w.gsraAnruf._netz().messen()) < 0.01) || `${a.netz()[0].umweg} ${bitrate(a, 1)}`;
+      await auflegen();
+
+      // Rahmen aufgebraucht: direkte Anrufe gehen weiter, öffentliche Gruppen sagen freundlich ab
+      z.vermittler.noch = 0;
+      aus["Rahmen leer: direkte Anrufe gehen immer"] = (await anrufen()) && (await tonFliesst(a));
+      await auflegen();
+      z.vermittler.verbergen = true;
+      await warte(400);
+      a.$$("#chatActions .an-start")[0].click();
+      aus["Öffentlich ohne Vermittler: verständlich abgesagt, Mikrofon aus"] = await bis(() => !a.stand() && a.toast().includes("In privaten Gruppen und mit Freunden") && a.$$("audio").length === 0);
+      aus["Direkte Anrufe melden nichts"] = z.gemeldet.length === 0 || JSON.stringify(z.gemeldet);
       aus["Kein Schadcode ausgeführt"] = a.w.__boese === undefined && b.w.__boese === undefined;
     },
     async rand() {

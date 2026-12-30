@@ -1,18 +1,20 @@
-// GSRA – Supabase Edge Function „anruf-verbindung“ (SQL 081)
+// GSRA – Supabase Edge Function „anruf-verbindung“ (SQL 081 und 084)
 // Manche Netze lassen keine direkte Verbindung zwischen zwei Geräten zu (z. B. Mobilfunk auf beiden Seiten). Dann läuft
 // ein Anruf über einen Vermittlungs-Server. Diese Funktion holt dafür kurzlebige Zugangsdaten – nur für Leute, die in
-// genau diesem Moment in einem Anruf sind.
+// genau diesem Moment in einem Anruf sind und deren Rahmen (je Abo-Stufe, SQL 084) noch reicht.
 //
 // Einrichten (macht ihr selbst, erst dann wird die Funktion benutzt):
-//  1. Beim Anbieter einen TURN-Schlüssel anlegen. Kennung und Token in Supabase unter Edge Functions → Secrets eintragen:
-//     CLOUDFLARE_TURN_KEY_ID und CLOUDFLARE_TURN_TOKEN
+//  1. Bei Cloudflare unter Realtime → TURN Server einen Schlüssel anlegen. Kennung und Token in Supabase unter
+//     Edge Functions → Secrets eintragen: CLOUDFLARE_TURN_KEY_ID und CLOUDFLARE_TURN_TOKEN
 //  2. In der Datenbank einschalten:  update public.gsra_werte set zahl = 1 where name = 'anruf_relay';
 //  Wieder aus: denselben Wert auf 0 setzen.
 //
 // Sicherheit:
-//  * Wer fragt, entscheidet allein die Anmeldung (geprüft von Supabase). Ohne laufenden Anruf gibt es nichts.
-//  * Der dauerhafte Schlüssel bleibt hier; das Gerät bekommt nur Zugangsdaten, die nach 12 Stunden ablaufen.
-//  * Höchstens 12 Abfragen in 10 Minuten je Konto. Es wird nichts über Personen an den Anbieter geschickt oder protokolliert.
+//  * Die Funktion fragt die Datenbank im Namen der angemeldeten Person (anruf_weg_holen) und hat selbst keine Sonderrechte.
+//    Dort stehen alle Regeln: Anmeldung, Sperre, laufender Anruf, Grenzen je 10 Minuten und Tag, Rahmen je Stufe.
+//  * Der dauerhafte Schlüssel bleibt hier; das Gerät bekommt nur Zugangsdaten, die nach 3 Stunden ablaufen. Lange Anrufe
+//    holen sich rechtzeitig neue.
+//  * Der Anbieter bekommt eine zufällige Kennung, die jeden Monat wechselt – keine Namen, keine Kontonummern.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const cors = {
@@ -23,10 +25,13 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
-const GUELTIG_S = 12 * 3600; // auch ein Langstreckenrennen soll nicht abreißen
-const FENSTER_MS = 10 * 60 * 1000;
-const HOECHSTENS = 12;
-const abfragen = new Map<string, number[]>();
+const GUELTIG_S = 3 * 3600;
+const GRUENDE: Record<string, [string, number]> = {
+  aus: ["Der Vermittler ist noch nicht eingerichtet.", 503],
+  kein_anruf: ["Du bist gerade in keinem Anruf.", 403],
+  zu_oft: ["Zu viele Verbindungsversuche. Bitte warte ein paar Minuten.", 429],
+  spaeter: ["Die geschützte Verbindung ist gerade nicht möglich.", 429],
+};
 
 /** Nur Adressen und Zugangsdaten weitergeben, die wie erwartet aussehen. Port 53 sperren Browser, das kostet nur Wartezeit */
 function saeubern(roh: unknown): { urls: string[]; username?: string; credential?: string }[] {
@@ -41,29 +46,24 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Nur POST erlaubt." }, 405);
   try {
-    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
-    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-    const { data: { user } } = await admin.auth.getUser(token);
-    if (!user) return json({ error: "Bitte melde dich an." }, 401);
+    const anmeldung = req.headers.get("Authorization") || "";
+    if (!/^Bearer\s+\S+/i.test(anmeldung)) return json({ error: "Bitte melde dich an." }, 401);
+    const schluessel = Deno.env.get("CLOUDFLARE_TURN_KEY_ID")?.trim() ?? "", geheim = Deno.env.get("CLOUDFLARE_TURN_TOKEN")?.trim() ?? "";
+    if (!/^[\w-]{8,80}$/.test(schluessel) || !geheim) return json({ error: GRUENDE.aus[0] }, GRUENDE.aus[1]);
 
-    const jetzt = Date.now(), bisher = (abfragen.get(user.id) ?? []).filter((t) => jetzt - t < FENSTER_MS);
-    if (bisher.length >= HOECHSTENS) return json({ error: "Zu viele Verbindungsversuche. Bitte warte ein paar Minuten." }, 429);
-    abfragen.set(user.id, [...bisher, jetzt]);
-    if (abfragen.size > 5000) for (const [id, zeiten] of abfragen) if (jetzt - zeiten[zeiten.length - 1] > FENSTER_MS) abfragen.delete(id);
-
-    const [{ data: wert }, { data: dabei, error }] = await Promise.all([
-      admin.from("gsra_werte").select("zahl").eq("name", "anruf_relay").maybeSingle(),
-      admin.from("anruf_teilnehmer").select("anruf_id").eq("user_id", user.id).eq("dabei", true).gt("zuletzt", new Date(jetzt - 90_000).toISOString()).limit(1),
-    ]);
-    if (error) throw new Error(error.message);
-    const schluessel = Deno.env.get("CLOUDFLARE_TURN_KEY_ID") ?? "", geheim = Deno.env.get("CLOUDFLARE_TURN_TOKEN") ?? "";
-    if (!(Number(wert?.zahl) >= 1) || !/^[\w-]{8,80}$/.test(schluessel) || !geheim) return json({ error: "Der Vermittler ist noch nicht eingerichtet." }, 503);
-    if (!dabei?.length) return json({ error: "Du bist gerade in keinem Anruf." }, 403);
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: anmeldung } }, auth: { persistSession: false, autoRefreshToken: false } });
+    const { data, error } = await db.rpc("anruf_weg_holen");
+    if (error) {
+      // Abgelaufene Anmeldung, Gast oder gesperrtes Konto
+      if (/PGRST30|28000|42501|P0001/.test(error.code ?? "")) return json({ error: "Bitte melde dich an." }, 401);
+      throw new Error(`Datenbank ${error.code ?? ""}`);
+    }
+    if (data?.ok !== true) { const [text, status] = GRUENDE[data?.grund] ?? GRUENDE.spaeter; return json({ error: text }, status); }
 
     const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${schluessel}/credentials/generate-ice-servers`, {
       method: "POST",
       headers: { Authorization: `Bearer ${geheim}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ ttl: GUELTIG_S }),
+      body: JSON.stringify({ ttl: GUELTIG_S, customIdentifier: String(data.kennung) }),
       signal: AbortSignal.timeout(8000),
     });
     const iceServers = res.ok ? saeubern((await res.json())?.iceServers) : [];
@@ -71,7 +71,7 @@ Deno.serve(async (req) => {
       console.error("Vermittler antwortet nicht wie erwartet:", res.status);
       return json({ error: "Der Vermittler ist gerade nicht erreichbar." }, 502);
     }
-    return json({ iceServers });
+    return json({ iceServers, bild: data.bild === true, gueltig: GUELTIG_S });
   } catch (e) {
     console.error("anruf-verbindung:", e instanceof Error ? e.message : "unbekannter Fehler");
     return json({ error: "Die Verbindung konnte nicht vorbereitet werden." }, 500);

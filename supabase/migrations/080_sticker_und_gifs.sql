@@ -37,11 +37,13 @@ create table if not exists public.sticker_sammlung (
 );
 create index if not exists sticker_sammlung_sticker_idx on public.sticker_sammlung (sticker_id);
 
+alter table public.sticker enable row level security;
+alter table public.sticker_sammlung enable row level security;
+
 do $$
 declare t text;
 begin
   foreach t in array array['sticker', 'sticker_sammlung'] loop
-    execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from public, anon, authenticated', t);
   end loop;
 end $$;
@@ -58,10 +60,11 @@ values ('sticker', 'sticker', true, 2097152, array['image/webp', 'image/png', 'v
 on conflict (id) do update
   set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
--- Gelöschte Dateien räumt dieselbe Warteschlange weg wie bei den anderen Speichern
+-- Gelöschte Dateien räumt dieselbe Warteschlange weg wie bei den anderen Speichern. „lackierungen“ gehört zu 082 und steht
+-- schon hier, damit 080 auch nach 082 ausgeführt werden kann (live am 30.12. so passiert)
 alter table public.storage_cleanup_queue drop constraint if exists storage_cleanup_queue_bucket_check;
 alter table public.storage_cleanup_queue add constraint storage_cleanup_queue_bucket_check
-  check (bucket in ('chat_attachments', 'avatars', 'marketplace', 'liveries', 'videos', 'sticker'));
+  check (bucket in ('chat_attachments', 'avatars', 'marketplace', 'liveries', 'videos', 'sticker', 'lackierungen'));
 
 -- Hochladen: nur auf den eigenen, frisch vergebenen Platz und nur einmal
 create or replace function public.sticker_upload_allowed(_name text)

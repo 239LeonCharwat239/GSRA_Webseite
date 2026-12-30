@@ -207,7 +207,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     app_probe_iracing: () => neu076.app_zugang(),
     chat_datei_regeln: () => (rpc.plan_of() === "paddock" ? { mb: 10, tage: 30, tage_abo: 365 } : { mb: 50, tage: 365, tage_abo: 365 }),
     kosten_uebersicht: () => (als !== "admin" ? { __fehler: "Nur für Admins mit Zwei-Faktor-Anmeldung." } : { konten: 12480, aktiv: 3150, pole: 96, alliance: 7, personen: 41, proben: 58, proben_ende: 212, proben_neu: 126, proben_abo: 9, ki_probe_usd: 7.86, probe_heute: 0.22, probe_topf_heute: 5.74, ki_frei_usd: 9.42, ki_usd: 39.66, ki_heute: 0.41, topf_heute: 3.24,
-      dateien: { chat_attachments: 6.4182, avatars: 0.8, setups: 0.31, liveries: 1.02, aufzeichnungen: 0.2, konto_runden: 2.75 }, datenbank_gb: 0.6134 }),
+      anruf_an: true, anruf_frei_gb: 212.4, anruf_abo_gb: 38.9, anruf_topf_gb: 700, anruf_personen: 184, dateien: { chat_attachments: 6.4182, avatars: 0.8, setups: 0.31, liveries: 1.02, aufzeichnungen: 0.2, konto_runden: 2.75 }, datenbank_gb: 0.6134 }),
   };
   // ---------- SQL 079 ----------
   const K = ID(103), kanalListe = [
@@ -446,7 +446,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
         anrufZeile(a, { id: crypto.randomUUID(), chat_id: a.chat, sender_id: ICH, text: a.video ? "📹 Videoanruf" : "📞 Sprachanruf", created_at: new Date().toISOString(), anruf: { id: a.id, video: a.video } });
         klingelZiele(a.chat).forEach((u) => anMich(u, { art: "klingelt", anruf: a.id, chat: a.chat, video: a.video, von: ICH, name: wer.username, avatar: null, gruppe: direkt ? null : tabellen.chats.find((c) => c.id === a.chat).title }));
       } else { anrufMelden(a, ICH); if (!a.kanal) anMich(ICH, { art: "still", anruf: a.id }); }
-      return structuredClone({ id: a.id, neu, video: a.video, seit: new Date(a.angenommen || a.beginn).toISOString(), spricht: stufe >= 2, liste: anrufListe(a), relay: false, verbergen: false, stufe: sessionStorage.getItem("attrappe-abo") || "paddock" });
+      return structuredClone({ id: a.id, neu, video: a.video, seit: new Date(a.angenommen || a.beginn).toISOString(), spricht: stufe >= 2, liste: anrufListe(a), relay: Boolean(zentrale.vermittler), verbergen: Boolean(zentrale.vermittler?.verbergen), stufe: sessionStorage.getItem("attrappe-abo") || "paddock" });
     },
     anruf_puls: (w) => {
       const a = anrufVon(w._anruf), t = a?.leute.find((x) => x.id === ICH && x.dabei && x.sitzung === w._sitzung);
@@ -456,6 +456,8 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       if (anders) anrufMelden(a, ICH);
       return structuredClone(anrufListe(a));
     },
+    // SQL 084: zentrale.vermittler = { zugang: async (wer) => ({ iceServers, bild, gueltig }), noch: 2 | 1 | 0, verbergen } schaltet den Vermittler in der Prüfung ein
+    anruf_vermittelt: (w) => { (zentrale.gemeldet ??= []).push({ wer: ICH, mb: w._mb }); return zentrale.vermittler?.noch ?? 2; },
     anruf_verlassen: (w) => { const a = anrufVon(w._anruf), t = a?.leute.find((x) => x.id === ICH && x.dabei && (!w._sitzung || x.sitzung === w._sitzung)); if (t) { t.dabei = false; anrufPruefen(a); if (!a.ended) anrufMelden(a); } },
     anruf_signal: (w) => { const a = anrufVon(w._anruf), dabei = (id) => a?.leute.some((x) => x.id === id && x.dabei); zentrale.signale++; if (!dabei(ICH) || !dabei(w._an)) return { __fehler: "Diese Person ist nicht mehr im Anruf." }; anMich(w._an, { art: "signal", anruf: a.id, von: ICH, sitzung: w._sitzung, daten: w._daten }); },
     anruf_ablehnen: (w) => { const a = anrufVon(w._anruf); if (!a) return; if (!a.angenommen && tabellen.chats.find((c) => c.id === a.chat)?.title === null) anrufEnde(a, "abgelehnt"); else anMich(ICH, { art: "still", anruf: a.id }); },
@@ -564,7 +566,12 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
   const client = {
     from: abfrage, rpc: rpcRufen, channel: kanal, removeChannel: async (k) => { kanaele.delete(k); return "ok"; }, removeAllChannels: async () => [], getChannels: () => [],
     realtime: { setAuth: () => {}, connect: () => {}, disconnect: () => {}, isConnected: () => true },
-    functions: { invoke: nichts },
+    functions: { invoke: async (name) => {
+      const v = zentrale.vermittler;
+      if (name !== "anruf-verbindung" || !v) return nichts();
+      zentrale.geholt = (zentrale.geholt ?? 0) + 1;
+      return v.noch === 0 ? { data: null, error: { message: "Edge Function returned a non-2xx status code" } } : { data: structuredClone(await v.zugang(ICH)), error: null };
+    } },
     storage: { from: (bereich) => (bereich === "chat_attachments" ? chatDateien : bereich === "sticker" ? stickerSpeicher : bereich === "lackierungen" ? lackSpeicher : { getPublicUrl: (p) => ({ data: { publicUrl: `/GSRA_Logo_ohne Hintergrund.png?${encodeURIComponent(p)}` } }), createSignedUrl: nichts, createSignedUrls: async () => ({ data: [], error: null }),
       // Setups wie im echten Speicher: nur im eigenen Ordner
       upload: async (pfad) => (bereich.startsWith("setups") && pfad.startsWith(`${ICH}/`) ? (aufrufe.push("speicher Setup hochladen"), { data: { path: pfad }, error: null }) : nichts()), download: nichts, remove: nichts, list: async () => ({ data: [], error: null }) }) },

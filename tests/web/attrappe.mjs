@@ -5,11 +5,13 @@
 // Datenbank wird nie berührt. Nur auf diesem Rechner erreichbar.
 //   ?als=gast | mitglied | admin   (merkt sich der Browser-Tab; Standard: mitglied)
 //   /farbwelten.js                 (Farbwelten der App für tests/web/hover-pruefung.js)
+//   /vermittler.json?gueltig=60    (Zugangsdaten für den Test-Vermittler der Anrufe, vermittler.ts; /vermittler-stand.json: was lief darüber)
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { seitenVariablen, WELTEN } from "../../app/src/farbwelt.ts";
+import { vermittlerStand, zugangAusstellen } from "./vermittler.ts";
 
 const HIER = import.meta.dirname, WURZEL = resolve(HIER, "../.."), PORT = Number(process.argv[2] ?? process.env.PORT ?? 8765);
 const ART = { ".html": "text/html", ".js": "text/javascript", ".ts": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".woff2": "font/woff2" };
@@ -26,6 +28,8 @@ const server = http.createServer(async (anfrage, antwort) => {
     antwort.end(inhalt);
   };
   try {
+    if (pfad === "/vermittler.json") return senden(200, "application/json", JSON.stringify(await zugangAusstellen(Number(new URL(anfrage.url ?? "/", "http://x").searchParams.get("gueltig")) || 600)));
+    if (pfad === "/vermittler-stand.json") return senden(200, "application/json", JSON.stringify(vermittlerStand()));
     if (pfad === "/farbwelten.js") return senden(200, "text/javascript", `window.FARBWELTEN = ${JSON.stringify(farbwelten())};`);
     if (pfad === "/attrappe-supabase.js" || /^\/[a-z]+-pruefung\.js$/.test(pfad)) return senden(200, "text/javascript", await readFile(join(HIER, pfad.slice(1))));
     if (pfad === "/mediabunny.mjs") return senden(200, "text/javascript", await readFile(join(WURZEL, "node_modules/mediabunny/dist/bundles/mediabunny.min.mjs")));

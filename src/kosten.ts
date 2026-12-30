@@ -1,4 +1,4 @@
-// GSRA – Reiter „Kosten“ in der Moderation (nur Admins mit Zwei-Faktor, SQL 076/077 kosten_uebersicht): Was kostet die Seite
+// GSRA – Reiter „Kosten“ in der Moderation (nur Admins mit Zwei-Faktor, SQL 076/077/084 kosten_uebersicht): Was kostet die Seite
 // gerade, was kommt herein, und ab wie vielen Abos trägt sie sich? Rechnung in kosten-modell.ts.
 import { HOECHSTENS, hochrechnung, KURS, monatskosten, PROBE, UEBRIG } from "./kosten-modell.ts";
 
@@ -7,7 +7,11 @@ type Stand = {
   ki_frei_usd: number; ki_usd: number; ki_heute: number; topf_heute: number; dateien: Record<string, number>; datenbank_gb: number;
   // ab SQL 077
   proben_neu?: number; proben_abo?: number; ki_probe_usd?: number; probe_heute?: number; probe_topf_heute?: number;
+  // ab SQL 084
+  anruf_an?: boolean; anruf_frei_gb?: number; anruf_abo_gb?: number; anruf_topf_gb?: number; anruf_personen?: number;
 };
+/** Vermittler für Anrufe: so viel ist im Monat frei, danach kostet jedes Gigabyte (gelesen am 30.12.2026) */
+const ANRUF_FREI_GB = 1000, ANRUF_USD_GB = 0.05;
 const NAMEN: Record<string, string> = { chat_attachments: "Chat", avatars: "Profilbilder", liveries: "Painter-Bilder", lackierungen: "Lackierungen", sticker: "Sticker und GIFs", aufzeichnungen: "Aufzeichnungen", konto_runden: "Runden im Konto", setups: "Setups" };
 
 const zahl = (n: number, stellen = 0) => n.toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: stellen });
@@ -31,7 +35,8 @@ export async function kostenZeigen(ziel: HTMLElement, client: any): Promise<void
   const s = data as Stand, abos = s.pole + s.personen, dateien = Object.entries(s.dateien ?? {}).sort((a, b) => b[1] - a[1]), dateienGb = dateien.reduce((x, [, g]) => x + Number(g), 0);
   const frei = Math.max(0, s.aktiv - abos), k = monatskosten(frei, abos);
   const probeUsd = Number(s.ki_probe_usd ?? 0), beendet = s.proben_ende, geblieben = s.proben_abo ?? 0;
-  const kosten = (k.gesamt - k.ki - k.probe + Number(s.ki_frei_usd) + probeUsd) * KURS, herein = s.pole * UEBRIG.pole + s.alliance * UEBRIG.alliance;
+  const anrufGb = Number(s.anruf_frei_gb ?? 0) + Number(s.anruf_abo_gb ?? 0), anrufEuro = Math.max(0, anrufGb - ANRUF_FREI_GB) * ANRUF_USD_GB * KURS;
+  const kosten = (k.gesamt - k.ki - k.probe + Number(s.ki_frei_usd) + probeUsd) * KURS + anrufEuro, herein = s.pole * UEBRIG.pole + s.alliance * UEBRIG.alliance;
 
   const kacheln = neu("div", "kosten-kacheln");
   kacheln.append(
@@ -42,6 +47,8 @@ export async function kostenZeigen(ziel: HTMLElement, client: any): Promise<void
     kachel("KI in 30 Tagen", euro(Number(s.ki_usd) * KURS), `davon ${euro(Number(s.ki_frei_usd) * KURS)} für kostenlose Konten · heute ${euro(Number(s.ki_heute) * KURS)} von höchstens ${euro(Number(s.topf_heute) * KURS)}`),
     kachel("Pole testen gerade", zahl(s.proben), s.ki_probe_usd == null ? "Kosten und Erfolg der Probezeit: bitte 077_probezeit_einmal_je_person.sql ausführen."
       : `${zahl(s.proben_neu ?? 0)} neu in 30 Tagen · KI dafür ${euro(probeUsd * KURS)} (heute ${euro(Number(s.probe_heute ?? 0) * KURS)} von höchstens ${euro(Number(s.probe_topf_heute ?? 0) * KURS)}) · ${beendet ? `${zahl(geblieben)} von ${zahl(beendet)} beendeten haben jetzt ein Abo (${zahl((geblieben / beendet) * 100, 1)} %)` : "noch keine beendet"}`),
+    kachel("Anrufe über den Vermittler", s.anruf_an == null ? "–" : gb(anrufGb), s.anruf_an == null ? "Bitte 084_anrufe_vermittlung_je_stufe.sql ausführen." : !s.anruf_an ? "Noch aus. Anrufe laufen direkt zwischen den Geräten und kosten nichts."
+      : `in diesem Monat, ${anrufEuro > 0 ? `kostet ${euro(anrufEuro)}` : `kostenlos bis ${zahl(ANRUF_FREI_GB)} GB`} · ${zahl(s.anruf_personen ?? 0)} Personen · kostenlose Konten ${gb(Number(s.anruf_frei_gb))} von höchstens ${zahl(Number(s.anruf_topf_gb))} GB`),
     kachel("Speicher", gb(dateienGb), `${dateien.slice(0, 4).map(([n, g]) => `${NAMEN[n] ?? n} ${gb(Number(g))}`).join(" · ") || "noch leer"} · Datenbank ${gb(Number(s.datenbank_gb))}`),
   );
 

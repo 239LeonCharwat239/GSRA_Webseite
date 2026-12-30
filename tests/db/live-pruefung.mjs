@@ -109,9 +109,32 @@ export async function pruefungErzeugen(db, migrationsOrdner) {
   const eb = speicher.map((s) => [esc(s.id), b(s.public), s.groesse == null ? "null::bigint" : `${s.groesse}::bigint`, esc(s.mime), b(ausMig.speicher(s.id))]);
   const ez = zeitplaene.map((z) => [esc(z)]);
 
+  // Aus welchem der neueren Skripte stammt was? Fehlt etwas, nennt die Prüfung oben gleich die Datei (Wunsch 30.12.)
+  const NEUERE = 14, quelle = new Map();
+  for (const f of dateien.slice(-NEUERE)) {
+    const t = readFileSync(join(migrationsOrdner, f), "utf8"), merke = (art, name) => quelle.set(art + ":" + name, f);
+    for (const m of t.matchAll(/create or replace function public\.(\w+)/gi)) merke("f", m[1]);
+    for (const m of t.matchAll(/create table (?:if not exists )?public\.(\w+)/gi)) merke("t", m[1]);
+    for (const m of t.matchAll(/create policy "([^"]+)"/gi)) merke("p", m[1]);
+    for (const m of t.matchAll(/create (?:constraint )?trigger (\w+)/gi)) merke("tr", m[1]);
+    for (const m of t.matchAll(/add constraint (\w+)/gi)) merke("c", m[1]);
+    for (const m of t.matchAll(/insert into storage\.buckets[^;]*?values\s*\(\s*'([\w-]+)'/gi)) merke("b", m[1]);
+    for (const m of t.matchAll(/cron\.schedule\('([a-z0-9-]+)'/gi)) merke("z", m[1]);
+  }
+  const eq = [
+    ...funktionen.map((f) => ["Funktion", f.sig, quelle.get("f:" + f.name)]),
+    ...tabellen.map((t) => ["Tabelle", t.name, quelle.get("t:" + t.name)]),
+    ...regeln.map((r) => ["Zugriffsregel", `${r.schema}.${r.tab}: ${r.name}`, quelle.get("p:" + r.name)]),
+    ...pruefregeln.map((c) => ["Prüfregel", `${c.tab}: ${c.name}`, quelle.get("c:" + c.name) ?? quelle.get("t:" + c.tab)]),
+    ...trigger.map((t) => ["Trigger", `${t.schema}.${t.tab}: ${t.name}`, quelle.get("tr:" + t.name)]),
+    ...speicher.map((s) => ["Speicher", s.id, quelle.get("b:" + s.id)]),
+    ...zeitplaene.map((z) => ["Zeitplan", z, quelle.get("z:" + z)]),
+  ].filter((z) => z[2]).map((z) => z.map(esc));
+
   const sql = `-- GSRA: Prüfung der Live-Datenbank gegen den getesteten Stand (Skripte 001–${letzte})
 -- NUR LESEN: ändert nichts. Im Supabase SQL Editor komplett einfügen und ausführen („Run“).
--- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, das Ergebnis bitte an Claude schicken.
+-- Ergebnis: erste Zeile „GESAMT“. Steht dort nicht „Alles in Ordnung“, nennen die Zeilen darunter („WAS TUN“) die Datei,
+-- die noch fehlt. Stehen dort keine, das Ergebnis bitte an Claude schicken.
 -- Erzeugt automatisch aus dem Nachbau (tests/db/datenbank.test.mjs, PRUEFUNG_SCHREIBEN=1) – nicht von Hand ändern.
 -- Erfasst: ${funktionen.length} Funktionen, ${tabellen.length} Tabellen, ${spalten.length} Spalten-Rechte, ${regeln.length} Zugriffsregeln,
 --          ${ec.length} Prüfregeln, ${etr.length} Trigger, ${speicher.length} Speicher, ${zeitplaene.length} Zeitpläne.
@@ -124,6 +147,7 @@ ${werte("ec", ["tab", "name", "typ", "h", "gueltig"], ["text", "text", "text", "
 ${werte("etr", ["schema", "tab", "name", "fn"], ["text", "text", "text", "text"], etr)},
 ${werte("eb", ["id", "public", "groesse", "mime", "mig"], ["text", "boolean", "bigint", "text", "boolean"], eb)},
 ${werte("ez", ["name"], ["text"], ez)},
+${werte("eq", ["bereich", "objekt", "datei"], ["text", "text", "text"], eq)},
 lf as (
   select n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as sig, p.proname::text as name,
          md5(replace(p.prosrc, chr(13), '')) as h, p.prosecdef as secdef, coalesce(array_to_string(p.proconfig, ';'), '') as cfg,
@@ -310,7 +334,10 @@ select nr, bereich, objekt, status, details from (
       || count(*) || ' Prüfungen gegen den getesteten Stand nach Skript ${letzte}' as details, 0 as rang
   from befunde
   union all
-  select 1, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,
+  select 1, 'WAS TUN', q.datei, 'bitte ausführen', count(*) || ' Dinge aus dieser Datei fehlen oder sind veraltet. Datei komplett einfügen und ausführen, danach diese Prüfung noch einmal.', 0
+  from befunde b join eq q on q.bereich = b.bereich and q.objekt = b.objekt where b.status in ('FEHLER', 'ABWEICHUNG') group by q.datei
+  union all
+  select 3, bereich, count(*) || ' geprüft', case when count(*) filter (where status <> 'ok' and status <> 'HINWEIS') = 0 then 'ok' else 'prüfen' end,
     count(*) filter (where status = 'ok') || ' in Ordnung', 0 from befunde group by bereich
   union all
   select 2, bereich, objekt, status, details,
