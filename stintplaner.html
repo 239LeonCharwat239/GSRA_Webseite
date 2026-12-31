@@ -7,6 +7,7 @@
     <meta name="description" content="Stint-Planer der GSRA: Kraftstoff, Stints, Fahrerwechsel und Boxenstopps für Langstreckenrennen im Simracing planen.">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="design.css">
+    <link rel="stylesheet" href="stintplaner.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha256-7jvo3hkrl8sdc9HpXWuCux9rZYwPl8TvdX/DMZlu09M=" crossorigin="anonymous"></script>
     <script src="supabase-client.js"></script>
@@ -37,13 +38,11 @@
     <main class="container">
         <section class="hero-section">
             <h1 class="hero-title">Stint-<span class="text-blue">Planer</span></h1>
-            <p class="hero-subtitle">Kraftstoff, Stints, Fahrerwechsel und Boxenstopps für dein nächstes Langstreckenrennen – in Sekunden geplant.</p>
+            <p class="hero-subtitle">Kraftstoff, Stints, Fahrerwechsel und Boxenstopps für dein nächstes Langstreckenrennen – automatisch geplant oder selbst angelegt.</p>
         </section>
 
         <!-- Zugang: Pole und Alliance (und Admins). Bis die Prüfung fertig ist, bleibt der Planer verborgen. -->
         <section id="spZugang" class="sp-zugang" aria-live="polite"><p class="sp-laden" data-gsra-laden="Zugang wird geprüft …">Zugang wird geprüft …</p></section>
-
-        <p class="sp-beta" hidden><i class="fa-solid fa-flask" aria-hidden="true"></i> <strong>Vorschau:</strong> Der Stint-Planer wird laufend ausgebaut. Rundenzeit und Verbrauch übernimmst du schon jetzt aus der GSRA-App (Reiter „Sprit &amp; Stint“ → „Messwerte an den Stint-Planer“); der Live-Stand im Rennen folgt.</p>
 
         <!-- Pläne im Konto, Team und Live-Abgleich (SQL 045) -->
         <section class="sp-planleiste" id="spPlanLeiste" hidden>
@@ -59,8 +58,14 @@
 
         <div class="sp-layout" hidden>
             <form id="spFormular" class="sp-formular" autocomplete="off" novalidate>
-                <section class="sp-karte">
-                    <h2><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> Rennen</h2>
+                <div class="sp-reiter" role="tablist" aria-label="Angaben zum Plan">
+                    <button type="button" role="tab" id="spTab-rennen" data-teil="rennen" aria-controls="spTeil-rennen"><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> Rennen</button>
+                    <button type="button" role="tab" id="spTab-auto" data-teil="auto" aria-controls="spTeil-auto"><i class="fa-solid fa-gas-pump" aria-hidden="true"></i> Auto</button>
+                    <button type="button" role="tab" id="spTab-fahrer" data-teil="fahrer" aria-controls="spTeil-fahrer"><i class="fa-solid fa-users" aria-hidden="true"></i> Fahrer</button>
+                    <button type="button" role="tab" id="spTab-live" data-teil="live" aria-controls="spTeil-live"><i class="fa-solid fa-satellite-dish" aria-hidden="true"></i> Live</button>
+                </div>
+
+                <section class="sp-karte" id="spTeil-rennen" role="tabpanel" aria-labelledby="spTab-rennen">
                     <div class="sp-umschalter" role="radiogroup" aria-label="Renndauer">
                         <label><input type="radio" name="modus" value="zeit" checked> Nach Zeit</label>
                         <label><input type="radio" name="modus" value="runden"> Nach Runden</label>
@@ -68,38 +73,27 @@
                     <div class="sp-felder">
                         <label class="sp-nur-zeit"><span>Stunden</span><input name="dauerStd" type="number" min="0" max="33" step="1" inputmode="numeric"></label>
                         <label class="sp-nur-zeit"><span>Minuten</span><input name="dauerMin" type="number" min="0" max="59" step="1" inputmode="numeric"></label>
-                        <label class="sp-nur-runden" hidden><span>Runden</span><input name="runden" type="number" min="1" max="5000" step="1" inputmode="numeric"></label>
-                        <label class="sp-breit"><span>Start (optional, für echte Uhrzeiten)</span><input name="start" type="datetime-local"></label>
+                        <label class="sp-nur-runden sp-breit" hidden><span>Runden</span><input name="runden" type="number" min="1" max="5000" step="1" inputmode="numeric"></label>
+                        <label class="sp-breit"><span>Start in deiner Ortszeit (für echte Uhrzeiten)</span><input name="start" type="datetime-local"></label>
                         <label class="sp-breit"><span>Simulation</span><input name="simulation" type="text" maxlength="40" placeholder="z. B. Le Mans Ultimate"></label>
                         <label><span>Fahrzeug</span><input name="fahrzeug" type="text" maxlength="60" placeholder="z. B. GT3"></label>
                         <label><span>Strecke</span><input name="strecke" type="text" maxlength="60" placeholder="z. B. Spa"></label>
-                        <label class="sp-breit"><span>Notizen fürs Team (optional)</span><textarea name="notizen" maxlength="500" rows="2" placeholder="z. B. Setup, Reifendrücke, Absprachen"></textarea></label>
+                        <label class="sp-breit"><span>Notizen fürs Team</span><textarea name="notizen" maxlength="500" rows="3" placeholder="z. B. Setup, Reifendrücke, Absprachen"></textarea></label>
                     </div>
                 </section>
 
-                <section class="sp-karte sp-live-karte">
-                    <h2><i class="fa-solid fa-satellite-dish" aria-hidden="true"></i> Live-Stand im Rennen</h2>
-                    <label class="sp-haken"><input name="liveAktiv" type="checkbox"> <span>Das Rennen läuft – ab dem aktuellen Stand neu rechnen</span></label>
-                    <div class="sp-felder sp-nur-live" hidden>
-                        <label><span>Rennzeit (h:mm)</span><input name="liveZeit" type="text" inputmode="numeric" maxlength="5" placeholder="1:25"></label>
-                        <label><span>Aktuelle Runde</span><input name="liveRunde" type="number" min="0" max="5000" step="1" inputmode="numeric"></label>
-                        <label class="sp-breit"><span>Sprit im Tank (l)</span><input name="liveSprit" type="text" inputmode="decimal" maxlength="6"></label>
-                    </div>
-                    <p class="sp-app-hinweis"><i class="fa-solid fa-mobile-screen" aria-hidden="true"></i> Mit der GSRA-App musst du das nicht abtippen: Dort unter „Sprit &amp; Stint“ auf „Messwerte an den Stint-Planer“ klicken – Rennzeit, Runde und Sprit kommen dann aus der Simulation.</p>
-                </section>
-
-                <section class="sp-karte">
-                    <h2><i class="fa-solid fa-gas-pump" aria-hidden="true"></i> Fahrzeug und Verbrauch</h2>
+                <section class="sp-karte" id="spTeil-auto" role="tabpanel" aria-labelledby="spTab-auto" hidden>
+                    <p class="sp-app-hinweis oben"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i> Am genauesten mit der GSRA-App: Dort unter „Sprit &amp; Stint“ auf „Messwerte an den Stint-Planer“ klicken.</p>
                     <div class="sp-felder">
-                        <label><span>Rundenzeit (z. B. 1:45,3)</span><input name="rundenzeit" type="text" inputmode="decimal" maxlength="9"></label>
+                        <label><span>Rundenzeit (z. B. 1:45.3)</span><input name="rundenzeit" type="text" inputmode="decimal" maxlength="9"></label>
                         <label><span>Verbrauch je Runde (l)</span><input name="verbrauch" type="text" inputmode="decimal" maxlength="6"></label>
                         <label><span>Tankgröße (l)</span><input name="tank" type="text" inputmode="decimal" maxlength="6"></label>
                         <label><span>Reserve (l)</span><input name="reserve" type="text" inputmode="decimal" maxlength="5"></label>
                         <label class="sp-breit"><span>Reifen halten (Runden, 0 = kein Wechsel)</span><input name="reifenRunden" type="number" min="0" max="2000" step="1" inputmode="numeric"></label>
                     </div>
                     <details class="sp-messen">
-                        <summary><i class="fa-solid fa-calculator" aria-hidden="true"></i> Verbrauch messen</summary>
-                        <p>Trage nach einigen Runden im Training ein, wie viel Sprit vorher und nachher im Tank war – der Planer rechnet den Durchschnitt aus.</p>
+                        <summary><i class="fa-solid fa-calculator" aria-hidden="true"></i> Verbrauch von Hand messen</summary>
+                        <p>Trage nach einigen Runden im Training ein, wie viel Sprit vorher und nachher im Tank war.</p>
                         <div class="sp-felder">
                             <label><span>Sprit vorher (l)</span><input id="spMessVorher" type="text" inputmode="decimal" maxlength="6"></label>
                             <label><span>Sprit nachher (l)</span><input id="spMessNachher" type="text" inputmode="decimal" maxlength="6"></label>
@@ -108,40 +102,57 @@
                         </div>
                         <p class="sp-mess-ergebnis" id="spMessErgebnis" aria-live="polite"></p>
                     </details>
-                </section>
-
-                <section class="sp-karte">
                     <h2><i class="fa-solid fa-wrench" aria-hidden="true"></i> Boxenstopp</h2>
                     <div class="sp-felder">
                         <label><span>Boxengasse (s)</span><input name="boxgasse" type="text" inputmode="decimal" maxlength="5"></label>
                         <label><span>Tanken (l pro s)</span><input name="tankrate" type="text" inputmode="decimal" maxlength="5"></label>
                         <label><span>Reifenwechsel (s)</span><input name="reifenzeit" type="text" inputmode="decimal" maxlength="5"></label>
                         <label><span>Fahrerwechsel (s)</span><input name="fahrerwechsel" type="text" inputmode="decimal" maxlength="5"></label>
-                        <label class="sp-breit sp-haken"><input name="parallel" type="checkbox"> <span>Tanken, Reifen- und Fahrerwechsel gleichzeitig</span></label>
+                        <label class="sp-breit sp-haken"><input name="parallel" type="checkbox"> <span>Alles gleichzeitig: Tanken, Reifen, Fahrerwechsel</span></label>
                     </div>
+                    <details class="sp-messen">
+                        <summary><i class="fa-solid fa-sliders" aria-hidden="true"></i> Sprit sparen und Regen</summary>
+                        <div class="sp-felder">
+                            <label><span>Sparen: weniger Verbrauch (%)</span><input name="sparProzent" type="text" inputmode="decimal" maxlength="4"></label>
+                            <label><span>Sparen: langsamer je Runde (s)</span><input name="sparVerlust" type="text" inputmode="decimal" maxlength="4"></label>
+                            <label><span>Nass: weniger Verbrauch (%)</span><input name="nassProzent" type="text" inputmode="decimal" maxlength="4"></label>
+                            <label><span>Nass: langsamer je Runde (s)</span><input name="nassVerlust" type="text" inputmode="decimal" maxlength="5"></label>
+                        </div>
+                    </details>
                 </section>
 
-                <section class="sp-karte">
-                    <h2><i class="fa-solid fa-users" aria-hidden="true"></i> Fahrer</h2>
+                <section class="sp-karte" id="spTeil-fahrer" role="tabpanel" aria-labelledby="spTab-fahrer" hidden>
                     <div id="spFahrer" class="sp-fahrer-liste"></div>
+                    <datalist id="spTeamNamen"></datalist>
+                    <button type="button" id="spFahrerNeu" class="sp-btn"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Fahrer hinzufügen</button>
+                    <button type="button" id="spZeiten" class="sp-zeiten-knopf"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i><span><strong>Wer kann wann?</strong><small id="spZeitenStand">Alle können immer</small></span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
                     <div class="sp-felder">
-                        <button type="button" id="spFahrerNeu" class="sp-btn"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Fahrer hinzufügen</button>
-                        <label><span>Stints am Stück</span><input name="stintsAmStueck" type="number" min="1" max="6" step="1" inputmode="numeric"></label>
+                        <label class="sp-breit"><span>Stints am Stück, bevor gewechselt wird</span><input name="stintsAmStueck" type="number" min="1" max="6" step="1" inputmode="numeric"></label>
                     </div>
+                    <details class="sp-messen" id="spRegeln">
+                        <summary><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Fahrzeit-Regeln der Serie</summary>
+                        <p>Als Stunden, z. B. 2:30. Leer heißt: keine Vorgabe.</p>
+                        <div class="sp-felder">
+                            <label><span>Höchstens am Stück</span><input name="regelAmStueck" type="text" inputmode="numeric" maxlength="5" placeholder="–"></label>
+                            <label><span>Pause mindestens</span><input name="regelPause" type="text" inputmode="numeric" maxlength="5" placeholder="–"></label>
+                            <label><span>Höchstens je Fahrer</span><input name="regelGesamt" type="text" inputmode="numeric" maxlength="5" placeholder="–"></label>
+                            <label><span>Mindestens je Fahrer</span><input name="regelMindestens" type="text" inputmode="numeric" maxlength="5" placeholder="–"></label>
+                        </div>
+                    </details>
                 </section>
 
-                <section class="sp-karte">
-                    <h2><i class="fa-solid fa-leaf" aria-hidden="true"></i> Variante: Sprit sparen</h2>
-                    <div class="sp-felder">
-                        <label><span>Weniger Verbrauch (%)</span><input name="sparProzent" type="text" inputmode="decimal" maxlength="4"></label>
-                        <label><span>Zeitverlust je Runde (s)</span><input name="sparVerlust" type="text" inputmode="decimal" maxlength="4"></label>
+                <section class="sp-karte" id="spTeil-live" role="tabpanel" aria-labelledby="spTab-live" hidden>
+                    <p class="sp-app-hinweis oben">Läuft das Rennen, trägst du hier den Stand ein. Der Planer sagt dir dann, wie weit der Sprit reicht und wann der nächste Stopp kommt.</p>
+                    <label class="sp-haken"><input name="liveAktiv" type="checkbox"> <span>Das Rennen läuft</span></label>
+                    <div class="sp-felder sp-nur-live" hidden>
+                        <label><span>Rennzeit (h:mm)</span><input name="liveZeit" type="text" inputmode="numeric" maxlength="5" placeholder="1:25"></label>
+                        <label><span>Aktuelle Runde</span><input name="liveRunde" type="number" min="0" max="5000" step="1" inputmode="numeric"></label>
+                        <label class="sp-breit"><span>Sprit im Tank (l)</span><input name="liveSprit" type="text" inputmode="decimal" maxlength="6"></label>
                     </div>
+                    <p class="sp-app-hinweis"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i> Mit der GSRA-App musst du nichts abtippen: „Sprit &amp; Stint“ → „Messwerte an den Stint-Planer“.</p>
                 </section>
 
-                <div class="sp-aktionen">
-                    <button type="button" id="spTeilen" class="sp-btn primaer"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Link zum Teilen kopieren</button>
-                    <button type="button" id="spZurueck" class="sp-btn"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Zurücksetzen</button>
-                </div>
+                <button type="button" id="spZurueck" class="sp-link"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Alles zurücksetzen</button>
             </form>
 
             <section id="spErgebnis" class="sp-ergebnis" aria-live="polite"></section>

@@ -1,0 +1,203 @@
+/* GSRA – Stint-Planer: Reiter, Zeitleiste, Stintliste und Dialoge. Karten, Felder und Knöpfe kommen aus style.css und design.css. */
+.sp-layout, .sp-dialog { --sp-f1: #338ced; --sp-f2: #e76624; --sp-f3: #00a888; --sp-f4: #d28e05; --sp-f5: #e24d8b; --sp-f6: #0aac23; --sp-f7: #9887ef; --sp-f8: #eb6263; --sp-auf: #0b0c10; }
+.sp-layout { grid-template-columns: minmax(310px, 372px) minmax(0, 1fr); max-width: 1320px; }
+.sp-planleiste { max-width: 1320px; }
+.sp-formular { position: sticky; top: 100px; gap: 12px; }
+.sp-karte { border-left-width: 1px; border-left-color: var(--border-subtle); }
+.sp-karte h2 { margin: 18px 0 10px; }
+.sp-karte > .sp-btn { width: 100%; margin-bottom: 10px; }
+
+/* Reiter links */
+.sp-reiter { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--border-subtle); }
+.sp-reiter button { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 4px 9px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text-muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.sp-reiter button i { font-size: 15px; }
+.sp-reiter button:hover { color: var(--h-text, #fff); }
+.sp-reiter button[aria-selected="true"] { border-bottom-color: var(--gsra-blue); background: linear-gradient(180deg, rgba(var(--gsra-blue-rgb), 0) 30%, rgba(var(--gsra-blue-rgb), 0.14) 100%); color: var(--h-text, #fff); }
+.sp-reiter button[aria-selected="true"] i { color: var(--gelb-schrift); }
+.sp-app-hinweis.oben { margin: 0 0 14px; font-size: 13px; line-height: 1.5; }
+
+/* Fahrer */
+.sp-fahrer-zeile { grid-template-columns: 10px minmax(0, 1.5fr) minmax(0, 0.9fr) minmax(0, 0.75fr) 34px; align-items: center; gap: 6px; }
+.sp-fahrer-zeile .sp-fahrer-zeit { grid-column: auto; }
+.sp-fahrer-zeile input { min-width: 0; padding-inline: 9px !important; }
+.sp-fahrer-punkt { width: 10px; height: 26px; border-radius: 5px; background: var(--sp-farbe); }
+.sp-zeiten-knopf { display: flex; align-items: center; gap: 12px; width: 100%; margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--h-mulde, rgba(255, 255, 255, 0.03)); color: var(--h-text, #fff); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.2s, background 0.2s; }
+.sp-zeiten-knopf:hover { border-color: var(--gsra-blue-light); background: rgba(var(--gsra-blue-rgb), 0.12); }
+.sp-zeiten-knopf span { flex: 1; display: grid; gap: 2px; }
+.sp-zeiten-knopf strong { font-size: 14px; }
+.sp-zeiten-knopf small { color: var(--text-muted); font-size: 12.5px; }
+.sp-zeiten-knopf > i:first-child { color: var(--gelb-schrift); font-size: 17px; }
+.sp-zeiten-knopf > i:last-child { color: var(--text-muted); font-size: 12px; }
+.sp-link { display: inline-flex; align-items: center; gap: 7px; padding: 6px 8px; border: 0; border-radius: 7px; background: none; color: var(--blau-hell); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.sp-link:hover:not(:disabled) { background: rgba(var(--gsra-blue-rgb), 0.16); color: var(--h-text, #fff); }
+.sp-link:disabled { opacity: 0.45; cursor: not-allowed; }
+.sp-link.gefahr { color: var(--gefahr-hell); }
+.sp-link.gefahr:hover { background: var(--gefahr-flaeche); color: var(--gefahr-hell); }
+#spZurueck { align-self: flex-start; color: var(--text-muted); }
+
+/* Kennzahlen */
+.sp-kacheln { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sp-kachel { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1px 9px; padding: 10px 12px; border-top-width: 1px; border-top-color: var(--border-subtle); }
+.sp-kachel i { grid-row: span 2; font-size: 15px; }
+.sp-kachel strong { font-size: 17px; line-height: 1.2; white-space: nowrap; }
+.sp-kachel span { font-size: 11.5px; line-height: 1.25; }
+.sp-jetzt { align-items: center; padding: 13px 16px; border-color: var(--border-subtle); background: var(--bg-card); }
+.sp-jetzt:has(> i) { border-color: rgba(var(--gsra-blue-rgb), 0.5); background: rgba(var(--gsra-blue-rgb), 0.1); }
+.sp-jetzt > div { flex: 1 1 200px; }
+.sp-jetzt > .sp-rennen { flex: 1.3 1 220px; }
+.sp-jetzt > i { margin: 0; }
+.sp-rennen p { margin: 4px 0 0; color: var(--h-text2, #c7ccd6); font-size: 13.5px; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Zeitleiste */
+.sp-leiste-rahmen { overflow-x: auto; padding: 14px 16px 10px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-card); }
+.sp-leiste { display: grid; gap: 6px; }
+.sp-spur-zeile { display: grid; grid-template-columns: 124px minmax(0, 1fr); align-items: center; gap: 12px; }
+.sp-spur-kopf { min-width: 0; padding-left: 10px; border-left: 4px solid var(--sp-farbe, transparent); border-radius: 2px; }
+.sp-spur-kopf strong { display: block; overflow: hidden; color: var(--h-text, #fff); font-size: 13px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.sp-spur-kopf small { color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
+.sp-spur { position: relative; height: 34px; border-radius: 7px; background: rgba(var(--h-schleier, 255, 255, 255), 0.05); }
+.sp-spur.ziel { outline: 2px solid var(--gsra-yellow); outline-offset: 1px; }
+.sp-block { position: absolute; top: 3px; bottom: 3px; z-index: 1; overflow: hidden; padding: 0; border: 0; border-radius: 5px; background: var(--sp-farbe); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35); color: var(--sp-auf); font: inherit; font-size: 12.5px; font-weight: 900; cursor: pointer; }
+.sp-block:hover, .sp-block:focus-visible { filter: brightness(1.15); outline: 2px solid var(--h-text, #fff); outline-offset: 1px; }
+.sp-block.gefahren { opacity: 0.55; }
+.sp-block.zieht { z-index: 5; cursor: grabbing; opacity: 0.9; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5); }
+.sp-zeitfeld { position: absolute; inset-block: 0; }
+.sp-zeitfeld.n { background: repeating-linear-gradient(135deg, rgba(255, 77, 77, 0.34) 0 5px, transparent 5px 10px); }
+.sp-zeitfeld.v { background: repeating-linear-gradient(135deg, rgba(var(--gsra-yellow-rgb), 0.24) 0 3px, transparent 3px 10px); }
+.sp-offen { position: absolute; inset-block: 3px; border: 1.5px dashed rgba(var(--h-schleier, 255, 255, 255), 0.28); border-radius: 5px; }
+.sp-jetzt-strich { position: absolute; inset-block: -4px; z-index: 3; width: 2px; background: var(--gsra-yellow); pointer-events: none; }
+.sp-achse { position: relative; height: 18px; color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.sp-achse span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.sp-achse span:first-child { transform: none; }
+.sp-achse span.rechts { transform: translateX(-100%); }
+
+/* Leiste über den Stints */
+.sp-werkzeuge { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.sp-art { display: flex; padding: 3px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); }
+.sp-art button { padding: 8px 14px; border: 0; border-radius: 7px; background: none; color: var(--text-muted); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.sp-art button:hover:not([aria-pressed="true"], :disabled) { color: var(--h-text, #fff); }
+.sp-art button[aria-pressed="true"] { background: var(--gsra-blue); color: var(--auf-blau); }
+.sp-rechts { margin-left: auto; }
+.sp-rund { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border: 1px solid var(--border-subtle); border-radius: 9px; background: none; color: var(--h-text2, #cfd3dc); cursor: pointer; }
+.sp-rund:hover:not(:disabled) { border-color: var(--gsra-blue-light); background: rgba(var(--gsra-blue-rgb), 0.16); color: var(--h-text, #fff); }
+.sp-rund:disabled { opacity: 0.35; cursor: not-allowed; }
+.sp-kleine-taten { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: -8px 0 -4px; }
+.sp-hinweise { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sp-hinweise li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid rgba(var(--gsra-yellow-rgb), 0.35); border-radius: 9px; background: rgba(var(--gsra-yellow-rgb), 0.06); color: var(--h-text2, #dfe3ea); font-size: 13.5px; }
+.sp-hinweise li > i { color: var(--gelb-schrift); }
+.sp-hinweise li.fehler { border-color: rgba(255, 77, 77, 0.45); background: rgba(255, 77, 77, 0.08); }
+.sp-hinweise li.fehler > i { color: var(--gefahr-hell); }
+.sp-hinweise li.mehr { padding: 0; border: 0; background: none; }
+.sp-hinweise li span { flex: 1; }
+
+/* Stintliste */
+.sp-stints { display: grid; margin: 0; padding: 0; list-style: none; }
+.sp-stint, .sp-spalten { display: grid; grid-template-columns: 34px minmax(118px, 1.2fr) minmax(134px, 1fr) 124px 78px minmax(116px, 0.8fr) 36px; align-items: center; gap: 6px 12px; padding: 6px 10px; }
+.sp-spalten { padding-block: 0 5px; border-left: 4px solid transparent; color: var(--text-muted); font-size: 11.5px; font-weight: 600; }
+.sp-spalten span:nth-child(4), .sp-spalten span:nth-child(5) { text-align: center; }
+.sp-stint { border: 1px solid var(--border-subtle); border-left: 4px solid var(--sp-farbe); border-radius: 10px; background: var(--bg-card); }
+.sp-stint.aktuell { border-color: rgba(var(--gsra-yellow-rgb), 0.7); border-left-color: var(--sp-farbe); background: rgba(var(--gsra-yellow-rgb), 0.05); }
+.sp-stint.gefahren { opacity: 0.72; }
+.sp-stint.zieht { opacity: 0.4; }
+.sp-stint.drauf { box-shadow: 0 -3px 0 var(--gsra-yellow); }
+.sp-stint.blinkt { animation: sp-blinken 1s ease; }
+@keyframes sp-blinken { 0%, 60% { box-shadow: 0 0 0 3px rgba(var(--gsra-yellow-rgb), 0.55); } 100% { box-shadow: none; } }
+.sp-stint .sp-nr { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--h-text, #fff); font-size: 15px; font-weight: 900; }
+.sp-stint .griff { cursor: grab; background: rgba(var(--h-schleier, 255, 255, 255), 0.06); }
+.sp-stint .griff:hover, .sp-stint .griff:focus-visible { background: rgba(var(--gsra-blue-rgb), 0.3); outline: none; }
+.sp-stint select, .sp-stint input { width: 100%; min-width: 0; height: 36px; padding: 0 9px; border: 1px solid transparent; border-radius: 8px; background: rgba(var(--h-schleier, 255, 255, 255), 0.05); color: var(--h-text, #fff); font: inherit; font-size: 14px; font-weight: 700; }
+.sp-stint select option { background: var(--h-karte, #15161a); color: var(--h-text, #fff); }
+.sp-stint :is(select, input):hover:not(:disabled) { border-color: rgba(var(--gsra-blue-light-rgb), 0.55); }
+.sp-stint :is(select, input):focus { border-color: var(--gsra-blue-light); outline: none; box-shadow: 0 0 0 3px rgba(var(--gsra-blue-rgb), 0.25); }
+.sp-stint :disabled { cursor: not-allowed; opacity: 1; }
+.sp-zeit strong { display: block; color: var(--h-text, #fff); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-stint small { display: block; color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
+.sp-runden { display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px; text-align: center; }
+.sp-runden button { border: 0; border-radius: 8px; background: none; color: var(--h-text2, #cfd3dc); cursor: pointer; }
+.sp-runden button:hover:not(:disabled) { background: rgba(var(--gsra-blue-rgb), 0.25); color: var(--h-text, #fff); }
+.sp-runden button:disabled { opacity: 0.3; }
+.sp-runden input, .sp-tank input { padding: 0 4px; text-align: center; font-variant-numeric: tabular-nums; }
+.sp-runden small, .sp-tank small { display: none; }
+.sp-tank { text-align: center; }
+/* Selbst festgelegt: blau umrandet, alles andere rechnet der Planer */
+.sp-stint .fest input { border-color: rgba(var(--gsra-blue-light-rgb), 0.75); }
+.sp-stint .zuviel input { border-color: var(--gefahr); }
+.sp-stint .zuviel input { color: var(--gefahr-hell); }
+.sp-reifen { display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: rgba(var(--h-schleier, 255, 255, 255), 0.05); color: var(--text-muted); font: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.sp-reifen.neu { color: var(--h-text, #fff); }
+.sp-reifen.neu i { color: var(--h-gruen, #00e07a); }
+.sp-reifen:hover:not(:disabled) { border-color: rgba(var(--gsra-blue-light-rgb), 0.55); }
+.sp-marken { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-marken em { padding: 2px 8px; border-radius: 6px; background: rgba(var(--gsra-blue-rgb), 0.18); color: var(--h-text2, #dfe3ea); font-size: 12px; font-style: normal; font-weight: 600; overflow-wrap: anywhere; }
+.sp-stopp-zeile { display: flex; align-items: center; gap: 9px; padding: 4px 12px 4px 21px; color: var(--text-muted); font-size: 12.5px; }
+.sp-stopp-zeile i { font-size: 11px; }
+.sp-offen-box { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 16px; border: 1.5px dashed rgba(var(--gsra-blue-light-rgb), 0.6); border-radius: 12px; background: rgba(var(--gsra-blue-rgb), 0.07); }
+.sp-offen-box > div { flex: 1 1 240px; display: grid; gap: 3px; }
+.sp-offen-box strong { color: var(--h-text, #fff); font-size: 15px; }
+.sp-offen-box span { color: var(--text-muted); font-size: 13.5px; }
+.sp-tipps { border-color: var(--border-subtle); background: var(--bg-card); }
+.sp-tipps li.gut { color: var(--h-gruen, #00e07a); }
+
+/* Dialoge */
+.gsra-dialog.sp-dialog { width: min(560px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); overflow-y: auto; text-align: left; }
+.sp-dialog .gsra-dialog-title { margin-bottom: 16px; }
+.sp-dialog .gsra-dialog-actions { margin-top: 18px; }
+.sp-dialog .sp-felder label[hidden] { display: none; }
+.sp-dialog .sp-felder :is(input, select) { width: 100%; min-width: 0; height: 42px; padding: 0 11px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--h-mulde, #0b0f19); color: var(--h-text, #fff); font: inherit; font-size: 15px; }
+.sp-dialog .sp-felder :is(input, select):focus { border-color: var(--gsra-blue-light); outline: none; box-shadow: 0 0 0 3px rgba(var(--gsra-blue-rgb), 0.25); }
+.sp-mehr { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.sp-mehr summary { margin-bottom: 12px; color: var(--blau-hell); font-size: 14px; font-weight: 700; cursor: pointer; }
+.sp-dialog-taten { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.sp-hilfe { margin: 0 0 14px; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
+.gsra-dialog.sp-zeiten-dialog { width: min(1080px, calc(100vw - 24px)); }
+.sp-zeiten-rahmen { overflow-x: auto; }
+.sp-zeiten { border-spacing: 2px; border-collapse: separate; user-select: none; }
+.sp-zeiten thead th { min-width: 34px; padding: 0 0 4px; color: var(--text-muted); font-size: 11px; font-weight: 600; text-align: left; white-space: nowrap; }
+.sp-zeiten tbody th { position: sticky; left: 0; z-index: 1; min-width: 104px; max-width: 140px; overflow: hidden; padding-right: 10px; background: var(--h-karte, #15161a); color: var(--h-text, #fff); font-size: 13.5px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.sp-zeiten td { padding: 0; }
+.sp-zeiten button, .sp-legende span { display: grid; place-items: center; width: 100%; min-width: 34px; height: 36px; border: 1px solid rgba(0, 224, 122, 0.4); border-radius: 6px; background: rgba(0, 224, 122, 0.2); color: var(--h-text, #fff); font: inherit; font-size: 14px; font-weight: 900; cursor: pointer; }
+.sp-zeiten button[data-kann="v"], .sp-legende span[data-kann="v"] { border-color: rgba(var(--gsra-yellow-rgb), 0.6); background: rgba(var(--gsra-yellow-rgb), 0.24); }
+.sp-zeiten button[data-kann="n"], .sp-legende span[data-kann="n"] { border-color: rgba(255, 77, 77, 0.6); background: rgba(255, 77, 77, 0.26); }
+.sp-zeiten button:hover, .sp-zeiten button:focus-visible { outline: 2px solid var(--h-text, #fff); outline-offset: 0; }
+.sp-legende { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; color: var(--text-muted); font-size: 13px; }
+.sp-legende span { width: 22px; min-width: 22px; height: 22px; font-size: 11px; cursor: default; }
+.sp-legende span:not(:first-child) { margin-left: 10px; }
+.sp-wahl { display: grid; gap: 8px; }
+.sp-wahl-knopf { display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: none; color: var(--h-text, #fff); font: inherit; text-align: left; cursor: pointer; }
+.sp-wahl-knopf:hover, .sp-wahl-knopf:focus-visible { border-color: var(--gsra-blue-light); background: rgba(var(--gsra-blue-rgb), 0.14); outline: none; }
+.sp-wahl-knopf i { width: 22px; color: var(--gelb-schrift); font-size: 18px; text-align: center; }
+.sp-wahl-knopf span { display: grid; gap: 2px; }
+.sp-wahl-knopf small { color: var(--text-muted); font-size: 13px; }
+
+@media (max-width: 1180px) {
+  .sp-spalten { display: none; }
+  .sp-stint { grid-template-columns: 34px minmax(0, 1.2fr) minmax(0, 1fr) 36px; padding-block: 9px; }
+  .sp-stint small { display: block; }
+  .sp-runden small { grid-column: 1 / -1; }
+  .sp-stint .sp-nr { grid-row: 1; }
+  .sp-stint .sp-rund { grid-column: 4; grid-row: 1; }
+  .sp-runden { grid-column: 2; }
+  .sp-stint .sp-tank { grid-column: 3; }
+  .sp-reifen { grid-column: 2 / 4; justify-content: center; }
+  .sp-kacheln { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .sp-layout { grid-template-columns: minmax(0, 1fr); }
+  .sp-formular { position: static; }
+}
+@media (max-width: 600px) {
+  .sp-kacheln { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sp-felder, .sp-dialog .sp-felder { grid-template-columns: 1fr 1fr; }
+  .sp-werkzeuge { display: grid; grid-template-columns: 1fr auto; }
+  .sp-art { grid-column: 1 / -1; }
+  .sp-art button { flex: 1; }
+  .sp-rechts { grid-column: 1 / -1; margin: 0; }
+  .sp-stint { padding: 10px; gap: 8px; }
+  .sp-spur-zeile { grid-template-columns: 92px minmax(0, 1fr); gap: 8px; }
+  .sp-leiste-rahmen { padding: 12px 10px 8px; }
+  .sp-offen-box .sp-btn { flex: 1 1 100%; }
+  .sp-jetzt { flex-wrap: wrap; }
+  .sp-jetzt > .sp-rennen { flex: 1 1 100%; }
+  .sp-jetzt > .sp-btn { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .sp-stint.blinkt { animation: none; outline: 2px solid var(--gsra-yellow); } }
