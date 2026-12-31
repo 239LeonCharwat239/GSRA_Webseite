@@ -528,9 +528,9 @@ void main() {
 #ifdef AUTO
   if (m == 1) {
     // Lack: farbige Grundschicht mit Metallic-Schimmer, darüber Klarlack (spiegelt Himmel und Wolken, scharfer Sonnenglanz)
-    float F = (0.06 + 0.94 * fres) * glanz;
-    vec3 grund = c * (SONNE_LICHT * diff * mix(1.0, ao, 0.4) * 0.8 + himmelL * ao * 0.85)
-      + (c * 0.75 + 0.012) * (sonneG * glanzGgx(nh, lh, 0.3) * 0.1 + umgebung(r, 0.62) * 0.42 * ao) * glanz;
+    float F = (0.045 + 0.9 * fres) * glanz;
+    vec3 grund = c * (SONNE_LICHT * diff * mix(1.0, ao, 0.4) * 0.76 + himmelL * ao * 0.7)
+      + (c * 0.75 + 0.006) * (sonneG * glanzGgx(nh, lh, 0.3) * 0.1 + umgebung(r, 0.62) * 0.42 * ao) * glanz;
     if (uDetail > 0.5) {
       float flocke = step(0.97, hash(floor(vObj.xy * 700.0) + floor(vObj.z * 700.0) * 0.37));
       grund += (c + 0.03) * SONNE_LICHT * sicht * flocke * pow(nh, 24.0) * 1.6 * glanz * clamp(1.0 - abstand / 14.0, 0.0, 1.0);

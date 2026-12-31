@@ -5061,6 +5061,7 @@ test("Klassen-Vergleich (22.12.): Klasse aus Auto oder Simulation, nie geraten",
     "BMW M4 GT4": "GT4", "Porsche 911 RSR": "GTE", "Ford GTE": "GTE", "BMW M Hybrid V8": "GTP", "Porsche 963 GTP": "GTP", "Ferrari 499P": "GTP", "Dallara P217": "LMP2", "Ligier JS P320": "LMP3",
     "Hyundai Elantra N TC": "TCR", "NASCAR Cup Series Next Gen Ford Mustang": "NASCAR Cup", "FIA F4": "Formel 4", "Mazda MX-5 Cup": null, "Super Formula SF23": null, "<script>GT3</script>": "GT3", "": null,
     "Aston Martin Valkyrie AMR-LMH": "GTP", "Porsche 919 Hybrid": "LMP1", "Audi R18": "LMP1", "Supercars Chevrolet Camaro Gen 3": "Supercars", "HPD ARX-01c": null, "Radical SR10": null,
+    "Gen 4 Ford Taurus - 2003": "NASCAR Gen 4", "NASCAR Legends Ford Thunderbird - 1987": "NASCAR Legends", "ARCA Toyota Camry": "ARCA", "Street Stock - Panther": "Street Stock", "Dirt Street Stock": null, "Super Late Model": null,
   };
   for (const [auto, k] of Object.entries(erwartet)) assert.equal(K.klasseVon(auto), k, auto);
   assert.equal(K.klasseVon("Unbekanntes Auto", "GT4 Class"), "GT4", "die Simulation gilt zuerst");
@@ -5134,14 +5135,14 @@ test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sit
     }
     assert.ok(endlich && lichtOk, `${form}: Orte, Normalen und Himmelslicht im Rahmen`);
     assert.equal(imRad, 0, `${form}: ${imRad} Ecken stecken im Rad`);
-    // alte Formelwagen haben keine Rückleuchte, Wagen für Schotter und Lehm oft weder Scheiben noch Leuchten oder Karbon
-    const muss = imKaefig(form) ? [1] : ohneScheiben(form) ? [1, 4] : /^(lotus-49|formula-vee)$/.test(form) ? [1, 11] : typ === "formel" ? [1, 5, 11] : [1, 4, 5, 11];
+    // alte Formelwagen haben keine Rückleuchte, Super Late Models und Street Stocks gar keine Leuchten, Wagen für Schotter und Lehm oft weder Scheiben noch Leuchten oder Karbon
+    const muss = imKaefig(form) ? [1] : ohneScheiben(form) ? [1, 4] : /^(lotus-49|formula-vee)$/.test(form) ? [1, 11] : /^(super-late-model|street-stock-)/.test(form) ? [1, 4, 11] : typ === "formel" ? [1, 5, 11] : [1, 4, 5, 11];
     assert.ok(muss.every((k) => mats.has(k)), `${form}: Lack, Glas (nicht beim offenen Formelwagen), Leuchten, Karbon (${[...mats]})`);
     const gelaende = imKaefig(form) || ohneScheiben(form), hoechstens = imKaefig(form) ? 2.35 : /^off-road/.test(form) ? 1.8 : /subaru|fiesta|beetle/.test(form) ? 1.75 : /clio|civic/.test(form) ? 1.62 : /truck/.test(form) ? 1.66 : 1.5;
-    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < hoechstens && unten > 0.02 && unten < (gelaende ? 0.22 : 0.16), `${form}: Maße ${max} ${unten}`);
+    assert.ok(max[0] < 1.15 && max[3] > 0.95 && max[3] < hoechstens && unten > 0.02 && unten < (gelaende ? 0.22 : /^street-stock/.test(form) ? 0.17 : 0.16), `${form}: Maße ${max} ${unten}`);
     // Nullpunkt = Mitte des Radstands: beim Formelwagen steht das Heck weiter über als die Nase, die ganze Länge stimmt
-    // Trucks und zweite NASCAR-Liga stehen laut Seitenansicht im Handbuch hinten weit über; dafür muss ihre Gesamtlänge genau stimmen
-    const laenge = /^nascar-truck/.test(form) ? 4.877 : /^nascar-oreilly/.test(form) ? 4.953 : 0;
+    // Trucks und viele Ovalwagen stehen laut Seitenansicht im Handbuch hinten weit über; dafür muss ihre Gesamtlänge genau stimmen
+    const laenge = /^nascar-truck/.test(form) ? 4.877 : /^(nascar-oreilly|arca-)/.test(form) ? 4.953 : /^nascar-gen4/.test(form) ? 5.156 : /late-model-stock|super-late-model/.test(form) ? 5.054 : 0;
     if (laenge) assert.ok(Math.abs(max[1] + max[2] - laenge) < 0.08 && max[2] > max[1] && Math.abs(max[2] - halb) < 0.3, `${form}: Länge ${max[1] + max[2]} statt ${laenge}`);
     else assert.ok(Math.abs(max[1] - halb) < (typ === "formel" ? 0.2 : raederFrei(form) || imKaefig(form) ? 0.26 : 0.12) && Math.abs(max[2] - halb) < 0.25 && Math.abs(max[1] + max[2] - 2 * halb) < 0.25, `${form}: Länge ${max}`);
     const mittel = hell / (m.ecken.length / 10);
@@ -5196,7 +5197,7 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
     // Dirt, Rallycross und Off-Road (30.12.)
     "Dirt Sprint Car - 410 Winged": "dirt-sprint-410", "Dirt Sprint Car - 305": "dirt-sprint-410", "Dirt Sprint Car - 410 Non-Winged": "usac-sprint-410", "USAC Sprint Car - 360": "usac-sprint-410", "Sprint Car": "usac-sprint-410",
     "Dirt Midget": "dirt-midget", "Dirt Micro Sprint Car - Winged": "dirt-micro-sprint", "Dirt Micro Sprint Car - Non-Winged": "dirt-micro-sprint-non-winged", "Dirt Outlaw Micro - Winged": "dirt-micro-sprint",
-    "Dirt Super Late Model": "dirt-late-model", "Dirt UMP Modified": "dirt-ump-modified", "Dirt Big Block Modified": "dirt-big-block-modified", "Dirt 358 Modified": "dirt-big-block-modified", "Dirt Street Stock": "dirt-street-stock", "Street Stock": "dirt-street-stock",
+    "Dirt Super Late Model": "dirt-late-model", "Dirt UMP Modified": "dirt-ump-modified", "Dirt Big Block Modified": "dirt-big-block-modified", "Dirt 358 Modified": "dirt-big-block-modified", "Dirt Street Stock": "dirt-street-stock",
     "Mini Stock": "dirt-mini-stock", "Legends Ford '34 Coupe": "dirt-legends", "Dirt Legends Ford '34 Coupe": "dirt-legends", "FIA Cross Car": "fia-cross-car", "Subaru WRX STI": "subaru-wrx-sti", "Ford Fiesta RS WRC": "ford-fiesta-rs-wrc",
     "VW Beetle": "vw-beetle", "VW Beetle - Lite": "vw-beetle", "Lucas Oil Off Road Pro 2 Truck": "off-road-pro-2", "Lucas Oil Off Road Pro 2 Lite": "off-road-pro-2", "Lucas Oil Off Road Pro 4 Truck": "off-road-pro-4",
     "Supercars Chevrolet Camaro Gen 3": "supercars-camaro", "Supercars Chevrolet Camaro Gen3": "supercars-camaro", "Gen 3 Supercars Chevrolet Camaro ZL1": "supercars-camaro", "Supercars Ford Mustang Gen 3": "supercars-mustang", "Supercars Ford Mustang Gen3": "supercars-mustang",
@@ -5205,6 +5206,13 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
     "Porsche 919 Hybrid": "porsche-919", "Porsche 919 LMP1": "porsche-919", "Audi R18": "audi-r18", "Audi R18 LMP1": "audi-r18", "Audi R18 2016": "audi-r18",
     "HPD ARX-01c": "hpd-arx-01c", "HPD ARX 01c": "hpd-arx-01c", "Radical SR10": "radical-sr10", "Radical SR8": "radical-sr8", "Radical SR8 V8": "radical-sr8",
     "Caterham Academy": "caterham-academy", "Caterham 420R": "caterham-420r", "Caterham Seven 420R": "caterham-420r", "SCCA Spec Racer Ford": "spec-racer-ford", "Spec Racer Ford": "spec-racer-ford",
+    "Gen 4 Chevrolet Monte Carlo - 2003": "nascar-gen4-monte-carlo", "NASCAR Gen 4 Chevrolet Monte Carlo - 2003": "nascar-gen4-monte-carlo", "Gen 4 Ford Taurus - 2003": "nascar-gen4-taurus", "NASCAR Gen 4 Ford Taurus - 2003": "nascar-gen4-taurus", "ARCA Chevrolet SS": "arca-chevrolet-ss",
+    "ARCA Menards Chevrolet SS": "arca-chevrolet-ss", "ARCA Ford Mustang": "arca-ford-mustang", "ARCA Menards Ford Mustang": "arca-ford-mustang", "ARCA Toyota Camry": "arca-toyota-camry", "ARCA Menards Toyota Camry": "arca-toyota-camry",
+    "Super Late Model": "super-late-model", "Late Model Stock": "late-model-stock", "Late Model Stock Car": "late-model-stock", "NASCAR Cup Series Toyota Camry": "gt-front", "NASCAR Chevrolet SS Cup Car": "gt-front",
+    "NASCAR XFINITY Toyota Camry - 2018": "gt-front", "DIRTcar Limited Late Model": "dirt-late-model",
+    "NASCAR Whelen Tour Modified": "tour-modified", "NASCAR Tour Modified": "tour-modified", "SK Modified": "tour-modified", "Silver Crown Car": "silver-crown", "[Legacy] Silver Crown Car": "silver-crown",
+    "Street Stock - Eagle T3": "street-stock-eagle", "Street Stock - Casino M2": "street-stock-casino", "Street Stock - Panther C1": "street-stock-panther", "Street Stock": "street-stock-panther", "Dirt Street Stock - Panther C1": "dirt-street-stock",
+    "Dirt Modified": "gt-front",
     // ältere Fassungen sehen anders aus: kein falsches Modell
     "[Legacy] NASCAR Truck Chevrolet Silverado - 2008": "gt-front", "NASCAR XFINITY Chevrolet Camaro - 2018": "gt-front", "[Legacy] NASCAR Cup Chevrolet Camaro ZL1 - 2018": "gt-front", "Cadillac CTS-V Racecar": "gt-front",
   };
@@ -5245,8 +5253,8 @@ test("Spiegel hängen am Auto (Meldung 23.12.): außen auf der Karosserie, innen
   type P = [number, number, number];
   const weit = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   // alle, die einen Außenspiegel aus Blender haben: Glas suchen, Arm verfolgen, sein Fuß muss die Karosserie berühren
-  // (NASCAR Trucks, die zweite Liga, Dirt- und Off-Road-Wagen haben auch in echt keine Außenspiegel)
-  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS.filter((f) => !/^nascar-(truck|oreilly)/.test(f) && !imKaefig(f) && !ohneScheiben(f))]) {
+  // (NASCAR Trucks, die zweite Liga, die anderen Ovalwagen, Dirt- und Off-Road-Wagen haben auch in echt keine Außenspiegel)
+  for (const form of ["gt-front", "gt-mitte", "gt-heck", "cup", "prototyp", "formel", ...EINZELAUTOS.filter((f) => !/^(nascar-(truck|oreilly|gen4)|arca-|late-model-|super-late-|street-stock-)/.test(f) && !imKaefig(f) && !ohneScheiben(f))]) {
     const e = (await autoDateiLesen(form)).m!.ecken, alle: Array<{ p: P; mat: number; glas: boolean }> = [];
     for (let i = 0; i < e.length; i += 10) if (e[i] > 0.2 && e[i + 2] > 0.4) alle.push({ p: [e[i], e[i + 1], e[i + 2]], mat: Math.floor(e[i + 9]), glas: Math.abs(e[i + 6] - 0.62) < 0.01 && Math.abs(e[i + 8] - 0.72) < 0.01 });
     const glas = alle.filter((a) => a.glas).map((a) => a.p);

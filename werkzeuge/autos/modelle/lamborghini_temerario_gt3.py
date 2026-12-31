@@ -2,7 +2,7 @@
 # Die Maße des Rennwagens nennt der Hersteller öffentlich nicht („längerer Radstand und breitere Spur als der Huracán GT3“);
 # Radstand hier 2680 mm (Huracán GT3 2648, Serienauto 2658), Stellen aus Fotos vorn, seitlich, hinten: flache Haifischnase, breites
 # schwarzes Maul mit lackierten Klingen, hoher Einlass vor dem Hinterrad, sechseckige Rückleuchten und Endrohr hoch in der Mitte.
-from bausteine import beide, rennteile, rennwagen, scheiben, streifen, waben
+from bausteine import rennteile, rennwagen, scheiben, streifen, waben
 from formen import kreis
 
 
@@ -13,19 +13,19 @@ def anbauteile(a):
     # lackierte Klingen im Maul
     streifen(a, [(0.9, 0.34), (0.76, 0.25), (0.66, 0.155)], 0.045, "vorn", -0.006, "lack", 1, True)
     # Scheinwerfer: schmaler Winkel, zwei Linsen
-    streifen(a, [(0.57, 0.505), (0.74, 0.553), (0.92, 0.612)], 0.011, "vorn", 0.014, "led", 1, True)
-    for x, z in ((0.74, 0.583), (0.83, 0.615)):
-        a.auflegen(kreis(x, z, 0.022, 12, 0.75), "vorn", 0.02, "metall", 1, 0.004, True, 0.05)
-        a.auflegen(kreis(x, z, 0.012, 10, 0.75), "vorn", 0.016, "led", 1, 0.004, True, 0.05)
-    a.auflegen(LAMPE, "vorn", 0.003, "glas", 1, 0.004, True, 0.05)
+    streifen(a, [(0.57, 0.505), (0.74, 0.553), (0.92, 0.612)], 0.016, "vorn", 0.005, "led", 1, True)
+    for x, z in ((0.73, 0.582), (0.79, 0.603), (0.85, 0.624)):
+        a.auflegen(kreis(x, z, 0.022, 12, 0.75), "vorn", 0.007, "metall", 1, 0.004, True, 0.05)
+        a.auflegen(kreis(x, z, 0.013, 10, 0.75), "vorn", 0.004, "ledgelb", 1, 0.004, True, 0.05)
     for x, y in ((0.4, 1.92), (0.18, 1.32)):
         a.niete(x, y, 0.018, "schwarz")
     # Heck: sechseckige Leuchten als Rahmen, Endrohr hoch in der Mitte, Gitter
-    streifen(a, [(0.6, 0.79), (0.655, 0.84), (0.82, 0.848), (0.875, 0.8), (0.82, 0.752), (0.655, 0.745), (0.6, 0.79)], 0.013, "vorn", 0.008, "rot", -1, True)
+    streifen(a, [(0.6, 0.79), (0.655, 0.84), (0.82, 0.848), (0.875, 0.8), (0.82, 0.752), (0.655, 0.745), (0.6, 0.79)], 0.026, "vorn", 0.006, "rot", -1, True)
     waben(a, [(-0.46, 0.83), (0.46, 0.83), (0.46, 0.6), (-0.46, 0.6)], 0.03, -1, 0.04)
     y = -2.27
-    a.rohr([(0.0, y + 0.2, 0.715), (0.0, y, 0.715)], 0.088, "metall", 6)
-    a.rohr([(0.0, y + 0.18, 0.715), (0.0, y - 0.0015, 0.715)], 0.07, "schwarz", 6)
+    for r, werkstoff, d in ((0.064, "metall", 0.0), (0.054, "schwarz", 0.0015)):
+        a.rohr([(0.08, y + 0.2, 0.765), (0.08, y - d, 0.765)], r, werkstoff, 20, True)
+    a.platte([(-0.2, 0.68), (0.2, 0.68), (0.17, 0.5), (-0.17, 0.5)], "vorn", a.haut_y(0.1, 0.6, -1) - 0.004, a.haut_y(0.1, 0.6, -1) + 0.05, "schwarzglanz", 0.006)
     a.kasten(-0.03, 0.03, a.haut_y(0.0, 0.45, -1) - 0.02, a.haut_y(0.0, 0.45, -1) + 0.03, 0.42, 0.48, "rot", 0.004)
 
 
@@ -62,9 +62,9 @@ AUTO = rennwagen({
         {"umrisse": [([(-0.94, 0.44), (-0.5, 0.425), (0.5, 0.425), (0.94, 0.44), (0.86, 0.16), (-0.86, 0.16)], "vorn", 1.5, 2.7)], "tiefe": 0.012, "r": 0.015, "boden": "karbon", "wand": "schwarz"},
         {"umrisse": [([(0.41, 0.405), (0.85, 0.415), (0.79, 0.195), (0.41, 0.195)], "vorn", 1.6, 2.7)], "tiefe": 0.11, "r": 0.015},
         {"umrisse": [([(-0.35, 0.4), (0.35, 0.4), (0.36, 0.195), (-0.36, 0.195)], "vorn", 1.6, 2.7)], "tiefe": 0.1, "r": 0.015},
-        # Haube: zwei Öffnungen, dazwischen das lackierte Mittelfeld
-        *[{"keil": (u, [(1.74, 1.3), (1.72, 0.6), (1.34, 0.76), (1.24, 1.3)], 0.03)} for u in beide([(0.16, 1.72), (0.46, 1.66), (0.55, 1.44), (0.5, 1.29), (0.24, 1.29), (0.16, 1.5)])],
-        {"umrisse": [([(0.175, 1.7), (0.45, 1.645), (0.53, 1.44), (0.49, 1.37), (0.175, 1.45)], "oben", 0.2, 1.2)], "tiefe": 0.15, "r": 0.02},
+        # Haube: ein breiter dunkler Auslass, vorn mit Spitze
+        {"keil": ([(0.0, 1.62), (0.44, 1.7), (0.56, 1.44), (0.5, 1.27), (-0.5, 1.27), (-0.56, 1.44), (-0.44, 1.7)], [(1.74, 1.3), (1.72, 0.6), (1.34, 0.76), (1.24, 1.3)], 0.03)},
+        {"umrisse": [([(0.0, 1.6), (0.43, 1.675), (0.54, 1.44), (0.49, 1.31), (-0.49, 1.31), (-0.54, 1.44), (-0.43, 1.675)], "oben", 0.2, 1.2)], "tiefe": 0.12, "r": 0.02},
         # Kotflügel: Ausschnitt oben hinter dem Rad, Spalt darunter
         {"umrisse": [([(0.74, 1.14), (0.92, 1.12), (0.93, 0.94), (0.75, 0.93)], "oben", 0.55, 1.2)], "tiefe": 0.06, "r": 0.02},
         {"umrisse": [([(0.815, 0.2), (0.815, 0.58), (0.78, 0.69), (0.72, 0.69), (0.72, 0.2)], "seite", 0.6, 1.3)], "tiefe": 0.08, "r": 0.015},
@@ -74,7 +74,7 @@ AUTO = rennwagen({
                   [(0.9, 0.783), (0.42, 1.003), (0.14, 1.085), (-0.05, 1.1), (-0.31, 1.098), (-0.61, 1.047), (-0.91, 0.965), (-1.1, 0.9), (-0.85, 0.868), (-0.4, 0.84), (0.07, 0.79)]),
         {"umrisse": [([(-0.44, 0.89), (-0.56, 0.9), (-0.68, 1.0), (-0.5, 1.035)], "seite", 0.42, 1.3)], "tiefe": 0.07, "r": 0.02},
         {"umrisse": [([(-0.42, y), (0.42, y), (0.41, y - 0.06), (-0.41, y - 0.06)], "oben", 0.7, 1.4) for y in (-1.32, -1.42, -1.52, -1.62)], "tiefe": 0.03, "r": 0.01},
-        {"umrisse": [(LAMPE, "vorn", 1.1, 2.7)], "tiefe": 0.03, "r": 0.008, "boden": "schwarz", "wand": "schwarz"},
+        {"umrisse": [(LAMPE, "vorn", 1.1, 2.7)], "tiefe": 0.013, "r": 0.008, "boden": "schwarzglanz", "wand": "schwarz"},
         # Heck: Leuchtenkästen, offenes schwarzes Mittelfeld, Ecken in Lack
         {"umrisse": [([(-0.95, 0.875), (0.95, 0.875), (0.95, 0.73), (0.86, 0.68), (0.8, 0.5), (0.95, 0.32), (0.93, 0.18), (-0.93, 0.18), (-0.95, 0.32), (-0.8, 0.5), (-0.86, 0.68), (-0.95, 0.73)], "vorn", -2.7, -1.75)], "tiefe": 0.008, "r": 0.015, "boden": "karbon", "wand": "schwarz"},
         {"umrisse": [([(-0.48, 0.845), (0.48, 0.845), (0.48, 0.58), (-0.48, 0.58)], "vorn", -2.7, -1.85), ([(0.5, 0.66), (0.8, 0.65), (0.75, 0.48), (0.5, 0.48)], "vorn", -2.7, -1.85)], "tiefe": 0.07, "r": 0.015},

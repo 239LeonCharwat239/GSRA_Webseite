@@ -36,7 +36,7 @@ def anbauteile(a):
     a.kasten(-0.03, 0.03, -2.47, -2.43, 0.36, 0.42, "rot", 0.004)
 
 
-AUTO = serie(GT3, (0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 21), [
+AUTO = serie(GT3, (0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 21, 22, 23), [
     oeffnung("vorn", 1.9, 2.7, 0.055, NIERE, 0.025, "schwarz", "schwarzglanz"),
     oeffnung("vorn", 1.7, 2.7, 0.1, MITTE, 0.03),
     oeffnung("vorn", 1.5, 2.7, 0.09, SEITE, 0.03),

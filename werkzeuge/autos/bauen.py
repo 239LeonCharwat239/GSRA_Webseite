@@ -36,11 +36,15 @@ STOFFE = {
     "lack": (1, (1.0, 1.0, 1.0)), "glas": (4, (0.03, 0.034, 0.042)), "schwarz": (0, (0.028, 0.028, 0.031)), "rahmen": (0, (0.05, 0.05, 0.054)),
     "karbon": (11, (0.13, 0.13, 0.15)), "metall": (9, (0.6, 0.62, 0.66)), "dunkelmetall": (9, (0.2, 0.2, 0.22)), "led": (5, (0.93, 0.96, 1.0)),
     "rot": (5, (0.95, 0.12, 0.1)), "rotglas": (4, (0.3, 0.018, 0.016)), "reflektor": (9, (0.45, 0.47, 0.5)), "haken": (0, (0.75, 0.1, 0.06)),
-    "helm": (0, (0.86, 0.87, 0.9)), "spiegel": (9, (0.62, 0.66, 0.72)), "kaefig": (0, (0.5, 0.51, 0.53)), "mulde": (1, (1.0, 1.0, 1.0)), "ledgelb": (5, (1.0, 0.82, 0.12)), "ledorange": (5, (1.0, 0.42, 0.06)), "reifen": (12, (0.07, 0.07, 0.075)), "bremse": (15, (0.4, 0.4, 0.42)), "felge": (9, (0.56, 0.57, 0.6)), "felgedunkel": (9, (0.25, 0.255, 0.27)), "felgeschwarz": (9, (0.115, 0.116, 0.122)),
+    "helm": (0, (0.86, 0.87, 0.9)), "spiegel": (9, (0.62, 0.66, 0.72)), "kaefig": (0, (0.5, 0.51, 0.53)), "mulde": (1, (1.0, 1.0, 1.0)), "ledgelb": (5, (1.0, 0.82, 0.12)), "ledorange": (5, (1.0, 0.42, 0.06)), "reifen": (12, (0.135, 0.135, 0.14)), "bremse": (15, (0.52, 0.52, 0.54)), "felge": (9, (0.58, 0.59, 0.62)), "felgedunkel": (9, (0.3, 0.305, 0.32)), "felgeschwarz": (9, (0.165, 0.166, 0.174)),
     # Lenkräder: Bezug, Gummi, Naht, Kappen der Taster
     "stoff": (0, (0.21, 0.21, 0.22)), "gummi": (0, (0.16, 0.16, 0.168)), "naht": (0, (0.8, 0.62, 0.05)), "weiss": (0, (0.82, 0.83, 0.85)), "schwarzglanz": (9, (0.09, 0.09, 0.1)), "ledaus": (4, (0.05, 0.06, 0.06)),
     "k-rot": (0, (0.72, 0.07, 0.05)), "k-blau": (0, (0.05, 0.2, 0.72)), "k-gruen": (0, (0.06, 0.45, 0.17)), "k-gelb": (0, (0.92, 0.68, 0.03)), "k-orange": (0, (0.9, 0.34, 0.04)),
+    # Lauffläche des Reifens (abgefahren, heller als die Flanke)
+    "lauf": (12, (0.185, 0.183, 0.185)),
 }
+
+BODEN = ("karbon", "schwarz", "rahmen", "schwarzglanz", "dunkelmetall", "mulde")  # Böden von Vertiefungen, siehe Auto.fertig
 
 
 def stoff(name):
@@ -273,7 +277,10 @@ class Auto:
         hinten = glatt((w["heck_ab"] - y) / w.get("heck_weite", 0.5))
         p[:, 1] += w["heck"] * (x / 0.95) ** w.get("heck_hoch", 2.4) * hinten
         # Heck oben weiter vorn als unten (und Nase unten weiter vorn als oben)
-        p[:, 1] += w.get("heck_neigung", 0.0) * np.clip(z - 0.6, 0, 1) * glatt((w["heck_ab"] - 0.3 - y) / 0.4)
+        knick, weich = np.clip(z - 0.6, 0, 1), w.get("heck_weich", 0.0)  # heck_weich: der Knick bei 0,6 m läuft über diese Höhe rund aus
+        if weich:
+            knick = np.where(np.abs(z - 0.6) < weich, (z - 0.6 + weich) ** 2 / (4 * weich), knick)
+        p[:, 1] += w.get("heck_neigung", 0.0) * knick * glatt((w["heck_ab"] - 0.3 - y) / 0.4)
         for (x0, breit, hoehe, y0, y1) in self.f.get("sicken", []):
             oben = glatt((z - 0.45) / 0.15)
             p[:, 2] += hoehe * np.exp(-((x - x0) / breit) ** 2) * glatt((y - y0) / 0.15) * glatt((y1 - y) / 0.25) * oben
@@ -638,7 +645,7 @@ class Auto:
 
     def radkante(self, y0, r, R):
         """umgelegte Kante am Kotflügel: Streifen, der aus der Form herauswächst"""
-        stufen = self.f.get("radkante", [(0.0, -0.05), (0.0, 0.013), (0.004, 0.0185), (0.03, 0.0185), (0.037, 0.0125), (0.062, 0.004), (0.08, -0.002)])
+        stufen = self.f.get("radkante", [(-0.003, -0.05), (-0.003, 0.013), (0.002, 0.0185), (0.03, 0.0185), (0.037, 0.0125), (0.062, 0.004), (0.08, -0.002)])
         for s in (1, -1):
             reihen = []
             for i in range(61):
@@ -651,6 +658,7 @@ class Auto:
                 if zeile:
                     reihen.append(zeile)
             self.flaeche(reihen[::s], "lack")
+            self.teile[-1]["licht_frei"] = True  # wirft kein Dunkel auf die Haut darunter (sonst Stufen neben der Kante)
 
     # ------------------------------------------------------------ Ablauf
     def bauen(self):
@@ -728,7 +736,7 @@ class Auto:
 
     def fertig(self, ziel):
         """alles zu Dreiecken: Lage, Normale, Werkstoff, Farbe und Himmelslicht je Ecke"""
-        zeilen, sichtbar, duenn = [], [], []
+        zeilen, sichtbar, duenn, frei = [], [], [], []
         innen = self.f["masse"]["innen"] if "masse" in self.f else None
         flanke = self.f.get("flanke") or ((-0.6, innen[1] + 0.06, innen[0] - 0.02) if innen else (9, 0, 9))
         # sitzt der Spiegelfuß außerhalb davon (Tür vorn schmaler oder höher), gehört auch das Türstück um ihn dazu: ab y, bis z, ab |x|
@@ -769,6 +777,10 @@ class Auto:
                         if v not in merk:
                             merk[v] = self.weiche_normale(co[v])
                         n = merk[v] if np.dot(merk[v], fl) > 0.2 else fl
+                    elif haut and name in BODEN:
+                        if v not in merk:
+                            merk[v] = self.weiche_normale(co[v])
+                        n = merk[v] if np.dot(merk[v], fl) > 0.93 else nor[ecke] if np.dot(nor[ecke], fl) > 0.5 else fl
                     else:
                         n = nor[ecke] if np.dot(nor[ecke], fl) > 0 else fl
                     vieleck.append((co[v], n))
@@ -795,6 +807,7 @@ class Auto:
                         sichtbar.append(da)
                         zeilen += [(name, *e) for e in d]
                         duenn += [bool(o.get("duenn"))] * 3
+                        frei.append(bool(o.get("licht_frei")))
         namen = [z[0] for z in zeilen]
         lage, normale = np.array([z[1] for z in zeilen]), np.array([z[2] for z in zeilen])
         # gleiche Ecken zusammenfassen
@@ -802,7 +815,8 @@ class Auto:
         schluessel = np.concatenate([np.round(lage * 1e4 * self.mass), np.round(normale * 60), stoffe[:, None]], axis=1).astype(np.int64)
         _, erste, folge = np.unique(schluessel, axis=0, return_index=True, return_inverse=True)
         lage, normale, stoffe, folge = lage[erste], normale[erste], stoffe[erste], folge.reshape(-1)
-        licht = self.himmelslicht(lage, normale, folge, np.array(duenn)[erste])
+        licht = self.himmelslicht(lage, normale, folge, np.array(duenn)[erste], np.array(frei))
+        licht = np.where(stoffe == list(STOFFE).index("bremse"), np.maximum(licht, 0.6), licht)  # die Scheibe soll hinter den Speichen zu sehen sein
         # vorderer Teil zuerst: den zeichnet die Cockpit-Sicht als Haube
         dreiecke = folge.reshape(-1, 3)
         vorn = np.array(sichtbar)
@@ -836,11 +850,12 @@ class Auto:
         q = self.fn[self.ft[i]].T @ np.array([1 - v - w, v, w])
         return q / (np.linalg.norm(q) or 1)
 
-    def himmelslicht(self, lage, normale, folge, duenn):
-        """Anteil des Himmels, den jede Ecke sieht (0…1): Strahlen gegen das ganze Auto und den Boden"""
+    def himmelslicht(self, lage, normale, folge, duenn, frei=None):
+        """Anteil des Himmels, den jede Ecke sieht (0…1): Strahlen gegen das ganze Auto und den Boden; frei = Dreiecke, die nichts verdecken"""
+        hart = folge.reshape(-1, 3) if frei is None else folge.reshape(-1, 3)[~frei]
         boden = [(-6, -6, 0), (6, -6, 0), (6, 6, 0), (-6, 6, 0)]
         k = len(lage)
-        baum = BVHTree.FromPolygons([tuple(p) for p in lage] + boden, [tuple(t) for t in folge.reshape(-1, 3).tolist()] + ([(k, k + 1, k + 2), (k, k + 2, k + 3)] if self.boden else []), all_triangles=True)
+        baum = BVHTree.FromPolygons([tuple(p) for p in lage] + boden, [tuple(t) for t in hart.tolist()] + ([(k, k + 1, k + 2), (k, k + 2, k + 3)] if self.boden else []), all_triangles=True)
         N, gold = 10 if os.environ.get("GSRA_ENTWURF") else 40, math.pi * (3 - math.sqrt(5))
         kugel = [(math.sqrt((i + 0.5) / N), i * gold) for i in range(N)]
         strahl = [(r * math.cos(w), r * math.sin(w), math.sqrt(1 - r * r)) for r, w in kugel]

@@ -23,7 +23,7 @@ import { aufbau } from "./fahrzeug-bewegung.ts";
 import { tempoName, tempoWert } from "./einheiten.ts";
 import { eckenTeilen } from "./ecken-teilen.ts";
 import { gangText, LenkradAnzeige } from "./lenkrad-anzeige.ts";
-import { COCKPIT, FELGE_MASS, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, SCHLEIER_HOCH, VORDERRAD, innenraumFuer, fahrerNach, innenraumNach, koerperFuer, lenkradFuer, lenkradZierFuer, radFuer, radSchleier, type AutoTyp } from "./automodelle.ts";
+import { COCKPIT, FELGE_MASS, HALBE_LAENGE, HINTERRAD, LENK_UEBERSETZUNG, LENKRAD, RUECKLICHTER, SCHLEIER_HOCH, VORDERRAD, innenraumFuer, fahrerNach, innenraumNach, koerperFuer, lenkradFuer, lenkradZierFuer, bremssattel, mitSattel, radFuer, radSchleier, type AutoTyp } from "./automodelle.ts";
 import { autoBereit, autoFuer, imKaefig, ohneDach, ohneScheiben, raederFrei, type AutoDatei, type AutoForm } from "./auto-datei.ts";
 import { einpassen } from "./einpassen.ts";
 import { RADHAUS_LUFT } from "./karosserie.ts";
@@ -951,8 +951,11 @@ export class Szene3d {
           : verschieben(0, r.y, 0);
         if (felge) {
           // Rad aus Blender: auf die Maße des Autos gestreckt, Außenseite nach außen; schnell = ohne Speichen, davor der Schleier
-          const an = mal(mal(m, mal(lage, drehen)), mal(verschieben(seite * r.x, 0, r.r), mal(drehZ(seite > 0 ? 0 : Math.PI), strecken(r.breite / FELGE_MASS.breite, r.r / FELGE_MASS.r, r.r / FELGE_MASS.r))));
+          const mass = [r.breite / FELGE_MASS.breite, r.r / FELGE_MASS.r, r.r / FELGE_MASS.r] as const;
+          const an = mal(mal(m, mal(lage, drehen)), mal(verschieben(seite * r.x, 0, r.r), mal(drehZ(seite > 0 ? 0 : Math.PI), strecken(...mass))));
           liste.push({ p: this.modell(masse!.felge, () => felge), m: an, rad: 0, echt: true, felge: true, ...(unscharf ? { bis: felge.haube } : {}) });
+          // Bremssattel: vorn hinter der Achse, hinten davor; lenkt mit, dreht sich aber nicht (Räder mit Bremse innen haben keinen)
+          if (mitSattel(a.typ, masse!.felge)) liste.push({ p: this.modell("sattel", () => bremssattel().daten), m: mal(mal(m, lage), mal(verschieben(seite * r.x, 0, r.r), strecken(seite * mass[0], (achse === "vorn" ? 1 : -1) * mass[1], mass[2]))), rad: 0, echt: true });
           if (unscharf) liste.push({ p: this.modell("schleier", () => radSchleier().daten), m: mal(an, verschieben(0, 0, -SCHLEIER_HOCH)), rad: SCHLEIER_HOCH });
           continue;
         }

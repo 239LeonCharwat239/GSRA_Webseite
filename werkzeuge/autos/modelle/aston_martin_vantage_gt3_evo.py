@@ -13,8 +13,8 @@ def anbauteile(a):
     # Scheinwerfer: Bogen oben, zwei Linsen
     streifen(a, [(0.645, 0.625), (0.7, 0.675), (0.79, 0.707), (0.875, 0.7)], 0.011, "vorn", 0.014, "led", 1, True)
     for x, z in ((0.7, 0.6), (0.795, 0.63)):
-        a.auflegen(kreis(x, z, 0.036, 14), "vorn", 0.02, "metall", 1, 0.004, True, 0.05)
-        a.auflegen(kreis(x, z, 0.02, 10), "vorn", 0.016, "led", 1, 0.004, True, 0.05)
+        a.auflegen(kreis(x, z, 0.045, 16), "vorn", 0.02, "metall", 1, 0.004, True, 0.05)
+        a.auflegen(kreis(x, z, 0.03, 12), "vorn", 0.016, "led", 1, 0.004, True, 0.05)
     a.auflegen(LAMPE, "vorn", 0.003, "glas", 1, 0.004, True, 0.05)
     for x, y in ((0.3, 1.98), (0.62, 0.95)):
         a.niete(x, y, 0.017, "dunkelmetall")
@@ -24,7 +24,7 @@ def anbauteile(a):
     # Tankstutzen im hinteren Seitenfenster
     a.auflegen(kreis(-0.95, 1.0, 0.052, 18, 0.9), "seite", 0.002, "dunkelmetall", 1, 0.004, True, 0.05)
     # Rückleuchte: eine Linie über die ganze Breite, an den Ecken nach unten
-    streifen(a, [(0.0, 0.822), (0.5, 0.814), (0.76, 0.785), (0.88, 0.735)], 0.014, "vorn", 0.008, "rot", -1, True)
+    streifen(a, [(0.0, 0.822), (0.5, 0.814), (0.76, 0.785), (0.88, 0.735)], 0.022, "vorn", 0.008, "rot", -1, True)
     a.kasten(-0.03, 0.03, a.haut_y(0.0, 0.36, -1) - 0.02, a.haut_y(0.0, 0.36, -1) + 0.03, 0.34, 0.4, "rot", 0.004)
     for x in (0.0, 0.16, 0.32, 0.48, 0.64):
         for s in ((1, -1) if x else (1,)):

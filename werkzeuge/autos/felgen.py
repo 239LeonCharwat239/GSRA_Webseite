@@ -33,10 +33,14 @@ def speiche(a, stationen, werkstoff="felge"):
 
 
 def reifen(a, werkstoff="felge", band=None):
-    halb = [(0.118, 0.239), (0.134, 0.252), (0.1455, 0.278), (0.149, 0.303), (0.1455, 0.325), (0.136, 0.3405), (0.12, 0.3478), (0.06, 0.35)]
-    ring(a, halb + [(-x, r) for x, r in reversed(halb)], "reifen")
+    # Flanke mit Felgenschutz-Wulst und umlaufender Rille, kantige Schulter, heller abgefahrene Lauffläche
+    flanke = [(0.117, 0.2385), (0.1255, 0.2415), (0.1335, 0.2465), (0.1355, 0.2505), (0.1345, 0.2545), (0.1415, 0.268), (0.147, 0.285), (0.149, 0.302), (0.1478, 0.3155), (0.1462, 0.3185), (0.1466, 0.3215), (0.1425, 0.3325), (0.1365, 0.3405), (0.1285, 0.3455)]
+    innen = [(0.1285, 0.3455), (0.1425, 0.332), (0.149, 0.302), (0.1415, 0.268), (0.117, 0.2385)]
+    ring(a, flanke, "reifen")
+    ring(a, [(-x, r) for x, r in innen], "reifen", 32)
+    ring(a, [(0.1285, 0.3455), (0.118, 0.3488), (0.06, 0.35), (-0.06, 0.35), (-0.118, 0.3488), (-0.1285, 0.3455)], "lauf")
     for w in (math.pi / 2, -math.pi / 2):
-        a.rundschrift("GSRA", halbmesser(a, 0.2935), w, 0.024, 0.1487, band or "k-gelb")
+        a.rundschrift("GSRA", halbmesser(a, 0.2935), w, 0.024, 0.1498, band or "k-gelb")
     if band:  # farbiges Band auf der Flanke, für die Beschriftung unterbrochen
         for von, bis in ((-60, 60), (120, 240)):
             a.flaeche([[(x, math.cos(math.radians(w)) * halbmesser(a, r), math.sin(math.radians(w)) * halbmesser(a, r)) for x, r in ((0.1488, 0.292), (0.1493, 0.2965), (0.1494, 0.301))] for w in range(von, bis + 1, 5)], band)
@@ -44,8 +48,11 @@ def reifen(a, werkstoff="felge", band=None):
     ring(a, [(0.1185, 0.2415), (0.1235, 0.2385), (0.123, 0.2355)], "felge")
     ring(a, [(0.123, 0.2355), (0.1205, 0.2305), (0.108, 0.2275), (0.09, 0.224), (-0.06, 0.219)], werkstoff)
     ring(a, [(-0.06, 0.219), (-0.055, 0.0)], "schwarz", 26)
-    ring(a, [(0.0, 0.193), (0.004, 0.19), (0.004, 0.108), (0.0, 0.105)], "bremse")
-    ring(a, [(0.004, 0.108), (0.03, 0.094), (0.036, 0.0)], "dunkelmetall", 26)
+    ring(a, [(-0.03, 0.201), (0.002, 0.201), (0.004, 0.199), (0.004, 0.124), (0.001, 0.122)], "bremse")
+    for k in range(18):  # Schlitze der Scheibe, schräg gestellt
+        w = 2 * math.pi * k / 18
+        a.flaeche([[(0.0044, math.cos(w + d + e) * halbmesser(a, r), math.sin(w + d + e) * halbmesser(a, r)) for e in (-0.009, 0.009)] for r, d in ((0.132, 0.0), (0.16, 0.07), (0.192, 0.17))], "felgeschwarz")
+    ring(a, [(0.001, 0.122), (0.006, 0.117), (0.024, 0.104), (0.03, 0.094), (0.036, 0.0)], "dunkelmetall", 26)
     # Zentralmutter
     ring(a, [(0.05, 0.05), (0.078, 0.047), (0.082, 0.041), (0.082, 0.034), (0.112, 0.031), (0.115, 0.027), (0.115, 0.018), (0.1, 0.0165), (0.1, 0.0)], "dunkelmetall", 26)
 

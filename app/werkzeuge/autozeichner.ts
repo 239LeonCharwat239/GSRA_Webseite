@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import { auspacken, autoLesen, type AutoDatei } from "../src/auto-datei.ts";
 import { farbgebung, type Farbgebung } from "./autofarben.ts";
-import { FELGE_MASS, HINTERRAD, VORDERRAD, autoTyp, type AutoTyp, type RadMass } from "../src/automodelle.ts";
+import { FELGE_MASS, HINTERRAD, VORDERRAD, autoTyp, bremssattel, mitSattel, type AutoTyp, type RadMass } from "../src/automodelle.ts";
 
 export const ORT = new URL("../src/autos/", import.meta.url);
 type V3 = [number, number, number];
@@ -26,20 +26,20 @@ export const LISTE: Blick = { dreh: 50, hoch: 8, weit: 8.5, breite: 420, fein: 3
 export type Bild = { breit: number; hoch: number; daten: Uint8Array };
 const SONNE = lang1([0.35, 0.42, 0.84]), KANTE = lang1([-0.6, 0.55, 0.5]);
 const weich = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-/** Fotostudio, das sich im Klarlack spiegelt: dunkler Raum, heller Boden, Lichtdecke über dem Auto und Lichtwände an den
- *  Seiten – erst diese klaren Lichtkanten lassen eine Karosserie wie Blech statt wie Knete aussehen */
-function studio(d: V3, decke = 7.5): number {
-  const boden = d[2] < 0 ? 0.2 + 0.5 * weich(0.02, 0.75, -d[2]) : 0, wand = d[2] >= 0 ? 0.1 + 0.16 * weich(0.0, 0.5, d[2]) : 0;
-  let l = d[2] < 0 ? 0.1 + (boden - 0.1) * weich(0, 0.05, -d[2]) : wand;
+/** Fotostudio, das sich im Klarlack spiegelt: heller Boden, dunkler Streifen am Horizont, große weiche Lichtdecke über dem Auto
+ *  und schwächere Lichtwände an den Seiten – weiche Verläufe wie in einem echten Studio; harte Lichtbalken sahen nach Knete aus */
+function studio(d: V3, decke = 3.4): number {
+  const nah = weich(0, 0.14, Math.abs(d[2]));
+  let l = d[2] < 0 ? 0.05 + (0.13 + 0.42 * weich(0.05, 0.85, -d[2])) * nah : 0.05 + (0.1 + 0.26 * weich(0, 0.7, d[2])) * nah;
   if (d[2] > 0.05) {
     const x = (d[0] / d[2]) * 3.6, y = (d[1] / d[2]) * 3.6;
-    l += decke * weich(1.5, 1.05, Math.abs(x)) * weich(6.2, 4.8, Math.abs(y));
+    l += decke * weich(1.9, 0.75, Math.abs(x)) * weich(6.6, 4.2, Math.abs(y));
   }
   if (Math.abs(d[0]) > 0.1) {
     const h = (d[2] / Math.abs(d[0])) * 5, y = (d[1] / Math.abs(d[0])) * 5;
-    l += 3.4 * weich(1.2, 1.55, h) * weich(3.1, 2.6, h) * weich(7.5, 6, Math.abs(y));
+    l += 1.7 * weich(0.9, 1.7, h) * weich(3.4, 2.4, h) * weich(8, 5, Math.abs(y));
   }
-  if (d[1] > 0.1) l += 2.2 * weich(0.55, 0.75, d[2] / d[1]) * weich(1.15, 0.95, d[2] / d[1]) * weich(0.9, 0.7, Math.abs(d[0] / d[1]));
+  if (d[1] > 0.1) l += 1.1 * weich(0.45, 0.8, d[2] / d[1]) * weich(1.3, 0.95, d[2] / d[1]) * weich(1.0, 0.6, Math.abs(d[0] / d[1]));
   return l;
 }
 const LACK: V3 = [0.66, 0.69, 0.75];
@@ -65,6 +65,10 @@ function* dreiecke(a: AutoDatei, felge: AutoDatei, typ: AutoTyp, nur?: Blick["nu
   for (const r of raeder) for (const s of [1, -1]) {
     const q = r.breite / FELGE_MASS.breite, h = r.r / FELGE_MASS.r;
     yield* teil(felge, ([x, y, z]) => [s * (r.x + x * q), r.y + s * y * h, r.r + z * h], ([x, y, z]) => [s * x, s * y, z]);
+    if (a.masse && mitSattel(typ, a.masse.felge)) {
+      const v = r === raeder[0] ? 1 : -1, d = bremssattel().daten, ecken = Float32Array.from(d), folge = Uint32Array.from({ length: d.length / 10 }, (_, i) => i);
+      yield* teil({ ecken, folge, haube: 0, glas: folge.length }, ([x, y, z]) => [s * (r.x + x * q), r.y + v * y * h, r.r + z * h], ([x, y, z]) => [s * x, v * y, z]);
+    }
   }
 }
 
@@ -105,8 +109,8 @@ export function malen(a: AutoDatei, felge: AutoDatei, typ: AutoTyp, wie: Blick =
       const p = [0, 1, 2].map((k) => u * d.p[0][k] + v * d.p[1][k] + w * d.p[2][k]) as V3;
       const c: V3 = d.stoff !== 1 ? d.farbe : hinten ? [0.1, 0.1, 0.12] : wie.farben ? farbgebung(wie.farben, p, n) : farbe;
       // Klarlack und Glas spiegeln von vorn wenig, flach fast alles; Metall in seiner Farbe; alles andere kaum
-      const flach = Math.pow(1 - nv, 5), lackiert = d.stoff === 1 || d.stoff === 4, frei = lackiert ? 0.05 + 0.75 * flach : d.stoff === 9 ? 0.55 : d.stoff === 11 ? 0.022 + 0.1 * flach : 0.01 + 0.06 * flach;
-      const diff = Math.max(0, punkt(n, SONNE)) * 0.5 + Math.max(0, punkt(n, KANTE)) * 0.12 + (0.07 + 0.17 * (n[2] + 1) / 2 + 0.1 * Math.max(0, n[0])) * licht, glanz = (d.stoff === 9 ? Math.min(2.2, studio(spiegel, wie.decke)) : d.stoff === 4 ? Math.min(3.2, studio(spiegel, wie.decke)) : studio(spiegel, wie.decke)) * frei * (0.15 + 0.85 * licht) * (d.stoff === 12 ? 0.3 : 1);
+      const flach = Math.pow(1 - nv, 5), lackiert = d.stoff === 1 || d.stoff === 4, frei = lackiert ? 0.047 + 0.75 * flach : d.stoff === 9 ? 0.75 : d.stoff === 11 ? 0.04 + 0.22 * flach : d.stoff === 12 ? 0.03 + 0.1 * flach : 0.012 + 0.06 * flach;
+      const diff = Math.max(0, punkt(n, SONNE)) * 0.56 + Math.max(0, punkt(n, KANTE)) * 0.1 + (0.05 + 0.17 * (n[2] + 1) / 2 + 0.07 * Math.max(0, n[0])) * licht, glanz = (d.stoff === 9 ? Math.min(2.2, studio(spiegel, wie.decke)) : d.stoff === 4 ? Math.min(3.2, studio(spiegel, wie.decke)) : studio(spiegel, wie.decke)) * frei * (0.15 + 0.85 * licht) * (d.stoff === 12 ? 0.3 : 1);
       const hell = d.stoff === 5 ? 1.7 : d.stoff === 9 ? diff * 0.35 : diff * (0.35 + 0.65 * licht);
       for (let k = 0; k < 3; k++) bild[i * 4 + k] = (klar ? bild[i * 4 + k] * 0.34 : Math.pow(c[k], 2.2) * hell) + glanz * (d.stoff === 9 ? Math.pow(c[k], 1.6) : 1);
       bild[i * 4 + 3] = 1;
@@ -134,7 +138,7 @@ export function malen(a: AutoDatei, felge: AutoDatei, typ: AutoTyp, wie: Blick =
     for (let j = 0; j < FEIN; j++) for (let k = 0; k < FEIN; k++) for (let q = 0; q < 4; q++) m[q] += Math.min(q < 3 ? 1.8 : 1, bild[((y * FEIN + j) * W + x * FEIN + k) * 4 + q]);
     const o = (y * BREIT + x) * 4;
     // Filmkurve (tiefe Schatten, weiche Lichter); auf 6 Bit je Farbe gerundet: deutlich kleinere Datei, nicht zu sehen
-    if (m[3]) for (let q = 0; q < 3; q++) { const l = (m[q] / m[3]) * 1.02, f = (l * (2.51 * l + 0.03)) / (l * (2.43 * l + 0.59) + 0.14); daten[o + q] = Math.min(255, Math.round((Math.pow(Math.min(1, f), 1 / 2.2) * 255) / 4) * 4); }
+    if (m[3]) for (let q = 0; q < 3; q++) { const l = (m[q] / m[3]) * 0.86, f = (l * (2.51 * l + 0.03)) / (l * (2.43 * l + 0.59) + 0.14); daten[o + q] = Math.min(255, Math.round((Math.pow(Math.min(1, f), 1 / 2.2) * 255) / 4) * 4); }
     daten[o + 3] = Math.round((m[3] / (FEIN * FEIN)) * 255);
   }
   return { breit: BREIT, hoch, daten };

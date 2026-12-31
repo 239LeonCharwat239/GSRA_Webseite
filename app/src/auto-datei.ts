@@ -92,6 +92,19 @@ const EINZELN = {
   "nascar-camaro-zl1": /next ?gen.*camaro/,
   "nascar-mustang-dark-horse": /next ?gen.*mustang/,
   "nascar-camry-xse": /next ?gen.*camry/,
+  // Ovalwagen: vierte NASCAR-Generation, ARCA, Late Models auf Asphalt (die Lehm-Fassungen stehen weiter unten)
+  "nascar-gen4-monte-carlo": /^(?!.*1987).*monte carlo/,
+  "nascar-gen4-taurus": /ford taurus/,
+  "arca-chevrolet-ss": /\barca\b.*\bss\b/,
+  "arca-ford-mustang": /\barca\b.*mustang/,
+  "arca-toyota-camry": /\barca\b.*camry/,
+  "super-late-model": /^(?!.*(dirt|outlaw)).*super late model/,
+  "late-model-stock": /late model stock/,
+  "tour-modified": /(tour|\bsk) modified/,
+  "silver-crown": /silver crown/,
+  "street-stock-eagle": /^(?!.*dirt).*street stock.*eagle/,
+  "street-stock-casino": /^(?!.*dirt).*street stock.*casino/,
+  "street-stock-panther": /^(?!.*dirt).*street stock/,
   // NASCAR Trucks und zweite Liga (O'Reilly, früher Xfinity); ältere Fassungen („Legacy“, Jahreszahl) sehen anders aus
   "nascar-truck-silverado": /^(?!.*(legacy|20[01]\d)).*silverado/,
   "nascar-truck-f150": /^(?!.*(legacy|20[01]\d)).*(truck|nascar).*\bf-?150\b/,
@@ -150,11 +163,11 @@ export type AutoForm = Bauform | Einzelauto;
 /** Wagen ohne Dach */
 export const ohneDach = (f: AutoForm | undefined) => (!!f && /^(mazda-mx5|hpd-arx-01c|radical-|caterham-|spec-racer)/.test(f)) || imKaefig(f);
 /** Einsitzer im Rohrkäfig: Fahrer, Sitz und Räder gehören wie beim Formelwagen zum Modell und sind immer zu sehen */
-export const imKaefig = (f: AutoForm | undefined) => !!f && /^(usac-|dirt-(sprint|micro|midget)|fia-cross)/.test(f);
+export const imKaefig = (f: AutoForm | undefined) => !!f && /^(usac-|dirt-(sprint|micro|midget)|fia-cross|silver-crown)/.test(f);
 /** Vorderräder stehen frei neben der Haube: auch aus dem Cockpit zu sehen */
-export const raederFrei = (f: AutoForm | undefined) => imKaefig(f) || (!!f && /^(dirt-(ump|big|legends)|caterham-)/.test(f));
+export const raederFrei = (f: AutoForm | undefined) => imKaefig(f) || (!!f && /^(dirt-(ump|big|legends)|caterham-|tour-modified)/.test(f));
 /** Wagen, die ohne Scheiben fahren (Gitter oder nichts): die Fensterflächen bleiben offen */
-export const ohneScheiben = (f: AutoForm | undefined) => !!f && /^(dirt-(late|ump|big|street|mini|legends)|off-road-)/.test(f);
+export const ohneScheiben = (f: AutoForm | undefined) => !!f && /^(dirt-(late|ump|big|street|mini|legends)|off-road-|tour-modified)/.test(f);
 export type Lenkradform = `lenkrad-${AutoTyp}`;
 export type Felge = `felge-${number}`;
 type Datei = AutoForm | Lenkradform | Felge;
