@@ -41,6 +41,16 @@ Deno.serve(async (req) => {
 
   const customerOf = (obj: Record<string, any>) => (typeof obj.customer === "string" ? obj.customer : obj.customer?.id ?? null);
 
+  // Meldungen können verspätet oder in falscher Reihenfolge ankommen. Darum zählt nie ihr Inhalt, sondern der Stand, den
+  // Stripe jetzt nennt. Klappt das Nachfragen nicht, gibt es einen Fehler – dann meldet sich Stripe später noch einmal.
+  const aktuellesAbo = async (id: unknown): Promise<Record<string, any> | null> => {
+    if (typeof id !== "string" || !/^sub_[A-Za-z0-9_]+$/.test(id)) throw new Error("Ungültige Abo-Nummer");
+    const res = await fetch(`https://api.stripe.com/v1/subscriptions/${id}`, { headers: { Authorization: `Bearer ${stripeKey}` } });
+    if (res.status === 401 || res.status === 403) return null; // Schlüssel ohne Leserecht: dann zählt der Inhalt der (unterschriebenen) Meldung
+    if (!res.ok) throw new Error(`Abo-Stand nicht abrufbar (${res.status})`);
+    return await res.json();
+  };
+
   const syncSubscription = async (sub: Record<string, any>) => {
     const kind = sub.metadata?.kind;
     const user = sub.metadata?.user_id;
@@ -71,6 +81,10 @@ Deno.serve(async (req) => {
     if (error) throw new Error(error.message);
   };
 
+  // Meldungen verbundener Konten (Coaches) gehören zu stripe-connect-webhook; hier könnten sie sonst mit eigenen
+  // Zusatzangaben ein Abo oder einen Bonus vortäuschen
+  if (event.account) return new Response(JSON.stringify({ received: true }), { headers: { "Content-Type": "application/json" } });
+
   try {
     switch (event.type) {
       case "checkout.session.completed":
@@ -91,12 +105,7 @@ Deno.serve(async (req) => {
             _customer_id: customerOf(session),
           });
           if (error) throw new Error(error.message);
-          if (session.mode === "subscription" && session.subscription && stripeKey) {
-            const res = await fetch(`https://api.stripe.com/v1/subscriptions/${session.subscription}`, {
-              headers: { Authorization: `Bearer ${stripeKey}` },
-            });
-            if (res.ok) await syncSubscription(await res.json());
-          }
+          if (session.mode === "subscription" && session.subscription && stripeKey) { const abo = await aktuellesAbo(session.subscription); if (abo) await syncSubscription(abo); }
           break;
         }
         // Mehrere Boni in einer Zahlung: jeder Bonus wird einzeln verbucht (Beträge hat create-checkout mitgegeben)
@@ -115,18 +124,13 @@ Deno.serve(async (req) => {
           if (error) throw new Error(error.message);
         }
         // Abo: aktuellen Stand direkt von Stripe holen und eintragen
-        if (session.mode === "subscription" && session.subscription && stripeKey) {
-          const res = await fetch(`https://api.stripe.com/v1/subscriptions/${session.subscription}`, {
-            headers: { Authorization: `Bearer ${stripeKey}` },
-          });
-          if (res.ok) await syncSubscription(await res.json());
-        }
+        if (session.mode === "subscription" && session.subscription && stripeKey) { const abo = await aktuellesAbo(session.subscription); if (abo) await syncSubscription(abo); }
         break;
       }
       case "customer.subscription.created":
       case "customer.subscription.updated":
       case "customer.subscription.deleted":
-        await syncSubscription(event.data.object);
+        await syncSubscription((stripeKey ? await aktuellesAbo(event.data.object?.id) : null) ?? event.data.object);
         break;
     }
     return new Response(JSON.stringify({ received: true }), { headers: { "Content-Type": "application/json" } });

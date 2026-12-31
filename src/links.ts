@@ -51,7 +51,10 @@ export function textMitLinks(el: HTMLElement, text: string) {
   zeilen(el, text.slice(pos));
 }
 
-const eigeneSeite = (url: URL) => url.origin === window.location.origin || /(^|\.)gsra\.(de|com|net|eu)$/i.test(url.hostname);
+// Nur die Seite, auf der man gerade ist, und unsere feste Adresse. gsra.de, gsra.com usw. gehören uns nicht (Fund 31.12.):
+// Wer sich dort eine Seite holt, bekäme sonst Links ohne Hinweis. Kommt eine eigene Adresse dazu, hier eintragen.
+const EIGENE = new Set(["gsra-webseite.vercel.app"]);
+export const eigeneSeite = (url: URL): boolean => url.origin === window.location.origin || (url.protocol === "https:" && !url.port && EIGENE.has(url.hostname));
 
 async function warnen(url: URL): Promise<boolean> {
   const hinweise = [

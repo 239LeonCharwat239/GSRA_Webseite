@@ -57,11 +57,14 @@ async function webseitenSchluessel(req: Request, antwort: (body: unknown, status
     } catch {
       return antwort({ fehler: UNGUELTIG }, 401);
     }
-    const { data: faktoren } = await admin.auth.admin.mfa.listFactors({ userId: nutzer.id });
+    // Ohne sichere Auskunft (Zwei-Faktor, Sperre) gibt es keinen Schlüssel
+    const { data: faktoren, error: faktorFehler } = await admin.auth.admin.mfa.listFactors({ userId: nutzer.id });
+    if (faktorFehler) return antwort({ fehler: FEHLER }, 500);
     const mitCode = (faktoren?.factors ?? []).some((f) => f.status === "verified");
     if (mitCode && stufe !== "aal2") return antwort({ fehler: "Bitte bestätige zuerst deinen Zwei-Faktor-Code in der App." }, 403);
     // Gesperrt? (dieselbe Regel wie überall: aktive Sperre in user_bans)
-    const { data: sperren } = await admin.from("user_bans").select("banned_until").eq("user_id", nutzer.id).is("lifted_at", null);
+    const { data: sperren, error: sperrFehler } = await admin.from("user_bans").select("banned_until").eq("user_id", nutzer.id).is("lifted_at", null);
+    if (sperrFehler) return antwort({ fehler: FEHLER }, 500);
     if ((sperren ?? []).some((s: { banned_until: string | null }) => !s.banned_until || new Date(s.banned_until) > new Date())) {
       return antwort({ fehler: "Dieses Konto ist gesperrt." }, 403);
     }

@@ -103,13 +103,14 @@ Deno.serve(async (req) => {
 
     // Boni: ein oder mehrere (kinds: ["highlight", "top"]), Abos: genau eines (kind: "pole" | "alliance")
     const body = await req.json().catch(() => ({}));
-    const support = SUPPORT[String(body.kind || "")];
+    // Nur echte Einträge der Listen („constructor“ und Ähnliches gibt es an jedem Objekt)
+    const support = Object.hasOwn(SUPPORT, String(body.kind || "")) ? SUPPORT[String(body.kind)] : null;
     if (support) return await supportCheckout(req, body, support, stripeKey, site);
     const { listing_id } = body;
     const kinds: string[] = Array.isArray(body.kinds) ? [...new Set(body.kinds.map(String))] : [String(body.kind || "")];
     const kind = kinds[0];
-    const product = PRODUCTS[kind];
-    if (!product || kinds.length === 0 || kinds.length > 3 || kinds.some((k) => !PRODUCTS[k] || PRODUCTS[k].mode !== product.mode)
+    const product = Object.hasOwn(PRODUCTS, kind) ? PRODUCTS[kind] : null;
+    if (!product || kinds.length === 0 || kinds.length > 3 || kinds.some((k) => !Object.hasOwn(PRODUCTS, k) || PRODUCTS[k].mode !== product.mode)
         || (product.mode === "subscription" && kinds.length !== 1)) {
       return json({ error: "Unbekanntes Produkt." }, 400);
     }

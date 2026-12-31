@@ -68,8 +68,8 @@ Deno.serve(async (req) => {
 
     if (!name) return json({ error: "Bitte gib deinen Namen an." }, 400);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Bitte gib eine gültige E-Mail-Adresse an." }, 400);
-    if (!CONTRACTS[contract]) return json({ error: "Bitte wähle den Vertrag aus, den du kündigen möchtest." }, 400);
-    if (!KINDS[kind]) return json({ error: "Bitte wähle die Art der Kündigung." }, 400);
+    if (!Object.hasOwn(CONTRACTS, contract)) return json({ error: "Bitte wähle den Vertrag aus, den du kündigen möchtest." }, 400);
+    if (!Object.hasOwn(KINDS, kind)) return json({ error: "Bitte wähle die Art der Kündigung." }, 400);
     if (kind === "ausserordentlich" && !reason) return json({ error: "Bitte nenne den Grund für die außerordentliche Kündigung." }, 400);
 
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -193,13 +193,15 @@ Deno.serve(async (req) => {
       : memberOnly
         ? "Du bist Mitglied eines Alliance-Teams – gekündigt wird von der Teamleitung. Du kannst das Team jederzeit auf der Abo-Seite verlassen."
         : "Zu deinen Angaben haben wir keinen laufenden Vertrag gefunden. Das GSRA-Team prüft deine Kündigung und meldet sich bei dir.";
-    const lines = [
-      `Hallo ${name},`,
+    // „eigene“ = Adresse des Kontos. An eine abweichende Adresse geht dieselbe Bestätigung ohne frei eingetippte Texte –
+    // sonst ließe sich über die GSRA beliebiger Text an fremde Leute verschicken
+    const lines = (eigene: boolean) => [
+      eigene ? `Hallo ${name},` : "Hallo,",
       "",
       `wir haben deine Kündigung am ${berlin(receivedAt)} Uhr erhalten.`,
       "",
       `Vertrag: ${CONTRACTS[contract]}`,
-      `Art: ${KINDS[kind]}${reason ? ` (Grund: ${reason})` : ""}`,
+      `Art: ${KINDS[kind]}${eigene && reason ? ` (Grund: ${reason})` : ""}`,
       `Gewünschter Zeitpunkt: ${requestedDate ? `zum ${berlin(new Date(`${requestedDate}T12:00:00Z`), false)}` : "zum nächstmöglichen Zeitpunkt"}`,
       `Referenznummer: ${reference}`,
       "",
@@ -211,8 +213,9 @@ Deno.serve(async (req) => {
       "Viele Grüße",
       "Global Simracing Alliance",
     ].filter((line, i, all) => line !== "" || all[i - 1] !== "");
-    const recipients = [...new Set([email, accountEmail].filter(Boolean).map((a) => String(a).toLowerCase()))];
-    const emailSent = await sendMail(recipients, `Eingangsbestätigung deiner Kündigung (${reference})`, lines.join("\n"));
+    const konto = String(accountEmail || "").toLowerCase(), betreff = `Eingangsbestätigung deiner Kündigung (${reference})`;
+    let emailSent = konto ? await sendMail([konto], betreff, lines(true).join("\n")) : false;
+    if (email.toLowerCase() !== konto) emailSent = await sendMail([email], betreff, lines(false).join("\n")) || emailSent;
     if (emailSent) await db.from("cancellations").update({ email_sent: true }).eq("reference", reference);
 
     return json({

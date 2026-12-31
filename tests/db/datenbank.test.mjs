@@ -7221,6 +7221,10 @@ if (WETTER_SQL) {
       update public.chat_members set stumm_bis = now() + interval '1 hour' where chat_id = '${GR}' and user_id = '${STUMM}';
       insert into public.chat_mutes (chat_id, user_id, bis) values ('${GR}', '${RUHE}', now() + interval '1 hour');
       insert into public.user_blocks (blocker_id, blocked_id) values ('${BLOCK}', '${ANNA}');`);
+    // 085, 086 und 089 sind live vielleicht noch nicht da – 090 muss auch vorher durchlaufen (danach zurückgerollt)
+    await db.exec("begin");
+    try { const c = await db.exec(readFileSync(BY_NUMBER["090"], "utf8")); check("090 läuft auch ohne 085, 086 und 089", c[c.length - 1].rows.slice(0, 2).map((r) => r.ergebnis).join(",") === "bereit,ja"); }
+    catch (e) { check("090 läuft auch ohne 085, 086 und 089", false, e.message); } finally { await db.exec("rollback"); }
     await db.exec(readFileSync(BY_NUMBER["086"], "utf8"));
     const c86 = await db.exec(readFileSync(BY_NUMBER["086"], "utf8")), r86 = c86[c86.length - 1].rows;
     console.log("Kontrolle 086:\n  " + r86.map((r) => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
@@ -7717,6 +7721,234 @@ if (BY_NUMBER["089"] && BY_NUMBER["085"] && ANRUFE_SQL) {
     await db.exec(`delete from public.push_warte; delete from public.push_geraete; delete from public.push_schluessel; delete from public.push_wahl; delete from public.anrufe;
       delete from public.chats where id in ('${DM}', '${GR}', '${GROSS}', '${OFFEN}', '${NOTIZ}'); delete from auth.users where id::text like '89890000-%'`);
 } else check("089 fehlt im Ordner supabase/migrations", false);
+
+// --- 090: Sicherheit (Prüfung vom 31.12.) ---
+// Jeder Angriff läuft zweimal: vor dem Skript muss er gelingen (sonst prüft er nichts), danach muss er scheitern.
+// Alles in Transaktionen, die zurückgerollt werden.
+if (BY_NUMBER["090"]) {
+    const id = (n) => `90900000-0000-0000-0000-${String(n).padStart(12, "0")}`;
+    const [A, B, C, MOD, BAN, ADM, PRO] = [1, 2, 3, 4, 5, 6, 7].map(id), alle = [A, B, C, MOD, BAN, ADM, PRO];
+    const GRUPPE = id(100), DM = id(101), BC = id(102), NOTIZ = id(103), EIGEN = id(104), MB = id(200), MA = id(201), MG = id(202), IA = id(300), IB = id(301), SB = id(400), SP = id(401);
+    const HOST = "https://mqqyvpmddaastacldbyy.supabase.co/storage/v1/object/public", FREMD = "https://boese.example/spur.png", GETARNT = "https://x.supabase.co/storage/v1/object/public";
+    await db.exec(`insert into auth.users (id, email) values ${alle.map((x, i) => `('${x}', 'sicher${i}@example.org')`).join(", ")};
+      insert into public.profiles (id, username, role) values ('${A}', 'Angreifer', 'user'), ('${B}', 'Betroffen', 'user'), ('${C}', 'Dritte', 'user'), ('${MOD}', 'Moderation9', 'moderator'), ('${BAN}', 'Gesperrt9', 'user'), ('${ADM}', 'Verwaltung9', 'admin'), ('${PRO}', 'Profi9', 'user')
+        on conflict (id) do update set username = excluded.username, role = excluded.role;
+      insert into public.pro_creators (user_id) values ('${PRO}'); insert into public.user_bans (user_id, reason) values ('${BAN}', 'Test');
+      insert into public.friendships (user_id, friend_id, status) values ('${A}', '${B}', 'accepted'), ('${A}', '${PRO}', 'accepted');
+      insert into public.chats (id, user1_id, user2_id, title) values ('${GRUPPE}', '${C}', '${C}', 'Gruppe C'), ('${EIGEN}', '${A}', '${A}', 'Gruppe A'), ('${DM}', '${A}', '${B}', null), ('${BC}', '${B}', '${C}', null), ('${NOTIZ}', '${A}', '${A}', null);
+      insert into public.chat_members (chat_id, user_id, role) values ('${GRUPPE}', '${A}', 'member'), ('${GRUPPE}', '${B}', 'member') on conflict do nothing;
+      insert into public.messages (id, chat_id, sender_id, text, file_path, file_name, file_meta) values ('${MB}', '${DM}', '${B}', 'Hallo von B', '${DM}/${B}/setup_1.sto', 'spa.sto', '{"kind":"setup","sim":"iRacing","size":10}');
+      insert into public.messages (id, chat_id, sender_id, text, reply_to) values ('${MA}', '${DM}', '${A}', 'Hallo von A', null), ('${MG}', '${GRUPPE}', '${B}', 'in der Gruppe', null);
+      insert into public.messages (chat_id, sender_id, text, image_url) values ('${BC}', '${B}', '', '${HOST}/chat_attachments/${BC}/${B}/chat_1_abc.jpg');
+      insert into public.marketplace (id, user_id, title, price, status, images) values ('${IA}', '${A}', 'Pedale', 50, 'aktiv', array['https://alt.example/1.jpg']), ('${IB}', '${B}', 'Lenkrad', 100, 'aktiv', '{}');
+      insert into public.setups (id, simulation, car_model, track_name, file_url, file_name, uploader_id) values ('${SB}', 'iRacing', 'BMW', 'Spa', '${HOST}/setups/${B}/a.sto', 'a.sto', '${B}');
+      insert into public.setups (id, simulation, car_model, track_name, file_name, uploader_id, is_pro) values ('${SP}', 'iRacing', 'BMW', 'Monza', 'p.sto', '${PRO}', true);`);
+    // Ein Versuch als Person (null = Gast); „danach“ liest anschließend als Besitzer nach
+    const versuch = async (uid, sql, { aal, vorher, danach } = {}) => {
+        await db.exec("begin");
+        try {
+            if (vorher) await db.exec(vorher);
+            await db.exec(`set local request.jwt.claim.sub = '${uid ?? ""}'; set local request.jwt.claims = '${JSON.stringify({ sub: uid ?? "", ...(aal ? { aal } : {}) })}'; set local role ${uid ? "authenticated" : "anon"};`);
+            const r = await q(sql);
+            if (r.error || !danach) return r;
+            await db.exec("reset role");
+            return { ...(await q(danach)), error: null };
+        } finally { await db.exec("rollback"); }
+    };
+    const nachricht = (felder, werte) => `insert into public.messages (chat_id, sender_id, ${felder}) values ('${DM}', '${A}', ${werte}) returning *`;
+    const datei = (eimer, name) => `insert into storage.objects (bucket_id, name) values ('${eimer}', '${name}')`;
+    const inserat = (felder, werte) => `insert into public.marketplace (user_id, title, price, ${felder}) values ('${A}', 'x', 1, ${werte}) returning *`;
+    const setup = (url, name = "a.sto", mehr = "", wert = "") => `insert into public.setups (simulation, car_model, track_name, file_url, file_name, uploader_id${mehr}) values ('iRacing', 'x', 'y', '${url}', '${name}', '${A}'${wert}) returning *`;
+    const profil = (was) => `update public.profiles set ${was} where id = '${A}' returning *`;
+    const gelang = (r) => r.error === null, zeile = (f) => (r) => r.error === null && r.rows.length > 0 && f(r.rows[0]), zuLang = "repeat('x', 3000000)";
+    // [Fund, was, wer, SQL, woran man erkennt, dass der Angriff gelang, Zusatz]
+    const angriffe = [
+        ["D1", "Nachricht im Namen anderer (Direktchat)", A, `insert into public.messages (chat_id, sender_id, text) values ('${DM}', '${B}', 'ich bin B')`, gelang],
+        ["D1", "Nachricht im Namen anderer (Gruppe)", A, `insert into public.messages (chat_id, sender_id, text) values ('${GRUPPE}', '${B}', 'ich bin B')`, gelang],
+        ["D1", "Nachricht ohne Absender", A, `insert into public.messages (chat_id, sender_id, text) values ('${DM}', null, 'wer?')`, gelang],
+        ["D1", "Nachricht mit erfundener Reaktion anderer", A, nachricht("text, reactions", `'x', '{"${B}":"👍"}'`), zeile((z) => B in (z.reactions ?? {}))],
+        ["D1", "Zitat aus einem fremden Chat", A, nachricht("text, reply_to", `'x', (select id from public.messages where id = '${MG}')`), zeile((z) => z.reply_to === MG)],
+        ["D2", "Setup-Download auf fremder Seite", A, setup("https://boese.example/virus.sto"), gelang],
+        ["D2", "Setup-Download aus einem anderen Projekt desselben Anbieters", A, setup(`${GETARNT}/setups/${A}/a.sto`), gelang],
+        ["D2", "Setup zeigt auf die Datei einer anderen Person", A, setup(`${HOST}/setups/${B}/a.sto`), gelang],
+        ["D2", "Setup-Adresse mit Rücksprung", A, setup(`${HOST}/setups/${A}/../${B}/a.sto`), gelang],
+        ["D2", "Setup heißt .sto, die Datei ist etwas anderes", A, setup(`${HOST}/setups/${A}/a.json`), gelang],
+        ["D2", "Setup-Adresse nachträglich tauschen", B, `update public.setups set file_url = 'https://boese.example/virus.exe' where id = '${SB}' returning id`, zeile(() => true)],
+        ["D2", "Pro-Setup mit fremdem Dateipfad", PRO, `insert into public.setup_contents (setup_id, pro_file_path) values ('${SP}', '${B}/geheim.sto')`, gelang],
+        ["D3", "Direktchat umbenennen", A, `update public.chats set title = 'GSRA Support' where id = '${DM}' returning title`, zeile((z) => z.title === "GSRA Support")],
+        ["D3", "Direktchat mit Bild", A, `update public.chats set image_url = '${HOST}/avatars/${A}/1.png' where id = '${DM}' returning id`, zeile(() => true)],
+        ["D3", "Direktchat gleich mit Namen anlegen", A, `insert into public.chats (user1_id, user2_id, title, is_public) values ('${A}', '${PRO}', 'GSRA Support', true) returning title, is_public`, zeile((z) => z.title !== null || z.is_public)],
+        ["D4", "Nachricht aus der Zukunft", A, nachricht("text, created_at", "'x', '2099-01-01'"), zeile((z) => new Date(z.created_at).getFullYear() === 2099)],
+        ["D4", "100 Nachrichten mit altem Datum am Limit vorbei", A, `insert into public.messages (chat_id, sender_id, text, created_at) select '${DM}', '${A}', 'spam ' || g, '2020-01-01' from generate_series(1, 100) g`, gelang],
+        ["D4", "30 Gruppen mit altem Datum am Limit vorbei", A, `insert into public.chats (user1_id, user2_id, title, created_at) select '${A}', '${A}', 'G' || g, '2020-01-01' from generate_series(1, 30) g`, gelang],
+        ["D4", "50 Inserate mit altem Datum am Limit vorbei", A, `insert into public.marketplace (user_id, title, price, created_at) select '${A}', 'i' || g, 1, '2020-01-01' from generate_series(1, 50) g`, gelang],
+        ["D4", "40 Setups mit altem Datum am Limit vorbei", A, `insert into public.setups (simulation, car_model, track_name, file_url, file_name, uploader_id, created_at) select 'iRacing', 'x' || g, 'y', '${HOST}/setups/${A}/a.sto', 'a.sto', '${A}', '2020-01-01' from generate_series(1, 40) g`, gelang],
+        ["D4", "Inserat ohne Bezahlen nach oben schieben", A, `update public.marketplace set created_at = now() + interval '1 day' where id = '${IA}' returning created_at`, zeile((z) => new Date(z.created_at) > new Date())],
+        ["D4", "Inserat aus der Zukunft", A, inserat("created_at", "'2099-01-01'"), zeile((z) => new Date(z.created_at).getFullYear() === 2099)],
+        ["D4", "Verkäufername einer anderen Person", A, inserat("seller_name", "'Betroffen'"), zeile((z) => z.seller_name === "Betroffen")],
+        ["D5", "eigene KI-Anfrage selbst mit 0 abrechnen", A, "select public.race_engineer_cost('frage', 0)", gelang],
+        ["D5", "gemeinsamen Tagesbetrag mit erfundenen Kosten leeren", A, "select public.race_engineer_cost('frage', 0.5)", zeile((z) => Number(z.usd) > 0.4),
+            { vorher: `insert into public.race_engineer_usage (user_id, art, usd) values ('${A}', 'frage', 0.001)`, danach: `select coalesce(sum(usd), 0) as usd from public.race_engineer_costs where user_id = '${A}'` }],
+        ["D6", "Moderation öffnet Dateien eines Chats ohne Meldung", MOD, `select public.chat_attachment_allowed('${BC}/${B}/chat_1_abc.jpg') as darf`, zeile((z) => z.darf), { aal: "aal2" }],
+        ["D6", "Admin öffnet Dateien eines Chats ohne Meldung", ADM, `select public.chat_attachment_allowed('${BC}/${B}/chat_1_abc.jpg') as darf`, zeile((z) => z.darf), { aal: "aal2" }],
+        ["D7", "Profilbild von fremdem Server", A, profil(`avatar_url = '${FREMD}'`), gelang],
+        ["D7", "Profilbild mit Skript-Adresse", A, profil("avatar_url = 'javascript:alert(1)'"), gelang],
+        ["D7", "Gruppenbild von fremdem Server", A, `update public.chats set image_url = '${FREMD}' where id = '${EIGEN}' returning id`, zeile(() => true)],
+        ["D7", "Bild in Nachricht von fremdem Server", A, nachricht("text, image_url", `'x', '${FREMD}'`), gelang],
+        ["D7", "zweites Bild in Nachricht von fremdem Server", A, nachricht("text, image_url", `'x', '${HOST}/chat_attachments/${DM}/${A}/a.jpg,${FREMD}'`), gelang],
+        ["D7", "Sprachnachricht von fremdem Server", A, nachricht("text, audio_url", `'x', 'https://boese.example/a.mp3'`), gelang],
+        ["D7", "Bild nachträglich gegen ein fremdes tauschen", A, `update public.messages set image_url = '${FREMD}' where id = '${MA}' returning id`, zeile(() => true)],
+        ["D7", "Inserat-Bild von fremdem Server", A, inserat("images", `array['${FREMD}']`), gelang],
+        ["D7", "Links im Profil mit Skript-Adresse", A, profil(`social_links = '["javascript:alert(1)"]'`), gelang],
+        ["D8", "Nachricht mit 3 MB Text", A, nachricht("text", zuLang), gelang],
+        ["D8", "Gruppe mit 3 MB Beschreibung", A, `update public.chats set description = ${zuLang} where id = '${EIGEN}' returning id`, zeile(() => true)],
+        ["D8", "Inserat mit 3 MB Beschreibung", A, inserat("description", zuLang), gelang],
+        ["D8", "Inserat mit 1000 Bildern", A, inserat("images", `(select array_agg('${HOST}/marketplace/${A}/' || g || '.jpg') from generate_series(1, 1000) g)`), gelang],
+        ["D8", "Klarname mit 1 MB", A, profil("full_name = repeat('x', 1000000)"), gelang],
+        ["D8", "Link im Profil mit 3 MB", A, profil(`social_links = jsonb_build_array('https://' || ${zuLang})`), gelang],
+        ["D8", "Setup-Werte mit 3 MB", B, `insert into public.setup_contents (setup_id, manual_values) values ('${SB}', ${zuLang})`, gelang],
+        ["D8", "1000 Bildpfade in einem Setup", B, `insert into public.setup_contents (setup_id, screenshots) values ('${SB}', (select array_agg('${B}/' || g || '.png') from generate_series(1, 1000) g))`, gelang],
+        ["D8", "Speicher vollschreiben (mehr als 80 Bilder am Tag)", A, datei("avatars", `${A}/neu.png`), gelang, { vorher: `insert into storage.objects (bucket_id, name) select 'avatars', '${A}/' || g || '.png' from generate_series(1, 80) g` }],
+        ["D9", "Bild in den Ordner einer anderen Person", A, datei("avatars", `${B}/x.png`), gelang],
+        ["D9", "Bild in den Ordner einer fremden Gruppe", A, datei("avatars", `foren/${GRUPPE}/x.png`), gelang],
+        ["D9", "gesperrtes Konto lädt Profilbild hoch", BAN, datei("avatars", `${BAN}/x.png`), gelang],
+        ["D9", "gesperrtes Konto lädt Setup hoch", BAN, datei("setups", `${BAN}/x.sto`), gelang],
+        ["D9", "Programm als Setup hochladen", A, datei("setups", `${A}/virus.exe`), gelang],
+        ["D9", "Webseite als Setup hochladen", A, datei("setups", `${A}/seite.html`), gelang],
+        ["D10", "Doppelgänger mit unsichtbarem Zeichen", A, profil("username = E'Betroffen\\u200b'"), gelang],
+        ["D10", "Doppelgänger mit kyrillischem Buchstaben", A, profil("username = E'Betr\\u043Effen'"), gelang],
+        ["D10", "GSRA-Name mit Unterstrich", A, profil("username = 'GSRA_Support'"), gelang],
+        ["D10", "Name mit gedrehter Leserichtung", A, profil("username = E'Max\\u202Exam'"), zeile((z) => z.username.includes("\u202e"))],
+        ["D11", "Datei einer fremden Nachricht entfernen", A, `update public.messages set file_path = null where id = '${MB}' returning id`, zeile(() => true)],
+        ["D11", "Reaktion mit Zeitpunkt 2099", A, `update public.messages set reactions = '{"${A}":"👍"}', last_reaction_user = '${A}', last_reaction_emoji = '👍', last_reaction_at = '2099-01-01' where id = '${MB}' returning last_reaction_at`, zeile((z) => new Date(z.last_reaction_at).getFullYear() === 2099)],
+        ["D11", "eigenen Text ändern und es verbergen", A, `update public.messages set text = 'anders', is_edited = false where id = '${MA}' returning is_edited`, zeile((z) => !z.is_edited)],
+        ["D12", "Gast ändert blind alle Nachrichten", null, "update public.messages set text = 'gehackt'", zeile((z) => z.n > 0), { danach: "select count(*)::int as n from public.messages where text = 'gehackt'" }],
+    ];
+    const lauf = async () => { const aus = []; for (const [, , wer, sql, erfolg, zusatz] of angriffe) { const r = await versuch(wer, sql, zusatz); aus.push({ ging: Boolean(erfolg(r)), error: r.error }); } return aus; };
+    const vorher = await lauf();
+    angriffe.forEach(([nr, was], i) => check(`090 ${nr} vorher möglich: ${was}`, vorher[i].ging, vorher[i].ging ? "" : `der Angriff beweist nichts: ${vorher[i].error}`));
+
+    await db.exec(readFileSync(BY_NUMBER["090"], "utf8"));
+    const c90 = await db.exec(readFileSync(BY_NUMBER["090"], "utf8")), r90 = c90[c90.length - 1].rows;
+    console.log("Kontrolle 090:\n  " + r90.map((r) => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 090: bereit", r90.slice(0, 2).map((r) => r.ergebnis).join(",") === "bereit,ja");
+
+    const nachher = await lauf();
+    const deutsch = /nicht|nur|höchstens|muss|müssen|Zu (viele|lang)|reserviert|vergeben|gültige|Ungültiger|Einreichung|kein|ungültig|passt|permission denied|row-level security/;
+    angriffe.forEach(([nr, was], i) => check(`090 ${nr} verboten: ${was}`, !nachher[i].ging && (nachher[i].error === null || deutsch.test(nachher[i].error)), nachher[i].error ?? (nachher[i].ging ? "durchgelassen!" : "unwirksam gemacht")));
+
+    // Gäste: auf keiner Tabelle mehr Schreibrechte
+    const gast = (await db.query("select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and (has_table_privilege('anon', c.oid, 'insert') or has_table_privilege('anon', c.oid, 'update') or has_table_privilege('anon', c.oid, 'delete') or has_table_privilege('anon', c.oid, 'truncate') or has_table_privilege('authenticated', c.oid, 'truncate'))")).rows;
+    check("090: Gäste schreiben auf keine Tabelle, Leeren darf niemand", gast.length === 0, gast.map((z) => z.relname).join(", "));
+    await db.exec("begin; create table public.spaeter (id int)");
+    check("090: auch künftige Tabellen geben Gästen keine Schreibrechte", !(await one("select has_table_privilege('anon', 'public.spaeter', 'insert') as w")).w);
+    await db.exec("rollback");
+    for (const [wer, sql] of [[null, datei("avatars", "gast/x.png")], [null, datei("setups", "gast/x.sto")], [BAN, datei("marketplace", `${BAN}/x.jpg`)], [BAN, `update public.profiles set bio = 'x' where id = '${BAN}' returning id`]]) {
+        const r = await versuch(wer, sql);
+        check(`090 verboten: ${wer ? "gesperrtes Konto" : "Gast"}: ${sql.slice(0, 60)}`, r.error !== null || (!wer ? false : /^update/.test(sql) && r.rows.length === 0), r.error ?? "");
+    }
+
+    // Erlaubt: alles, was die Seite wirklich tut
+    const geht = async (was, wer, sql, passt = () => true, zusatz) => { const r = await versuch(wer, sql, zusatz); check(`090 erlaubt: ${was}`, r.error === null && r.rows.length > 0 && passt(r.rows[0]), r.error ?? JSON.stringify(r.rows[0] ?? "keine Zeile").slice(0, 200)); };
+    await geht("Nachricht senden", A, nachricht("text", "'Hallo'"), (z) => z.sender_id === A && Math.abs(new Date(z.created_at) - Date.now()) < 3_600_000 && z.is_edited === false);
+    await geht("Nachricht als Antwort im selben Chat", A, nachricht("text, reply_to", `'Ja', '${MB}'`), (z) => z.reply_to === MB);
+    await geht("Nachricht in der Gruppe", A, `insert into public.messages (chat_id, sender_id, text) values ('${GRUPPE}', '${A}', 'Hallo') returning *`);
+    await geht("lange Nachricht (20.000 Zeichen)", A, nachricht("text", "repeat('ä', 20000)"));
+    await geht("mehrere Bilder", A, nachricht("text, image_url", `'[Medien]', '${HOST}/chat_attachments/${DM}/${A}/chatv_1_a.jpg,${HOST}/chat_attachments/${DM}/${A}/chat_2_b.png'`));
+    await geht("Sprachnachricht", A, nachricht("text, audio_url, voice_duration, voice_waveform, transcript", `'🎤', '${HOST}/chat_attachments/${DM}/${A}/voice_1_a.webm', 3.5, '[1,2,3]', 'Hallo'`));
+    await geht("Setup-Datei im Chat", A, nachricht("text, file_path, file_name, file_meta", `'[Setup]', '${DM}/${A}/setup_1_a.sto', 'spa.sto', '{"kind":"setup","sim":"iRacing","size":10}'`));
+    await geht("weiterleiten", A, nachricht("text, weitergeleitet", "'x', true"), (z) => z.weitergeleitet);
+    await geht("Notiz an mich", A, `insert into public.messages (chat_id, sender_id, text) values ('${NOTIZ}', '${A}', 'merken') returning id`);
+    await geht("eigene Nachricht bearbeiten", A, `update public.messages set text = 'neu', is_edited = true where id = '${MA}' returning *`, (z) => z.text === "neu" && z.is_edited);
+    await geht("eigene Nachricht für alle löschen", A, `update public.messages set text = 'Du hast diese Nachricht gelöscht', image_url = null, reply_to = null, is_edited = false, reactions = '{}' where id = '${MA}' returning *`, (z) => !z.is_edited);
+    await geht("auf fremde Nachricht reagieren", A, `update public.messages set reactions = '{"${A}":"👍"}', last_reaction_user = '${A}', last_reaction_emoji = '👍', last_reaction_at = '2026-01-01' where id = '${MB}' returning *`, (z) => z.reactions[A] === "👍" && Math.abs(new Date(z.last_reaction_at) - Date.now()) < 3_600_000);
+    await geht("Reaktion zurücknehmen", A, `update public.messages set reactions = '{}', last_reaction_user = null, last_reaction_emoji = null, last_reaction_at = null where id = '${MB}' returning *`, (z) => z.last_reaction_at === null);
+    await geht("Gruppenadmin löscht fremde Nachricht", C, `update public.messages set text = 'Diese Nachricht wurde von einem Gruppenadmin gelöscht', image_url = null, reply_to = null, is_edited = false, reactions = '{}' where id = '${MG}' returning id`);
+    await geht("Gruppe gründen", A, `insert into public.chats (user1_id, user2_id, title, last_message) values ('${A}', '${A}', '  GT3   Runde ', '') returning *`, (z) => z.title === "GT3 Runde");
+    await geht("Gruppe umbenennen, beschreiben, öffentlich machen", A, `update public.chats set title = 'Neuer Name', description = 'Worum es geht', is_public = true where id = '${EIGEN}' returning *`, (z) => z.title === "Neuer Name" && z.is_public);
+    await geht("Gruppenbild setzen", A, `update public.chats set image_url = '${HOST}/avatars/foren/${EIGEN}/1767.png' where id = '${EIGEN}' returning id`);
+    await geht("Direktchat mit befreundeter Person anlegen", A, `insert into public.chats (user1_id, user2_id, title, last_message) values ('${A}', '${PRO}', null, 'x') returning *`, (z) => z.title === null);
+    await geht("Profilbild speichern", A, profil(`avatar_url = '${HOST}/avatars/${A}/1767_k.png'`));
+    await geht("Profilbild löschen", A, profil("avatar_url = null"));
+    await geht("Profil speichern", A, profil(`bio = 'Hallo', social_links = '["https://www.youtube.com/@ich","http://ich.example/"]', languages = '{}', country = 'DE'`));
+    await geht("Benutzernamen ändern, doppelte Leerzeichen werden eins", A, profil("username = 'Jürgen  Müller 😀'"), (z) => z.username === "Jürgen Müller 😀");
+    await geht("Name ganz in kyrillischer Schrift", A, profil("username = 'Алексей'"));
+    await geht("Inserat anlegen", A, inserat("description, location, images, seller_name", `'gut', 'Köln', array['${HOST}/marketplace/${A}/1_v.jpg'], 'egal'`), (z) => z.seller_name === "Angreifer" && z.status === "aktiv");
+    await geht("Inserat ändern, altes Bild behalten, neues dazu", A, `update public.marketplace set title = 'Neu', price = 40, images = array['https://alt.example/1.jpg', '${HOST}/marketplace/${A}/2.jpg'] where id = '${IA}' returning *`, (z) => z.images.length === 2);
+    await geht("Inserat als verkauft markieren (Zeitpunkt setzt die Datenbank)", A, `update public.marketplace set status = 'verkauft' where id = '${IA}' returning *`, (z) => z.status_changed_at !== null);
+    await geht("Setup hochladen", A, setup(`${HOST}/setups/${A}/iRacing_BMW_Spa_1767.sto`, "Mein Setup.sto"), (z) => z.file_name === "Mein Setup.sto");
+    await geht("Setup mit Werten und Bildern", B, `insert into public.setup_contents (setup_id, manual_values, screenshots) values ('${SB}', 'Flügel 5', array['${B}/bild1.png']) returning setup_id`);
+    await geht("Pro-Setup mit eigener Datei", PRO, `insert into public.setup_contents (setup_id, pro_file_path) values ('${SP}', '${PRO}/p.sto') returning setup_id`);
+    await geht("Setup herunterladen und zählen", A, `select public.setup_register_download('${SB}') as n`, (z) => z.n === 1);
+    await geht("eigenes Setup löschen", B, `delete from public.setups where id = '${SB}' returning id`);
+    await geht("Admin löscht Inserat", ADM, `delete from public.marketplace where id = '${IA}' returning id`, undefined, { aal: "aal2" });
+    for (const [was, wer, eimer, name] of [["Profilbild", A, "avatars", `${A}/1_k.png`], ["Gruppenbild", A, "avatars", `foren/${EIGEN}/1.png`], ["Inserat-Bild", A, "marketplace", `${A}/1_v.vorschau.jpg`], ["Setup-Datei", A, "setups", `${A}/x.sto`], ["Setup-Bild", A, "setups", `${A}/x_bild1.webp`], ["Pro-Setup", PRO, "setups-pro", `${PRO}/x.sto`], ["Chat-Datei", A, "chat_attachments", `${DM}/${A}/chat_1_a.jpg`]]) {
+        const r = await versuch(wer, datei(eimer, name));
+        check(`090 erlaubt: ${was} hochladen`, r.error === null, r.error ?? "");
+    }
+
+    // Moderation: Dateien aus einer Meldung bleiben sichtbar – Original und Vorschaubild, Auswahl und Zeitraum
+    const bild = `${BC}/${B}/chatv_2_def`, darf = (name) => `select public.chat_attachment_allowed('${name}') as darf`;
+    const gemeldet = `insert into public.messages (chat_id, sender_id, text, image_url) values ('${BC}', '${B}', '', '${HOST}/chat_attachments/${bild}.jpg');`;
+    const mitText = `${gemeldet} insert into public.reports (reporter_id, reported_id, chat_id, window_chat_id, scope, reason, context) values ('${C}', '${B}', '${BC}', '${BC}', 'auswahl', 'Spam', '[{"image_url":"${HOST}/chat_attachments/${bild}.jpg"}]');`;
+    const mitZeit = `${gemeldet} insert into public.reports (reporter_id, reported_id, chat_id, window_chat_id, scope, reason, context, window_from, window_to) values ('${C}', '${B}', '${BC}', '${BC}', 'zeitraum', 'Spam', '[]', now() - interval '1 hour', now() + interval '1 minute');`;
+    for (const [was, vorher] of [["Auswahl", mitText], ["Zeitraum", mitZeit]]) for (const [wer, name] of [[MOD, `${bild}.jpg`], [MOD, `${bild}.vorschau.jpg`], [ADM, `${bild}.jpg`]])
+        await geht(`Moderation öffnet gemeldete Datei (${was}, ${name.slice(-13)})`, wer, darf(name), (z) => z.darf, { vorher, aal: "aal2" });
+    const andere = await versuch(MOD, darf(`${BC}/${B}/chat_9_xyz.jpg`), { vorher: mitText, aal: "aal2" });
+    check("090 verboten: Moderation öffnet andere Dateien des gemeldeten Chats", andere.rows[0]?.darf === false, JSON.stringify(andere));
+    const ohne2 = await versuch(MOD, darf(`${bild}.jpg`), { vorher: mitText });
+    check("090 verboten: Moderation ohne zweiten Faktor", ohne2.rows[0]?.darf === false, JSON.stringify(ohne2));
+    await geht("Mitglieder öffnen Dateien im eigenen Chat", C, darf(`${BC}/${B}/chat_1_abc.jpg`), (z) => z.darf);
+
+    // KI-Kosten: der Server trägt nach, und zwar genau einmal
+    await db.exec("begin");
+    await db.exec(`insert into public.race_engineer_usage (user_id, art, usd) values ('${A}', 'frage', 0.001)`);
+    for (let i = 0; i < 2; i++) await db.exec(`select public.race_engineer_kosten('${A}', 'frage', 0.02)`);
+    const kosten = await one(`select (select sum(usd) from public.race_engineer_costs where user_id = '${A}')::float as gebucht, (select usd from public.race_engineer_usage where user_id = '${A}')::float as usd`);
+    check("090: Server trägt KI-Kosten genau einmal nach", Math.abs(kosten.gebucht - 0.019) < 1e-9 && Math.abs(kosten.usd - 0.02) < 1e-9, JSON.stringify(kosten));
+    await db.exec("rollback");
+    const kiDirekt = await versuch(A, `select public.race_engineer_kosten('${A}', 'frage', 0)`);
+    check("090 verboten: neue Kosten-Funktion als Mitglied", /permission denied/.test(kiDirekt.error ?? ""), kiDirekt.error ?? "durchgelassen!");
+    await geht("Renningenieur fragen", A, "select public.race_engineer_turn('frage') as w", (z) => "erlaubt" in z.w);
+
+    // Registrierung an der Webseite vorbei: geschützter Name wird ersetzt, normale bleiben
+    await db.exec("begin");
+    await db.exec(`create role supabase_auth_admin nologin; grant usage on schema public to supabase_auth_admin;
+      create function public.test_registrierung(_id uuid, _name text) returns void language sql security definer set search_path to 'public' as 'insert into public.profiles (id, username) values ($1, $2)';
+      grant execute on function public.test_registrierung(uuid, text) to supabase_auth_admin;
+      insert into auth.users (id) values ('${id(20)}'), ('${id(21)}'), ('${id(22)}'); delete from public.profiles where id in ('${id(20)}', '${id(21)}', '${id(22)}');`);
+    await db.exec(`set session authorization supabase_auth_admin; select public.test_registrierung('${id(20)}', 'GSRA-Team'); select public.test_registrierung('${id(21)}', E'Nina\\u200b  K'); select public.test_registrierung('${id(22)}', E'M\\u0430x'); set session authorization postgres`);
+    const neu = (await db.query(`select username from public.profiles where id in ('${id(20)}', '${id(21)}', '${id(22)}') order by id`)).rows.map((z) => z.username);
+    check("090 D10: Registrierung mit GSRA-Namen bekommt einen neutralen Namen, andere bleiben", /^Fahrer-[0-9a-f]{12}$/.test(neu[0]) && neu[1] === "Nina K" && /^Fahrer-[0-9a-f]{12}$/.test(neu[2]) && neu[0] !== neu[2], neu.join(" | "));
+    await db.exec("rollback");
+    const frei = async (name) => (await versuch(null, `select public.username_available(E'${name}') as w`)).rows[0]?.w;
+    check("090: „Name frei?“ kennt dieselben Regeln", (await frei("Ganz Neu")) === true && (await frei("Betroffen\\u200b")) === false && (await frei("betroffen")) === false && (await frei("GSRA_Team")) === false && (await frei("M\\u0430x")) === false);
+
+    // Bestehende Zeilen mit alten Werten: Server und Funktionen ändern sie weiter
+    await db.exec("begin");
+    await db.exec(`update public.profiles set avatar_url = '${FREMD}', username = 'GSRA Altname' where id = '${B}'; update public.marketplace set description = ${zuLang}, created_at = '2020-01-01' where id = '${IB}'`);
+    await db.exec(`set local request.jwt.claim.sub = '${B}'; set local role authenticated`);
+    const altP = await q(`update public.profiles set bio = 'neu', username = 'GSRA Altname', avatar_url = '${FREMD}' where id = '${B}' returning id`), altI = await q(`update public.marketplace set price = 99 where id = '${IB}' returning created_at`);
+    await db.exec("rollback");
+    check("090: ältere Zeilen lassen sich weiter bearbeiten, solange Altes gleich bleibt", altP.rows.length === 1 && altI.rows.length === 1 && new Date(altI.rows[0].created_at).getFullYear() === 2020, altP.error ?? altI.error ?? "");
+
+    // S1: Reihenfolge der Meldungen des Bezahldienstes
+    await db.exec("begin");
+    const abo = (nr, art, stand) => db.exec(`select public.stripe_sync_subscription('${nr}', '${art}', '${A}', 'cus_1', '${stand}', now() + interval '30 days', false)`);
+    const pole = async () => (await one(`select status, stripe_subscription_id as nr from public.user_plans where user_id = '${A}'`)), team = async () => (await one(`select status, stripe_subscription_id as nr from public.teams where owner_id = '${A}'`));
+    for (const [art, stand] of [["pole", pole], ["alliance", team]]) {
+        await abo("sub_alt", art, "active"); await abo("sub_neu", art, "active"); await abo("sub_alt", art, "canceled");
+        let z = await stand();
+        check(`090 S1 (${art}): Ende eines alten Abos beendet das neue nicht`, z.nr === "sub_neu" && z.status === "active", JSON.stringify(z));
+        await abo("sub_neu", art, "canceled"); z = await stand();
+        check(`090 S1 (${art}): Ende des laufenden Abos zählt`, z.nr === "sub_neu" && z.status === "canceled", JSON.stringify(z));
+        await abo("sub_wieder", art, "active"); z = await stand();
+        check(`090 S1 (${art}): neu buchen nach dem Ende`, z.nr === "sub_wieder" && z.status === "active", JSON.stringify(z));
+    }
+    await db.exec("rollback");
+    await db.exec(`delete from public.setups where id in ('${SB}', '${SP}'); delete from public.marketplace where id in ('${IA}', '${IB}'); delete from public.chats where id in ('${GRUPPE}', '${EIGEN}', '${DM}', '${BC}', '${NOTIZ}');
+      delete from public.pro_creators where user_id = '${PRO}'; delete from public.message_history where chat_id in ('${GRUPPE}', '${EIGEN}', '${DM}', '${BC}', '${NOTIZ}'); delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")})`);
+} else check("090 fehlt im Ordner supabase/migrations", false);
 
 // --- Der Nachbau steht am Ende wirklich auf dem Stand der letzten Skripte (Fund 30.12.) ---
 {

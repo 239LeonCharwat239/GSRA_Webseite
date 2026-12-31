@@ -54,9 +54,9 @@ jobs:
           "nummer=$v" >> $env:GITHUB_OUTPUT
           "{`"version`":`"$v`",`"bundle`":{`"createUpdaterArtifacts`":true}}" | Out-File -Encoding ascii app/ci-config.json
           "Version $v"
-      - name: Abhängigkeiten (exakt nach package-lock.json)
+      - name: Abhängigkeiten (exakt nach package-lock.json, ohne Installationsskripte)
         working-directory: app
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Prüfungen der App (TypeScript, Logik-Tests)
         working-directory: app
         run: |

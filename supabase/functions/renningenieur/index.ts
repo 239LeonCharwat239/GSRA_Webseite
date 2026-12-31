@@ -378,10 +378,29 @@ async function kiAntwort(schluessel: string, art: keyof typeof STUFEN, system: A
   return { abgelehnt, usd };
 }
 
-/** Echte Kosten nachtragen (SQL 071) – nach der Antwort, damit niemand darauf wartet. Vor 071 fehlt die Funktion: egal */
-function kostenMelden(db: { rpc: (name: string, werte: Record<string, unknown>) => PromiseLike<unknown> }, art: string, usd: number): void {
-  const p = Promise.resolve(db.rpc("race_engineer_cost", { _art: art, _usd: Number(usd.toFixed(5)) })).catch(() => {});
+/** Echte Kosten nachtragen – nach der Antwort, damit niemand darauf wartet. Seit SQL 090 darf das nur der Server: Mit der
+ *  Anmeldung der Person hätte sie ihre Kosten selbst auf 0 setzen können. Vor 090 gilt noch der alte Weg. */
+type Datenbank = { rpc: (name: string, werte: Record<string, unknown>) => PromiseLike<{ error: unknown }> };
+function kostenMelden(db: Datenbank, anmeldung: string, art: string, usd: number): void {
+  const p = (async () => {
+    const betrag = Number(usd.toFixed(5)), server = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), wer = personAus(anmeldung);
+    if (server && wer) {
+      const admin = createClient(Deno.env.get("SUPABASE_URL")!, server, { auth: { persistSession: false, autoRefreshToken: false } }) as unknown as Datenbank;
+      const { error } = await admin.rpc("race_engineer_kosten", { _user: wer, _art: art, _usd: betrag });
+      if (!error) return;
+    }
+    await db.rpc("race_engineer_cost", { _art: art, _usd: betrag });
+  })().catch(() => {});
   (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(p);
+}
+
+/** Konto-Nummer aus der Anmeldung. Nur benutzen, NACHDEM die Datenbank diese Anmeldung angenommen hat (race_engineer_turn) */
+export function personAus(anmeldung: string): string | null {
+  try {
+    const teil = anmeldung.replace(/^Bearer\s+/i, "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const sub = JSON.parse(atob(teil.padEnd(Math.ceil(teil.length / 4) * 4, "="))).sub;
+    return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(sub) ? sub : null;
+  } catch { return null; }
 }
 
 /** Verdichtetes Gedächtnis aus der KI-Antwort lesen (höchstens 10 Einträge, nur erlaubte Arten) */
@@ -472,7 +491,7 @@ Deno.serve(async (req) => {
         art: textSauber(m.art, 12), quelle: m.quelle === "renningenieur" ? "renningenieur" : "fahrer", text: textSauber(m.text, 300),
       }));
       const v = await kiAntwort(schluessel, "gedaechtnis", GEDAECHTNIS_AUFTRAG, [{ role: "user", content: `<eintraege>\n${JSON.stringify(eintraege)}\n</eintraege>` }], freigabe.gross !== false);
-      kostenMelden(db, art, v.usd);
+      kostenMelden(db as unknown as Datenbank, anmeldung, art, v.usd);
       // abgebrochen heißt: Einträge könnten fehlen – dann lieber alles lassen, wie es ist
       const neu = "text" in v && !v.abgebrochen ? eintraegeLesen(v.text) : [];
       if (!neu.length) return antwort({ fehler: "Gedächtnis bleibt wie es ist.", grund: "leer" }, 502);
@@ -488,7 +507,7 @@ Deno.serve(async (req) => {
     const danach = chat && (daten.lage as { phase?: unknown }).phase === "nachbesprechung" ? `\n${DANACH}` : "";
     const inhalt = `<messwerte>\n${lage}\n</messwerte>${feldHinweise(lage)}${chat ? `\n<frage>\n${frage}\n</frage>` : ""}\n<auftrag>\n${AUFTRAG[art]}${danach}\n</auftrag>`;
     const ki = await kiAntwort(schluessel, art, system, [...verlauf, { role: "user", content: inhalt }], freigabe.gross !== false);
-    kostenMelden(db, art, ki.usd);
+    kostenMelden(db as unknown as Datenbank, anmeldung, art, ki.usd);
     if (!("text" in ki)) {
       return ki.abgelehnt ? antwort({ fehler: "Dazu sagt der Renningenieur nichts.", grund: "abgelehnt" }, 422)
         : antwort({ fehler: "Der Renningenieur ist gerade nicht erreichbar.", grund: "leer" }, 502);
