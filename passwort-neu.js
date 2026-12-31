@@ -42,6 +42,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const minLength = /password should be at least (\d+)/i.exec(msg);
             if (minLength) showToast(`Das Passwort muss mindestens ${minLength[1]} Zeichen lang sein.`, 'error');
             else if (/different from the old/i.test(msg)) showToast('Das neue Passwort muss sich vom bisherigen unterscheiden.', 'error');
+            else if (/weak|easy to guess|pwned/i.test(msg)) showToast('Dieses Passwort ist zu leicht zu erraten. Bitte wähle ein anderes.', 'error');
             else if (/password should contain/i.test(msg)) showToast('Das Passwort braucht Groß- und Kleinbuchstaben, Ziffern und Sonderzeichen.', 'error');
             else showToast('Das Passwort konnte nicht geändert werden: ' + msg, 'error');
             return;

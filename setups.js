@@ -26,11 +26,11 @@ function escapeHtml(str) {
         .replace(/'/g, "&#039;");
 }
 
-// Download nur über echte https-Links
+// Download nur aus dem eigenen Setup-Speicher: Ältere Einträge könnten auf eine fremde Seite zeigen (SQL 090 lässt keine neuen zu)
 function safeDownloadUrl(url) {
     try {
         const parsed = new URL(String(url || ""));
-        return parsed.protocol === "https:" ? parsed.href : null;
+        return parsed.origin === new URL(SUPABASE_URL).origin && parsed.pathname.startsWith("/storage/v1/object/public/setups/") ? parsed.href : null;
     } catch (e) {
         return null;
     }
@@ -310,16 +310,22 @@ function bindHubControls() {
         timer = setTimeout(() => { hubFilter.search = e.target.value.trim().toLowerCase(); renderSetups(); }, 200);
     });
     document.addEventListener('gsra-setup-wunsch', () => { if (loadedSetups.length) renderSetups(); });
-    document.getElementById('openUploadBtn').addEventListener('click', () => {
+    const hochladenOeffnen = () => {
         if (!currentUser) return showToast('Bitte melde dich an, um Setups hochzuladen.', 'error');
         document.getElementById('uploadModal').style.display = 'flex';
-    });
+    };
+    document.getElementById('openUploadBtn').addEventListener('click', hochladenOeffnen);
+    // „Setup hochladen“ im Dashboard führt direkt ins Formular
+    if (window.location.hash === '#setupUploadForm' && currentUser) hochladenOeffnen();
     document.querySelectorAll('[data-close-modal]').forEach(btn => btn.addEventListener('click', () => {
         document.getElementById(btn.dataset.closeModal).style.display = 'none';
     }));
+    // Klick daneben schließt – aber nicht, wenn man im Fenster Text markiert und erst außerhalb loslässt
+    let gedruecktAuf = null;
+    window.addEventListener('mousedown', (e) => { gedruecktAuf = e.target; }, true);
     window.addEventListener('click', (e) => {
         const target = /** @type {HTMLElement} */ (e.target);
-        if (target.classList?.contains('modal-overlay')) target.style.display = 'none';
+        if (target === gedruecktAuf && target.classList?.contains('modal-overlay')) target.style.display = 'none';
     });
 
     // Aktionen in der Liste: abstimmen, herunterladen, Werte ansehen, löschen
@@ -364,11 +370,16 @@ async function loadReviewStats() {
     reviewStats = stats;
 }
 
+let ladeNummer = 0;
 async function loadSetups() {
     const list = document.getElementById('setupList');
     if (!list) return;
+    const nummer = ++ladeNummer;
     const [{ data, error }] = await Promise.all([fetchAllSetups(), loadMyVotes(), currentUser ? loadReviewStats() : null]);
+    if (nummer !== ladeNummer) return; // inzwischen neu geladen
     if (error || !data) {
+        // Beim Auffrischen (nach einer Stimme) bleibt die Liste stehen
+        if (loadedSetups.length) return showToast('Die Setups konnten nicht aktualisiert werden.', 'error');
         list.innerHTML = '<p class="sh-empty">Setups konnten nicht geladen werden.</p>';
         return;
     }
@@ -376,7 +387,7 @@ async function loadSetups() {
     const ids = [...new Set(data.map(s => s.uploader_id).filter(Boolean))];
     if (ids.length) {
         const { data: profiles } = await supabase.from('profiles').select('id, username').in('id', ids);
-        uploaderNames = Object.fromEntries((profiles || []).map(p => [p.id, p.username]));
+        if (profiles) uploaderNames = { ...uploaderNames, ...Object.fromEntries(profiles.map(p => [p.id, p.username])) };
     }
     window.gsraSetupFilter?.setzen(data, SIMS);
     renderSetups(false);
@@ -490,8 +501,8 @@ function renderSetupCard(item) {
             <div class="sh-meta"><i class="fa-solid fa-user"></i> ${escapeHtml(uploader)}${date ? ` · ${date}` : ''}${!manual && item.file_name && !locked ? ` · <span title="${escapeHtml(item.file_name)}">${escapeHtml(item.file_name)}</span>` : ''}</div>
             <div class="sh-actions">
                 <div class="sh-votes">
-                    <button data-action="like" data-id="${id}" class="vote-btn like-btn${myVote === 1 ? ' voted' : ''}"${voteAttrs(1)}><i class="fa-solid fa-thumbs-up"></i> ${likes}</button>
-                    <button data-action="dislike" data-id="${id}" class="vote-btn dislike-btn${myVote === -1 ? ' voted' : ''}"${voteAttrs(-1)}><i class="fa-solid fa-thumbs-down"></i> ${dislikes}</button>
+                    <button data-action="like" data-id="${id}" class="vote-btn like-btn${myVote === 1 ? ' voted' : ''}" aria-label="Gefällt mir: ${likes}" aria-pressed="${myVote === 1}"${voteAttrs(1)}><i class="fa-solid fa-thumbs-up"></i> ${likes}</button>
+                    <button data-action="dislike" data-id="${id}" class="vote-btn dislike-btn${myVote === -1 ? ' voted' : ''}" aria-label="Gefällt mir nicht: ${dislikes}" aria-pressed="${myVote === -1}"${voteAttrs(-1)}><i class="fa-solid fa-thumbs-down"></i> ${dislikes}</button>
                     <button type="button" data-action="reviews" data-id="${id}" class="vote-btn sh-review-btn" title="Bewertungen und Kommentare"><i class="fa-regular fa-comments"></i> ${reviewStats[String(item.id)]?.n || 0}</button>
                     ${downloads}
                 </div>
@@ -500,11 +511,11 @@ function renderSetupCard(item) {
         </article>`;
 }
 
-// Inhalte (Werte, Screenshots, Pfad der Pro-Datei) – bei Pro Setups gibt die Datenbank sie nur Berechtigten heraus
+// Inhalte (Werte, Screenshots, Pfad der Pro-Datei) – bei Pro Setups gibt die Datenbank sie nur Berechtigten heraus.
+// null = keine da, undefined = konnte nicht geladen werden
 async function loadContents(setup) {
     const { data, error } = await supabase.from('setup_contents').select('*').eq('setup_id', setup.id).maybeSingle();
-    if (error) return null;
-    return data;
+    return error ? undefined : data;
 }
 
 async function fileUrl(setup, path) {
@@ -543,7 +554,9 @@ async function countDownload(setup) {
     } catch (e) { /* Zählen ist nicht wichtig genug für eine Fehlermeldung */ }
 }
 
+let detailNummer = 0;
 async function openSetupDetails(setup, { reviews = false } = {}) {
+    const nummer = ++detailNummer;
     const modal = document.getElementById('detailModal');
     const body = document.getElementById('detailBody');
     document.getElementById('detailTitle').textContent = `${setup.car_model} – ${setup.track_name}`;
@@ -551,9 +564,12 @@ async function openSetupDetails(setup, { reviews = false } = {}) {
     body.innerHTML = '<p class="sh-empty" data-gsra-laden-klein="Wird geladen …">Wird geladen …</p>';
     modal.style.display = 'flex';
     const contents = await loadContents(setup);
+    if (nummer !== detailNummer) return; // inzwischen ein anderes Setup geöffnet
     const hasValues = Boolean(contents && (contents.manual_values || (contents.screenshots || []).length));
+    const ohneDatei = !simOf(setup.simulation)?.ext;
     body.innerHTML = `
         ${setup.description ? `<p class="sh-detail-desc"></p>` : ''}
+        ${ohneDatei && contents === undefined ? '<p class="sh-empty">Die Werte konnten gerade nicht geladen werden. Bitte versuche es gleich noch einmal.</p>' : ''}
         ${hasValues && contents.manual_values ? '<h4><i class="fa-solid fa-list-check"></i> Werte</h4><pre class="sh-values"></pre>' : ''}
         ${hasValues && (contents.screenshots || []).length ? '<h4><i class="fa-solid fa-image"></i> Screenshots</h4><div class="sh-shots"></div>' : ''}
         <section class="sh-reviews"></section>`;
@@ -568,6 +584,7 @@ async function openSetupDetails(setup, { reviews = false } = {}) {
     const shots = body.querySelector('.sh-shots');
     for (const path of contents.screenshots || []) {
         const url = await fileUrl(setup, path);
+        if (nummer !== detailNummer) return;
         if (!url || !/^https?:|^#/.test(url)) continue;
         const a = document.createElement('a');
         a.href = url;
@@ -621,7 +638,7 @@ async function renderReviews(setup, box) {
                     ${Object.entries(SETUP_VERDICTS).map(([k, [icon, label, tone]]) =>
                         `<button type="button" class="sh-rev-verdict ${tone}" data-verdict="${k}" role="radio"><i class="fa-solid ${icon}"></i> ${label}</button>`).join('')}
                 </div>
-                <textarea class="sh-rev-text" rows="3" maxlength="1000" placeholder="Dein Kommentar (optional), z. B. „3 Zehntel schneller in Sektor 2“"></textarea>
+                <textarea class="sh-rev-text" aria-label="Dein Kommentar zum Setup" rows="3" maxlength="1000" placeholder="Dein Kommentar (optional), z. B. „3 Zehntel schneller in Sektor 2“"></textarea>
                 <div class="sh-rev-actions">
                     ${mine ? '<button type="button" class="sh-rev-delete-own"><i class="fa-solid fa-trash"></i> Löschen</button>' : ''}
                     <button type="submit" class="sh-btn sh-rev-submit" disabled>${mine ? 'Bewertung ändern' : 'Bewertung abgeben'}</button>
@@ -723,8 +740,9 @@ function bindUpload() {
         const description = document.getElementById('setupDescription').value.trim();
         const isPro = !document.getElementById('proOption').hidden && document.getElementById('proCheck').checked;
         const file = document.getElementById('setupFile').files[0];
-        const values = document.getElementById('manualValues').value.trim();
-        const shots = Array.from(document.getElementById('screenshotFiles').files || []);
+        // Werte und Screenshots nur bei Spielen ohne Setup-Datei (die Felder behalten sonst Reste einer anderen Simulation)
+        const values = sim.ext ? '' : document.getElementById('manualValues').value.trim();
+        const shots = sim.ext ? [] : Array.from(document.getElementById('screenshotFiles').files || []);
 
         if (!car || !strecke) return showToast('Bitte Fahrzeug und Strecke angeben.', 'error');
         if (sim.ext) {
@@ -745,7 +763,7 @@ function bindUpload() {
         const base = `${currentUser.id}/${storageName(simKey)}_${storageName(car)}_${storageName(track)}_${Date.now()}`;
         const fail = (message) => {
             statusText.style.color = 'var(--h-rot, #ff4d4d)';
-            statusText.textContent = message;
+            statusText.textContent = window.gsraFriendlyError(message);
             submit.disabled = false;
         };
         try {
@@ -778,10 +796,24 @@ function bindUpload() {
                     const { error } = await supabase.storage.from(bucket).upload(path, shot);
                     if (!error) paths.push(path);
                 }
+                // Ohne Inhalte wäre das Setup für alle leer: dann ganz zurücknehmen, damit man es einfach noch einmal versucht
+                const zuruecknehmen = async () => {
+                    await supabase.from('setups').delete().eq('id', setupId);
+                    const dateien = [...paths, filePath].filter(Boolean);
+                    if (dateien.length) await supabase.storage.from(bucket).remove(dateien);
+                };
+                if (shots.length && !paths.length && !values) {
+                    await zuruecknehmen();
+                    return fail('Die Screenshots konnten nicht hochgeladen werden. Bitte versuche es noch einmal.');
+                }
                 const { error: contentError } = await supabase.from('setup_contents').insert([{
                     setup_id: setupId, manual_values: values || null, screenshots: paths, pro_file_path: isPro ? filePath : null
                 }]);
-                if (contentError) return fail('Setup gespeichert, aber die Inhalte fehlen: ' + contentError.message);
+                if (contentError) {
+                    await zuruecknehmen();
+                    return fail('Fehler beim Speichern: ' + contentError.message);
+                }
+                if (paths.length < shots.length) showToast(`${shots.length - paths.length} von ${shots.length} Screenshots konnten nicht hochgeladen werden.`, 'error');
             }
             statusText.style.color = 'var(--h-gruen, #00ff88)';
             statusText.textContent = isPro ? 'Pro Setup veröffentlicht!' : 'Setup erfolgreich hochgeladen!';
@@ -806,11 +838,10 @@ function bindUpload() {
 
 // Eigene Stimmen laden (jede Person sieht nur ihre eigenen)
 async function loadMyVotes() {
-    myVotes = {};
-    if (!currentUser) return;
+    if (!currentUser) { myVotes = {}; return; }
     const { data, error } = await supabase.from('setup_votes').select('setup_id, vote').eq('user_id', currentUser.id);
     if (error || !data) return;
-    data.forEach(v => { myVotes[v.setup_id] = v.vote; });
+    myVotes = Object.fromEntries(data.map(v => [v.setup_id, v.vote]));
 }
 
 async function voteSetup(setupId, type) {
@@ -834,8 +865,9 @@ async function deleteSetup(setup) {
     });
     if (!confirmed) return;
     const contents = hubReady ? await loadContents(setup) : null;
-    const { error } = await supabase.from('setups').delete().eq('id', setup.id);
+    const { data: weg, error } = await supabase.from('setups').delete().eq('id', setup.id).select('id');
     if (error) return showToast("Fehler beim Löschen: " + error.message, "error");
+    if (!weg?.length) return showToast("Das Setup konnte nicht gelöscht werden.", "error");
     // Dateien aufräumen (nur eigene; Fehler hier sind nicht schlimm)
     const publicPath = String(setup.file_url || '').split('/object/public/setups/')[1];
     const bucket = setup.is_pro ? 'setups-pro' : 'setups';

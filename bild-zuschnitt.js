@@ -39,6 +39,7 @@ window.gsraCropImage = (file, { size = 512, title = "Bildausschnitt wählen" } =
             </div>
         </div>`;
     overlay.querySelector(".gsra-dialog-title").textContent = title;
+    overlay.querySelector(".gsra-crop").setAttribute("aria-label", title);
     const stage = /** @type {HTMLElement} */ (overlay.querySelector(".gsra-crop-stage"));
     const canvas = stage.querySelector("canvas");
     const zoomInput = overlay.querySelector('input[type="range"]');

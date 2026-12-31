@@ -5,9 +5,6 @@
 ========================================= */
 document.addEventListener('DOMContentLoaded', async () => {
     renderSimChips();
-    await checkAdminPermissions();
-    await loadEvents();
-
     document.getElementById('create-event-form')?.addEventListener('submit', handleCreateEvent);
     document.getElementById('kalCreateBtn')?.addEventListener('click', () => openCreateModal());
     document.getElementById('kalModalClose')?.addEventListener('click', closeCreateModal);
@@ -17,14 +14,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (e.key === 'Escape' && !document.getElementById('kalModal')?.hidden) closeCreateModal();
     });
     // Countdown jede Minute auffrischen
-    setInterval(() => { if (loadedEvents.length) renderEvents(); }, 60000);
+    setInterval(() => { if (loadedEvents.length) countdownAuffrischen(); }, 60000);
+
+    await checkAdminPermissions();
+    await loadEvents();
 });
 
 let isAdmin = false;
 let loadedEvents = [];
 let editingEvent = null; // gesetzt, solange der Dialog ein vorhandenes Event bearbeitet
 let simFilter = 'ALL';
-const LIVE_HOURS = 6; // laufende Rennen bleiben bis 6 Stunden nach dem Start sichtbar
+const LIVE_HOURS = 6; // ohne eingetragene Renndauer gilt ein Rennen 6 Stunden lang als laufend
+const MAX_DAUER_MIN = 2000; // längste erlaubte Renndauer (SQL 074)
+const dauerMin = (ev) => { const min = Number(ev.dauer_min); return Number.isInteger(min) && min >= 5 && min <= MAX_DAUER_MIN ? min : 0; };
+const istVorbei = (ev) => new Date(ev.event_date).getTime() + (dauerMin(ev) || LIVE_HOURS * 60) * 60000 <= Date.now();
 
 const SIMS = [
     ['ALL', 'Alle'],
@@ -72,10 +75,10 @@ function renderSimChips() {
     const box = document.getElementById('kalSims');
     if (!box) return;
     box.innerHTML = SIMS.map(([key, label]) =>
-        `<button type="button" class="sh-chip${simFilter === key ? ' active' : ''}" data-sim="${escapeHtml(key)}">${escapeHtml(label)}</button>`).join('');
+        `<button type="button" class="sh-chip${simFilter === key ? ' active' : ''}" aria-pressed="${simFilter === key}" data-sim="${escapeHtml(key)}">${escapeHtml(label)}</button>`).join('');
     box.querySelectorAll('[data-sim]').forEach(chip => chip.addEventListener('click', () => {
         simFilter = chip.dataset.sim;
-        renderSimChips();
+        box.querySelectorAll('[data-sim]').forEach(c => { c.classList.toggle('active', c === chip); c.setAttribute('aria-pressed', String(c === chip)); });
         renderEvents();
     }));
 }
@@ -84,8 +87,8 @@ async function loadEvents() {
     const list = document.getElementById('events-list');
     if (!list) return;
 
-    // Vergangene Events ausblenden (laufende bleiben bis 6 Stunden nach dem Start sichtbar)
-    const visibleFrom = new Date(Date.now() - LIVE_HOURS * 60 * 60 * 1000).toISOString();
+    // Laufende Rennen gehören dazu, auch 24-Stunden-Rennen; was schon vorbei ist, blendet renderEvents aus
+    const visibleFrom = new Date(Date.now() - MAX_DAUER_MIN * 60000).toISOString();
     const { data: events, error } = await supabaseClient
         .from('events')
         .select('*')
@@ -94,6 +97,7 @@ async function loadEvents() {
 
     if (error) {
         console.error('Fehler beim Laden der Events:', error);
+        if (loadedEvents.length) return showToast('Der Kalender konnte gerade nicht aufgefrischt werden.', 'error'); // was dasteht, bleibt stehen
         list.innerHTML = '<div class="kal-empty error"><i class="fa-solid fa-triangle-exclamation"></i> Die Events konnten gerade nicht geladen werden. Bitte lade die Seite neu.</div>';
         return;
     }
@@ -114,11 +118,26 @@ function countdown(date) {
     return { live: false, text: `in ${Math.max(1, min)} Min.` };
 }
 
+// Welche Events gerade dastehen und welche davon laufen: Nur wenn sich daran etwas ändert, wird die Liste neu gebaut.
+// Sonst wechseln nur die Zeiten – der Fokus bleibt, und Vorleser lesen nicht jede Minute alles von vorn.
+let angezeigt = '';
+const standVon = (events) => events.map(ev => `${ev.id}${countdown(new Date(ev.event_date)).live ? '*' : ''}`).join('|');
+function countdownAuffrischen() {
+    const events = loadedEvents.filter(ev => !istVorbei(ev) && (simFilter === 'ALL' || ev.simulation === simFilter));
+    if (standVon(events) !== angezeigt) return renderEvents();
+    document.querySelectorAll('.kal-event .kal-countdown-text').forEach((el, i) => {
+        if (events[i]) el.textContent = countdown(new Date(events[i].event_date)).text;
+    });
+    const naechstes = document.querySelector('#kalNext .kal-next-countdown');
+    if (naechstes && events[0]) naechstes.textContent = countdown(new Date(events[0].event_date)).text;
+}
+
 function renderEvents() {
     const list = document.getElementById('events-list');
     const countEl = document.getElementById('kalCount');
     if (!list) return;
-    const events = loadedEvents.filter(ev => simFilter === 'ALL' || ev.simulation === simFilter);
+    const events = loadedEvents.filter(ev => !istVorbei(ev) && (simFilter === 'ALL' || ev.simulation === simFilter));
+    angezeigt = standVon(events);
     if (countEl) countEl.textContent = `${events.length} ${events.length === 1 ? 'Event' : 'Events'}`;
     renderNext(events[0]);
 
@@ -164,7 +183,7 @@ function eventCard(ev) {
                 <span class="kal-sim">${escapeHtml(ev.simulation || 'Simulation')}</span>
                 <span class="kal-time"><i class="fa-regular fa-clock"></i> ${escapeHtml(date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))} Uhr</span>
                 ${dauerText(ev) ? `<span class="kal-time"><i class="fa-solid fa-hourglass-half"></i> ${escapeHtml(dauerText(ev))}</span>` : ''}
-                <span class="kal-countdown${cd.live ? ' live' : ''}">${cd.live ? '<span class="kal-live-dot"></span>' : ''}${escapeHtml(cd.text)}</span>
+                <span class="kal-countdown${cd.live ? ' live' : ''}">${cd.live ? '<span class="kal-live-dot"></span>' : ''}<span class="kal-countdown-text">${escapeHtml(cd.text)}</span></span>
             </div>
             <h3 class="kal-title">${escapeHtml(ev.title || 'Event')}</h3>
             <div class="kal-track"><i class="fa-solid fa-flag-checkered"></i> ${escapeHtml(ev.track || 'Strecke folgt')}</div>
@@ -221,8 +240,8 @@ function eventCard(ev) {
 
 // „2:24 Std.“, „6 Std.“, „45 Min.“ – leer, wenn keine Renndauer eingetragen ist (SQL 074)
 function dauerText(ev) {
-    const min = Number(ev.dauer_min);
-    if (!Number.isInteger(min) || min < 5 || min > 2000) return '';
+    const min = dauerMin(ev);
+    if (!min) return '';
     if (min < 60) return `${min} Min.`;
     return `${Math.floor(min / 60)}${min % 60 ? `:${String(min % 60).padStart(2, '0')}` : ''} Std.`;
 }
@@ -318,7 +337,9 @@ async function handleCreateEvent(e) {
     e.preventDefault();
 
     const submitBtn = e.target.querySelector('button[type="submit"]');
+    if (submitBtn?.disabled) return; // Doppelklick
     if (submitBtn) submitBtn.disabled = true;
+    const bearbeitet = editingEvent; // steht fest, auch wenn das Fenster inzwischen ein anderes Event zeigt
 
     try {
         const title = document.getElementById('ev-title').value.trim();
@@ -334,6 +355,10 @@ async function handleCreateEvent(e) {
             showToast('Bitte wähle Datum und Uhrzeit.', 'error');
             return;
         }
+        if (!editingEvent && new Date(event_date) < new Date()) {
+            showToast('Der Start liegt in der Vergangenheit. Bitte prüfe Datum und Uhrzeit.', 'error');
+            return;
+        }
 
         const dauer = Number(document.getElementById('ev-dauer').value);
         if (dauer && (!Number.isInteger(dauer) || dauer < 5 || dauer > 2000)) {
@@ -342,9 +367,9 @@ async function handleCreateEvent(e) {
         }
         const values = { title, simulation, track, event_date, server_password, description, dauer_min: dauer || null };
         const speichern = async () => {
-            if (!editingEvent) return (await supabaseClient.from('events').insert([values])).error;
+            if (!bearbeitet) return (await supabaseClient.from('events').insert([values])).error;
             // Ändern: Die Datenbank lässt nur Admins/Moderatoren durch – sonst kommt keine Zeile zurück
-            const res = await supabaseClient.from('events').update(values).eq('id', editingEvent.id).select('id');
+            const res = await supabaseClient.from('events').update(values).eq('id', bearbeitet.id).select('id');
             return res.error || (res.data?.length ? null : { message: 'permission denied' });
         };
         let error = await speichern();
@@ -355,13 +380,14 @@ async function handleCreateEvent(e) {
         }
 
         if (error) {
-            showToast((editingEvent ? 'Fehler beim Speichern: ' : 'Fehler beim Erstellen: ') + eventErrorText(error), 'error');
+            showToast((bearbeitet ? 'Fehler beim Speichern: ' : 'Fehler beim Erstellen: ') + eventErrorText(error), 'error');
         } else {
-            const wasEdit = Boolean(editingEvent);
-            /** @type {HTMLFormElement} */ (document.getElementById('create-event-form')).reset();
-            editingEvent = null;
-            closeCreateModal();
-            showToast(wasEdit ? 'Die Änderungen sind gespeichert.' : 'Das Event ist veröffentlicht.', 'success');
+            if (editingEvent === bearbeitet) {
+                /** @type {HTMLFormElement} */ (document.getElementById('create-event-form')).reset();
+                editingEvent = null;
+                closeCreateModal();
+            }
+            showToast(bearbeitet ? 'Die Änderungen sind gespeichert.' : 'Das Event ist veröffentlicht.', 'success');
             await loadEvents();
         }
     } catch (err) {

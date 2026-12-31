@@ -67,7 +67,7 @@
 
                 <div class="wa-search-bar">
                     <i class="fa-solid fa-magnifying-glass" style="color: var(--text-muted); font-size: 13px;"></i>
-                    <input type="text" id="chatSearchInput" placeholder="Suchen oder neuen Chat beginnen" autocomplete="off">
+                    <input type="text" id="chatSearchInput" aria-label="Chats durchsuchen oder neuen Chat beginnen" placeholder="Suchen oder neuen Chat beginnen" autocomplete="off">
                 </div>
 
                 <div class="wa-filter-pills">
@@ -92,7 +92,7 @@
                     </div>
                     <div class="wa-search-bar">
                         <i class="fa-solid fa-magnifying-glass" style="color: var(--text-muted); font-size: 13px;"></i>
-                        <input type="text" id="newChatSearchInput" placeholder="Namen suchen" autocomplete="off">
+                        <input type="text" id="newChatSearchInput" aria-label="Mitglied suchen" placeholder="Namen suchen" autocomplete="off">
                     </div>
                     <div class="chat-sidebar-list" id="newChatList"></div>
                 </div>
@@ -225,7 +225,7 @@
                             </button>
                         </div>
 
-                        <textarea id="messageInput" placeholder="Nachricht schreiben …" autocomplete="off" rows="1"></textarea>
+                        <textarea id="messageInput" maxlength="20000" placeholder="Nachricht schreiben …" autocomplete="off" rows="1"></textarea>
 
                         <button type="submit" id="sendBtn" class="composer-send" title="Senden">
                             <span>Senden</span><i class="fa-solid fa-paper-plane"></i>
@@ -252,7 +252,7 @@
     </main>
 
     <!-- MEDIEN-BETRACHTER (WHATSAPP-STIL): Kopfzeile, Vor/Zurück, Miniaturleiste -->
-    <div id="imageModal" class="wa-viewer" style="display: none;">
+    <div id="imageModal" class="wa-viewer" role="dialog" aria-modal="true" aria-label="Fotos und Videos" style="display: none;">
         <div class="wa-viewer-topbar">
             <div class="wa-viewer-sender">
                 <div class="wa-avatar wa-viewer-avatar"><i class="fa-solid fa-user"></i></div>
@@ -263,14 +263,14 @@
             </div>
             <div class="wa-viewer-actions">
                 <span id="viewerCounter" class="wa-viewer-counter"></span>
-                <a id="viewerDownloadBtn" class="wa-viewer-btn" href="#" target="_blank" rel="noopener" title="Herunterladen"><i class="fa-solid fa-download"></i></a>
+                <a id="viewerDownloadBtn" class="wa-viewer-btn" target="_blank" rel="noopener" title="Herunterladen"><i class="fa-solid fa-download"></i></a>
                 <button id="closeImageModal" type="button" class="wa-viewer-btn" title="Schließen (Esc)"><i class="fa-solid fa-xmark"></i></button>
             </div>
         </div>
         <div id="viewerStage" class="wa-viewer-stage">
             <button id="viewerPrevBtn" type="button" class="wa-viewer-nav wa-viewer-prev" title="Vorheriges (←)"><i class="fa-solid fa-chevron-left"></i></button>
-            <img id="modalImageFull" src="" alt="Großansicht" style="display: none;">
-            <video id="modalVideoFull" src="" controls playsinline style="display: none;"></video>
+            <img id="modalImageFull" alt="Großansicht" style="display: none;">
+            <video id="modalVideoFull" controls playsinline style="display: none;"></video>
             <div id="viewerStatus" class="wa-viewer-status" role="status" hidden></div>
             <button id="viewerNextBtn" type="button" class="wa-viewer-nav wa-viewer-next" title="Nächstes (→)"><i class="fa-solid fa-chevron-right"></i></button>
         </div>

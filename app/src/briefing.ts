@@ -38,12 +38,12 @@ function dauer(a: Ablauf, en: boolean): string | null {
   return teile[0] ?? null;
 }
 
-/** Runden bis ins Ziel aus Rundenzahl oder Zeit (eine Runde kommt nach Ablauf der Zeit noch dazu) */
+/** Runden bis ins Ziel aus Rundenzahl oder Zeit (eine Runde kommt nach Ablauf der Zeit noch dazu); beides begrenzt: was zuerst kommt */
 export function rennRunden(a: Ablauf | null, rundenzeit: number | null): number | null {
   if (!a) return null;
-  if (a.runden != null && a.runden > 0) return a.runden;
-  if (a.sekunden != null && a.sekunden > 0 && rundenzeit != null && rundenzeit > 20) return Math.ceil(a.sekunden / rundenzeit) + 1;
-  return null;
+  const nachZeit = a.sekunden != null && a.sekunden > 0 && rundenzeit != null && rundenzeit > 20 ? Math.ceil(a.sekunden / rundenzeit) + 1 : null;
+  if (a.runden != null && a.runden > 0) return nachZeit != null ? Math.min(a.runden, nachZeit) : a.runden;
+  return nachZeit;
 }
 
 export function briefingSatz(l: BriefingLage, en: boolean): string | null {

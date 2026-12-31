@@ -254,7 +254,7 @@ async function detail(ziel: HTMLElement, listingId: string, titel: string, name:
   const s = await lesen<Stand>("markt_stand", { _listing_id: listingId });
   if (!s?.stand) return "alt";
   if (ziel.dataset.inserat !== listingId) return "neu"; // inzwischen ist ein anderes Inserat offen
-  const neu = async () => { danach(); await detail(ziel, listingId, titel, name, danach); };
+  const neu = async () => { if (ziel.dataset.inserat !== listingId) return; danach(); await detail(ziel, listingId, titel, name, danach); };
   const { knopf: text, hinweis } = standText(s);
   if (text) ziel.append(knopf("mk-detail-link", s.stand === "keine_antwort" ? "fa-comment-slash" : "fa-star", text, async () => { if (await bewerten(listingId, titel, name())) await neu(); }));
   if (!s.gekauft && (s.stand === "kontakt" || (s.stand === "warten" && s.grund === "gespraech"))) {
@@ -352,7 +352,7 @@ const leisteAuffrischen = (chatId: string) => {
 
 function leisteZeile(i: ChatInserat, chatId: string): HTMLElement {
   const zeile = el("div", "ml-zeile"), link = el("a", "ml-inserat"), bild = el("span", "ml-bild"), text = el("span", "ml-text"), rechts = el("div", "ml-knoepfe");
-  const titel = i.title || "Inserat", neu = async (ok: boolean) => { if (ok) await leiste(chatId); };
+  const titel = i.title || "Inserat", neu = async (ok: boolean) => { if (ok && leisteChat === chatId) await leiste(chatId); }; // inzwischen ein anderer Chat: dessen Leiste stehen lassen
   if (/^(https:\/\/|\/)/i.test(i.image || "")) {
     const img = el("img");
     img.src = typeof w.gsraVorschau === "function" ? w.gsraVorschau(i.image) : i.image;
@@ -405,7 +405,9 @@ function leisteZeile(i: ChatInserat, chatId: string): HTMLElement {
 // ---------------------------------------------------------------------------------------------------------------------
 async function bewertungen(ziel: HTMLElement | null, userId: string, eigene = false): Promise<void> {
   if (!ziel || !userId) return;
+  ziel.dataset.von = userId;
   const liste = await lesen<Bewertung[]>("seller_reviews", { _user: userId, _limit: eigene ? 20 : 5 });
+  if (ziel.dataset.von !== userId) return; // inzwischen ein anderes Profil
   if (!Array.isArray(liste) || !liste.length) { ziel.replaceChildren(); return; }
   const box = el("div", "rep-box mb-liste"), titel = el("div", "rep-title");
   titel.append(symbol("fa-tags"), eigene ? " Bewertungen zu deinen Verkäufen" : " Aus bestätigten Käufen");

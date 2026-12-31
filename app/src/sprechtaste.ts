@@ -182,7 +182,8 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
   zeigen();
   if (stand.installiert) {
     void artSetzen(art, true);
-    if (belegung) void belegungAnwenden(belegung).catch(() => { void belegungAnwenden(null); });
+    // Belegt sie gerade ein anderes Programm, bleibt die Wahl gespeichert – bisher war sie dann ohne ein Wort weg (Fund 31.12.)
+    if (belegung) void belegungAnwenden(belegung).catch(() => hinweis(`Deine Sprechtaste (${belegung?.name ?? ""}) ist gerade belegt, vermutlich von einem anderen Programm. Leg im Reiter „Renningenieur“ eine andere fest oder starte die App neu.`, "fehler"));
   }
 
   for (const r of document.querySelectorAll<HTMLInputElement>('input[name="sArt"]')) {
@@ -200,9 +201,12 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
   signalFeld.addEventListener("change", woerterUebernehmen);
 
   // Taste festlegen: nächste Taste auf der Tastatur ODER nächster Knopf am Lenkrad
-  let lernt = false;
+  let lernt = false, lernUhr = 0;
+  /** Neue Taste ging nicht: die bisherige wieder anmelden – sie steht ja weiter da (Fund 31.12.) */
+  const alteWieder = () => void belegungAnwenden(belegung).catch(() => undefined);
   const lernenEnde = () => {
     lernt = false;
+    window.clearTimeout(lernUhr); // sonst bricht sie das nächste „Festlegen“ zu früh ab
     $("sLernen").hidden = true;
     window.removeEventListener("keydown", tasteGedrueckt, true);
     void aufrufen("lenkrad_lernen", { an: false });
@@ -213,7 +217,7 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
     e.stopPropagation();
     if (e.key === "Escape") {
       lernenEnde();
-      void belegungAnwenden(belegung);
+      alteWieder();
       return;
     }
     if (!stand.tasten.includes(e.code)) {
@@ -223,14 +227,14 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
     lernenEnde();
     void belegungAnwenden({ art: "tastatur", wert: e.code, name: `Tastatur: ${tastenName(e.code)}` })
       .then(() => hinweis(`Sprechtaste: ${tastenName(e.code)}`, "ok"))
-      .catch((err) => hinweis(typeof err === "string" ? err : "Diese Taste ist schon belegt.", "fehler"));
+      .catch((err) => { hinweis(typeof err === "string" ? err : "Diese Taste ist schon belegt.", "fehler"); alteWieder(); });
   };
   await listen<{ belegung: string; bezeichnung: string }>("gsra://lenkrad", (e) => {
     if (!lernt) return;
     lernenEnde();
     void belegungAnwenden({ art: "lenkrad", wert: e.payload.belegung, name: e.payload.bezeichnung })
       .then(() => hinweis(`Sprechtaste: ${e.payload.bezeichnung}`, "ok"))
-      .catch(() => hinweis("Dieser Knopf ließ sich nicht belegen.", "fehler"));
+      .catch(() => { hinweis("Dieser Knopf ließ sich nicht belegen.", "fehler"); alteWieder(); });
   });
   $("sFestlegen").addEventListener("click", async () => {
     lernt = true;
@@ -238,7 +242,8 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
     await aufrufen("sprechtaste_belegen", { taste: null }); // sonst schluckt Windows die alte Taste
     await aufrufen("lenkrad_lernen", { an: true });
     window.addEventListener("keydown", tasteGedrueckt, true);
-    window.setTimeout(() => { if (lernt) { lernenEnde(); void belegungAnwenden(belegung); } }, 20_000);
+    window.clearTimeout(lernUhr);
+    lernUhr = window.setTimeout(() => { if (lernt) { lernenEnde(); alteWieder(); } }, 20_000);
   });
   $("sEntfernen").addEventListener("click", () => void belegungAnwenden(null));
 

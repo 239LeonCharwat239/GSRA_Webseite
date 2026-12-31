@@ -133,14 +133,17 @@ function closeProfileDialog() {
 }
 
 // Profil einer Person: Bild, Name, GSRA-ID, Freundschaft, Nachricht, Melden, Blockieren
+let profilNummer = 0;
 async function openUserProfile(userId, context = {}) {
     if (!userId || !currentUser?.id) return;
+    const nummer = ++profilNummer;
     await fetchUserName(userId);
     // Profil und Online-Status frisch laden (z. B. neue Social-Media-Links)
     const [{ data: freshProfile }] = await Promise.all([
         socialDb().from("profiles").select("*").eq("id", userId).maybeSingle(),
         typeof refreshPresenceFor === "function" ? refreshPresenceFor(userId) : null
     ]);
+    if (nummer !== profilNummer) return; // inzwischen ein anderes Profil angeklickt
     if (freshProfile) {
         profileCache[userId] = freshProfile;
         userNamesCache[userId] = freshProfile.username || freshProfile.full_name || "Fahrer";
@@ -543,9 +546,12 @@ function createRequestRow(userId, actions) {
         btn.className = `wa-mini-btn ${action.cls}`;
         btn.title = action.title;
         btn.innerHTML = `<i class="fa-solid ${action.icon}"></i>`;
-        btn.addEventListener("click", (e) => {
+        btn.addEventListener("click", async (e) => {
             e.stopPropagation();
-            action.onClick();
+            const knoepfe = box.querySelectorAll("button");
+            if (btn.disabled) return;
+            knoepfe.forEach(b => { b.disabled = true; }); // Doppelklick: die zweite Antwort wäre ein Fehler
+            try { await action.onClick(); } finally { knoepfe.forEach(b => { b.disabled = false; }); }
         });
         box.appendChild(btn);
     });
@@ -727,7 +733,8 @@ function openReportDialog(userId, context = {}) {
         if (error || data.length === 0) {
             const note = document.createElement("p");
             note.className = "wa-empty-note";
-            note.textContent = `In diesem Chat gibt es keine Nachrichten von ${name} – du kannst den ganzen Chat melden.`;
+            note.textContent = error ? "Die Nachrichten konnten gerade nicht geladen werden – du kannst den ganzen Chat melden."
+                : `In diesem Chat gibt es keine Nachrichten von ${name} – du kannst den ganzen Chat melden.`;
             messagesBox.appendChild(note);
             return;
         }
@@ -967,8 +974,8 @@ function showLoginRequired() {
             <h2>${eingeladen ? "Du wurdest in eine Gruppe eingeladen" : "Melde dich an, um den Messenger zu nutzen"}</h2>
             <p>${eingeladen ? "Melde dich an oder erstelle ein kostenloses Konto, um beizutreten. " : ""}Mit deinem GSRA-Konto chattest du mit Freunden, trittst Foren bei und bleibst im offiziellen GSRA-Forum auf dem Laufenden.</p>
             <div class="gsra-login-actions">
-                <a href="login.html${weiter ? `?${weiter}` : ""}" class="gsra-dialog-btn primary"><i class="fa-solid fa-right-to-bracket"></i> Anmelden</a>
-                <a href="login.html?registrieren=1${weiter ? `&${weiter}` : ""}" class="gsra-dialog-btn secondary"><i class="fa-solid fa-user-plus"></i> Konto erstellen</a>
+                <a href="${weiter ? `login.html?${weiter}` : loginLinkHere()}" class="gsra-dialog-btn primary"><i class="fa-solid fa-right-to-bracket"></i> Anmelden</a>
+                <a href="${weiter ? `login.html?registrieren=1&${weiter}` : loginLinkHere("registrieren=1&")}" class="gsra-dialog-btn secondary"><i class="fa-solid fa-user-plus"></i> Konto erstellen</a>
             </div>
             <a href="index.html" class="gsra-login-back"><i class="fa-solid fa-arrow-left"></i> Zur Startseite</a>
         </div>`;

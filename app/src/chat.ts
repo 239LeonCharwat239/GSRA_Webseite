@@ -127,7 +127,6 @@ export class Chat {
     // Zeilen bleiben erhalten (mehrzeilige Eingabe); bis etwa 1.000 Wörter
     const frage = eingabe.replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 7000);
     if (frage.length < 2) return;
-    const nr = ++this.laeuft;
     const vorher = verlaufFuerKi(this.verlauf);
     const rueckfrage = vorher.at(-1)?.wer === "ingenieur" && /\?\s*$/.test(vorher.at(-1)!.text);
     this.verlauf.push({ wer: "fahrer", text: frage, zeit: Date.now() });
@@ -138,6 +137,8 @@ export class Chat {
       if (befehl) this.sagen(befehl, "", false, true);
       return;
     }
+    // erst hier zählen: „Okay“ oder ein Box-Zuruf überholt keine Frage, auf deren Antwort du noch wartest (Fund 31.12.)
+    const nr = ++this.laeuft;
 
     let sparHinweis: string | null = null;
     if (willSparen(frage)) sparHinweis = this.u.sparenStarten();

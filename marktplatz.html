@@ -49,11 +49,11 @@
         <section class="mk-search">
             <label class="mk-field mk-field-what">
                 <i class="fa-solid fa-magnifying-glass"></i>
-                <input type="text" id="searchMarketplace" placeholder="Was suchst du? z. B. Simucube, Loadcell, Rig" autocomplete="off">
+                <input type="text" id="searchMarketplace" aria-label="Angebote suchen" placeholder="Was suchst du? z. B. Simucube, Loadcell, Rig" autocomplete="off">
             </label>
             <div class="mk-field mk-field-where location-container">
                 <i class="fa-solid fa-location-dot"></i>
-                <input type="text" id="searchLocation" placeholder="Ort oder PLZ" autocomplete="off">
+                <input type="text" id="searchLocation" aria-label="Ort oder Postleitzahl" placeholder="Ort oder PLZ" autocomplete="off">
                 <button type="button" id="useMyLocationBtn" class="mk-locate-btn" title="Meinen Standort verwenden"><i class="fa-solid fa-location-crosshairs"></i></button>
                 <div id="searchLocationDropdown" class="autocomplete-dropdown"></div>
             </div>
@@ -95,9 +95,9 @@
                 <option value="Defekt">Defekt / Ersatzteil</option>
             </select>
             <div class="mk-price">
-                <input type="number" id="minPrice" min="0" placeholder="Preis von">
+                <input type="number" id="minPrice" aria-label="Preis von (Euro)" min="0" placeholder="Preis von">
                 <span>–</span>
-                <input type="number" id="maxPrice" min="0" placeholder="bis €">
+                <input type="number" id="maxPrice" aria-label="Preis bis (Euro)" min="0" placeholder="bis €">
             </div>
             <select id="sortOrder" title="Sortierung">
                 <option value="newest">Neueste zuerst</option>
@@ -142,7 +142,7 @@
                 <!-- Bilder -->
                 <div class="mk-detail-gallery">
                     <div class="mk-detail-main">
-                        <img id="modalMainImage" src="" alt="Hauptbild">
+                        <img id="modalMainImage" alt="Hauptbild">
                     </div>
                     <div id="modalGalleryStrip" class="mk-detail-thumbs"></div>
                 </div>
@@ -215,7 +215,7 @@
             <form id="create-item-form" style="display: flex; flex-direction: column; gap: 15px; text-align: left;">
                 <div>
                     <label for="itemTitle" style="color: var(--h-text, #fff); font-size: 13px; display: block; margin-bottom: 5px;">Titel des Angebots*</label>
-                    <input type="text" id="itemTitle" placeholder="z.B. Fanatec Direct Drive Wheelbase 8Nm" required>
+                    <input type="text" id="itemTitle" maxlength="150" placeholder="z.B. Fanatec Direct Drive Wheelbase 8Nm" required>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
@@ -266,14 +266,14 @@
                     <!-- ORTS-SUCHE MIT COMBOBOX (INKL. DÖRFER & WEILER) -->
                     <div class="location-container" style="width: 100%;">
                         <label for="itemLocation" style="color: var(--h-text, #fff); font-size: 13px; display: block; margin-bottom: 5px;">Ort / Standort*</label>
-                        <input type="text" id="itemLocation" placeholder="Tippe Dorf, Stadt oder Land..." autocomplete="off" required style="width: 100%;">
+                        <input type="text" id="itemLocation" maxlength="200" placeholder="Tippe Dorf, Stadt oder Land..." autocomplete="off" required style="width: 100%;">
                         <div id="locationDropdown" class="autocomplete-dropdown"></div>
                     </div>
                 </div>
 
                 <div>
                     <label for="itemDescription" style="color: var(--h-text, #fff); font-size: 13px; display: block; margin-bottom: 5px;">Beschreibung & Details*</label>
-                    <textarea id="itemDescription" rows="4" placeholder="Beschreibe den Zustand, Alter, Abholung/Versand..." required></textarea>
+                    <textarea id="itemDescription" rows="4" maxlength="10000" placeholder="Beschreibe den Zustand, Alter, Abholung/Versand..." required></textarea>
                 </div>
 
                 <!-- VORHANDENE BILDER (BEIM BEARBEITEN) -->

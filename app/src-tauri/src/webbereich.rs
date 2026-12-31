@@ -351,13 +351,17 @@ fn zeigen_wenn_bereit(app: &AppHandle, label: &str) {
 }
 
 #[derive(Clone, serde::Serialize)]
-struct Ort {
+pub struct Ort {
     seite: String,
     host: String,
     gsra: bool,
     laedt: bool,
     /// Keine Verbindung: Die Seite bleibt versteckt, die App zeigt ihre eigene Offline-Ansicht (offline-ansicht.ts)
     fehler: bool,
+}
+
+fn ort(seite: &str, u: &Url, laedt: bool) -> Ort {
+    Ort { seite: seite.to_string(), host: u.host_str().unwrap_or("").to_string(), gsra: u.scheme() == "https" && u.host_str() == Some(gsra_host()), laedt, fehler: false }
 }
 
 /// Liegt es an der Verbindung? Abgebrochenes zählt nicht: Links in den Browser und Downloads enden in WebView2 genauso
@@ -489,15 +493,8 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
             }
         })
         .on_page_load(move |w, daten| {
-            let u = daten.url();
             let fertig = matches!(daten.event(), PageLoadEvent::Finished);
-            let ort = Ort {
-                seite: s_laden.clone(),
-                host: u.host_str().unwrap_or("").to_string(),
-                gsra: u.scheme() == "https" && u.host_str() == Some(gsra_host()),
-                laedt: !fertig,
-                fehler: false,
-            };
+            let ort = ort(&s_laden, daten.url(), !fertig);
             // Farben, die seit dem Anlegen dieses Bereichs geändert wurden
             if ort.gsra {
                 if let Some((skript, _)) = a_laden.state::<Bereiche>().farben.lock().ok().and_then(|f| f.clone()) {
@@ -534,7 +531,8 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
     Ok(())
 }
 
-/// Zeigt einen Bereich an der gemeldeten Stelle (legt ihn beim ersten Mal an)
+/// Zeigt einen Bereich an der gemeldeten Stelle (legt ihn beim ersten Mal an). War er schon geladen, kommt keine Meldung
+/// „gsra://web“ mehr – dann sagt die Antwort, was er zeigt (sonst wartete die App auf eine Meldung und zeigte „Offline“)
 #[tauri::command]
 pub async fn bereich_zeigen(
     app: AppHandle,
@@ -545,7 +543,7 @@ pub async fn bereich_zeigen(
     y: f64,
     breite: f64,
     hoehe: f64,
-) -> Result<(), String> {
+) -> Result<Option<Ort>, String> {
     let adresse = adresse(&seite, anker.as_deref()).ok_or_else(|| "Diese Seite gibt es in der App nicht.".to_string())?;
     let url: Url = adresse.parse().map_err(|_| "Ungültige Adresse.".to_string())?;
     let flaeche = grenzen(x, y, breite, hoehe)?;
@@ -557,7 +555,11 @@ pub async fn bereich_zeigen(
         }
     }
     *bereiche.aktiv.lock().map_err(|_| "Interner Fehler.".to_string())? = Some(label.clone());
+    let mut schon_da = None;
     if let Some(w) = app.get_webview(&label) {
+        if bereiche.geladen.lock().map(|g| g.contains(&label)).unwrap_or(false) {
+            schon_da = w.url().ok().map(|u| ort(&seite, &u, false));
+        }
         w.set_bounds(flaeche).map_err(|_| "Die Seite konnte nicht angezeigt werden.".to_string())?;
         if anker.is_some() {
             w.navigate(url).map_err(|_| "Die Seite konnte nicht geöffnet werden.".to_string())?;
@@ -591,7 +593,7 @@ pub async fn bereich_zeigen(
             let _ = w.close();
         }
     }
-    Ok(())
+    Ok(schon_da)
 }
 
 /// Neue Lage/Größe der Inhaltsfläche (Fenster verändert)

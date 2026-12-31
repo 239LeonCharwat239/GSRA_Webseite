@@ -222,16 +222,21 @@ function weiterleiten(msg: Nachricht): void {
   const { box, zu } = fenster("Weiterleiten an …", "fa-share");
   const suche = textFeld("Chat suchen", 60), liste = el("div", "gsra-people-list"), gewaehlt = new Set<string>();
   const vorschau = el("p", "wl-vorschau", msg.audio_url ? "🎤 Sprachnachricht" : ohneFormat(msg.text && msg.text !== "[Medien]" ? msg.text : "Foto oder Video"));
+  let unterwegs = false;
+  const beschriften = () => { senden.disabled = !gewaehlt.size; senden.textContent = gewaehlt.size > 1 ? `An ${gewaehlt.size} Chats senden` : "Senden"; };
   const senden = knopf("Senden", "primary", async () => {
-    senden.disabled = true;
+    senden.disabled = unterwegs = true;
     const ziele = [...gewaehlt];
     let gut = 0;
     for (const id of ziele) {
       const ziel = id === "notizen" ? await w.gsraOrdnung.notizenNummer() : id;
-      if (ziel && await weiterleitenAn(msg, ziel)) gut++; else break;
+      if (ziel && await weiterleitenAn(msg, ziel)) { gut++; gewaehlt.delete(id); } else break;
     }
-    senden.disabled = false;
+    unterwegs = false;
+    beschriften();
     if (!gut) return;
+    // Nur ein Teil kam an: Der Rest bleibt gewählt, ein zweiter Versuch schickt niemandem etwas doppelt
+    if (gewaehlt.size) { zeigen(); toast(`An ${gut} von ${ziele.length} Chats weitergeleitet. Die übrigen sind noch gewählt.`, "info"); return; }
     zu();
     toast(gut === 1 ? (ziele[0] === "notizen" ? "In deinen Notizen gespeichert." : `Weitergeleitet an „${messenger().chats?.().find((c: any) => c.id === ziele[0])?.titel ?? "Chat"}“.`) : `An ${gut} Chats weitergeleitet.`, "success");
   });
@@ -252,12 +257,12 @@ function weiterleiten(msg: Nachricht): void {
       zeile.append(haken);
       malen();
       const klick = () => {
+        if (unterwegs) return; // sonst ließe sich noch einmal auf „Senden“ tippen
         if (gewaehlt.has(c.id)) gewaehlt.delete(c.id);
         else if (gewaehlt.size >= WEITER_HOECHSTENS) return toast(`Höchstens ${WEITER_HOECHSTENS} Chats auf einmal.`, "info");
         else gewaehlt.add(c.id);
         malen();
-        senden.disabled = !gewaehlt.size;
-        senden.textContent = gewaehlt.size > 1 ? `An ${gewaehlt.size} Chats senden` : "Senden";
+        beschriften();
       };
       zeile.addEventListener("click", klick);
       zeile.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); klick(); } });
@@ -412,7 +417,8 @@ function medienUebersicht(chat: { id: string }): void {
   let runde = 0;
 
   const medien = async (n: number) => {
-    const { data } = await basis("id, sender_id, image_url, created_at").not("image_url", "is", null).order("created_at", { ascending: false }).limit(60);
+    const { data, error } = await basis("id, sender_id, image_url, created_at").not("image_url", "is", null).order("created_at", { ascending: false }).limit(60);
+    if (error) throw error; // sonst hieße es „noch keine geteilt“
     const m = w.gsraChatMedia, alle = ((data ?? []) as Nachricht[]).flatMap((z) => String(z.image_url).split(",").map((u) => u.trim()).filter(Boolean).map((adresse) => ({ adresse, z })));
     await m?.sign?.(alle.map((x) => x.adresse));
     if (n !== runde) return;
@@ -440,7 +446,8 @@ function medienUebersicht(chat: { id: string }): void {
     inhalt.replaceChildren(gitter);
   };
   const links = async (n: number) => {
-    const { data } = await basis("id, sender_id, text, created_at").ilike("text", "%http%").order("created_at", { ascending: false }).limit(60);
+    const { data, error } = await basis("id, sender_id, text, created_at").ilike("text", "%http%").order("created_at", { ascending: false }).limit(60);
+    if (error) throw error;
     if (n !== runde) return;
     const zeilen: HTMLElement[] = [];
     for (const z of (data ?? []) as Nachricht[]) for (const treffer of String(z.text).match(/https?:\/\/[^\s<>"'`]+/gi) ?? []) {
@@ -454,7 +461,8 @@ function medienUebersicht(chat: { id: string }): void {
     inhalt.replaceChildren(...zeilen);
   };
   const dateien = async (n: number) => {
-    const { data } = await basis("id, sender_id, file_name, created_at").not("file_path", "is", null).order("created_at", { ascending: false }).limit(60);
+    const { data, error } = await basis("id, sender_id, file_name, created_at").not("file_path", "is", null).order("created_at", { ascending: false }).limit(60);
+    if (error) throw error;
     if (n !== runde) return;
     const zeilen = ((data ?? []) as Nachricht[]).map((z) => {
       const zeile = el("div", "gr-rolle"), t = el("div", "gr-rolle-name");
@@ -474,7 +482,8 @@ function medienUebersicht(chat: { id: string }): void {
     b.addEventListener("click", () => {
       knoepfe.forEach((x) => { x.classList.toggle("aktiv", x === b); x.setAttribute("aria-selected", String(x === b)); });
       leer("Wird geladen …");
-      laden(++runde).catch(() => leer("Das hat gerade nicht geklappt. Bitte versuche es noch einmal."));
+      const n = ++runde;
+      laden(n).catch(() => { if (n === runde) leer("Das hat gerade nicht geklappt. Bitte versuche es noch einmal."); });
     });
     reiter.append(b);
     return b;

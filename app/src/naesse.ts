@@ -141,7 +141,7 @@ export class SitzungsWetter {
   private neu: { f: Fahrbahn; seit: number } | null = null;
   private regnet = false;
   private regenNeu: number | null = null;
-  private regen: { von: number; runde: number | null; bis: number | null; bisRunde: number | null; max: number }[] = [];
+  private regen: { von: number; runde: number | null; bis: number | null; bisRunde: number | null; max: number; /** es regnete schon beim ersten Messwert – seit wann, ist unbekannt */ schon?: true }[] = [];
   private stufen: { t: number; n: number }[] = [];
   /** meldet die Simulation überhaupt Regen? Sonst nie „bisher keiner“ behaupten */
   private regenBekannt = false;
@@ -163,6 +163,11 @@ export class SitzungsWetter {
     }
     const r = regenProzent(p.regen);
     if (r != null) {
+      if (!this.regenBekannt && r >= 2) {
+        // regnet es beim ersten Messwert schon, „fängt“ es nicht an (Fund 31.12.: so gemeldet bei jeder neuen Sitzung im Regen)
+        this.regnet = true;
+        this.regen.push({ von: p.zeit, runde: null, bis: null, bisRunde: null, max: r, schon: true });
+      }
       this.regenBekannt = true;
       const jetzt = r >= 2, lauf = this.regen[this.regen.length - 1];
       if (this.regnet && lauf) lauf.max = Math.max(lauf.max, r);
@@ -199,7 +204,7 @@ export class SitzungsWetter {
     const min = (von: number) => Math.max(0, Math.round((t - von) / 60)), l = this.regen[this.regen.length - 1];
     const s = this.stufen, letzte = s[s.length - 1], vor = s[s.length - 2];
     return {
-      ...(this.regnet && l ? { es_regnet_seit_min: min(l.von), regen_begann_in_runde: l.runde, staerkster_regen_prozent: Math.round(l.max) } : {}),
+      ...(this.regnet && l ? { ...(l.schon ? { es_regnet: "schon, seit die App mitliest" } : { es_regnet_seit_min: min(l.von), regen_begann_in_runde: l.runde }), staerkster_regen_prozent: Math.round(l.max) } : {}),
       ...(!this.regnet && l?.bis != null ? { letzter_regen_endete_vor_min: min(l.bis), letzter_regen_von_runde: l.runde, letzter_regen_bis_runde: l.bisRunde } : {}),
       ...(!l && this.regenBekannt && this.stufen.length ? { regen_in_dieser_sitzung: "bisher keiner" } : {}),
       ...(letzte && vor ? { strecke_wird: letzte.n > vor.n ? "nasser" : "trockener", letzte_aenderung_vor_min: min(letzte.t), vorher: STUFE[vor.n] } : {}),

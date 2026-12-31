@@ -9,10 +9,6 @@ async function openProfileCard(userId, { sellerName = "", itemTitle = "", itemId
     if (!client || !userId) return;
     document.getElementById("profileCardDialog")?.remove();
 
-    const { data: { session } } = await client.auth.getSession();
-    const me = session?.user?.id || null;
-    const isMe = me === userId;
-
     const overlay = document.createElement("div");
     overlay.className = "gsra-dialog-overlay";
     overlay.id = "profileCardDialog";
@@ -47,12 +43,15 @@ async function openProfileCard(userId, { sellerName = "", itemTitle = "", itemId
     document.addEventListener("keydown", onKey, true);
     document.body.appendChild(overlay);
 
-    const [{ data: profile }, { count: listings }, seen] = await Promise.all([
+    const [{ data: { session } }, { data: profile }, { count: listings }, seen] = await Promise.all([
+        client.auth.getSession(),
         client.from("profiles").select("*").eq("id", userId).maybeSingle(),
         client.from("marketplace").select("id", { count: "exact", head: true }).eq("user_id", userId).neq("status", "verkauft"),
         typeof window.lastSeenInfo === "function" ? window.lastSeenInfo(userId) : null
     ]);
     if (!document.body.contains(overlay)) return;
+    const me = session?.user?.id || null;
+    const isMe = me === userId;
     const name = profile?.username || sellerName || "GSRA-Mitglied";
 
     if (/^https:\/\//i.test(profile?.avatar_url || "")) {

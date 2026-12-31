@@ -60,6 +60,7 @@ export class Spotter {
   private nebenSeit: number | null = null;
   private zuletzt: { seite: Seite; zeit: number } | null = null;
   private freiSeit: number | null = null;
+  private letzteZeit: number | null = null;
 
   private readonly sagen: (seite: Seite) => void;
 
@@ -72,12 +73,16 @@ export class Spotter {
     this.nebenSeit = null;
     this.zuletzt = null;
     this.freiSeit = null;
+    this.letzteZeit = null;
   }
 
   /** Neuer Wert der Simulation; zeit in Sekunden (Sitzungszeit) */
   aufnehmen(roh: number | null | undefined, zeit: number | null): void {
     const s = seiteAus(roh);
     if (!s || zeit == null || !Number.isFinite(zeit)) return;
+    // Zeit springt zurück (neue Sitzung, Neustart): Alte Zeitpunkte verschluckten sonst die erste Ansage (Fund 31.12.)
+    if (this.letzteZeit != null && zeit < this.letzteZeit - 1) this.zuruecksetzen();
+    this.letzteZeit = zeit;
     if (s !== "frei") {
       this.freiSeit = null;
       if (this.nebenSeit == null) this.nebenSeit = zeit;

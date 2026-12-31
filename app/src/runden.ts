@@ -321,8 +321,9 @@ export class Rundenzaehler {
     }
 
     // Ziellinie: genauen Zeitpunkt zwischen q und p berechnen
-    const vorDerLinie = 1 - q.anteil;
-    const f = vorDerLinie / (vorDerLinie + p.anteil);
+    // (nie durch null: steht q genau auf 1 und p genau auf 0, war die Linie bei q – Fund 31.12., die Rundenzeit wurde „NaN“)
+    const vorDerLinie = Math.max(0, 1 - q.anteil), strecke = vorDerLinie + p.anteil;
+    const f = strecke > 0 ? vorDerLinie / strecke : 0;
     const tLinie = q.zeit + f * dt;
     const spritLinie = q.sprit != null && p.sprit != null ? mische(q.sprit, p.sprit, f) : (p.sprit ?? q.sprit);
 
@@ -369,7 +370,7 @@ export class Rundenzaehler {
       punkte: [zwischen(q, p, f, 0, 0), punkt(p, p.anteil, p.zeit - tLinie)],
       roh: [rohMischen(rohBewegung(q), rohBewegung(p), f), rohBewegung(p)],
       fahrwerk: [],
-      grund: p.inBox ? "Boxengasse" : null,
+      grund: p.inBox ? "Boxengasse" : dt > MAX_LUECKE ? "Datenlücke" : null, // Lücke über der Linie: der Rundenbeginn ist nur geschätzt
       spritStart: spritLinie,
       nachgetankt: false,
       inBox: !!p.inBox,

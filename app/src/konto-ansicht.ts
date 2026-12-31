@@ -84,12 +84,15 @@ async function aktualisieren() {
   }
   if (nr !== ladeNr) return; // eine neuere Prüfung läuft schon
   const vorherCode = konto?.braucheCode ?? false;
+  // Anmeldung gültig, aber der Name kam nicht an: den bekannten behalten und gleich noch einmal versuchen (Fund 31.12.)
+  const ohneName = neu?.nameFehlt === true;
+  if (neu && ohneName) neu = { ...neu, name: (konto?.id === neu.id ? konto.name : "") || nameGemerkt() || neu.name };
   konto = neu;
   offline = ohneNetz;
-  if (!ohneNetz) nameMerken(neu && !neu.braucheCode ? neu.name : null);
+  if (!ohneNetz && !ohneName) nameMerken(neu && !neu.braucheCode ? neu.name : null);
   if (nochmalUhr) clearTimeout(nochmalUhr);
   nochmalUhr = null;
-  if (ohneNetz) {
+  if (ohneNetz || ohneName) {
     // 5 s, 10 s, 20 s … höchstens jede Minute neu versuchen (und sofort, sobald Windows wieder Netz meldet)
     nochmalUhr = setTimeout(() => void aktualisieren(), nochmalWarten);
     nochmalWarten = Math.min(60_000, nochmalWarten * 2);

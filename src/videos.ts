@@ -76,6 +76,7 @@ async function laden() {
   if (!sb || !liste) return;
   const { data, error } = await sb.from("pro_videos").select("*").order("created_at", { ascending: false }).limit(200);
   if (error) {
+    if (zustand.videos.length) return; // die Liste steht schon da: nicht durch einen Fehler ersetzen
     liste.innerHTML = `<div class="co-empty">${/schema cache|does not exist|could not find/i.test(error.message) ? "Die Videos sind gleich verfügbar – die Datenbank wird gerade aktualisiert." : "Die Videos konnten nicht geladen werden."}</div>`;
     return;
   }
@@ -274,7 +275,9 @@ function vorschauLeeren() {
   box?.classList.remove("mit-bild");
 }
 
-async function bildWaehlen(datei: File) {
+let bildArbeit: Promise<void> = Promise.resolve(); // Veröffentlichen wartet, bis das Vorschaubild fertig ist
+const bildWaehlen = (datei: File) => (bildArbeit = bildRechnen(datei));
+async function bildRechnen(datei: File) {
   if (!/^image\/(jpeg|png|webp)$/.test(datei.type)) { toast("Bitte ein Bild (JPG, PNG oder WebP).", "error"); return; }
   const box = $("vdVorschau");
   box?.classList.add("laedt");
@@ -298,9 +301,7 @@ function dialogOeffnen() {
   const modal = $("vdModal");
   const form = $<HTMLFormElement>("vdForm");
   if (!modal || !form) return;
-  form.reset();
-  vorschauLeeren();
-  modal.hidden = false;
+  modal.hidden = false; // Eingaben bleiben stehen, falls das Fenster nur versehentlich zuging
   document.body.style.overflow = "hidden";
   (form.elements.namedItem("url") as HTMLInputElement).focus();
 }
@@ -324,6 +325,7 @@ async function veroeffentlichen(e: SubmitEvent) {
   let pfad: string | null = null;
   let schritt = "Vorschaubild hochladen";
   try {
+    await bildArbeit;
     if (zustand.bild) {
       pfad = `${zustand.ich}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
       const { error } = await sb.storage.from("videos").upload(pfad, zustand.bild, { contentType: "image/jpeg", cacheControl: CACHE_EIN_JAHR });
@@ -335,6 +337,7 @@ async function veroeffentlichen(e: SubmitEvent) {
     if (error) throw error;
     toast("Dein Video ist veröffentlicht.", "success");
     dialogSchliessen();
+    form.reset();
     vorschauLeeren();
     await laden();
   } catch (err) {

@@ -82,12 +82,15 @@ function gewaehlterBetrag(): number | null {
 
 // ---------- Bezahlen ----------
 async function weiter(knopf: HTMLButtonElement) {
+  // Schneller geklickt, als die Seite die Anmeldung kannte: noch einmal nachsehen
+  if (!angemeldet) angemeldet = Boolean((await sb()?.auth.getSession().catch(() => null))?.data?.session);
   if (!angemeldet) {
     location.href = `login.html?weiter=${encodeURIComponent("unterstuetzen.html")}`;
     return;
   }
-  const wert = gewaehlterBetrag();
-  const g = GRENZEN[art];
+  // Art und Betrag gehören zusammen und stehen ab hier fest – auch wenn jemand während der Anfrage noch umschaltet
+  const wert = gewaehlterBetrag(), kind = art;
+  const g = GRENZEN[kind];
   if (wert === null) {
     toast(`Bitte wähle einen ganzen Betrag zwischen ${g.min} € und ${g.max} €.`, "error");
     $<HTMLInputElement>("utEigen")?.focus();
@@ -98,7 +101,7 @@ async function weiter(knopf: HTMLButtonElement) {
     // Sichtbarkeit zuerst speichern – sie gilt dann sofort nach der Zahlung
     const sichtbar = $<HTMLInputElement>("utOeffentlich")?.checked ?? false;
     await sb()?.rpc("set_supporter_visibility", { _show: sichtbar });
-    const { data, error } = await sb().functions.invoke("create-checkout", { body: { kind: art, amount_eur: wert } });
+    const { data, error } = await sb().functions.invoke("create-checkout", { body: { kind, amount_eur: wert } });
     let meldung: string | undefined = data?.error;
     if (error) {
       try { meldung = (await error.context?.json())?.error || meldung; } catch { /* keine Details */ }
@@ -221,6 +224,8 @@ async function starten() {
     document.querySelectorAll(".ut-betrag").forEach((k) => { k.classList.remove("aktiv"); k.setAttribute("aria-checked", "false"); });
   });
   weiterKnopf.addEventListener("click", () => void weiter(weiterKnopf));
+  // Mit „Zurück“ von der Bezahlseite: Der Browser zeigt die alte Seite, der Knopf wäre noch gesperrt
+  window.addEventListener("pageshow", (e) => { if (e.persisted) weiterKnopf.disabled = false; });
   betraegeZeigen();
 
   try {

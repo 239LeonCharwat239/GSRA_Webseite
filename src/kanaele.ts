@@ -3,7 +3,7 @@
 //  * Wer welchen Kanal sehen, lesen oder beschreiben darf, entscheidet die Datenbank. Verborgene Kanäle kommen gar nicht erst an.
 //  * Fehlt SQL 079 noch, bleibt alles wie vorher: keine Leiste, keine Filter, keine neuen Menüpunkte.
 
-import { db, el, fenster, kleinerKnopf, rufen, symbol, toast, w, zeit } from "./gruppen-fenster";
+import { db, el, fehlt, fenster, kleinerKnopf, rufen, symbol, toast, w, zeit } from "./gruppen-fenster";
 import { ohneFormat } from "./chat-text";
 
 export interface Kanal {
@@ -249,6 +249,7 @@ async function pinsLaden(sicher = false): Promise<void> {
   const wo = ort();
   const { data, error } = await db().rpc("message_pins_list", { _chat: chat.id, _channel: kanalId });
   if (wo !== ort()) return;
+  if (error && !fehlt(error)) { pinsZeigen(); return; } // kein Netz heißt nicht „nichts angepinnt“
   pins = error || !data ? null : { ort: wo, darf: Boolean(data.darf), liste: Array.isArray(data.liste) ? data.liste : [] };
   const zahl = pins?.liste.length ?? 0, k = kanalVon(kanalId), haupt = standJetzt()?.haupt;
   if (k) k.pins = zahl;

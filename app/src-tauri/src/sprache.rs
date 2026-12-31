@@ -720,6 +720,12 @@ fn toleranz(wort: &str) -> usize {
     }
 }
 
+/// Nach „Hey Kim“ läuft die Frist für die Frage. Wer darin angefangen hat zu sprechen, darf ausreden – ein Satz kommt erst an, wenn
+/// er zu Ende ist (Fund 31.12.: Lief die Frist mitten in der Frage ab, ging die ganze Frage verloren)
+fn frage_frist(bis: Instant, jetzt: Instant, spricht: bool) -> Instant {
+    if spricht && jetzt < bis { bis.max(jetzt + Duration::from_secs(3)) } else { bis }
+}
+
 /// Signalwort-Art: Mikrofon dauerhaft an (nur auf dem PC), jeder gesprochene Satz wird geprüft
 fn zuhoeren(app: AppHandle, stopp: mpsc::Receiver<()>) {
     let ton = Arc::new(Mutex::new(Vec::<f32>::new()));
@@ -768,6 +774,7 @@ fn zuhoeren(app: AppHandle, stopp: mpsc::Receiver<()>) {
             v.accept_waveform(fenster);
         }
         rest.drain(..ganze);
+        frage_bis = frage_bis.map(|b| frage_frist(b, Instant::now(), v.detected()));
         while let Some(satz) = v.front() {
             let proben = satz.samples().to_vec();
             v.pop();
@@ -994,6 +1001,20 @@ pub fn sprechtaste_belegen(app: AppHandle, s: State<'_, Sprache>, taste: Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wer_angefangen_hat_darf_ausreden() {
+        let (start, s) = (Instant::now(), Duration::from_secs);
+        let mut bis = start + WARTEN_AUF_FRAGE;
+        // nach 6 Sekunden angefangen, 10 Sekunden gesprochen: Der Satz zählt noch
+        for t in 0..=16 {
+            bis = frage_frist(bis, start + s(t), t >= 6);
+        }
+        assert!(start + s(17) < bis);
+        // ohne ein Wort bleibt es bei der Frist, und danach verlängert nichts mehr
+        assert_eq!(frage_frist(start + WARTEN_AUF_FRAGE, start + s(5), false), start + WARTEN_AUF_FRAGE);
+        assert_eq!(frage_frist(start + WARTEN_AUF_FRAGE, start + s(9), true), start + WARTEN_AUF_FRAGE);
+    }
 
     #[test]
     fn nur_erlaubte_tasten() {

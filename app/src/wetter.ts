@@ -11,6 +11,8 @@ const NAESSE = {
   de: ["", "trocken", "fast trocken", "ganz leicht feucht", "leicht nass", "mäßig nass", "sehr nass", "extrem nass"],
   en: ["", "dry", "mostly dry", "very lightly wet", "lightly wet", "moderately wet", "very wet", "extremely wet"],
 };
+/** ab so viel Prozent gilt es als Regen – wie in naesse.ts, sonst hieße es „Es fängt an zu regnen“ und gleich danach „kein Regen“ */
+const REGEN_AB = 2;
 const RICHTUNG = { de: ["Norden", "Nordosten", "Osten", "Südosten", "Süden", "Südwesten", "Westen", "Nordwesten"], en: ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"] };
 
 /** Anteil 0…1 oder Prozent → Prozent */
@@ -78,7 +80,7 @@ export function wetterBericht(p: Probe | null | undefined, en: boolean): string 
   }
   if (q.himmel != null) teile.push(HIMMEL[s][q.himmel]);
   const r = prozent(q.regen);
-  if (r != null) teile.push(r < 5 ? (en ? "no rain" : "kein Regen") : r < 30 ? (en ? "light rain" : "leichter Regen") : r < 60 ? (en ? "moderate rain" : "mäßiger Regen") : (en ? "heavy rain" : "starker Regen"));
+  if (r != null) teile.push(r < REGEN_AB ? (en ? "no rain" : "kein Regen") : r < 30 ? (en ? "light rain" : "leichter Regen") : r < 60 ? (en ? "moderate rain" : "mäßiger Regen") : (en ? "heavy rain" : "starker Regen"));
   if (q.naesse && !(q.naesseGeschaetzt && q.naesse <= 1)) teile.push(en ? `track ${q.naesseGeschaetzt ? "probably " : ""}${NAESSE.en[q.naesse]}` : `Strecke ${q.naesseGeschaetzt ? "vermutlich " : ""}${NAESSE.de[q.naesse]}`);
   const satz1 = `${en ? "Weather" : "Wetter"}: ${teile.join(", ")}.`;
   const zwei: string[] = [];
@@ -99,7 +101,7 @@ export type Vorhersage = ReadonlyArray<readonly [minuten: number, regen: number]
 export function vorhersageSatz(l: Vorhersage | null | undefined, jetztRegen: number | null | undefined, en: boolean): string {
   const s = simFunk();
   if (!l?.length) return en ? `${s} doesn't give out a forecast – that's the current state.` : `Eine Vorhersage gibt ${s} nicht heraus – das ist der Stand jetzt.`;
-  const wort = (r: number) => { const p = r * 100; return p < 5 ? (en ? "no rain" : "kein Regen") : p < 30 ? (en ? "light rain" : "leichter Regen") : p < 60 ? (en ? "moderate rain" : "mäßiger Regen") : en ? "heavy rain" : "starker Regen"; };
+  const wort = (r: number) => { const p = r * 100; return p < REGEN_AB ? (en ? "no rain" : "kein Regen") : p < 30 ? (en ? "light rain" : "leichter Regen") : p < 60 ? (en ? "moderate rain" : "mäßiger Regen") : en ? "heavy rain" : "starker Regen"; };
   let davor = wort((prozent(jetztRegen) ?? 0) / 100);
   const teile: string[] = [];
   for (const [min, r] of l) {
@@ -115,7 +117,8 @@ export function vorhersageSatz(l: Vorhersage | null | undefined, jetztRegen: num
 
 /** Regen- oder Trockenreifen? Ehrlicher Rat aus Nässe und „nass erklärt“; mischungen = Reifen des Autos */
 export function reifenRat(p: Probe | null | undefined, mischungen: string[] | null | undefined, en: boolean): string {
-  if (!p || !p.naesse) return en ? `${simFunk()} doesn't tell me how wet the track is right now – look at the track and your lap times.` : `Wie nass die Strecke ist, meldet ${simFunk()} gerade nicht – achte auf die Strecke und deine Rundenzeiten.`;
+  // Kommt die Nässe nur von den Regenreifen auf dem Auto (kein Regenwert), weiß die App über Regen und Strecke nichts (Fund 31.12.)
+  if (!p || !p.naesse || (p.naesseGeschaetzt && p.regen == null)) return en ? `${simFunk()} doesn't tell me how wet the track is right now – look at the track and your lap times.` : `Wie nass die Strecke ist, meldet ${simFunk()} gerade nicht – achte auf die Strecke und deine Rundenzeiten.`;
   const keineRegenreifen = mischungen && mischungen.length > 0 && !mischungen.some((m) => /wet|rain|regen|nass/i.test(m));
   const zustand = NAESSE[en ? "en" : "de"][p.naesse];
   if (p.naesseGeschaetzt) {
@@ -123,6 +126,7 @@ export function reifenRat(p: Probe | null | undefined, mischungen: string[] | nu
     const s = simFunk();
     return p.naesse >= 5 ? (en ? `${s} only tells me about the rain, and after that much rain wets should be faster. Check it against your lap times.` : `${s} meldet mir nur den Regen, und nach so viel Regen sollten Regenreifen schneller sein. Prüf es an deinen Rundenzeiten.`)
       : p.naesse >= 3 ? (en ? `Borderline. ${s} only tells me about the rain, not how wet the track is. If your lap times drop off, switch to wets.` : `Grenzfall. ${s} meldet mir nur den Regen, nicht die Nässe. Werden deine Rundenzeiten deutlich langsamer, wechsle auf Regenreifen.`)
+      : (prozent(p.regen) ?? 0) >= REGEN_AB ? (en ? "Not yet – it has only just started raining. Stay on slicks and watch your lap times." : "Noch nicht – es regnet gerade erst. Bleib auf Slicks und achte auf deine Rundenzeiten.")
       : en ? "No – it isn't raining. Stay on slicks." : "Nein – es regnet nicht. Bleib auf Slicks.";
   }
   if (keineRegenreifen) return en ? `The track is ${zustand}, but this car has no wet tyres – stay on slicks and be gentle on the throttle.` : `Die Strecke ist ${zustand}, aber dieses Auto hat keine Regenreifen – bleib auf Slicks und geh sanft aufs Gas.`;

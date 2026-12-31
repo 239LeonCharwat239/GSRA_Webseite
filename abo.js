@@ -363,7 +363,11 @@
             .or(`user_id.eq.${aboUser.id},friend_id.eq.${aboUser.id}`);
         const inTeam = new Set(members.map(m => m.user_id));
         const ids = [...new Set((rows || []).map(f => (f.user_id === aboUser.id ? f.friend_id : f.user_id)))].filter(id => id && !inTeam.has(id));
-        if (error || !rows?.length) {
+        if (error) {
+            box.innerHTML = '<p class="abo-team-hint">Deine Freundesliste konnte gerade nicht geladen werden.</p>';
+            return;
+        }
+        if (!rows?.length) {
             box.innerHTML = '<p class="abo-team-hint">Du hast noch keine Freunde in GSRA. Finde Fahrer im <a href="messenger.html">Messenger</a> oder lade sie per Link ein.</p>';
             return;
         }
@@ -371,7 +375,11 @@
             box.innerHTML = '<p class="abo-team-hint">Alle deine Freunde sind schon im Team.</p>';
             return;
         }
-        const { data: profiles } = await aboClient.from("profiles").select("id, username, gsra_id, avatar_url").in("id", ids);
+        const { data: profiles, error: profilFehler } = await aboClient.from("profiles").select("id, username, gsra_id, avatar_url").in("id", ids);
+        if (profilFehler) {
+            box.innerHTML = '<p class="abo-team-hint">Deine Freundesliste konnte gerade nicht geladen werden.</p>';
+            return;
+        }
         box.replaceChildren();
         (profiles || []).filter(p => p.gsra_id).sort((a, b) => (a.username || "").localeCompare(b.username || "", "de")).forEach(friend => {
             const row = document.createElement("div");
@@ -437,7 +445,8 @@
             box.querySelector(".abo-invite-share")?.addEventListener("click", () => {
                 navigator.share({ title: "GSRA Alliance", text: "Komm in mein GSRA-Alliance-Team:", url }).catch(() => {});
             });
-            box.querySelector(".abo-invite-renew").addEventListener("click", async (e) => {
+            const erneuern = box.querySelector(".abo-invite-renew");
+            erneuern.addEventListener("click", async () => {
                 const ok = await showDialog({
                     icon: "fa-rotate",
                     title: "Neuen Link erstellen?",
@@ -445,7 +454,7 @@
                     confirmText: "Neuer Link",
                     cancelText: "Abbrechen"
                 });
-                if (ok) fetchLink(true, e.currentTarget);
+                if (ok) fetchLink(true, erneuern);
             });
         };
         const fetchLink = async (renew, button) => {
@@ -476,6 +485,12 @@
             params.delete("team");
             history.replaceState(null, "", window.location.pathname + (params.toString() ? `?${params}` : ""));
         };
+        if (error && !missingFunction(error)) {
+            // Nur nicht erreichbar: Der Link bleibt in der Adresse, neu laden genügt
+            box.className = "abo-invite warning";
+            setBox("fa-triangle-exclamation", "Einladung gerade nicht abrufbar", "Bitte prüfe deine Internetverbindung und lade die Seite neu. Der Link bleibt gültig.");
+            return;
+        }
         if (error || !info?.valid) {
             box.className = "abo-invite warning";
             setBox("fa-link-slash", "Einladung ungültig", "Dieser Einladungslink ist ungültig oder abgelaufen. Bitte die Teamleitung um einen neuen Link.");
@@ -511,6 +526,25 @@
         await loadMembership();
     }
 
+    function aboNichtErreichbar() {
+        const hinweis = (klasse) => {
+            const box = document.createElement("div"), nochmal = document.createElement("button");
+            box.append(Object.assign(document.createElement("p"), { className: klasse, textContent: "Dein Abo konnte gerade nicht geladen werden." }), nochmal);
+            nochmal.type = "button";
+            nochmal.className = "abo-plan-btn ghost";
+            nochmal.textContent = "Noch einmal versuchen";
+            nochmal.addEventListener("click", () => { nochmal.disabled = true; loadMembership(); });
+            return box;
+        };
+        document.querySelectorAll(".abo-plan").forEach(card => card.classList.remove("current"));
+        document.querySelectorAll(".abo-plan-action").forEach(box => box.replaceChildren(...(box.dataset.actionFor === "paddock" ? [] : [hinweis("abo-plan-probe")])));
+        const mine = document.getElementById("aboMine");
+        if (!mine) return;
+        mine.classList.remove("plan-paddock", "plan-pole", "plan-alliance", "warning");
+        mine.replaceChildren(hinweis("abo-mine-text"));
+        mine.hidden = false;
+    }
+
     async function loadMembership() {
         const probe = probeLaden();
         if (!aboUser) {
@@ -520,9 +554,15 @@
             return null;
         }
         const [{ data, error }] = await Promise.all([aboClient.rpc("my_membership"), probe]);
+        if (error && !missingFunction(error)) {
+            // Vorübergehend nicht erreichbar: nichts zum Buchen anbieten, vielleicht läuft längst ein Abo
+            console.error("Abo konnte nicht geladen werden:", error);
+            aboMembership = null;
+            aboNichtErreichbar();
+            return null;
+        }
         if (error) {
             // Zahlungs-Tabellen fehlen noch (SQL nicht ausgeführt): alle gelten als Paddock
-            if (!missingFunction(error)) console.error("Abo konnte nicht geladen werden:", error);
             aboMembership = { plan: "paddock" };
         } else {
             aboMembership = data || { plan: "paddock" };

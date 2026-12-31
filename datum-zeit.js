@@ -65,6 +65,7 @@
         btn.insertAdjacentHTML("afterbegin", `<i class="fa-regular ${input.type === "time" ? "fa-clock" : "fa-calendar"}" aria-hidden="true"></i>`);
         btn.appendChild(el("span", text ? "gsra-dp-value" : "gsra-dp-value empty", text || placeholder(input)));
         btn.disabled = input.disabled;
+        btn.setAttribute("aria-label", `${input._gsraDpName}: ${text || "noch nichts gewählt"}`); // Vorleser hören auch den Wert
         if (text) input._gsraDpWrap.classList.remove("invalid");
         if (popInput === input && pop) render();
     }
@@ -88,8 +89,8 @@
         const trigger = el("button", "gsra-dp-trigger");
         trigger.type = "button";
         trigger.setAttribute("aria-haspopup", "dialog");
-        const name = input.getAttribute("aria-label") || input.closest("label")?.textContent.trim() || placeholder(input);
-        trigger.setAttribute("aria-label", name);
+        input._gsraDpName = input.getAttribute("aria-label") || input.closest("label")?.textContent.trim()
+            || (input.id && document.querySelector(`label[for="${CSS.escape(input.id)}"]`)?.textContent.trim()) || placeholder(input);
         wrap.appendChild(trigger);
         input._gsraDpTrigger = trigger;
         input._gsraDpWrap = wrap;
@@ -123,7 +124,7 @@
         view = new Date(start.getFullYear(), start.getMonth(), 1);
         pop = el("div", "gsra-dp-pop");
         pop.setAttribute("role", "dialog");
-        pop.setAttribute("aria-label", input._gsraDpTrigger.getAttribute("aria-label"));
+        pop.setAttribute("aria-label", input._gsraDpName);
         render();
         document.body.appendChild(pop);
         place();
@@ -319,6 +320,8 @@
         if (root.matches?.("input")) enhance(root);
         root.querySelectorAll?.("input[type=date], input[type=time], input[type=datetime-local]").forEach(enhance);
     };
+    // form.reset() leert das echte Feld, ohne dass „value“ gesetzt wird: Anzeige nachziehen
+    document.addEventListener("reset", (e) => setTimeout(() => { if (e.target instanceof HTMLFormElement) e.target.querySelectorAll(".gsra-dp-native").forEach(refresh); }, 0));
     const start = () => {
         scan(document);
         new MutationObserver(records => records.forEach(r => r.addedNodes.forEach(n => { if (n.nodeType === 1 && n !== pop && !pop?.contains(n)) scan(n); })))

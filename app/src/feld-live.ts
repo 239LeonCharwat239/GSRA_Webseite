@@ -30,6 +30,14 @@ export function livePlatz(f: Feld | null): number | null {
   return reihe.indexOf(f.ich) + 1;
 }
 
+/** Weiße Flagge: Läuft deine letzte Runde schon? Der Führende hat seine gerade begonnen. Wer kurz VOR ihm über die Linie fuhr
+ *  (überrundet), kommt vor der Zielflagge noch einmal darüber – seine letzte Runde beginnt erst dann (Fund 31.12.).
+ *  vorne = so viele Runden ist der Führende vor dir (0 = du führst, null = unbekannt) */
+export function letzteRundeSofort(anteil: number | null | undefined, vorne: number | null | undefined): boolean {
+  if (anteil == null || anteil >= 0.15) return false; // die Linie kommt erst noch
+  return vorne == null ? anteil < 0.02 : vorne % 1 < 0.5;
+}
+
 /** Wer ist live direkt vor bzw. hinter mir (Auto-Index) */
 export function liveNachbarn(f: Feld | null): { vor: number | null; hinter: number | null } {
   const reihe = liveReihenfolge(f);

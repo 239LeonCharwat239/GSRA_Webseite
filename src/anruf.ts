@@ -955,7 +955,7 @@ const textlos = (code: string): boolean => /^(Control|Alt|Shift|F\d|CapsLock|Pau
 function tastenHoeren(f: Window): void {
   f.addEventListener("keydown", (e) => {
     const j = jetzt, sprech = merken().taste ?? TASTE;
-    if (!j || (document.querySelector(".gsra-dialog-overlay") && f === window)) return;
+    if (!j || (document.querySelector(".gsra-dialog-overlay:not([hidden])") && f === window)) return;
     if (modus() === "taste" && e.code === sprech && (!tippt(e) || textlos(sprech))) { if (!textlos(sprech)) e.preventDefault(); sprechtaste(true); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || tippt(e)) return;
     const ziffer = /^[1-8]$/.exec(e.key);

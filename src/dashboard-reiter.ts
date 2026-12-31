@@ -10,7 +10,7 @@ if (inhalt && leiste) {
   const name = (k: HTMLButtonElement) => k.dataset.tab ?? "";
 
   const ausAdresse = (): string => {
-    const ziel = decodeURIComponent(location.hash.slice(1));
+    const ziel = location.hash.slice(1); // Namen ohne Umlaute; ein kaputter Link („#%“) darf die Reiter nicht aufhalten
     if (knoepfe.some((k) => name(k) === ziel)) return ziel;
     const karte = ziel ? document.getElementById(ziel)?.closest<HTMLElement>("[data-reiter]") : null;
     if (karte && inhalt.contains(karte)) return karte.dataset.reiter ?? "";

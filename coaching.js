@@ -240,9 +240,11 @@
         [["all", "Alle", "fa-layer-group"], ...CATEGORIES.map(c => [c, c, CATEGORY_ICONS[c]])].forEach(([key, label, icon]) => {
             const chip = iconText("button", `co-chip${filter.category === key ? " active" : ""}`, icon, label);
             chip.type = "button";
+            chip.setAttribute("aria-pressed", String(filter.category === key));
             chip.addEventListener("click", () => {
                 filter.category = key;
                 renderCategories();
+                box.querySelector(".co-chip.active")?.focus({ preventScroll: true });
                 renderOffers();
             });
             box.appendChild(chip);
@@ -638,7 +640,7 @@
         // Ohne SQL 030 gibt es die Funktion noch nicht: dann einfach ohne Kalender-Hinweis
         calendarCoaches = new Set(cal.error ? [] : (cal.data || []).map(r => (typeof r === "string" ? r : r?.coaching_calendar_coaches)).filter(Boolean));
         if (error) {
-            $("coOffers").replaceChildren(el("div", "co-empty", "Coachings konnten nicht geladen werden. Bitte lade die Seite neu."));
+            ["coOffers", "coProOffers"].forEach(id => $(id).replaceChildren(el("div", "co-empty", "Coachings konnten nicht geladen werden. Bitte lade die Seite neu.")));
             return;
         }
         // Gleiche Chance für alle Coaches: neue Angebote zuerst, sonst zufällige Reihenfolge je Besuch
@@ -648,7 +650,7 @@
             const j = Math.floor(Math.random() * (i + 1));
             [rest[i], rest[j]] = [rest[j], rest[i]];
         }
-        await loadProfiles((data || []).map(o => o.coach_id));
+        await loadProfiles([...(data || []).map(o => o.coach_id), filter.coach]);
         if (request !== offersRequest) return;
         offers = [...fresh, ...rest];
         renderStats();
@@ -1199,9 +1201,10 @@
             return;
         }
         const submit = e.submitter || $("coOfferForm").querySelector("[type=submit]");
+        const id = editingId, alt = editingOffer; // fest: das Fenster kann inzwischen ein anderes Angebot zeigen
         submit.disabled = true;
         const { data: savedId, error } = await client.rpc("coaching_save_offer", {
-            _id: editingId, _title: $("coTitle").value.trim(), _description: $("coDescription").value.trim(),
+            _id: id, _title: $("coTitle").value.trim(), _description: $("coDescription").value.trim(),
             _category: $("coCategory").value, _simulation: $("coSim").value.trim(),
             _duration: Number($("coDuration").value), _price_cents: price, _active: $("coActive").checked
         });
@@ -1211,23 +1214,23 @@
             return;
         }
         // Rabatt nur speichern, wenn er sich geändert hat
-        const oldDiscount = discountActive(editingOffer) ? editingOffer.discount_percent : 0;
-        const oldUntil = discountActive(editingOffer) ? (editingOffer.discount_until || null) : null;
-        const offerId = editingId || (typeof savedId === "string" ? savedId : savedId?.id);
+        const oldDiscount = discountActive(alt) ? alt.discount_percent : 0;
+        const oldUntil = discountActive(alt) ? (alt.discount_until || null) : null;
+        const offerId = id || (typeof savedId === "string" ? savedId : savedId?.id);
         if (offerId && (discount !== oldDiscount || discountUntil !== oldUntil)) {
             const { error: discountError } = await client.rpc("coaching_set_discount", { _offer_id: offerId, _percent: discount, _until: discountUntil });
             if (discountError) showToast(errorText(discountError, "Der Rabatt konnte nicht gespeichert werden."), "error");
         }
         // Weitere Längen nur speichern, wenn sie sich geändert haben
         const sortKey = (list) => JSON.stringify([...list].sort((a, b) => a.dauer - b.dauer));
-        const oldVariants = (variantsByOffer.get(editingId) || []).map(v => ({ dauer: v.duration_minutes, preis: v.price_cents }));
+        const oldVariants = (variantsByOffer.get(id) || []).map(v => ({ dauer: v.duration_minutes, preis: v.price_cents }));
         if (offerId && sortKey(variants) !== sortKey(oldVariants)) {
             const { error: variantError } = await client.rpc("coaching_save_variants", { _offer_id: offerId, _variants: variants });
             if (variantError) showToast(errorText(variantError, "Die weiteren Längen konnten nicht gespeichert werden."), "error");
         }
         submit.disabled = false;
-        closeModal("coOfferModal");
-        const isNew = !editingId;
+        if (editingOffer === alt) closeModal("coOfferModal");
+        const isNew = !id;
         showToast(isNew ? "Dein Coaching ist online." : "Angebot gespeichert.", "success");
         await Promise.all([loadOffers(), loadMyOffers()]);
         // Neues Angebot ohne Stripe-Konto: gleich auf die Verbindung hinweisen; danach auf den Kalender
@@ -1297,6 +1300,7 @@
                 bookingDuration = x.dauer;
                 selectedSlot = null;
                 renderDurationChoice(offer);
+                box.querySelector(".co-duration-option.active")?.focus({ preventScroll: true });
                 renderBookPrice(offer);
                 if (calendarCoaches.has(offer.coach_id)) {
                     $("coSlotPicker").replaceChildren(iconText("p", "co-slots-loading", "fa-spinner fa-spin", "Lade freie Termine …"));
@@ -1483,6 +1487,7 @@
             btn.addEventListener("click", () => {
                 st.day = key;
                 renderSlots();
+                picker.querySelector(".co-slot-day.active")?.focus({ preventScroll: true });
             });
             days.appendChild(btn);
         });
@@ -1499,6 +1504,7 @@
             btn.addEventListener("click", () => {
                 selectedSlot = d;
                 renderSlots();
+                picker.querySelector(".co-slot-time.active")?.focus({ preventScroll: true });
             });
             times.appendChild(btn);
         });
@@ -1517,51 +1523,56 @@
 
     $("coBookForm").addEventListener("submit", async (e) => {
         e.preventDefault();
-        if (!bookingOffer) return;
-        if (slotState && !selectedSlot) {
+        const offer = bookingOffer;
+        if (!offer) return;
+        // Auch solange die freien Termine noch laden: nie ohne Termin anfragen
+        if (!$("coSlotPicker").hidden && !selectedSlot) {
             showToast("Bitte wähle zuerst einen freien Termin.", "error");
             return;
         }
         const submit = e.submitter || $("coBookForm").querySelector("[type=submit]");
+        if (submit.disabled) return; // Anfrage läuft schon: nie doppelt buchen
         submit.disabled = true;
         const message = $("coBookMessage").value.trim();
-        const dur = bookingDuration || bookingOffer.duration_minutes;
+        const dur = bookingDuration || offer.duration_minutes;
+        const termin = slotState && selectedSlot ? selectedSlot.toISOString() : null;
+        const vergleich = $("coBookVergleichFeld").hidden ? "" : $("coBookVergleich").value;
         // Andere Länge (SQL 038): eigener Aufruf; sonst wie bisher
-        const { data, error } = dur !== bookingOffer.duration_minutes
+        const { data, error } = dur !== offer.duration_minutes
             ? await client.rpc("coaching_book_dauer", {
-                _offer_id: bookingOffer.id, _duration: dur, _scheduled_at: slotState ? selectedSlot.toISOString() : null,
-                _message: message, _preferred_time: slotState ? null : $("coBookTime").value.trim()
+                _offer_id: offer.id, _duration: dur, _scheduled_at: termin,
+                _message: message, _preferred_time: termin ? null : $("coBookTime").value.trim()
             })
-            : slotState
-                ? await client.rpc("coaching_book_at", { _offer_id: bookingOffer.id, _scheduled_at: selectedSlot.toISOString(), _message: message })
-                : await client.rpc("coaching_book", { _offer_id: bookingOffer.id, _message: message, _preferred_time: $("coBookTime").value.trim() });
+            : termin
+                ? await client.rpc("coaching_book_at", { _offer_id: offer.id, _scheduled_at: termin, _message: message })
+                : await client.rpc("coaching_book", { _offer_id: offer.id, _message: message, _preferred_time: $("coBookTime").value.trim() });
         submit.disabled = false;
         if (error) {
             showToast(errorText(error, "Die Anfrage konnte nicht gesendet werden."), "error");
+            if (bookingOffer !== offer) return; // Fenster zeigt inzwischen ein anderes Angebot
             // Termin inzwischen vergeben: Liste neu laden
-            if (slotState && /nicht mehr frei/.test(error.message || "")) {
+            if (termin && /nicht mehr frei/.test(error.message || "")) {
                 selectedSlot = null;
-                loadSlots(bookingOffer);
+                loadSlots(offer);
             }
             // Coach hat gerade erst einen Kalender eingerichtet: Terminauswahl zeigen
-            if (!slotState && /aus dem Kalender/.test(error.message || "")) {
-                calendarCoaches.add(bookingOffer.coach_id);
+            if (!termin && /aus dem Kalender/.test(error.message || "")) {
+                calendarCoaches.add(offer.coach_id);
                 $("coSlotPicker").hidden = false;
                 $("coBookTimeField").hidden = true;
                 setBookNote(true);
-                loadSlots(bookingOffer);
+                loadSlots(offer);
             }
             return;
         }
         // Der Rundenvergleich kommt nach der Buchung dazu – klappt das nicht, bleibt die Anfrage trotzdem gültig
-        const vergleich = $("coBookVergleichFeld").hidden ? "" : $("coBookVergleich").value;
         if (vergleich && data?.id) {
             const { fehler } = await vergleichSetzen(data.id, vergleich);
             if (fehler) showToast(`${fehler} Deine Anfrage ist trotzdem gesendet.`, "error");
         }
-        closeModal("coBookModal");
-        showToast(slotState
-            ? `Anfrage für ${dateTime(selectedSlot.toISOString())} Uhr gesendet (${euro(data?.total_cents)}). Der Coach bestätigt sie mit einem Klick.`
+        if (bookingOffer === offer) closeModal("coBookModal");
+        showToast(termin
+            ? `Anfrage für ${dateTime(termin)} Uhr gesendet (${euro(data?.total_cents)}). Der Coach bestätigt sie mit einem Klick.`
             : `Anfrage gesendet (${euro(data?.total_cents)}). Der Coach meldet sich bei dir.`, "success");
         showTab("anfragen");
     });
@@ -1808,7 +1819,8 @@
     const icsStamp = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
     const icsText = (s) => String(s || "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
     // Lange Zeilen nach RFC 5545 umbrechen (Folgezeilen beginnen mit einem Leerzeichen)
-    const icsFold = (line) => line.length <= 73 ? line : line.match(/.{1,73}/g).join("\r\n ");
+    // – höchstens 75 Bytes je Zeile, ohne Umlaute oder Emojis zu zerteilen
+    const icsFold = (line) => new TextEncoder().encode(line).length <= 75 ? line : line.match(/.{1,18}/gu).join("\r\n ");
     function calendarEvent(b, role) {
         const start = new Date(b.scheduled_at);
         const end = new Date(start.getTime() + b.duration_minutes * 60000);
@@ -1897,6 +1909,8 @@
         box.appendChild(foot);
         box.appendChild(iconText("p", "co-next-hint", "fa-envelope", "Wir erinnern euch beide per E-Mail – 24 Stunden und 1 Stunde vorher."));
     }
+
+    setInterval(() => { if (!document.hidden && !$("coNextUp")?.contains(document.activeElement)) renderNextUp(); }, 60000);
 
     function bookingCard(b, role) {
         const other = role === "buyer" ? b.coach_id : b.buyer_id;

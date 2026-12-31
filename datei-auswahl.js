@@ -89,6 +89,7 @@
             set(v) { NATIVE.set.call(this, v); render(this); }
         });
         input.addEventListener("change", () => render(input));
+        input.form?.addEventListener("reset", () => setTimeout(() => render(input))); // zurückgesetztes Formular: auch die Anzeige leeren
         input.addEventListener("invalid", () => zone.classList.add("invalid"));
 
         // Dateien hineinziehen

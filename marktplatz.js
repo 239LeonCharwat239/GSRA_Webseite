@@ -190,7 +190,7 @@ async function refreshBoostsAfterPayment(item) {
         await new Promise(resolve => setTimeout(resolve, 3000));
         const { data } = await supabase.from("marketplace").select("*").eq("id", item.id).maybeSingle();
         if (data && activeCount(data) > before) {
-            if (itemDetailModal && itemDetailModal.style.display !== "none") openDetailModal(data);
+            if (itemDetailModal && itemDetailModal.style.display !== "none" && offenesInserat === String(item.id)) openDetailModal(data);
             showToast("Dein Bonus ist jetzt aktiv.", "success");
             loadMarketplaceItems();
             return;
@@ -445,6 +445,7 @@ function setupLocationAutocomplete(inputElement, dropdownElement, onSelectCallba
     inputElement.addEventListener("input", (e) => {
         const query = e.target.value.trim();
         clearTimeout(debounceTimer);
+        pendingRequest?.abort(); // Antwort auf den alten Text nicht mehr zeigen
         // Eigener Text statt Auswahl: keine Koordinaten
         delete inputElement.dataset.lat;
         delete inputElement.dataset.lon;
@@ -457,7 +458,6 @@ function setupLocationAutocomplete(inputElement, dropdownElement, onSelectCallba
         }
 
         debounceTimer = setTimeout(async () => {
-            if (pendingRequest) pendingRequest.abort();
             pendingRequest = new AbortController();
             try {
                 // Alle Ortsarten (Städte, Dörfer, Weiler, Ortsteile, Postleitzahlen), Mitteleuropa zuerst
@@ -518,6 +518,20 @@ function setupLocationAutocomplete(inputElement, dropdownElement, onSelectCallba
         }, 300);
     });
 
+    // Tastatur: Pfeile wählen einen Vorschlag, Enter übernimmt ihn, Escape schließt nur die Liste
+    inputElement.addEventListener("keydown", (e) => {
+        if (dropdownElement.style.display !== "block") return;
+        const orte = [...dropdownElement.querySelectorAll(".autocomplete-item")], jetzt = orte.findIndex(o => o.classList.contains("aktiv"));
+        if (e.key === "Escape") dropdownElement.style.display = "none";
+        else if (e.key === "Enter" && jetzt >= 0) orte[jetzt].click();
+        else if (orte.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            const neu = (jetzt + (e.key === "ArrowDown" ? 1 : jetzt < 0 ? 0 : -1) + orte.length) % orte.length;
+            orte.forEach((o, i) => o.classList.toggle("aktiv", i === neu));
+            orte[neu].scrollIntoView({ block: "nearest" });
+        } else return;
+        e.preventDefault();
+    });
+
     document.addEventListener("click", (e) => {
         if (e.target !== inputElement && e.target !== dropdownElement) {
             dropdownElement.style.display = "none";
@@ -575,13 +589,16 @@ async function loadMarketplaceItems(append = false) {
         if (!error) {
             if (requestId !== loadRequest) return;
             const rows = (data || []).map(row => ({ ...row.item, _distance: row.distance_km }));
-            allItems = append ? [...allItems, ...rows] : rows;
+            // Kam inzwischen ein neues Angebot dazu, rutscht alles eins weiter: nichts doppelt zeigen
+            allItems = append ? [...allItems, ...rows.filter(neu => !allItems.some(alt => alt.id === neu.id))] : rows;
             totalItems = data && data.length ? Number(data[0].total_count) : (append ? allItems.length : 0);
             renderMarketplaceItems(allItems);
             return;
         }
+        if (requestId !== loadRequest) return;
         if (!/could not find the function|schema cache/i.test(error.message || "")) {
             console.error("Fehler bei der Marktplatz-Suche:", error);
+            if (append) return nachladenGescheitert();
             marketplaceGrid.innerHTML = '<p class="mk-empty">Die Angebote konnten nicht geladen werden.</p>';
             return;
         }
@@ -626,8 +643,16 @@ async function loadMarketplaceItems(append = false) {
         renderMarketplaceItems(allItems);
     } catch (error) {
         console.error("Fehler beim Laden der Artikel:", error);
+        if (requestId !== loadRequest) return;
+        if (append) return nachladenGescheitert();
         marketplaceGrid.innerHTML = "<p>Keine Angebote vorhanden oder Verbindungsfehler.</p>";
     }
+}
+
+// Nachladen ging nicht: Die Liste bleibt stehen, der Knopf geht wieder
+function nachladenGescheitert() {
+    renderLoadMore(allItems.length, totalItems);
+    showToast("Weitere Angebote konnten nicht geladen werden. Bitte versuche es noch einmal.", "error");
 }
 
 // „Weitere Angebote laden“
@@ -720,7 +745,7 @@ function timeAgo(value) {
     const minutes = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60000));
     if (minutes < 60) return minutes <= 1 ? "gerade eben" : `vor ${minutes} Min.`;
     if (minutes < 24 * 60) return `vor ${Math.round(minutes / 60)} Std.`;
-    const days = Math.round(minutes / 1440);
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(value).setHours(0, 0, 0, 0)) / 86400000); // Kalendertage
     if (days < 7) return days === 1 ? "gestern" : `vor ${days} Tagen`;
     return new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
@@ -816,9 +841,13 @@ if (maxPriceInput) maxPriceInput.addEventListener("input", reloadSoon);
 if (sortOrderInput) sortOrderInput.addEventListener("change", () => loadMarketplaceItems());
 
 // Modal: Detailansicht
+let offenesInserat = "";
+let detailNummer = 0;
 function openDetailModal(item) {
     const supabase = window.supabaseClient || window.supabase;
     if (!itemDetailModal) return;
+    offenesInserat = String(item.id);
+    const nummer = ++detailNummer;
 
     const sellerName = item.seller_name || item.sellerName || 'Verkäufer';
     const sellerId = item.user_id || item.seller_id || item.sellerId;
@@ -900,7 +929,7 @@ function openDetailModal(item) {
     }
     if (sellerId && supabase) {
         supabase.from("profiles").select("username, avatar_url").eq("id", sellerId).maybeSingle().then(({ data }) => {
-            if (!data) return;
+            if (!data || nummer !== detailNummer) return; // inzwischen ein anderes Inserat offen
             if (data.username && modalSeller) modalSeller.textContent = data.username;
             if (/^https:\/\//i.test(data.avatar_url || "") && modalSellerAvatar) {
                 const img = document.createElement("img");
@@ -964,11 +993,20 @@ function openDetailModal(item) {
             const thumb = document.createElement("img");
             thumb.src = window.gsraVorschau(imgUrl); // kleine Fassung für die Leiste; groß erst nach dem Anklicken
             thumb.className = `gallery-thumbnail ${index === 0 ? 'active' : ''}`;
+            thumb.alt = `Bild ${index + 1} von ${images.length}`;
+            thumb.tabIndex = 0;
+            thumb.setAttribute("role", "button");
 
-            thumb.addEventListener("click", () => {
+            const zeigen = () => {
                 if (modalMainImage) modalMainImage.src = imgUrl;
                 document.querySelectorAll(".gallery-thumbnail").forEach(t => t.classList.remove("active"));
                 thumb.classList.add("active");
+            };
+            thumb.addEventListener("click", zeigen);
+            thumb.addEventListener("keydown", (e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                zeigen();
             });
 
             if (modalGalleryStrip) modalGalleryStrip.appendChild(thumb);
@@ -1015,8 +1053,9 @@ function openDetailModal(item) {
                 });
                 if (confirmed) {
                     try {
-                        const { error } = await supabase.from("marketplace").delete().eq("id", item.id);
+                        const { data: weg, error } = await supabase.from("marketplace").delete().eq("id", item.id).select("id");
                         if (error) throw error;
+                        if (!weg?.length) throw new Error("Kein Inserat gelöscht (keine Berechtigung oder schon weg)");
                         showToast("Angebot erfolgreich gelöscht.", "success");
                         itemDetailModal.style.display = "none";
                         loadMarketplaceItems();
@@ -1042,7 +1081,17 @@ if (closeDetailModalBtn) {
 }
 
 // Status ändern: verfügbar, reserviert oder verkauft (verkaufte verschwinden sofort aus der Übersicht)
+let statusLaeuft = false;
 async function setListingStatus(item, nextStatus) {
+    if (statusLaeuft) return;
+    statusLaeuft = true;
+    try {
+        await statusSetzen(item, nextStatus);
+    } finally {
+        statusLaeuft = false;
+    }
+}
+async function statusSetzen(item, nextStatus) {
     const supabase = window.supabaseClient || window.supabase;
     if (nextStatus === "verkauft") {
         // An wen verkauft? Nur diese Person kann den Kauf danach bewerten (SQL 075)
@@ -1140,6 +1189,15 @@ async function reportListing(item) {
     showToast("Danke! Das GSRA-Team prüft das Angebot.", "success");
 }
 
+// Zählt mit, welches Formular gerade offen ist (ein laufendes Speichern darf kein neu geöffnetes leeren)
+let formularNummer = 0;
+let speichertGerade = false;
+function formularLeeren() {
+    createItemForm.reset();
+    updateFormSubcategories();
+    if (itemLocationInput) ["lat", "lon", "place", "cc"].forEach(k => delete itemLocationInput.dataset[k]);
+}
+
 // Modal öffnen (Erstellen oder Bearbeiten)
 function openCreateOrEditModal(itemToEdit = null) {
     if (!currentUser) {
@@ -1147,15 +1205,10 @@ function openCreateOrEditModal(itemToEdit = null) {
         return;
     }
 
-    createItemForm.reset();
-    updateFormSubcategories();
+    formularNummer++;
+    // Neues Angebot aus Versehen geschlossen: Die Eingaben stehen beim nächsten Öffnen noch da
+    if (itemToEdit || isEditMode) formularLeeren();
     existingImagesUrls = [];
-    if (itemLocationInput) {
-        delete itemLocationInput.dataset.lat;
-        delete itemLocationInput.dataset.lon;
-        delete itemLocationInput.dataset.place;
-        delete itemLocationInput.dataset.cc;
-    }
 
     if (itemToEdit) {
         isEditMode = true;
@@ -1183,7 +1236,7 @@ function openCreateOrEditModal(itemToEdit = null) {
         }
         document.getElementById("itemDescription").value = itemToEdit.description || "";
 
-        existingImagesUrls = itemToEdit.images || itemToEdit.image_urls || [];
+        existingImagesUrls = [...(itemToEdit.images || itemToEdit.image_urls || [])]; // eigene Liste: Abbrechen lässt das Inserat unverändert
         renderExistingImages();
 
         document.getElementById("itemImages").required = false;
@@ -1231,7 +1284,11 @@ function renderExistingImages() {
 if (openItemModalBtn) openItemModalBtn.addEventListener("click", () => openCreateOrEditModal(null));
 if (closeCreateModalBtn) closeCreateModalBtn.addEventListener("click", () => itemCreateModal.style.display = "none");
 
+// Klick daneben schließt – aber nicht, wenn man im Fenster Text markiert und erst außerhalb loslässt
+let gedruecktAuf = null;
+window.addEventListener("mousedown", (e) => { gedruecktAuf = e.target; }, true);
 window.addEventListener("click", (e) => {
+    if (e.target !== gedruecktAuf) return;
     if (e.target === itemDetailModal) itemDetailModal.style.display = "none";
     if (e.target === itemCreateModal) itemCreateModal.style.display = "none";
 });
@@ -1247,6 +1304,10 @@ if (createItemForm) {
             return;
         }
 
+        if (speichertGerade) return; // Doppelklick
+        // Alles, was gespeichert wird, steht jetzt fest – auch wenn man während des Hochladens ein anderes Fenster öffnet
+        const nummer = formularNummer, bearbeiteId = isEditMode ? currentEditItemId : null, behalteneBilder = [...existingImagesUrls], boostKinds = selectedCreateBoosts();
+
         const titleInput = document.getElementById("itemTitle");
         const categoryInput = document.getElementById("itemCategory");
         const conditionInput = document.getElementById("itemCondition");
@@ -1255,37 +1316,57 @@ if (createItemForm) {
         const descriptionInput = document.getElementById("itemDescription");
         const fileInput = document.getElementById("itemImages");
 
-        const title = titleInput ? titleInput.value : "";
+        const title = titleInput ? titleInput.value.trim() : "";
         const category = categoryInput ? categoryInput.value : "";
         const condition = conditionInput ? conditionInput.value : "";
         const price = priceInput ? parseFloat(priceInput.value) : 0;
         const location = locationInput ? locationInput.value : "";
         const description = descriptionInput ? descriptionInput.value : "";
+        const gewaehlt = fileInput && fileInput.files ? Array.from(fileInput.files) : [];
 
-        // Bilder vor dem Hochladen verkleinern (höchstens 1600 px, ohne Standortdaten) – große Handyfotos passen so auch unter 8 MB
-        const files = await Promise.all((fileInput && fileInput.files ? Array.from(fileInput.files) : [])
-            .map(file => (window.gsraShrinkImage ? window.gsraShrinkImage(file, 1600) : file)));
-
-        if (!isEditMode && files.length === 0) {
-            showToast("Bitte wähle mindestens ein Bild aus.", "error");
+        if (!title) {
+            showToast("Bitte gib deinem Angebot einen Titel.", "error");
+            titleInput?.focus();
             return;
         }
-
-        if (existingImagesUrls.length + files.length > 10) {
+        if (behalteneBilder.length + gewaehlt.length === 0) {
+            showToast(bearbeiteId ? "Das Angebot muss mindestens 1 Bild enthalten." : "Bitte wähle mindestens ein Bild aus.", "error");
+            return;
+        }
+        if (behalteneBilder.length + gewaehlt.length > 10) {
             showToast("Insgesamt dürfen maximal 10 Bilder hochgeladen sein.", "error");
             return;
         }
 
-        const invalidFile = files.find(file => !IMAGE_TYPES[file.type] || file.size > MAX_IMAGE_SIZE);
-        if (invalidFile) {
-            showToast(`„${invalidFile.name}“ passt nicht: erlaubt sind JPG, PNG oder WebP bis 8 MB.`, "error");
-            return;
-        }
+        // Koordinaten nur, wenn der Ort aus der Vorschlagsliste gewählt wurde
+        const picked = locationInput && locationInput.dataset.place === location;
+        // Neue Angaben: Unterkategorie, Hersteller, Modell und die passende technische Angabe
+        const spec = specFor(category, itemSubcategorySelect?.value);
+        const specValue = spec && itemSpecInput.value !== "" ? Number(itemSpecInput.value) : null;
+        const extras = {
+            latitude: picked ? Number(locationInput.dataset.lat) : null,
+            longitude: picked ? Number(locationInput.dataset.lon) : null,
+            country_code: picked && /^[A-Z]{2}$/.test(locationInput.dataset.cc || "") ? locationInput.dataset.cc : null,
+            subcategory: itemSubcategorySelect?.value || null,
+            manufacturer: document.getElementById("itemManufacturer").value.trim() || null,
+            model: document.getElementById("itemModel").value.trim() || null,
+            torque_nm: spec === "torque" ? specValue : null,
+            wheel_diameter_mm: spec === "diameter" && specValue !== null ? Math.round(specValue) : null,
+            screen_size_inch: spec === "screen" ? specValue : null
+        };
 
+        speichertGerade = true;
+        if (submitItemBtn) {
+            submitItemBtn.disabled = true;
+            submitItemBtn.innerText = "Speichere Angebot …";
+        }
         try {
-            if (submitItemBtn) {
-                submitItemBtn.disabled = true;
-                submitItemBtn.innerText = "Speichere Angebot...";
+            // Bilder vor dem Hochladen verkleinern (höchstens 1600 px, ohne Standortdaten) – große Handyfotos passen so auch unter 8 MB
+            const files = await Promise.all(gewaehlt.map(file => (window.gsraShrinkImage ? window.gsraShrinkImage(file, 1600) : file)));
+            const invalidFile = files.find(file => !IMAGE_TYPES[file.type] || file.size > MAX_IMAGE_SIZE);
+            if (invalidFile) {
+                showToast(`„${invalidFile.name}“ passt nicht: erlaubt sind JPG, PNG oder WebP bis 8 MB.`, "error");
+                return;
             }
 
             let newlyUploadedUrls = [];
@@ -1314,35 +1395,12 @@ if (createItemForm) {
                 newlyUploadedUrls = await Promise.all(uploadPromises);
             }
 
-            const finalImageArray = [...existingImagesUrls, ...newlyUploadedUrls];
-
-            if (finalImageArray.length === 0) {
-                showToast("Das Angebot muss mindestens 1 Bild enthalten.", "error");
-                if (submitItemBtn) submitItemBtn.disabled = false;
-                updateSubmitLabel();
-                return;
-            }
+            const finalImageArray = [...behalteneBilder, ...newlyUploadedUrls];
 
             // Verkäufername = Benutzername (nicht der Anfang der E-Mail-Adresse)
             const { data: ownProfile } = await supabase.from("profiles").select("username").eq("id", currentUser.id).maybeSingle();
             const sellerName = ownProfile?.username || currentUser.user_metadata?.username || "GSRA-Mitglied";
 
-            // Koordinaten nur, wenn der Ort aus der Vorschlagsliste gewählt wurde
-            const picked = locationInput && locationInput.dataset.place === location;
-            // Neue Angaben: Unterkategorie, Hersteller, Modell und die passende technische Angabe
-            const spec = specFor(category, itemSubcategorySelect?.value);
-            const specValue = spec && itemSpecInput.value !== "" ? Number(itemSpecInput.value) : null;
-            const extras = {
-                latitude: picked ? Number(locationInput.dataset.lat) : null,
-                longitude: picked ? Number(locationInput.dataset.lon) : null,
-                country_code: picked && /^[A-Z]{2}$/.test(locationInput.dataset.cc || "") ? locationInput.dataset.cc : null,
-                subcategory: itemSubcategorySelect?.value || null,
-                manufacturer: document.getElementById("itemManufacturer").value.trim() || null,
-                model: document.getElementById("itemModel").value.trim() || null,
-                torque_nm: spec === "torque" ? specValue : null,
-                wheel_diameter_mm: spec === "diameter" && specValue !== null ? Math.round(specValue) : null,
-                screen_size_inch: spec === "screen" ? specValue : null
-            };
             // Fehlen die neuen Spalten noch (SQL nicht ausgeführt), wird ohne sie gespeichert
             const withCoords = async (run, fields) => {
                 let result = await run({ ...fields, ...extras });
@@ -1353,11 +1411,10 @@ if (createItemForm) {
                 if (!result.error || !/latitude|longitude|subcategory|manufacturer|model|torque_nm|wheel_diameter_mm|screen_size_inch|schema cache/i.test(result.error.message || "")) return result;
                 return run(fields);
             };
-            const boostKinds = selectedCreateBoosts();
-            let savedId = currentEditItemId;
+            let savedId = bearbeiteId;
 
-            if (isEditMode) {
-                const { error: updateError } = await withCoords((fields) => supabase.from("marketplace").update(fields).eq("id", currentEditItemId), {
+            if (bearbeiteId) {
+                const { data: geaendert, error: updateError } = await withCoords((fields) => supabase.from("marketplace").update(fields).eq("id", bearbeiteId).select("id"), {
                     title: title,
                     category: category,
                     condition: condition,
@@ -1368,6 +1425,7 @@ if (createItemForm) {
                 });
 
                 if (updateError) throw updateError;
+                if (!geaendert?.length) throw new Error("Kein Inserat geändert (keine Berechtigung oder schon gelöscht)");
                 showToast("Angebot erfolgreich aktualisiert!", "success");
             } else {
                 const { data: inserted, error: insertError } = await withCoords((fields) => supabase.from("marketplace").insert([fields]).select("id"), {
@@ -1387,8 +1445,10 @@ if (createItemForm) {
                 showToast(boostKinds.length ? "Angebot veröffentlicht – weiter zur Bezahlung der Boni …" : "Angebot erfolgreich erstellt!", "success");
             }
 
-            createItemForm.reset();
-            itemCreateModal.style.display = "none";
+            if (nummer === formularNummer) {
+                formularLeeren();
+                itemCreateModal.style.display = "none";
+            }
             loadMarketplaceItems();
             // Gewählte Boni: direkt zur Bezahlung (das Angebot ist schon gespeichert und sichtbar)
             if (boostKinds.length && savedId) {
@@ -1396,8 +1456,9 @@ if (createItemForm) {
             }
         } catch (error) {
             console.error("Fehler beim Speichern des Angebots:", error);
-            showToast(/höchstens 100|^Zu viele/.test(error?.message || "") ? error.message : "Fehler beim Speichern des Angebots.", "error");
+            showToast(/höchstens 100|^(Zu viele|Zu lang|Bitte gib|Bilder müssen)/.test(error?.message || "") ? error.message : "Fehler beim Speichern des Angebots.", "error");
         } finally {
+            speichertGerade = false;
             if (submitItemBtn) submitItemBtn.disabled = false;
             updateSubmitLabel();
         }

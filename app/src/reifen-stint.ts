@@ -403,9 +403,9 @@ export function profilSatz(b: ReifenBild): string | null {
 /** Vergleich zweier Stints in einem Satz */
 export function stintVergleich(du: StintBild, anderer: StintBild): string | null {
   if (!du.tempo || !anderer.tempo || du.naesse || anderer.naesse) return null;
-  const a = du.tempo.jeRunde * 10, b = anderer.tempo.jeRunde * 10, d = a - b, je = (x: number) => (Math.abs(x) < 0.05 ? "kaum etwas" : `${prozent(x)} ${x < 0 ? "" : "dazu"}`.trim());
+  const a = du.tempo.jeRunde * 10, b = anderer.tempo.jeRunde * 10, d = a - b, je = (x: number) => (Math.abs(x) < 0.05 ? "kaum etwas" : prozent(x));
   if (Math.abs(d) < 0.2) return "Beide Stints entwickeln sich fast gleich.";
-  return `Auf 10 Runden ${a < 0 ? "verlierst" : "gewinnst"} du hier ${je(a)} Kurventempo, im anderen Stint ${je(b)}. ${d > 0 ? "Dieser Stint schont die Reifen besser." : "Der andere Stint schont die Reifen besser."}`;
+  return `Auf 10 Runden ${a < 0 ? "verlierst" : "gewinnst"} du hier ${je(a)} Kurventempo, im anderen Stint ${a < 0 === b < 0 || Math.abs(b) < 0.05 ? "" : b < 0 ? "verlierst du " : "gewinnst du "}${je(b)}. ${d > 0 ? "Dieser Stint schont die Reifen besser." : "Der andere Stint schont die Reifen besser."}`;
 }
 
 /** Für den Renningenieur: benannte Werte, nur Gemessenes */

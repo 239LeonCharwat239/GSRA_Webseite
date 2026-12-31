@@ -13,8 +13,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const usernameInput = document.getElementById('username');
     const submitBtn = document.getElementById('submitBtn');
     const toggleModeBtn = document.getElementById('toggleModeBtn');
-const loginTitel = document.getElementById('loginTitel');
-const loginText = document.getElementById('loginText');
+    const loginTitel = document.getElementById('loginTitel');
+    const loginText = document.getElementById('loginText');
     const forgotPasswordBtn = document.getElementById('forgotPasswordBtn');
     const passwordInput = document.getElementById('password');
     const passwordRepeatGroup = document.getElementById('passwordRepeatGroup');
@@ -28,18 +28,19 @@ const loginText = document.getElementById('loginText');
 
     // Bot-Schutz (captcha.js, Sicherheit Nr. 8): ohne Site-Key aus, dann läuft alles wie bisher
     let captcha = null;
-    if (window.gsraCaptcha?.enabled) {
-        window.gsraCaptcha.mount(document.getElementById('captchaBox'))
-            .then(widget => { captcha = widget; })
-            .catch(() => showToast('Der Bot-Schutz konnte nicht geladen werden. Bitte lade die Seite neu.', 'error'));
-    }
+    let captchaLaedt = null;
+    const captchaLaden = () => captchaLaedt ||= window.gsraCaptcha.mount(document.getElementById('captchaBox'))
+        .then(widget => { captcha = widget; })
+        .catch(() => {
+            captchaLaedt = null; // der nächste Versuch lädt ihn neu
+            showToast('Der Bot-Schutz konnte nicht geladen werden. Bitte prüfe deine Verbindung und versuche es noch einmal.', 'error');
+        });
+    if (window.gsraCaptcha?.enabled) captchaLaden();
     // Token für genau eine Anfrage: undefined = Schutz aus, null = (noch) keins da → abbrechen
     const captchaToken = async () => {
         if (!window.gsraCaptcha?.enabled) return undefined;
-        if (!captcha) {
-            showToast('Der Bot-Schutz lädt noch – bitte versuche es in ein paar Sekunden erneut.', 'info');
-            return null;
-        }
+        if (!captcha) await captchaLaden();
+        if (!captcha) return null;
         const token = await captcha.token();
         if (!token && captcha.failed()) {
             captcha.reset(); // nächster Versuch mit neuer Prüfung
@@ -55,10 +56,22 @@ const loginText = document.getElementById('loginText');
     // „telemetrie/“ = Web-Ansicht der App (Meine Runden, 05.12.) – fest benannt, kein freier Pfad
     const params = new URLSearchParams(window.location.search);
     const requestedPage = params.get('weiter') || '';
-    const nextPage = (/^[\w-]+\.html(\?[^#]*)?$/.test(requestedPage) && !/^(login|passwort-neu)\.html/.test(requestedPage))
+    const nextPage = (/^[\w-]+\.html(\?[^#]*)?(#[\w=-]{1,700})?$/.test(requestedPage) && !/^(login|passwort-neu)\.html/.test(requestedPage))
         || requestedPage === 'telemetrie/'
         ? requestedPage
         : 'dashboard.html';
+    // In E-Mail-Links ohne Sprungmarke: hinter „#“ hängt die Anmeldung ihre eigenen Angaben an
+    const mailZiel = nextPage.split('#')[0];
+
+    // Solange eine Anfrage läuft, sind die Knöpfe gesperrt (ein Doppelklick würde sonst zweimal registrieren)
+    let laeuft = false;
+    const sperren = (an) => {
+        laeuft = an;
+        submitBtn.disabled = toggleModeBtn.disabled = forgotPasswordBtn.disabled = an;
+        submitBtn.textContent = an ? 'Einen Moment …' : (isSignUpMode ? 'Konto erstellen' : 'Anmelden');
+    };
+    // Mit der Zurück-Taste kommt die Seite so wieder, wie man sie verlassen hat
+    window.addEventListener('pageshow', (e) => { if (e.persisted) sperren(false); });
 
     // Passwort-Stärke beim Registrieren (nur als Hinweis, die Mindestlänge prüft Supabase)
     const updatePasswordStrength = () => {
@@ -88,6 +101,7 @@ const loginText = document.getElementById('loginText');
         const msg = error?.message || '';
         const minLength = /password should be at least (\d+)/i.exec(msg);
         if (minLength) return `Das Passwort muss mindestens ${minLength[1]} Zeichen lang sein.`;
+        if (/weak|easy to guess|pwned/i.test(msg)) return 'Dieses Passwort ist zu leicht zu erraten. Bitte wähle ein anderes.';
         if (/password should contain/i.test(msg)) return 'Das Passwort braucht Groß- und Kleinbuchstaben, Ziffern und Sonderzeichen.';
         if (/invalid login credentials/i.test(msg)) return 'E-Mail-Adresse oder Passwort ist falsch.';
         if (/email not confirmed/i.test(msg)) return 'Bitte bestätige zuerst deine E-Mail-Adresse.';
@@ -172,7 +186,7 @@ const loginText = document.getElementById('loginText');
         if (!resend) return;
         const token = await captchaToken();
         if (token === null) return;
-        const { error } = await client.auth.resend({ type: 'signup', email, options: { emailRedirectTo: pageUrl(nextPage), captchaToken: token } });
+        const { error } = await client.auth.resend({ type: 'signup', email, options: { emailRedirectTo: pageUrl(mailZiel), captchaToken: token } });
         captchaUsed();
         if (error) showToast(authErrorText(error), 'error');
         else showToast('Die Bestätigungs-Mail wurde erneut gesendet.', 'success');
@@ -199,6 +213,20 @@ const loginText = document.getElementById('loginText');
 
     loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (laeuft) return;
+        sperren(true);
+        let weiter = false;
+        try {
+            weiter = await absenden();
+        } catch (err) {
+            console.error('Anmeldung:', err);
+            showToast('Das hat leider nicht geklappt. Bitte versuche es erneut.', 'error');
+        }
+        if (!weiter) sperren(false);
+    });
+
+    // true = fertig, die nächste Seite wird geöffnet
+    async function absenden() {
         const email = document.getElementById('email').value.trim();
         const password = document.getElementById('password').value.trim();
         const username = usernameInput.value.trim();
@@ -207,33 +235,33 @@ const loginText = document.getElementById('loginText');
             // Gleiche Namensregeln wie beim Ändern im Dashboard
             if (username.length < 3 || username.length > 40) {
                 showToast('Der Benutzername muss 3 bis 40 Zeichen lang sein.', 'error');
-                return;
+                return false;
             }
-            if (/\b(admin|administrator|moderator|gsra|support|system)\b/i.test(username)) {
+            if (/(^|[^\p{L}\p{N}])(admin|administrator|moderator|gsra|support|system)(?![\p{L}\p{N}])/iu.test(username)) {
                 showToast('Dieser Benutzername ist für das GSRA-Team reserviert.', 'error');
-                return;
+                return false;
             }
             if (password !== passwordRepeatInput.value.trim()) {
                 showToast('Die beiden Passwörter stimmen nicht überein.', 'error');
                 passwordRepeatInput.focus();
-                return;
+                return false;
             }
             if (!acceptTerms.checked) {
                 showToast('Bitte akzeptiere die Nutzungsbedingungen und die Datenschutzerklärung.', 'error');
-                return;
+                return false;
             }
             // Jeder Benutzername nur einmal (fehlt die Datenbank-Funktion noch, geht es ohne Vorab-Prüfung weiter)
             const { data: nameFree, error: nameError } = await client.rpc('username_available', { _name: username });
             if (!nameError && nameFree === false) {
-                showToast('Dieser Benutzername ist bereits vergeben.', 'error');
+                showToast('Dieser Benutzername ist bereits vergeben oder nicht erlaubt.', 'error');
                 usernameInput.focus();
-                return;
+                return false;
             }
 
             // Registrierung mit Benutzernamen und Zeitpunkt der Zustimmung in user_metadata;
             // der Bestätigungs-Link führt direkt zur gewünschten Seite (sonst ins Dashboard)
             const token = await captchaToken();
-            if (token === null) return;
+            if (token === null) return false;
             const { data, error } = await client.auth.signUp({
                 email,
                 password,
@@ -242,7 +270,7 @@ const loginText = document.getElementById('loginText');
                         username: username,
                         terms_accepted_at: new Date().toISOString()
                     },
-                    emailRedirectTo: pageUrl(nextPage),
+                    emailRedirectTo: pageUrl(mailZiel),
                     captchaToken: token
                 }
             });
@@ -253,6 +281,7 @@ const loginText = document.getElementById('loginText');
             } else if (data.session) {
                 showToast('Konto erfolgreich erstellt!', 'success');
                 setTimeout(() => { window.location.href = nextPage; }, 1200);
+                return true;
             } else {
                 showDialog({
                     icon: 'fa-envelope',
@@ -264,7 +293,7 @@ const loginText = document.getElementById('loginText');
         } else {
             // Login
             const token = await captchaToken();
-            if (token === null) return;
+            if (token === null) return false;
             const { data, error } = await client.auth.signInWithPassword({ email, password, options: { captchaToken: token } });
             captchaUsed();
 
@@ -279,12 +308,14 @@ const loginText = document.getElementById('loginText');
                 if (activeBan) {
                     await client.auth.signOut();
                     showBanNotice(activeBan.banned_until || 'dauerhaft');
-                    return;
+                    return false;
                 }
                 // Mit eingerichteter Zwei-Faktor-Anmeldung: Code aus der App ist Pflicht (sonst wieder abgemeldet)
-                if (window.gsraMfa && !(await window.gsraMfa.promptAfterLogin(client))) return;
+                if (window.gsraMfa && !(await window.gsraMfa.promptAfterLogin(client))) return false;
                 window.location.href = nextPage;
+                return true;
             }
         }
-    });
+        return false;
+    }
 });

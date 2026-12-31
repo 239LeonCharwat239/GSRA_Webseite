@@ -107,7 +107,7 @@ function tasten(e: KeyboardEvent): void {
   }
 }
 const GELOESCHT = /^(Du hast diese Nachricht gelöscht|Diese Nachricht wurde )/;
-export const bearbeitbar = (m: any) => Boolean(m.text && m.text !== "[Medien]" && !m.audio_url && !m.umfrage && !m.sticker && !m.anruf && !m.liste && !m.system_art && !m.file_path && !GELOESCHT.test(m.text) && !/hat (den Chat|das Forum)/.test(m.text));
+export const bearbeitbar = (m: any) => Boolean(m.text && m.text !== "[Medien]" && !m.audio_url && !m.umfrage && !m.sticker && !m.anruf && !m.liste && !m.system_art && !m.file_path && !GELOESCHT.test(m.text) && !w.istSystemNachricht?.(m));
 
 /** Bild aus der Zwischenablage: kommt in dieselbe Vorschau wie ein ausgewähltes Foto */
 function einfuegenAusAblage(e: ClipboardEvent): void {
@@ -147,7 +147,7 @@ function sendeMenue(x: number, y: number): void {
   const text = feld?.value.trim(), dateien = messenger().eingabe?.()?.dateien?.length;
   if (!kann085() || !lage().canPost || (!text && !dateien) || messenger().eingabe?.()?.bearbeitet || inNotizen()) return;
   kleinesMenue(x, y, [
-    { icon: "fa-bell-slash", text: "Leise senden", tun: () => { leise = true; form?.requestSubmit(); } },
+    { icon: "fa-bell-slash", text: "Leise senden", tun: () => { leise = true; form?.requestSubmit(); leise = false; } }, // gilt nur für diese, auch wenn sie nicht abging
     ...(planer && text && !dateien ? [{ icon: "fa-clock", text: "Später senden …", tun: () => planen() }] : []),
   ], "Senden");
 }
@@ -158,7 +158,7 @@ const fuerFeld = (d: Date) => `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zw
 export function wann(iso: string | Date): string {
   const d = new Date(iso), tag = (n: number) => { const t = new Date(); t.setDate(t.getDate() + n); return t.toDateString() === d.toDateString(); };
   const uhr = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  return `${tag(0) ? "heute" : tag(1) ? "morgen" : tag(-1) ? "gestern" : d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" })}, ${uhr}`;
+  return `${tag(0) ? "heute" : tag(1) ? "morgen" : tag(-1) ? "gestern" : d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short", ...(Math.abs(d.getTime() - Date.now()) > 180 * 86_400_000 ? { year: "numeric" } : {}) })}, ${uhr}`;
 }
 /** Vorschläge und eigener Zeitpunkt; schritt in Minuten */
 export function zeitWahl(schritt: number, start?: string): { feld: HTMLElement; wert: () => Date | null } {

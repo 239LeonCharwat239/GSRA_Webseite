@@ -202,6 +202,7 @@ export function gifErstellen(fertig: Fertig, kannSenden: boolean): void {
     const alt = b.textContent;
     unten.querySelectorAll("button").forEach((x) => (x.disabled = true));
     clearInterval(uhr);
+    arbeit.inert = true; // beim Erstellen nichts mehr ändern, sonst wechselt mitten im Clip der Text
     try {
       const datei = await clipBauen(bilder, folge, beschriften, (a) => { b.textContent = `Wird erstellt … ${Math.round(a * 100)} %`; });
       if (!offen) return;
@@ -210,6 +211,7 @@ export function gifErstellen(fertig: Fertig, kannSenden: boolean): void {
     } catch (e) { toast(e instanceof Unlesbar ? e.message : "Das GIF konnte nicht erstellt werden. Versuch es mit einem anderen Video.", "error"); }
     if (!offen) return;
     b.textContent = alt;
+    arbeit.inert = false;
     unten.querySelectorAll("button").forEach((x) => (x.disabled = false));
     abspielen();
   };

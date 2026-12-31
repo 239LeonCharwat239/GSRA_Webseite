@@ -450,13 +450,21 @@ function pufferAbspielen(puffer: AudioBuffer, e: FunkEinstellungen, pause = 0): 
   quelle.connect(kette(c, pegel, e.klang));
   aktiveQuelle = quelle;
   return new Promise((fertig) => {
-    quelle.onended = () => {
+    const ende = () => {
+      window.clearTimeout(notaus);
       if (aktiveQuelle === quelle) aktiveQuelle = null;
       fertig();
     };
+    const notaus = window.setTimeout(() => { try { quelle.stop(); } catch { /* lief nie */ } ende(); }, (puffer.duration + pause) * 1000 + NOTAUS_MS);
+    quelle.onended = ende;
     quelle.start(pause ? c.currentTime + pause : 0);
   });
 }
+/** Notausgang (Fund 31.12.): Kommt vom Ton oder von der Sprachausgabe nie „fertig“ (Tonausgabe weg, Stimme hängt), wartete die
+ *  Reihe für immer – der Renningenieur blieb bis zum Neustart stumm. So lange nach dem erwarteten Ende geht es trotzdem weiter */
+const NOTAUS_MS = 4000;
+/** spricht gerade – festgehalten, sonst räumt der Browser den Satz mitunter weg, bevor er „fertig“ meldet */
+const gesprochen = new Set<SpeechSynthesisUtterance>();
 
 /** Systemstimme: Satz für Satz. In der App als Ton (Spotter ruft dazwischen, der Renningenieur wird nur leiser);
  *  sonst über die Sprachausgabe des Browsers – dort bricht der Spotter den Satz ab und es geht mit dem nächsten weiter. */
@@ -488,8 +496,12 @@ async function systemSprechen(a: Auftrag, beginnen: () => Promise<void>): Promis
     u.pitch = hoehe;
     u.volume = Math.max(0, Math.min(1, a.e.lautstaerke));
     const unterbrochen = await new Promise<boolean>((ok) => {
-      u.onend = () => ok(false);
-      u.onerror = (ev) => ok(ev.error === "interrupted" || ev.error === "canceled");
+      const ende = (x: boolean) => { window.clearTimeout(notaus); gesprochen.delete(u); ok(x); };
+      // gut doppelt so lange, wie der Satz höchstens dauert
+      const notaus = window.setTimeout(() => { ende(false); window.speechSynthesis.cancel(); }, NOTAUS_MS + u.text.length * 160);
+      gesprochen.add(u);
+      u.onend = () => ende(false);
+      u.onerror = (ev) => ende(ev.error === "interrupted" || ev.error === "canceled");
       window.speechSynthesis.speak(u);
     });
     if (a.abgebrochen) return;
@@ -543,12 +555,16 @@ export function spotterSprechen(text: string, e: FunkEinstellungen, sprache: str
   if (ingenieurPegel) ingenieurPegel.gain.setTargetAtTime(IM_HINTERGRUND, audio().currentTime, 0.03);
   spotterEnde = new Promise((ok) => {
     const ende = () => {
+      window.clearTimeout(notaus);
+      gesprochen.delete(u);
       if (spotterEnde === aktuellesEnde) {
         spotterAktiv = false;
         if (ingenieurPegel) ingenieurPegel.gain.setTargetAtTime(1, audio().currentTime, 0.08);
       }
       ok();
     };
+    const notaus = window.setTimeout(ende, NOTAUS_MS + text.length * 100);
+    gesprochen.add(u);
     u.onend = ende;
     u.onerror = ende;
   });

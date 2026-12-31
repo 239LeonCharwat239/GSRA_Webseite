@@ -623,7 +623,7 @@ const LOGIN_REQUIRED_TEXTS = {
     setups: ["die Setups", "Mit deinem GSRA-Konto lädst du Setups herunter und teilst deine eigenen mit der Community."],
     coaching: ["das Coaching", "Mit deinem GSRA-Konto buchst du Coachings bei erfahrenen Fahrern – oder wirst mit der GSRA-Coach-Lizenz selbst Coach."],
     nachschlagewerk: ["das Nachschlagewerk", "Mit deinem GSRA-Konto hast du Zugriff auf das komplette Sim-Racing-Wissen der GSRA."],
-    stintplaner: ["den Stint-Planer", "Der Stint-Planer ist Teil von Pole und Alliance: Kraftstoff, Stints, Reifen- und Fahrerwechsel für Langstreckenrennen in Sekunden geplant."],
+    stintplaner: ["den Stint-Planer", "Der Stint-Planer ist Teil von Pole und Alliance: Stints selbst anlegen oder automatisch einteilen lassen, mit Sprit, Reifen und Fahrerwechseln."],
     kalender: ["den Rennkalender","Mit deinem GSRA-Konto siehst du alle Rennen und Events der GSRA-Community."],
     dashboard: ["dein Dashboard", "Im Dashboard verwaltest du dein Profil, dein Profilbild und deine GSRA-ID."],
     admin: ["den Admin-Bereich", "Der Admin-Bereich ist nur für Administratoren der GSRA."]
@@ -649,9 +649,10 @@ window.lastSeenInfo = async (userId) => {
     const { data, error } = await client.rpc("last_seen_of", { _user: userId });
     if (error || !data?.last_seen_at) return null;
     if (data.online) return { online: true, text: "Online" };
-    const seen = new Date(data.last_seen_at);
+    const seen = new Date(data.last_seen_at), gestern = new Date();
+    gestern.setDate(gestern.getDate() - 1);
     const day = seen.toDateString() === new Date().toDateString() ? "heute"
-        : seen.toDateString() === new Date(Date.now() - 86400000).toDateString() ? "gestern" : null;
+        : seen.toDateString() === gestern.toDateString() ? "gestern" : null;
     const time = seen.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
     const minutes = Math.floor((Date.now() - seen.getTime()) / 60000);
     if (data.exact && minutes < 2) return { online: false, text: "Zuletzt online gerade eben" };
@@ -665,7 +666,7 @@ window.showPlanBadge = async (target, userId, { link = true } = {}) => {
     if (!target || !userId || !client) return;
     target.dataset.planUser = userId;
     if (!planCache.has(userId)) {
-        planCache.set(userId, client.rpc("plan_of", { _user: userId }).then(({ data, error }) => (error ? null : data), () => null));
+        planCache.set(userId, client.rpc("plan_of", { _user: userId }).then(({ data, error }) => { if (error) planCache.delete(userId); return error ? null : data; }, () => { planCache.delete(userId); return null; }));
     }
     const plan = await planCache.get(userId);
     // Ohne die Zahlungs-Tabellen (SQL noch nicht ausgeführt) oder bei einem anderen Profil inzwischen: kein Abzeichen
@@ -700,7 +701,9 @@ const currentPageName = () => (window.location.pathname.split("/").pop() || "").
 
 // Login-Link, der nach der Anmeldung zur aktuellen Seite zurückführt
 const loginLinkHere = (extra = "") => {
-    const here = (window.location.pathname.split("/").pop() || "index.html") + window.location.search;
+    // Sprungmarken aus E-Mails („#bewerten-…“) und aus der App („#fuer=…“) mitnehmen, nie Angaben der Anmeldung („#access_token=…“)
+    const marke = /^#[\w=-]{1,700}$/.test(window.location.hash) && !/token|error|code=/i.test(window.location.hash) ? window.location.hash : "";
+    const here = (window.location.pathname.split("/").pop() || "index.html") + window.location.search + marke;
     return `login.html?${extra}weiter=${encodeURIComponent(here)}`;
 };
 
@@ -777,7 +780,7 @@ const GSRA_NAV = [
     ] },
     { label: "Garage", items: [
         { label: "Setups", href: "setups.html", icon: "fa-sliders", text: "Setup Hub für alle Simulationen" },
-        { label: "Stint-Planer", href: "stintplaner.html", icon: "fa-gas-pump", text: "Sprit, Stints und Boxenstopps planen", vorschau: true },
+        { label: "Stint-Planer", href: "stintplaner.html", icon: "fa-gas-pump", text: "Stints selbst anlegen oder automatisch planen" },
         // Telemetrie gibt es in der GSRA-App (Wunsch 26.11.: auf der Webseite erklären, was die App bringt)
         { label: "GSRA-App", href: "app.html", icon: "fa-desktop", text: "Telemetrie, Spotter und Funk am PC", vorschau: true },
         // Web-Ansicht der App (05.12.): Runden aus dem Konto mit Vergleich, Diagrammen und 3D – auch am Handy

@@ -55,7 +55,8 @@ export async function serverMeldung(text: string, auth: Anmeldung = sb().auth): 
   }
 }
 
-export type Konto = { id: string; name: string; braucheCode: boolean };
+/** nameFehlt: Der Name ließ sich gerade nicht laden (Netz) – dann gilt der gemerkte weiter */
+export type Konto = { id: string; name: string; braucheCode: boolean; nameFehlt?: boolean };
 
 /** Code + Geheimnis eintauschen und anmelden */
 export async function einloesen(code: string, geheimnis: string): Promise<void> {
@@ -93,13 +94,14 @@ export async function kontoLaden(): Promise<Konto | null> {
   if (!sitzung) return null;
   const { data: stufe } = await sb().auth.mfa.getAuthenticatorAssuranceLevel();
   const braucheCode = stufe?.nextLevel === "aal2" && stufe.currentLevel !== "aal2";
-  let name = "GSRA-Mitglied";
+  let name = "GSRA-Mitglied", nameFehlt = false;
   if (!braucheCode) {
-    const { data: profil } = await sb().from("profiles").select("username").eq("id", sitzung.user.id).maybeSingle();
+    const { data: profil, error: fehler } = await sb().from("profiles").select("username").eq("id", sitzung.user.id).maybeSingle();
     const n = (profil as { username?: unknown } | null)?.username;
     if (typeof n === "string" && n.trim()) name = n.trim().slice(0, 40);
+    nameFehlt = !!fehler;
   }
-  return { id: sitzung.user.id, name, braucheCode };
+  return { id: sitzung.user.id, name, braucheCode, ...(nameFehlt ? { nameFehlt } : {}) };
 }
 
 /** Meldet Änderungen der Anmeldung (aufgefrischt, angemeldet, abgemeldet – auch aus einem anderen Tab der Webseite).
@@ -188,7 +190,12 @@ export async function webseitenSchluessel(): Promise<string | null> {
   }
 }
 
-/** Nur diese App abmelden (andere Geräte bleiben angemeldet) */
+/** Nur diese App abmelden (andere Geräte bleiben angemeldet). Fund 31.12.: War der Zugang abgelaufen und kein Netz da, blieb die
+ *  Anmeldung gespeichert – die App sagte „abgemeldet“ und war es nach dem nächsten Start nicht. Dann räumt sie selbst auf */
 export async function abmelden(): Promise<void> {
-  await sb().auth.signOut({ scope: "local" });
+  const { error } = await sb().auth.signOut({ scope: "local" });
+  if (!error) return;
+  const a = sb().auth as unknown as { storageKey: string; storage: { removeItem: (k: string) => unknown } };
+  await a.storage.removeItem(a.storageKey);
+  await a.storage.removeItem(`${a.storageKey}-user`);
 }

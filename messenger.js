@@ -492,7 +492,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
 
     // Klick auf die Kopfzeile des Chats öffnet die Gruppen- bzw. Kontaktinfo
-    if (chatHeaderInfo) chatHeaderInfo.addEventListener("click", openChatInfo);
+    if (chatHeaderInfo) mitTaste(chatHeaderInfo).addEventListener("click", openChatInfo);
     if (closeChatInfoBtn) closeChatInfoBtn.addEventListener("click", closeChatInfo);
 
     if (tileForum) {
@@ -626,6 +626,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         document.addEventListener("keydown", (e) => {
             if (imageModal.style.display !== "flex") return;
             if (e.key === "Escape") closeMediaViewer();
+            else if (e.key === "Tab") {
+                const ziele = [...imageModal.querySelectorAll("a[href], button, video, [tabindex='0']")].filter(z => /** @type {HTMLElement} */ (z).offsetParent && getComputedStyle(z).visibility !== "hidden"), i = ziele.indexOf(document.activeElement);
+                if (i < 0 || (e.shiftKey ? i === 0 : i === ziele.length - 1)) { e.preventDefault(); /** @type {HTMLElement} */ (ziele.at(e.shiftKey ? -1 : 0))?.focus(); }
+            }
             else if (e.target === modalVideoFull) return;
             else if (e.key === "ArrowLeft") showViewerItem(viewerIndex - 1);
             else if (e.key === "ArrowRight") showViewerItem(viewerIndex + 1);
@@ -654,6 +658,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 // Medien-Betrachter im WhatsApp-Stil: blättert durch alle Fotos & Videos des Chats.
 // Die Medien der angeklickten Nachricht sind hervorgehoben, alle anderen ausgegraut.
+/** @type {any} */
+let viewerDavor = null; // was vor dem Öffnen den Fokus hatte
 function openMediaViewer(items, startIndex) {
     if (!imageModal) return;
     viewerItems = items;
@@ -699,15 +705,16 @@ function openMediaViewer(items, startIndex) {
                 img.alt = `Medium ${idx + 1}`;
                 thumb.appendChild(img);
             }
-            thumb.addEventListener("click", () => showViewerItem(idx));
+            mitTaste(thumb, "button", `Medium ${idx + 1} zeigen`).addEventListener("click", () => showViewerItem(idx));
             viewerThumbs.appendChild(thumb);
             viewerThumbObserver.observe(thumb);
         });
     }
 
-    if (document.activeElement) document.activeElement.blur();
+    viewerDavor = document.activeElement;
     document.body.style.overflow = "hidden";
     imageModal.style.display = "flex";
+    closeImageModal?.focus({ preventScroll: true });
     showViewerItem(startIndex);
 }
 
@@ -844,6 +851,8 @@ function closeMediaViewer() {
     if (!imageModal) return;
     imageModal.style.display = "none";
     document.body.style.overflow = "";
+    if (viewerDavor?.isConnected) viewerDavor.focus({ preventScroll: true });
+    viewerDavor = null;
     viewerLaedt?.abort();
     viewerLaedt = null;
     viewerStatus();
@@ -1080,8 +1089,14 @@ function openMessageContextMenu(x, y, msg, optionButtons, emojis) {
     menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - height - 8))}px`;
 }
 
-document.addEventListener("click", closeMessageContextMenu);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMessageContextMenu(); });
+// Klick daneben oder Escape schließt die Menüs an den Nachrichten – ein Zuhörer für alle, nicht einer je gezeichneter Nachricht
+function closeMessageMenus() {
+    document.querySelectorAll(".wa-msg-dropdown, .wa-quick-reaction-bar:not(.in-context)").forEach(m => { /** @type {HTMLElement} */ (m).style.display = "none"; });
+    closeReactionPickers();
+    closeMessageContextMenu();
+}
+document.addEventListener("click", closeMessageMenus);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMessageMenus(); });
 window.addEventListener("resize", closeMessageContextMenu);
 if (chatMessages) chatMessages.addEventListener("scroll", closeMessageContextMenu);
 
@@ -1140,12 +1155,13 @@ async function fetchUserName(userId) {
     
     try {
         // Ganzes Profil laden (Name, Profilbild, GSRA-ID …) – es wird für Profilansicht und Avatare zwischengespeichert
-        const { data } = await supabase
+        const { data, error } = await supabase
             .from("profiles")
             .select("*")
             .eq("id", userId)
             .maybeSingle();
 
+        if (error) return `Fahrer`; // nicht merken: beim nächsten Mal klappt es vielleicht
         if (data) profileCache[userId] = data;
         const name = data?.username || data?.full_name || `Fahrer`;
         userNamesCache[userId] = name;
@@ -1643,8 +1659,10 @@ async function renderChatsList() {
     if (!chatsList || isRendering) return;
     isRendering = true;
 
+    // Die Liste entsteht neu, sobald sich etwas tut: Wer mit der Tastatur darin steht, bleibt an seiner Stelle
+    const inListe = /** @type {HTMLElement | null} */ (chatsList.contains(document.activeElement) ? document.activeElement.closest(".wa-chat-item[data-chat-id]") : null), fokusChat = inListe?.dataset.chatId;
     chatsList.innerHTML = "";
-    const searchTerm = chatSearchInput ? chatSearchInput.value.toLowerCase() : "";
+    const searchTerm = chatSearchInput ? chatSearchInput.value.trim().toLowerCase() : "";
 
     let filtered = allChatsCache.filter(chat => {
         const isOfficial = chat.id === officialForumChatId;
@@ -1707,6 +1725,8 @@ async function renderChatsList() {
         const isFav = userFavorites.has(chat.id);
 
         item.className = `wa-chat-item ${isSelected ? 'active' : ''} ${isUnread ? 'unread' : ''}`;
+        item.dataset.chatId = chat.id;
+        mitTaste(item, "link");
         
         const customName = isForumOrGroup ? null : (getChatAlias(chat.id) || chat.title);
         let displayTitle = istNotizen(chat) ? NOTIZEN : isOfficial ? "GSRA Official / Community Forum" : (isGroup ? chat.title : (customName ? `${customName} (${otherUserName})` : `Chat mit ${otherUserName}`));
@@ -1774,9 +1794,25 @@ async function renderChatsList() {
     }
 
     chatsList.appendChild(fragment);
+    if (fokusChat) [...chatsList.querySelectorAll(".wa-chat-item[data-chat-id]")].find(z => z.dataset.chatId === fokusChat)?.focus({ preventScroll: true });
     isRendering = false;
     if (typeof renderWelcomeInfo === "function") renderWelcomeInfo();
 }
+
+// Zeilen und Kacheln, die keine echten Knöpfe sind, auch mit der Tastatur: Tab erreicht sie, Enter und Leertaste öffnen sie
+function mitTaste(element, rolle = "button", name = "") {
+    element.tabIndex = 0;
+    element.dataset.taste = "1";
+    element.setAttribute("role", rolle);
+    if (name) element.setAttribute("aria-label", name);
+    return element;
+}
+document.addEventListener("keydown", (e) => {
+    const ziel = /** @type {HTMLElement} */ (e.target);
+    if (e.defaultPrevented || (e.key !== "Enter" && e.key !== " ") || !ziel?.dataset?.taste) return;
+    e.preventDefault();
+    if (!e.repeat) ziel.click();
+});
 
 // Profil- bzw. Forenbild, sonst das passende Symbol
 function avatarInner(url, iconClass) {
@@ -1831,6 +1867,7 @@ function createPersonRow(name, { icon = "fa-user", accent = false, note = "", av
         <div class="wa-chat-info"><span class="wa-chat-name"></span></div>
     `;
     row.querySelector(".wa-chat-name").textContent = name;
+    mitTaste(row, "link");
     if (note) {
         const noteEl = document.createElement("span");
         noteEl.className = "wa-person-note";
@@ -1892,7 +1929,7 @@ function openNewChatPanel() {
     if (newChatSearchInput) newChatSearchInput.value = "";
     renderNewChatPanel();
     newChatPanel.classList.add("open");
-    setTimeout(() => newChatSearchInput?.focus(), 250);
+    setTimeout(() => { if (!gsraOberstesFenster()) newChatSearchInput?.focus(); }, 250); // nicht aus einem inzwischen geöffneten Fenster heraus
 }
 
 function hideNewChatPanel() {
@@ -2226,7 +2263,6 @@ async function openChat(chatId, recipientName, chatTitle = null) {
     const chatObj = allChatsCache.find(c => c.id === chatId);
     const otherUserId = chatObj ? (chatObj.user1_id === currentUser.id ? chatObj.user2_id : chatObj.user1_id) : null;
     closeChatInfo();
-    if (notizen) chatSubtitleText?.classList.remove("is-online");
     if (notizen) setChatHeader("fa-note-sticky icon-notizen", NOTIZEN, "Nur für dich – auf allen deinen Geräten");
     else setChatHeader("fa-user", displayName, "Klicke hier für die Kontaktinfo", otherUserId ? profileCache[otherUserId]?.avatar_url : null);
     activeGroupMembers = [];
@@ -2254,14 +2290,17 @@ async function openChat(chatId, recipientName, chatTitle = null) {
 function setChatHeader(iconClass, title, subtitle, avatarUrl = null) {
     if (chatHeaderAvatar) chatHeaderAvatar.innerHTML = avatarInner(window.gsraAvatarKlein(avatarUrl), iconClass);
     if (chatTitleText) chatTitleText.innerText = title;
-    if (chatSubtitleText) chatSubtitleText.innerText = subtitle;
+    if (chatSubtitleText) {
+        chatSubtitleText.innerText = subtitle;
+        chatSubtitleText.classList.remove("is-online"); // gehörte zum vorigen Chat
+    }
 }
 
 // Warum wurde eine Nachricht oder Datei abgelehnt? Verständliche Meldungen der Datenbank (Spam-Schutz, Langsam-Modus,
 // Regeln, Rechte) direkt zeigen; bei Dateien nachfragen, ob die Tages- oder Monatsmenge erreicht ist (SQL 072).
 window.gsraSendeGrund = async (err) => {
     const text = err?.message || "";
-    if (/^(Zu viele|Langsam-Modus|In dieser Gruppe|Du bist in dieser Gruppe|In diesem Kanal|Diesen Kanal|Eine Umfrage|Jede Antwort|Die Frage|Das Ende der Umfrage|Diesen Sticker|Dieser Sticker|Ein Sticker|Eine Checkliste|Diese Checkliste|Jeder Punkt|Der Titel darf)/.test(text)) return text;
+    if (/^(Zu viele|Langsam-Modus|In dieser Gruppe|Du bist in dieser Gruppe|In diesem Kanal|Diesen Kanal|Eine Umfrage|Jede Antwort|Die Frage|Das Ende der Umfrage|Diesen Sticker|Dieser Sticker|Ein Sticker|Eine Checkliste|Diese Checkliste|Jeder Punkt|Der Titel darf|Zu lang|Dateien müssen|Diese Sprachnachricht ist)/.test(text)) return text;
     if (!/row-level security|violates|unauthorized/i.test(text)) return "";
     const { data } = await (window.supabaseClient || window.supabase).rpc("chat_upload_block").then(r => r, () => ({ data: null }));
     if (data === "tag") return "Für heute hast du sehr viele Dateien gesendet. Morgen geht es weiter – Text kannst du weiterhin schreiben.";
@@ -2410,8 +2449,12 @@ async function chooseAutoDelete(chat) {
 const isExpiredMessage = (msg) => Boolean(msg?.expires_at) && new Date(msg.expires_at).getTime() <= Date.now();
 setInterval(() => {
     document.querySelectorAll("[data-expires]").forEach(el => {
-        if (new Date(/** @type {HTMLElement} */ (el).dataset.expires).getTime() <= Date.now()) el.remove();
+        if (new Date(/** @type {HTMLElement} */ (el).dataset.expires).getTime() > Date.now()) return;
+        const tag = el.closest(".chat-day-group");
+        el.remove();
+        if (tag && !tag.querySelector(".message-bubble")) tag.remove();
     });
+    tageBeschriften();
 }, 30000);
 
 function renderChatInfo() {
@@ -2557,6 +2600,8 @@ function createMemberRow(chat, member, iAmAdmin) {
     }
     if (isMe) {
         row.style.cursor = "default";
+        row.removeAttribute("tabindex"); // hier gibt es nichts zu öffnen
+        row.removeAttribute("role");
         return row;
     }
 
@@ -2762,16 +2807,31 @@ let olderObserver = null;
 
 const byCreatedAt = (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 
+const AUFFRISCHEN = 1000;
+// Nicht geladen ist nicht leer: Hinweis statt „Schreibe die erste Nachricht …“
+function verlaufFehlt(chatId) {
+    if (!chatMessages || messageWindow.messages.length) return;
+    chatMessages.innerHTML = '<p class="chat-placeholder" role="alert" style="text-align: center; color: var(--text-muted); margin: auto;">Der Verlauf konnte gerade nicht geladen werden.<br><button type="button" class="chat-list-retry">Erneut versuchen</button></p>';
+    chatMessages.querySelector("button").addEventListener("click", () => { if (chatId === activeChatId) loadChatMessages(chatId); });
+}
 // null = inzwischen ist ein anderer Chat offen. Fund 24.12.: Eine späte Antwort zeigte sonst den Verlauf des vorigen Chats an.
 async function fetchMessageWindow(supabase, chatId) {
     const sicht = sichtJetzt(), base = () => nurDieserKanal(supabase.from("messages").select("*").eq("chat_id", chatId), chatId);
     const oldest = messageWindow.sicht === sicht && messageWindow.messages.length ? messageWindow.messages[0].created_at : null;
     // Derselbe Chat: den schon geladenen Ausschnitt auffrischen (ältere Seiten bleiben erhalten); erstes Öffnen: die neueste Seite
-    const { data } = oldest
-        ? await base().gte("created_at", oldest).order("created_at", { ascending: true })
+    // Beim Auffrischen vom Ende her: Mehr als 1000 Zeilen gibt die Datenbank nicht heraus – sonst fehlten die neuesten
+    const { data, error } = oldest
+        ? await base().gte("created_at", oldest).order("created_at", { ascending: false }).limit(AUFFRISCHEN)
         : await base().order("created_at", { ascending: false }).limit(MESSAGE_PAGE + 1);
     if (sicht !== sichtJetzt()) return null;
-    if (oldest) return data || messageWindow.messages;
+    if (oldest) {
+        if (data?.length === AUFFRISCHEN) messageWindow.hasOlder = true;
+        return data ? data.reverse() : messageWindow.messages;
+    }
+    if (error) {
+        verlaufFehlt(chatId);
+        return null;
+    }
     const rows = data || [];
     messageWindow = { chatId, sicht, hasOlder: rows.length > MESSAGE_PAGE, messages: [], loadingOlder: false, failed: false };
     return rows.slice(0, MESSAGE_PAGE).reverse();
@@ -3018,8 +3078,7 @@ async function renderMessages(messages, chatId = activeChatId) {
     }
     const seenSystemTexts = new Set();
     for (const msg of messages) {
-        const isSystem = msg.text && (Boolean(msg.system_art) || msg.text.includes("hat den Chat") || msg.text.includes("hat das Forum") || msg.text.includes("zum Forum hinzugefügt") || msg.text.includes("umbenannt") || msg.text.includes("aus der Gruppe entfernt") || msg.text.includes("hat die Gruppe verlassen") || msg.text.includes("ist dem Forum beigetreten")
-            || /hat selbstlöschende Nachrichten (ein|aus)geschaltet/.test(msg.text));
+        const isSystem = istSystemText(msg);
         if (isSystem && !msg.image_url && !msg.reply_to && !/öffentlich gemacht|privat gemacht/.test(msg.text)) {
             const formatted = await formatSystemMessage(msg.text, msg.sender_id);
             if (stale()) return false;
@@ -3041,6 +3100,10 @@ async function renderMessages(messages, chatId = activeChatId) {
     }
     return true;
 }
+
+// Hinweis im Verlauf („… hat das Forum erstellt.“) oder geschrieben? Das Muster steht in messenger-status.js
+const istSystemText = (msg) => Boolean(msg.system_art) || SYSTEM_TEXT_PATTERN.test(msg.text || "");
+window.istSystemNachricht = istSystemText;
 
 // Private Gruppe = „Gruppe“, öffentlich geschaltet = „Forum“ (gespeicherte Systemtexte sagen immer „Forum“)
 function isPrivateGroup(chatId = activeChatId) {
@@ -3107,7 +3170,8 @@ async function formatSystemMessageText(text, senderId) {
         return `${isOwnAction ? "Du hast" : `${actorName} hat`} das Forum wieder privat gemacht – es ist jetzt eine Gruppe${rest}`;
     }
     if (text.includes("umbenannt")) {
-        return isOwnAction ? text.replace(new RegExp(`^${actorName}\\s+hat`, 'i'), 'Du hast') : text;
+        // Ohne Suchmuster aus dem Namen: „Max (GT3“ oder „a+b“ ließen sonst den ganzen Verlauf abbrechen
+        return isOwnAction ? text.replace(/^.+? hat (das Forum|den Chat) in /, 'Du hast $1 in ') : text;
     }
     return text;
 }
@@ -3321,7 +3385,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         copyOption.addEventListener("click", (e) => {
             e.stopPropagation();
             dropdownMenu.style.display = "none";
-            navigator.clipboard.writeText((msg.audio_url && msg.transcript) || msg.text || "").then(() => showToast("Nachricht in die Zwischenablage kopiert.", "success"));
+            navigator.clipboard.writeText((msg.audio_url && msg.transcript) || msg.text || "").then(() => showToast("Nachricht in die Zwischenablage kopiert.", "success"), () => showToast("Kopieren ist in diesem Browser gerade nicht möglich.", "error"));
         });
         copyOption.hidden = Boolean(msg.sticker || msg.anruf);
         dropdownMenu.appendChild(copyOption);
@@ -3340,7 +3404,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         }
 
         if (isOwn) {
-            if (msg.text && !msg.audio_url && !msg.umfrage && !msg.liste && !msg.sticker && !msg.anruf && !msg.text.includes("hat den Chat") && !msg.text.includes("hat das Forum")) {
+            if (msg.text && !msg.audio_url && !msg.umfrage && !msg.liste && !msg.sticker && !msg.anruf) {
                 const editOption = document.createElement("button");
                 editOption.innerHTML = '<i class="fa-solid fa-pen"></i> Bearbeiten';
                 editOption.addEventListener("click", (e) => {
@@ -3445,13 +3509,6 @@ async function appendSingleMessage(msg, isSystem = false) {
             }
         });
 
-        document.addEventListener("click", () => {
-            dropdownMenu.style.display = "none";
-            quickBar.style.display = "none";
-            pickerPopup.style.display = "none";
-            pickerPopup.replaceChildren();
-        });
-
         // Rechtsklick bzw. langes Drücken: dieselben Einträge senkrecht, Reaktionen darunter
         // (bei Links bleibt das Browsermenü, z. B. zum Kopieren der Adresse)
         bubble.addEventListener("contextmenu", (e) => {
@@ -3477,6 +3534,7 @@ async function appendSingleMessage(msg, isSystem = false) {
     if (!isOwn && !isSystem && msg.sender_id) {
         authorDiv.classList.add("clickable");
         authorDiv.title = "Profil ansehen";
+        mitTaste(authorDiv);
         authorDiv.addEventListener("click", (e) => {
             if (isMultiSelectMode) return;
             e.stopPropagation();
@@ -3493,6 +3551,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         
         const quoteDiv = document.createElement("div");
         quoteDiv.className = "message-quoted";
+        mitTaste(quoteDiv);
         quoteDiv.innerHTML = `
             <div class="message-quoted-author">${escapeHtml(quotedAuthor)}</div>
             <div style="font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.9;">${escapeHtml(sanitizedQuote)}</div>
@@ -3537,6 +3596,7 @@ async function appendSingleMessage(msg, isSystem = false) {
             // Fotos und Videos nutzen dieselbe einheitliche Kachel
             const tile = document.createElement("div");
             tile.className = `wa-media-item${isVideo ? " is-video" : ""}${hasMoreOverlay ? " has-more" : ""}`;
+            mitTaste(tile, "button", hasMoreOverlay ? `${urls.length - 3} weitere Medien ansehen` : isVideo ? "Video ansehen" : "Foto ansehen");
 
             if (isVideo) {
                 const durationTag = document.createElement("div");
@@ -3731,6 +3791,17 @@ function dayLabel(d) {
     return d.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() !== heute.getFullYear() ? { year: "numeric" } : {}) });
 }
 
+// Bleibt der Chat über Mitternacht offen, wird aus „Heute“ „Gestern“
+let beschriftetAm = dayKey(new Date());
+function tageBeschriften() {
+    if (dayKey(new Date()) === beschriftetAm) return;
+    beschriftetAm = dayKey(new Date());
+    document.querySelectorAll("#chatMessages .chat-day-group").forEach(gruppe => {
+        const [jahr, monat, tag] = String(/** @type {HTMLElement} */ (gruppe).dataset.day).split("-").map(Number), text = gruppe.querySelector(".chat-day-separator span");
+        if (text) text.textContent = dayLabel(new Date(jahr, monat, tag));
+    });
+}
+
 function fullMessageDate(d) {
     return d.toLocaleString("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
@@ -3764,22 +3835,23 @@ if (editChatTitleBtn) {
             return;
         }
 
-        const chatObj = allChatsCache.find(c => c.id === activeChatId);
+        const chatId = activeChatId; // steht fest, auch wenn eine Mitteilung inzwischen einen anderen Chat öffnet
+        const chatObj = allChatsCache.find(c => c.id === chatId);
         const isForum = Boolean(chatObj && chatObj.user1_id === chatObj.user2_id);
         const newTitle = await showDialog({
             icon: "fa-pen",
             title: isForum ? (chatObj.is_public ? "Forum umbenennen" : "Gruppe umbenennen") : "Chat umbenennen",
             message: isForum ? "Gib einen neuen Namen ein:" : "Gib einen eigenen Namen für diesen Chat ein. Er ist nur für dich sichtbar.",
-            input: { placeholder: "Neuer Name", value: (isForum ? null : getChatAlias(activeChatId)) || (chatObj && chatObj.title) || "", maxLength: 50 },
+            input: { placeholder: "Neuer Name", value: (isForum ? null : getChatAlias(chatId)) || (chatObj && chatObj.title) || "", maxLength: 50 },
             confirmText: "Speichern",
             cancelText: "Abbrechen"
         });
 
         // Direktchats: nur eigener Anzeigename – die Datenbank (Titel = Forum/Gruppe) bleibt unverändert
         if (newTitle && !isForum) {
-            setChatAlias(activeChatId, newTitle.trim());
+            setChatAlias(chatId, newTitle.trim());
             const otherUserId = chatObj ? (chatObj.user1_id === currentUser.id ? chatObj.user2_id : chatObj.user1_id) : null;
-            if (chatTitleText) chatTitleText.innerText = `${newTitle.trim()} (${userNamesCache[otherUserId] || "Fahrer"})`;
+            if (chatTitleText && activeChatId === chatId) chatTitleText.innerText = `${newTitle.trim()} (${userNamesCache[otherUserId] || "Fahrer"})`;
             renderChatsList();
             if (chatInfoPanel && chatInfoPanel.classList.contains("open")) renderChatInfo();
             showToast("Der Name wurde geändert – er ist nur für dich sichtbar.", "success");
@@ -3788,17 +3860,17 @@ if (editChatTitleBtn) {
             const articleText = isForum ? "das Forum" : "den Chat";
 
             // Nur Gruppenadmins dürfen umbenennen – ohne Berechtigung ändert die Datenbank nichts, dann auch keine Systemnachricht
-            const { data: renamed, error: renameError } = await supabase.from("chats").update({ title: trimmedTitle }).eq("id", activeChatId).select("id");
+            const { data: renamed, error: renameError } = await supabase.from("chats").update({ title: trimmedTitle }).eq("id", chatId).select("id");
             if (renameError || !renamed || renamed.length === 0) {
                 showToast(renameError ? `Umbenennen nicht möglich: ${renameError.message}` : "Nur Gruppenadmins können die Gruppe umbenennen.", "error");
                 return;
             }
 
             const sysMsg = `${currentUsername} hat ${articleText} in "${trimmedTitle}" umbenannt.`;
-            await supabase.from("messages").insert([{ chat_id: activeChatId, sender_id: currentUser.id, text: sysMsg }]);
+            await supabase.from("messages").insert([{ chat_id: chatId, sender_id: currentUser.id, text: sysMsg }]);
 
             if (chatObj) chatObj.title = trimmedTitle;
-            if (chatTitleText) chatTitleText.innerText = trimmedTitle;
+            if (chatTitleText && activeChatId === chatId) chatTitleText.innerText = trimmedTitle;
             if (chatInfoPanel && chatInfoPanel.classList.contains("open")) renderChatInfo();
             loadUserChats();
             showToast("Der Name wurde aktualisiert.", "success");
@@ -3820,7 +3892,7 @@ async function chatEntfernen(chatId) {
     const imChat = (ort) => String(ort || "").split("/")[0] === chatId;
     if (imChat(eingabeOrt)) { eingabeSetzen(); eingabeOrt = null; }
     for (const ort of [...chatEntwuerfe.keys()]) if (imChat(ort)) { chatEntwuerfe.delete(ort); window.gsraAblage?.erledigt(ort); }
-    chatSchliessen();
+    if (activeChatId === chatId) chatSchliessen();
     await loadUserChats();
     return true;
 }
@@ -3832,7 +3904,8 @@ if (deleteChatBtn) {
             return;
         }
 
-        const chatToDelete = allChatsCache.find(c => c.id === activeChatId);
+        const chatId = activeChatId; // steht fest: nie einen anderen löschen, der inzwischen aufgegangen ist
+        const chatToDelete = allChatsCache.find(c => c.id === chatId);
         const deleteKind = istNotizen(chatToDelete) ? ["Notizen", "alle deine Notizen"] : !chatToDelete || chatToDelete.user1_id !== chatToDelete.user2_id ? ["Chat", "diesen Chat"]
             : chatToDelete.is_public ? ["Forum", "dieses Forum"] : ["Gruppe", "diese Gruppe"];
         const confirmed = await showDialog({
@@ -3844,7 +3917,7 @@ if (deleteChatBtn) {
             danger: true
         });
         if (confirmed) {
-            if (!(await chatEntfernen(activeChatId))) return;
+            if (!(await chatEntfernen(chatId))) return;
             showToast("Der Chat wurde gelöscht.", "success");
         }
     });
@@ -3856,7 +3929,7 @@ if (blockUserBtn) {
 
         // Mit Datenbank-Erweiterung: richtig blockieren – der Chat wird nur für dich ausgeblendet und bleibt
         // (z. B. als Verlauf für Meldungen) erhalten; von der Person kommen keine Nachrichten mehr an
-        const chatObj = allChatsCache.find(c => c.id === activeChatId);
+        const chatId = activeChatId, chatObj = allChatsCache.find(c => c.id === chatId);
         if (socialReady && chatObj && chatObj.user1_id !== chatObj.user2_id) {
             blockUserById(chatObj.user1_id === currentUser.id ? chatObj.user2_id : chatObj.user1_id);
             return;
@@ -3871,7 +3944,7 @@ if (blockUserBtn) {
             danger: true
         });
         if (confirmed) {
-            if (!(await chatEntfernen(activeChatId))) return;
+            if (!(await chatEntfernen(chatId))) return;
             showToast("Der Nutzer wurde blockiert.", "success");
         }
     });
@@ -3904,7 +3977,7 @@ if (chatForm) {
         // Regeln der Gruppe (SQL 073) vor dem ersten Beitrag bestätigen; der Text bleibt im Eingabefeld stehen
         if (!editingMessageId && window.gsraGruppen?.gueltig(zielChat) && window.gsraGruppen.regelnOffen()) {
             const gruppe = allChatsCache.find(c => c.id === zielChat);
-            if (gruppe) return window.gsraGruppen.regelnZeigen(gruppe, () => sendBtn?.click());
+            if (gruppe) return window.gsraGruppen.regelnZeigen(gruppe, () => { if (ortJetzt() === zielOrt) sendBtn?.click(); });
         }
 
         const sendeStand = (stand) => {
@@ -3978,7 +4051,10 @@ if (chatForm) {
             if (sendError) throw sendError;
 
             window.gsraLesen?.geantwortet();
+            // Während des Sendens weitergeschrieben: Das Neue bleibt stehen
+            const feld = eingabeOrt === zielOrt && !editingMessageId ? messageInput.value : "", weiter = feld.trim() === text ? "" : feld.trimStart().startsWith(text) ? feld.trimStart().slice(text.length).trimStart() : feld;
             eingabeErledigt(zielOrt);
+            if (weiter.trim()) { eingabeSetzen({ text: weiter }); messageInput.dispatchEvent(new Event("input", { bubbles: true })); }
             if (emojiPickerWrapper && ortJetzt() === zielOrt) emojiPickerWrapper.style.display = "none";
             markChatAsRead(zielChat);
             eigeneNachricht("INSERT", gesendet?.[0]);

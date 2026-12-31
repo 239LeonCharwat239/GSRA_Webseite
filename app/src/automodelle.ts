@@ -31,7 +31,7 @@ export function autoTyp(name: string | null | undefined): AutoTyp {
   if (/(formula|formel|\bf[1-4]\b|fr2\.0|fr3\.5|super formula|sf2[0-9]|dallara[ -](f3|ir|il|dw)|\bir-?(18|01|05)\b|indy|skip[ -]barber|(pro|star)[ -]mazda|usf[ -]?2000|lotus[ -](49|79)|williams.*fw|mp4-?30|mercedes-amg.* w1[0-9]|mercedes-amg-w1[0-9]|\bvee\b|ff ?1600|\bdw-?12)/.test(n)) return "formel";
   if (/(lmp|lmdh|\bgtp\b|hypercar|\bdpi\b|ligier js|radical|v-series\.r|arx[ -]?0|m hybrid|\b963\b|\b499p\b|p217|p320|riley|r18|\b919\b|ts0[0-9]0|\blmh\b|valkyrie|daytona prototype)/.test(n)) return "prototyp";
   if (/gt[1-4e]\b|gt3|gt4/.test(n)) return "gt";
-  if (/(gr ?86|\bbrz\b|mx-5|miata|clio|\bm2\b|tcr\b|\btc\b|rs ?3 lms|jetta|wrx|optima|solstice|cruze|civic|elantra|i30|\bcup\b|nascar|stock|camaro|mustang|xfinity|truck|legends|late model|street stock|sprint car|micro|midget|modified|beetle|fiesta|subaru|cross ?car|off.?road|pro ?-?[24]\b|charger|silverado|tundra|caterham|spec[ -]racer|sports? ?coupe)/.test(n) && !/porsche|\b992\b|\b991\b|ferrari|lamborghini/.test(n)) return "cup";
+  if (/(gr ?86|\bbrz\b|mx-5|miata|clio|\bm2\b|tcr\b|\btc\b|rs ?3 lms|jetta|wrx|optima|solstice|cruze|civic|elantra|i30|\bcup\b|nascar|stock|camaro|mustang|xfinity|truck|legends|late model|street stock|sprint car|micro|midget|modified|beetle|fiesta|subaru|cross ?car|off.?road|pro ?-?[24]\b|charger|silverado|tundra|caterham|spec[ -]racer|sports? ?coupe|\barca\b|taurus|monte carlo|gen ?4\b|silver crown)/.test(n) && !/porsche|\b992\b|\b991\b|ferrari|lamborghini/.test(n)) return "cup";
   return "gt";
 }
 
@@ -523,6 +523,25 @@ export function radSchleier(): Modell {
   return gemerkt("schleier", () => {
     const b = new Bauer(), n = 40, P = (k: number) => [0.1, Math.cos((k / n) * 2 * Math.PI) * 0.23, SCHLEIER_HOCH + Math.sin((k / n) * 2 * Math.PI) * 0.23];
     for (let k = 0; k < n; k++) b.dreieck([0.104, 0, SCHLEIER_HOCH], P(k), P(k + 1), [0.36, 0.37, 0.4], 10);
+    return b.fertig();
+  });
+}
+/** Formelwagen und geschlossene Felgen (Stahl, Schüssel) zeigen keinen Bremssattel */
+export const mitSattel = (typ: AutoTyp, felge: string) => typ !== "formel" && !/^felge-(7|10|13|14)$/.test(felge);
+/** Bremssattel hinter den Speichen (Maße wie die Felge aus Blender, Mitte = Achse, außen +x); er dreht sich nicht mit */
+export function bremssattel(): Modell {
+  return gemerkt("sattel", () => {
+    const b = new Bauer(), n = 9, f: Farbe = [0.47, 0.46, 0.45], P = (x: number, r: number, k: number) => { const w = (0.5 - k / n) * 1.12; return [x, -Math.cos(w) * r, Math.sin(w) * r]; };
+    const N = (x: number, r: number, k: number) => { const w = (0.5 - k / n) * 1.12, l = Math.hypot(x, r); return [x / l, (-Math.cos(w) * r) / l, (Math.sin(w) * r) / l]; };
+    // Querschnitt von innen nach außen: Unterkante, gebrochene Kante, Deckfläche, Kante, Außenkante über der Scheibe
+    const q: Array<[number, number]> = [[0.006, 0.128], [0.034, 0.13], [0.043, 0.139], [0.043, 0.193], [0.034, 0.206], [-0.03, 0.208]], nq: Array<[number, number]> = [[0, -1], [0.7, -0.7], [1, 0], [0.7, 0.7], [0, 1]];
+    for (let k = 0; k < n; k++) for (let i = 0; i + 1 < q.length; i++) {
+      const [x0, r0] = q[i], [x1, r1] = q[i + 1], [nx, nr] = nq[i];
+      b.viereckN(P(x0, r0, k), N(nx, nr, k), P(x1, r1, k), N(nx, nr, k), P(x1, r1, k + 1), N(nx, nr, k + 1), P(x0, r0, k + 1), N(nx, nr, k + 1), f, 9);
+    }
+    for (const k of [0, n]) for (let i = 1; i + 1 < q.length; i++) b.dreieck(P(...q[0], k), P(...q[i], k), P(...q[i + 1], k), f, 9);
+    // Kolbenkappen
+    for (const k of [1.6, 4.5, 7.4]) { const m = P(0.046, 0.166, k); for (let j = 0; j < 12; j++) { const c = (w: number) => [0.046, m[1] + Math.cos((w / 12) * 2 * Math.PI) * 0.019, m[2] + Math.sin((w / 12) * 2 * Math.PI) * 0.019]; b.dreieck(m, c(j), c(j + 1), [0.62, 0.62, 0.62], 9); } }
     return b.fertig();
   });
 }

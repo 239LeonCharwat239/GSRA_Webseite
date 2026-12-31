@@ -11,6 +11,7 @@ import { tempoName, tempoWert, wegName, wegWert } from "./einheiten.ts";
 const REGELN: Array<[RegExp, string]> = [
   [/porsche.*\bcup\b/i, "Porsche Cup"], // vor GT3: „Porsche 911 GT3 Cup (992)“ ist kein GT3-Auto
   [/\bnascar cup\b/i, "NASCAR Cup"], [/\bnascar xfinity\b/i, "NASCAR Xfinity"], [/\bnascar.*truck\b/i, "NASCAR Truck"],
+  [/\bgen ?4\b/i, "NASCAR Gen 4"], [/\bnascar legends\b/i, "NASCAR Legends"], [/\barca\b/i, "ARCA"], [/^(?!.*dirt).*\bstreet stock\b/i, "Street Stock"],
   [/\bgt3\b/i, "GT3"], [/\bgt4\b/i, "GT4"], [/\bgte\b|\b911 rsr\b/i, "GTE"], [/\bgt2\b/i, "GT2"],
   [/\bgtp\b|\blmdh\b|\bm hybrid v8\b|\barx-?06\b|\bporsche 963\b|\b499p\b|\bv-series\.r\b|\bvalkyrie\b/i, "GTP"],
   [/\blmp1\b|\baudi r18\b|\bporsche 919\b/i, "LMP1"], [/\bsupercars?\b/i, "Supercars"],

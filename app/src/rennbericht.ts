@@ -25,6 +25,8 @@ type Offen = Zweikampf & { zuletzt: number; vorzeichen: number };
 /** Beobachtet das Feld (viermal pro Sekunde) und merkt sich Plätze und Zweikämpfe */
 export class Rennbeobachter {
   startPlatz: number | null = null;
+  /** Startplatz in der eigenen Klasse */
+  startKlasse: number | null = null;
   platz: number | null = null;
   readonly kaempfe: Zweikampf[] = [];
   /** Verkehr je Runde (Rennanalyse: Verkehr gegenüber freier Fahrt) */
@@ -34,6 +36,7 @@ export class Rennbeobachter {
 
   zuruecksetzen() {
     this.startPlatz = null;
+    this.startKlasse = null;
     this.platz = null;
     this.kaempfe.length = 0;
     this.offen.clear();
@@ -58,6 +61,8 @@ export class Rennbeobachter {
       this.platz = p;
       this.startPlatz ??= p;
     }
+    const pk = f.klassenplatz?.[ich];
+    if (pk != null && pk > 0) this.startKlasse ??= pk;
     const mein = meineR + meinA;
     for (let i = 0; i < f.anteil.length; i++) {
       if (i === ich) continue;
@@ -140,8 +145,8 @@ export type Bericht = {
 
 export const rundenzeitText = (s: number | null) => {
   if (s == null || !Number.isFinite(s) || s <= 0) return "–";
-  const m = Math.floor(s / 60);
-  return `${m}:${(s - m * 60).toFixed(3).padStart(6, "0").replace(".", ",")}`;
+  const ms = Math.round(s * 1000), m = Math.floor(ms / 60_000); // erst runden, dann teilen – sonst „1:60,000“
+  return `${m}:${((ms - m * 60_000) / 1000).toFixed(3).padStart(6, "0").replace(".", ",")}`;
 };
 
 /** In welcher Kurve liegt die Stelle (Index im Raster)? */

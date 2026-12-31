@@ -79,6 +79,7 @@
             // Jedes Token gilt nur für eine Anfrage – danach neu prüfen lassen
             reset() {
                 current = null;
+                failed = false; // sonst scheitert jeder weitere Versuch sofort, ohne neu zu prüfen
                 try { ts.reset(id); } catch (e) { /* Widget schon entfernt */ }
             },
             remove() {

@@ -3,9 +3,13 @@
 
 import type { Runde } from "./runden.ts";
 
-/** Durchschnittlicher Verbrauch der letzten `anzahl` sauberen Runden (Liter) */
+/** keine ganze Runde: abgebrochen, zurückgesetzt, mit Lücke – Zeit und Verbrauch sagen nichts */
+const KAPUTT = /Zurückgesetzt|Datenlücke|Rückwärts|Nicht auf der Strecke|Zu kurz/;
+
+/** Durchschnittlicher Verbrauch der letzten `anzahl` ganzen Runden (Liter). Fund 31.12.: Eine abgebrochene Runde mit 0,02 Litern
+ *  (Dreher über der Linie) zählte mit – der Schnitt fiel, und die Strategie sagte zu Unrecht „reicht“ */
 export function verbrauchProRunde(runden: Runde[], anzahl = 5): number | null {
-  const werte = runden.filter((r) => r.sprit != null && !r.inBox && r.sprit > 0).slice(-anzahl).map((r) => r.sprit as number);
+  const werte = runden.filter((r) => r.sprit != null && !r.inBox && r.sprit > 0 && !KAPUTT.test(r.grund ?? "")).slice(-anzahl).map((r) => r.sprit as number);
   if (!werte.length) return null;
   return werte.reduce((a, b) => a + b, 0) / werte.length;
 }
@@ -21,8 +25,7 @@ export function verbrauchStrategie(runden: Runde[]): number | null {
  *  Runde (stehender Start) ist langsam. Darum der Median der letzten 5 ganzen Runden ohne Box – auch ungültige zählen,
  *  nur Zurücksetzen/Datenlücken nicht. */
 export function rundenzeitRennen(runden: Runde[], anzahl = 5): number | null {
-  const kaputt = /Zurückgesetzt|Datenlücke|Rückwärts|Nicht auf der Strecke|Zu kurz/;
-  const werte = runden.filter((r) => !r.inBox && r.zeit > 10 && !kaputt.test(r.grund ?? "")).slice(-anzahl).map((r) => r.zeit).sort((a, b) => a - b);
+  const werte = runden.filter((r) => !r.inBox && r.zeit > 10 && !KAPUTT.test(r.grund ?? "")).slice(-anzahl).map((r) => r.zeit).sort((a, b) => a - b);
   if (!werte.length) return rundenzeitSchnitt(runden, anzahl);
   const m = Math.floor(werte.length / 2);
   return werte.length % 2 ? werte[m] : (werte[m - 1] + werte[m]) / 2;

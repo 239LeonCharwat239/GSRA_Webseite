@@ -4,7 +4,7 @@ import "./mitteilungen-start"; // Mitteilungen aufs Gerät: gehört auf jede Sei
 type WissenDaten = { HILFE: typeof import("./wissen-daten").HILFE; BEGRIFFE: typeof import("./wissen/begriffe").BEGRIFFE };
 let wissenDaten: Promise<WissenDaten> | null = null;
 const ladeWissen = () => (wissenDaten ??= Promise.all([import("./wissen-daten"), import("./wissen/begriffe")])
-  .then(([hilfe, begriffe]) => ({ HILFE: hilfe.HILFE, BEGRIFFE: begriffe.BEGRIFFE })));
+  .then(([hilfe, begriffe]) => ({ HILFE: hilfe.HILFE, BEGRIFFE: begriffe.BEGRIFFE }), (e) => { wissenDaten = null; throw e; })); // nächste Suche versucht es neu
 //
 // Eine Lupe oben auf jeder Seite (auch Strg+K oder „/“) öffnet das Suchfenster. Die Treffer kommen aus einer
 // Datenbank-Funktion, die mit den Rechten der suchenden Person läuft: Gäste finden nur Öffentliches, Nachrichten
@@ -174,17 +174,21 @@ function starte() {
   let anfrage = 0;
   let timer: number | undefined;
   let aktiv = -1;
+  let gesucht = ""; // zu diesem Text gehört die Liste
 
   const items = () => [...liste.querySelectorAll<HTMLAnchorElement>(".gsra-search-item")];
   const setzeAktiv = (i: number) => {
     const alle = items();
     if (!alle.length) return;
     aktiv = (i + alle.length) % alle.length;
-    alle.forEach((el, n) => el.classList.toggle("active", n === aktiv));
+    alle.forEach((el, n) => { el.classList.toggle("active", n === aktiv); el.id = `gsraTreffer${n}`; el.setAttribute("aria-selected", String(n === aktiv)); });
+    eingabe.setAttribute("aria-activedescendant", alle[aktiv].id);
     alle[aktiv].scrollIntoView({ block: "nearest" });
   };
 
   const hinweis = () => {
+    anfrage++; // eine laufende Suche nach dem alten Text zählt nicht mehr
+    liste.classList.remove("loading");
     aktiv = -1;
     liste.innerHTML = `
       <div class="gsra-search-empty">
@@ -237,6 +241,7 @@ function starte() {
     const begriff = eingabe.value.trim().replace(/\s+/g, " ").slice(0, 60);
     if (begriff.length < MIN_ZEICHEN) return hinweis();
     const nr = ++anfrage;
+    gesucht = eingabe.value;
     liste.classList.add("loading");
     try {
       const client = (window as any).supabaseClient;
@@ -289,6 +294,13 @@ function starte() {
     if (e.key === "ArrowDown") { e.preventDefault(); setzeAktiv(aktiv + 1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setzeAktiv(aktiv - 1); }
     else if (e.key === "Enter") {
+      // Schneller als die Suche getippt: Die Liste gehört noch zum alten Text – erst suchen, dann öffnen
+      if (eingabe.value !== gesucht || liste.classList.contains("loading")) {
+        e.preventDefault();
+        window.clearTimeout(timer);
+        void suche().then(() => { const erster = items()[0]; if (erster && !fenster.hidden && eingabe.value === gesucht && !liste.classList.contains("loading")) window.location.href = erster.href; });
+        return;
+      }
       const ziel = items()[aktiv] || items()[0];
       if (ziel) { e.preventDefault(); window.location.href = ziel.href; }
     }
@@ -297,8 +309,16 @@ function starte() {
     const tippt = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); oeffnen(); }
     else if (e.key === "/" && !tippt && fenster.hidden) { e.preventDefault(); oeffnen(); }
-    else if (e.key === "Escape" && !fenster.hidden) schliessen();
   });
+  // Vor allen anderen: Escape schließt nur die Suche, nicht auch das Fenster darunter. Tab bleibt in der Suche
+  window.addEventListener("keydown", (e) => {
+    if (fenster.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); schliessen(); }
+    else if (e.key === "Tab") {
+      const ziele = [...fenster.querySelectorAll<HTMLElement>("input, button, a[href]")].filter((z) => z.getClientRects().length), i = ziele.indexOf(document.activeElement as HTMLElement);
+      if (i < 0 || (e.shiftKey ? i === 0 : i === ziele.length - 1)) { e.preventDefault(); ziele.at(e.shiftKey ? -1 : 0)?.focus(); }
+    }
+  }, true);
 }
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", starte);

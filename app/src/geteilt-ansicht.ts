@@ -3,6 +3,7 @@
 // Logik und Datenbank: vergleich-teilen.ts. Alle Texte über textContent; Links nur https und nur zur GSRA-Webseite.
 
 import { ladeAnzeige } from "../../src/ladeanimation.ts";
+import { rundenzeitText } from "./rennbericht.ts";
 import {
   anBuchungHaengen, coachZiele, Gleichlauf, gemeinsamVerbinden, kennungAus, linkFuer, meineVergleiche, MAX_NOTIZ, notizenHolen, notizLoeschen, notizSchreiben,
   vergleichHolen, vergleichLoeschen, vergleichTeilen,
@@ -51,7 +52,7 @@ const knopf = (text: string, klasse = "knopf leise") => {
 const datumText = (iso: string) => new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const tagText = (iso: string) => new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 const fehlerText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const rundenzeit = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(3).padStart(6, "0")}`.replace(".", ",");
+const rundenzeit = (s: number) => rundenzeitText(s);
 
 async function kopieren(text: string): Promise<boolean> {
   try {

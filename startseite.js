@@ -18,7 +18,12 @@
     };
     try { if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) mitglied(true); } catch (e) { /* ohne Speicher: wie für Gäste */ }
 
-    const LIVE_HOURS = 6; // wie im Rennkalender: laufende Rennen bleiben bis 6 Stunden nach dem Start sichtbar
+    // Wie im Rennkalender: Ein Rennen läuft so lange wie eingetragen, ohne Angabe 6 Stunden
+    const LIVE_HOURS = 6, MAX_DAUER_MIN = 2000;
+    const istVorbei = (ev) => {
+        const min = Number(ev.dauer_min);
+        return new Date(ev.event_date).getTime() + (min >= 5 && min <= MAX_DAUER_MIN ? min : LIVE_HOURS * 60) * 60000 <= Date.now();
+    };
     const SHOWN = 3;
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]));
 
@@ -82,14 +87,12 @@
             const { data: { session } } = await client.auth.getSession();
             mitglied(Boolean(session));
             if (!session) return showGuest();
-            const from = new Date(Date.now() - LIVE_HOURS * 3600000).toISOString();
-            const { data, error } = await client.from('events')
-                .select('id, title, simulation, track, event_date')
-                .gte('event_date', from)
-                .order('event_date', { ascending: true })
-                .limit(SHOWN);
+            const from = new Date(Date.now() - MAX_DAUER_MIN * 60000).toISOString();
+            const holen = (spalten) => client.from('events').select(spalten).gte('event_date', from).order('event_date', { ascending: true }).limit(40);
+            let { data, error } = await holen('id, title, simulation, track, event_date, dauer_min');
+            if (error && /dauer_min/.test(error.message || '')) ({ data, error } = await holen('id, title, simulation, track, event_date')); // SQL 074 fehlt noch
             if (error) throw error;
-            showEvents(data || []);
+            showEvents((data || []).filter((ev) => !istVorbei(ev)).slice(0, SHOWN));
         } catch (e) {
             // Startseite bleibt nutzbar; der Bereich verschwindet einfach
             box.hidden = true;

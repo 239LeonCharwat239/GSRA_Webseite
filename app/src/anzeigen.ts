@@ -200,6 +200,9 @@ export function platzBauen(f: Feld | null, fahrer: readonly FahrerInfo[], rennen
   const alle = fahrer.filter((x) => zaehlt(x.idx)).length;
   return { platz: String(platz), von: alle > 1 ? `von ${alle}` : "Platz" };
 }
+/** Dein Platz als Zahl, bei mehreren Klassen der in deiner Klasse – iRating und Fortschritt zählen je Klasse (Fund 31.12.: dort
+ *  stand der Gesamtplatz neben der Größe der Klasse, „P18 von 12“) */
+export const klassenPlatz = (f: Feld | null, fahrer: readonly FahrerInfo[], rennen: boolean): number | null => Number(platzBauen(f, fahrer, rennen).platz) || null;
 /** Autos für die Streckenkarte: alle auf der Strecke oder in der Box */
 export function autosBauen(f: Feld | null, fahrer: readonly FahrerInfo[], rennen: boolean): AnzeigeStand["autos"] {
   if (!f || f.ich == null) return [];
@@ -230,8 +233,8 @@ export function nebenMeter(f: Feld | null, seite: number, laengeM: number | null
 /** Letzte Runden, neueste zuerst; Vergleich mit der Bestzeit bei ähnlicher Nässe */
 export function zeitenBauen(runden: ReadonlyArray<{ nr: number; zeit: number; gueltig: boolean }>, beste: { nr: number; zeit: number } | null, zeitText: (s: number) => string, n = 10): RundenZeile[] {
   return runden.slice(-n).reverse().map((r) => {
-    const d = beste ? r.zeit - beste.zeit : null, ist = beste != null && r.nr === beste.nr;
-    return { nr: r.nr, zeit: zeitText(r.zeit), diff: ist ? "Bestzeit" : !r.gueltig ? "zählt nicht" : d == null ? "" : `+${Math.max(0, d).toFixed(2).replace(".", ",")}`, art: ist ? "beste" : !r.gueltig ? "ungueltig" : d != null && d < 0.5 ? "gut" : "langsam" };
+    const d = beste ? r.zeit - beste.zeit : null, ist = beste != null && r.nr === beste.nr && r.zeit === beste.zeit; // die Nummern beginnen je Sitzung neu
+    return { nr: r.nr, zeit: zeitText(r.zeit), diff: ist ? "Bestzeit" : !r.gueltig ? "zählt nicht" : d == null ? "" : `${d <= -0.005 ? "−" : "+"}${Math.abs(d).toFixed(2).replace(".", ",")}`, art: ist ? "beste" : !r.gueltig ? "ungueltig" : d != null && d < 0.5 ? "gut" : "langsam" };
   });
 }
 

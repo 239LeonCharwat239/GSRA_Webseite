@@ -3,7 +3,8 @@
 // ob sich das lohnt: wie viel Sprit bis ins Ziel nötig ist, ob er reicht, was ein Stopp ungefähr kostet.
 // Alles ohne KI (sofort, kostenlos); Fragen wie „Wie viel soll ich nachtanken?“ beantwortet die Empfehlung.
 
-import { istIracing, simFunk } from "./simulationen.ts";
+import { istIracing, simFunk, simJetzt } from "./simulationen.ts";
+import type { Probe } from "./typen.ts";
 
 export type BoxArt = "alles_loeschen" | "scheibe" | "tanken" | "reifen_vl" | "reifen_vr" | "reifen_hl" | "reifen_hr"
   | "keine_reifen" | "fast_repair" | "keine_scheibe" | "kein_fast_repair" | "nicht_tanken" | "reifenmischung";
@@ -31,6 +32,8 @@ export type BoxLage = {
    *  er bekommt die Zielflagge, nicht du (Fund 29.11. Oschersleben: eine Runde zu wenig gerechnet) */
   fuehrungVorRunden?: number | null;
   fuehrungRundenzeit?: number | null;
+  /** Zeit und Runden begrenzt, und die Zeit ist um: Dann ist Schluss, auch wenn noch Runden übrig wären */
+  zeitAbgelaufen?: boolean;
   /** was gerade in der Box eingestellt ist (PitSvFlags) – für „vorne rechts nicht wechseln“ */
   haken?: number | null;
   /** Reifenmischungen des Autos (Index wie in iRacing), z. B. ["Hard", "Wet"] */
@@ -237,13 +240,35 @@ export function zeitrennenRunden(anteil: number, restZeit: number, meine: number
   return Math.ceil(anteil + bisFlagge / meine - 1e-6) - anteil;
 }
 
+const UNBEGRENZT_S = 172_800; // mehr als zwei Tage: keine Renndauer, sondern „ohne Zeitgrenze“
+/** Restrunden und Restzeit so, wie spritBisZiel sie braucht: Runden NACH der laufenden. Fund 31.12.: Alle Simulationen außer iRacing
+ *  zählen die laufende Runde mit – der Renningenieur rechnete dort eine Runde zu viel und rief unnötig an die Box.
+ *  rundeLaeuft = schon über die Linie gefahren; restzeitZuletzt = letzte Restzeit über null in diesem Rennen */
+export function restBisZiel(p: Probe | null | undefined, o: { rennen: boolean; zielflagge: boolean; rundeLaeuft: boolean; restzeitZuletzt: number | null }): Pick<BoxLage, "restRunden" | "restZeit" | "zeitAbgelaufen"> {
+  const gruen = (p?.sitzungStatus ?? 4) >= 4;
+  let restRunden = p?.restRunden ?? null, restZeit = p?.restZeit ?? null;
+  const nachRunden = o.rennen && restRunden != null;
+  // vor dem Start (Aufstellung, Einführungsrunde) hat die erste Runde noch nicht begonnen
+  if (restRunden != null && !istIracing() && gruen && (o.rundeLaeuft || (p?.anteil ?? 1) < 0.5)) restRunden = Math.max(0, restRunden - 1);
+  if (restZeit != null && restZeit > UNBEGRENZT_S) restZeit = null;
+  // vor dem Start zählt die Uhr bis zum Start; in Assetto Corsa ist nicht bekannt, was sie in einem Rennen nach Runden zeigt
+  if (nachRunden && ((p?.sitzungStatus ?? 4) !== 4 || simJetzt() === "ac")) restZeit = null;
+  const zeitAbgelaufen = o.rennen && gruen && simJetzt() !== "ac" && !(p?.restZeit != null && p.restZeit > 0) && o.restzeitZuletzt != null && o.restzeitZuletzt < 10;
+  if (zeitAbgelaufen) restZeit = 0;
+  if (o.rennen && o.zielflagge) restRunden = 0; // nach der karierten Flagge ist an deiner nächsten Linie Schluss
+  return { restRunden, restZeit, ...(zeitAbgelaufen ? { zeitAbgelaufen } : {}) };
+}
+
 /** Wie viel Sprit bis ins Ziel? (Runden bis zur Zielflagge, nötige Liter inkl. halber Runde Reserve) */
 export function spritBisZiel(l: BoxLage): { runden: number; noetig: number; fehlt: number; passt: number | null } | null {
   if (!l.verbrauch || l.verbrauch <= 0 || l.sprit == null) return null;
   const anteil = Math.min(1, Math.max(0, l.anteil ?? 0));
   let runden: number | null = null;
-  if (l.restRunden != null && l.restRunden >= 0 && l.restRunden < 10_000) runden = l.restRunden + (1 - anteil);
-  else if (l.restZeit != null && l.restZeit >= 0 && l.rundenzeit && l.rundenzeit > 10) runden = zeitrennenRunden(anteil, l.restZeit, l.rundenzeit, l.fuehrungVorRunden, l.fuehrungRundenzeit);
+  const nachRunden = l.restRunden != null && l.restRunden >= 0 && l.restRunden < 10_000 ? l.restRunden + (1 - anteil) : null;
+  const nachZeit = l.restZeit != null && l.restZeit >= 0 && l.rundenzeit && l.rundenzeit > 10 ? zeitrennenRunden(anteil, l.restZeit, l.rundenzeit, l.fuehrungVorRunden, l.fuehrungRundenzeit) : null;
+  // Runden und Zeit begrenzt („60 Runden oder 45 Minuten“): Es endet, was zuerst kommt (Fund 31.12.: bisher zählten nur die Runden)
+  if (nachRunden != null) runden = nachZeit != null && (l.restZeit! > 0 || l.zeitAbgelaufen) ? Math.min(nachRunden, nachZeit) : nachRunden;
+  else runden = nachZeit;
   if (runden == null || !Number.isFinite(runden)) return null;
   const noetig = (runden + 0.5) * l.verbrauch;
   const fehlt = Math.max(0, Math.ceil(noetig - l.sprit));
@@ -275,7 +300,8 @@ export function boxBefehle(w: BoxWunsch, l: BoxLage): { befehle: BoxBefehl[]; li
     liter = w.sprit.art === "liter" ? w.sprit.liter : w.sprit.art === "voll" ? platz ?? 300 : b ? b.fehlt : null;
     if (liter != null) {
       liter = Math.max(0, Math.min(300, platz != null ? Math.min(liter, platz) : liter));
-      befehle.push({ art: "tanken", wert: liter });
+      // 0 hieße für iRacing „die bisher eingestellte Menge“ – dann würde trotzdem getankt (Fund 31.12.)
+      befehle.push(liter > 0 ? { art: "tanken", wert: liter } : { art: "nicht_tanken" });
     }
   }
   const reifen = reifenNachher(w, l.haken);
@@ -381,8 +407,9 @@ export function boxVerlustMessen(runden: Array<{ zeit: number; inBox: boolean; g
   const normal = sauber[Math.floor(sauber.length / 2)];
   const verluste: number[] = [];
   let gruppe: number[] = [];
-  for (const r of [...runden, null]) {
-    if (r && r.inBox) { gruppe.push(r.zeit); continue; }
+  // nur abgeschlossene Stopps: Solange die Ausfahrtsrunde läuft, fehlt ihr Verlust noch (Fund 31.12.)
+  for (const r of runden) {
+    if (r.inBox) { gruppe.push(r.zeit); continue; }
     if (gruppe.length) {
       const v = gruppe.reduce((a, b) => a + b, 0) - gruppe.length * normal;
       if (v > 5 && v < 300) verluste.push(v);

@@ -40,11 +40,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (window.gsraMarkt) marktZeigen(); else document.addEventListener("gsra-markt-bereit", marktZeigen, { once: true });
 
         // Profil aus Tabelle laden
-        let { data: profile } = await client
+        let { data: profile, error: profilFehler } = await client
             .from("profiles")
             .select("*")
             .eq("id", currentUser.id)
             .maybeSingle();
+        // Ohne geladenes Profil stünde das Formular leer da – „Speichern“ würde Text, Links und Sprachen löschen
+        if (profilFehler) throw profilFehler;
 
         // Visibility-Header: eigenen Namen zeigen oder nicht (Standard: an; wirkt nur mit Pole oder Alliance)
         const showInHeader = document.getElementById("dashShowInHeader");
@@ -244,7 +246,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             row.className = "dash-social-row";
             row.innerHTML = `
                 <span class="dash-social-icon"></span>
-                <input type="text" inputmode="url" maxlength="300" placeholder="z. B. youtube.com/@deinkanal">
+                <input type="text" inputmode="url" maxlength="300" aria-label="Link zu deinem Kanal oder Profil" placeholder="z. B. youtube.com/@deinkanal">
                 <button type="button" class="dash-social-remove" title="Link entfernen"><i class="fa-solid fa-xmark"></i></button>`;
             const input = row.querySelector("input");
             const icon = row.querySelector(".dash-social-icon");
@@ -378,8 +380,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Profil speichern
         if (profileForm) {
+            const speichernKnopf = profileForm.querySelector('button[type="submit"]');
             profileForm.addEventListener("submit", async (e) => {
                 e.preventDefault();
+                if (speichernKnopf.disabled) return; // Doppelklick
                 const newUsername = editUsername.value.trim();
                 const newBio = editBio.value.trim();
 
@@ -425,6 +429,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     changes.country = code || null;
                     changes.languages = [...chosenLanguages];
                 }
+                speichernKnopf.disabled = true;
                 let upsertErr = await saveProfile({ ...changes, social_links: socialLinks });
                 // Social-Media-Links noch nicht in der Datenbank eingerichtet: Rest trotzdem speichern
                 if (upsertErr && /social_links/i.test(upsertErr.message || "")) {
@@ -433,8 +438,9 @@ document.addEventListener("DOMContentLoaded", async () => {
                 }
 
                 if (upsertErr) {
+                    speichernKnopf.disabled = false;
                     // Verständliche Hinweise der Datenbank (z. B. Name nur einmal im Monat) direkt anzeigen
-                    showToast(/Benutzername/.test(upsertErr.message || "") ? upsertErr.message : "Fehler beim Speichern des Profils.", "error");
+                    showToast(/Benutzername|^Zu lang|^Bitte gib|^Das Profilbild/.test(upsertErr.message || "") ? upsertErr.message : "Fehler beim Speichern des Profils.", "error");
                 } else {
                     showToast("Profil erfolgreich aktualisiert!", "success");
                     setTimeout(() => location.reload(), 1200);
@@ -469,7 +475,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 <a class="dash-own-item" href="marktplatz.html?inserat=${encodeURIComponent(item.id)}">
                     <span class="dash-own-thumb">${/^https?:\/\//i.test(image || "") ? `<img src="${esc(image)}" alt="">` : '<i class="fa-solid fa-image"></i>'}</span>
                     <span class="dash-own-text"><strong>${esc(item.title)}</strong><small>${esc(shortDate(item.created_at))}${item.status === "reserviert" ? " · Reserviert" : item.status === "verkauft" ? " · Verkauft" : ""}</small></span>
-                    <span class="dash-own-meta text-yellow">${parseFloat(item.price || 0).toFixed(2)} €</span>
+                    <span class="dash-own-meta text-yellow">${(parseFloat(item.price) || 0).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</span>
                 </a>`;
             });
         const setupRows = (ownSetups.data || []).sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
@@ -625,8 +631,9 @@ document.addEventListener("DOMContentLoaded", async () => {
                     if (window.gsraCaptcha?.enabled) {
                         captchaToken = captcha ? await captcha.token() : null;
                         if (!captchaToken) {
-                            if (captcha?.failed()) captcha.reset();
-                            fail(captcha?.failed()
+                            const gescheitert = captcha?.failed();
+                            if (gescheitert) captcha.reset(); // nächster Versuch mit neuer Prüfung
+                            fail(gescheitert
                                 ? "Der Bot-Schutz konnte deinen Browser gerade nicht prüfen. Bitte lade die Seite neu und versuche es erneut."
                                 : "Bitte bestätige kurz über dem Knopf, dass du kein Bot bist, und versuche es erneut.");
                             return;
@@ -649,7 +656,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                     // Profilbild im eigenen Ordner entfernen (das Konto ist bereits gelöscht)
                     const avatarPath = profile?.avatar_url && profile.avatar_url.split("/avatars/")[1];
                     if (avatarPath && avatarPath.startsWith(`${currentUser.id}/`)) {
-                        await client.storage.from("avatars").remove([decodeURIComponent(avatarPath)]).catch(() => {});
+                        const bild = decodeURIComponent(avatarPath);
+                        // Neue Bilder haben eine zweite, kleine Fassung (src/bilder.ts)
+                        const klein = /_k\.(png|jpe?g|webp)$/i.test(bild) ? [bild.replace(/_k\.(png|jpe?g|webp)$/i, "_k.klein.jpg")] : [];
+                        await client.storage.from("avatars").remove([bild, ...klein]).catch(() => {});
                     }
                     close();
                     await client.auth.signOut().catch(() => {});
@@ -702,6 +712,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     } catch (err) {
         console.error("Dashboard Fehler:", err);
+        const laden = document.getElementById("dashLaden");
+        if (laden) {
+            const hinweis = document.createElement("div"), nochmal = document.createElement("button");
+            hinweis.className = "dash-own-empty";
+            hinweis.setAttribute("role", "alert");
+            hinweis.append(Object.assign(document.createElement("p"), { textContent: "Dein Dashboard konnte gerade nicht geladen werden. Bitte prüfe deine Internetverbindung." }), nochmal);
+            nochmal.type = "button";
+            nochmal.className = "login-btn";
+            nochmal.textContent = "Noch einmal versuchen";
+            nochmal.addEventListener("click", () => window.location.reload());
+            laden.replaceWith(hinweis);
+        }
     }
 
     async function loadFriends() {

@@ -136,8 +136,7 @@ async function laden() {
   const { data, error } = await sb.from("home_posts").select("id, titel, text, bilder, veroeffentlicht, angeheftet, created_at")
     .order("angeheftet", { ascending: false }).order("created_at", { ascending: false }).limit(13);
   if (error) {
-    // 056 noch nicht ausgeführt: Bereich einfach weglassen
-    zustand.beitraege = [];
+    // Beim ersten Laden bleibt der Bereich dann einfach weg; schon gezeigte Beiträge bleiben stehen
   } else {
     zustand.beitraege = ((data ?? []) as Beitrag[]).filter((b) => b && typeof b.titel === "string")
       .map((b) => ({ ...b, bilder: Array.isArray(b.bilder) ? b.bilder.filter((p) => typeof p === "string") : [] }));

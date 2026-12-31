@@ -304,7 +304,9 @@
     // Coach-Bereich im Profil: neueste Bewertungen mit Kommentar und Link zu den Coachings
     window.gsraRenderCoachReviews = async (target, userId, name = "") => {
         if (!target || !userId) return;
+        target.dataset.coachUser = userId;
         const rep = await window.gsraReputation(userId);
+        if (target.dataset.coachUser !== userId) return;
         const c = rep?.coaching;
         if (!c || (!c.angebote && !c.anzahl && !c.pro && !c.lizenz)) {
             target.replaceChildren();
@@ -350,14 +352,15 @@
             link.append(name ? `Coachings von ${name} ansehen` : "Coachings ansehen");
             box.appendChild(link);
         }
-        target.replaceChildren(box);
+        if (target.dataset.coachUser === userId) target.replaceChildren(box);
     };
 
     window.gsraReputation = async (userId, { fresh = false } = {}) => {
         if (!userId) return null;
         if (fresh) cache.delete(userId);
         if (!cache.has(userId)) {
-            cache.set(userId, db().rpc("profile_reputation", { _user: userId }).then(({ data, error }) => (error ? null : data), () => null));
+            const spaeterNeu = () => setTimeout(() => cache.delete(userId), 30000); // Fehler nicht dauerhaft merken, aber auch nicht bei jedem Tastendruck neu fragen
+            cache.set(userId, db().rpc("profile_reputation", { _user: userId }).then(({ data, error }) => { if (error) spaeterNeu(); return error ? null : data; }, () => { spaeterNeu(); return null; }));
         }
         return cache.get(userId);
     };
@@ -385,7 +388,9 @@
     // Ausführlich (Profil): je Bereich eine Zeile, beim Marktplatz zusätzlich häufige Merkmale
     window.gsraRenderReputation = async (target, userId, { compact = false, fresh = false, area = "marktplatz" } = {}) => {
         if (!target || !userId) return;
+        target.dataset.repUser = userId;
         const rep = await window.gsraReputation(userId, { fresh });
+        if (target.dataset.repUser !== userId) return; // inzwischen ein anderes Profil
         if (!rep) {
             target.replaceChildren();
             return;

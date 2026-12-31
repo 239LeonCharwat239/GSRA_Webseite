@@ -79,13 +79,14 @@ import { CrashWaechter, crashSatz, Fahrverhalten, schadenBild, schadenMeldung, s
 import { aenderung, aenderungSatz, iratingAntwort, iratingFrage, iratingLage } from "./irating.ts";
 import { Aufzeichner, lesen, Wiedergabe, type Aufnahme } from "./aufzeichnung.ts";
 import { lageFuer, ohneLeere } from "./lage-auswahl.ts";
+import { Stintplaene } from "./stintplan.ts";
 import { hochladen as kontoHochladen, holen as kontoHolen, liste as kontoListe, loeschen as kontoLoeschen } from "./aufzeichnung-konto.ts";
 import { ANSAGE_MODI, ansageModusBefehl, bilanzSatz, bremsAnsage, bremsStellen, bremsStellenAusReferenz, kurveNachBremspunkt, Mitfahrer, mitfahrBefehl, wichtigeBremspunkte, type AnsageModus } from "./mitfahren.ts";
 import { coachBefehl, coachBilanz, coachBilanzSatz, coachingPlan, LiveCoach, type CoachHinweis } from "./live-coaching.ts";
 import { korrekturSatz, letzteRundeSatz, ortText, nichtsWarSatz, outlapSatz, startSatz, stelleFuerKi, stellenKurz, ungueltigSatz, type StelleAnsage } from "./rundenansage.ts";
 import { funkCheckAntwort } from "./funkcheck.ts";
 import { boxPflicht, istStrategieFrage, pflichtSatz, planen, planSatz, StrategieWaechter, wiedereinstieg, wiedereinstiegSatz, type BoxPflicht, type Hintermann, type Plan, type StrategieLage } from "./strategie.ts";
-import { boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, setupAntwort, setupFrage, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
+import { restBisZiel, boxAntwort, boxBefehle, boxEnglisch, boxFrage, boxStand, boxVerlustMessen, boxWunschLesen, empfehlung, setupAntwort, setupFrage, spritBisZiel, type BoxLage } from "./boxenfunk.ts";
 import { referenzAnsicht } from "./referenz-ansicht.ts";
 import { detailAntwort, detailFrage, fahrerSatz, fahrerZusatz, lizenzText, NachbarWaechter, StrafenWaechter, strafeAus, strafeSatz, werMitInfo, type Strafe } from "./fahrer-info.ts";
 import { eigeneRundeTeilen, feldRundeTeilen, referenzenLaden, referenzGanz, referenzKarten, referenzLoeschen, referenzWahl, referenzZeilen, type Referenz, type RefKarte, type RefZeile, type SitzungsInfo } from "./referenz.ts";
@@ -98,7 +99,7 @@ import { geteiltEinrichten } from "./geteilt-ansicht.ts";
 import type { GeteilterVergleich } from "./vergleich-teilen.ts";
 import { startbildZeigen } from "./startbild.ts";
 import { ladeAnzeige } from "../../src/ladeanimation.ts";
-import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
+import { istRennen, letzteRundeSofort, liveNachbarn, livePlatz } from "./feld-live.ts";
 import { anrufleisteEinrichten, anrufWahl, leistenText, type Nachricht } from "./anrufleiste.ts";
 import { anrufAnsageEinrichten } from "./anruf-ansage.ts";
 import { anrufTat, beiGsraSeite, bereicheAbmelden, bereicheAnmelden, messengerBereithalten, webAktiv, webEinrichten, webMenueAnmelden, webNeuLaden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
@@ -130,7 +131,7 @@ import { webAnsicht, webseitenZiel } from "./web-ansicht.ts";
 import { gangText } from "./lenkrad-anzeige.ts";
 import { videoEinrichten, type VideoQuelle } from "./video-dialog.ts";
 import { kurveAnfang, kurveRaus, pedalVerlauf, videoMasse } from "./video-plan.ts";
-import { AbstandTrend, autosBauen, flaggeAus, kartenBild, lenkradForm, nebenMeter, platzBauen, rangBauen, ratingKurz, restText, spritBauen, umfeldBauen, zeitenBauen, type AnzeigeStand, type KartenBild, type StandWunsch } from "./anzeigen.ts";
+import { AbstandTrend, autosBauen, flaggeAus, kartenBild, lenkradForm, nebenMeter, platzBauen, rangBauen, ratingKurz, restText, spritBauen, umfeldBauen, zeitenBauen, klassenPlatz, mehrereKlassen, type AnzeigeStand, type KartenBild, type StandWunsch } from "./anzeigen.ts";
 import { vorlageBauen, type PedalVorlage } from "./anzeigen-vorlage.ts";
 import { anzeigenBefehl } from "./anzeigen-befehl.ts";
 import { anzeigenEinrichten, type Anzeigen } from "./anzeigen-seite.ts";
@@ -162,12 +163,7 @@ function aboOeffnen() {
 /** „0,31 s“ – ohne Vorzeichen, für Sätze */
 const sek = (s: number) => `${Math.abs(s).toFixed(2).replace(".", ",")} s`;
 
-export const zeitText = (s: number | null | undefined) => {
-  if (s == null || !Number.isFinite(s) || s <= 0) return "–";
-  const m = Math.floor(s / 60);
-  const rest = s - m * 60;
-  return `${m}:${rest.toFixed(3).padStart(6, "0").replace(".", ",")}`;
-};
+export const zeitText = (s: number | null | undefined) => rundenzeitText(s ?? null);
 /** Sprit in der gewählten Einheit (Liter oder Gallonen) */
 const liter = (l: number | null | undefined, stellen = 1) => (l == null || !Number.isFinite(l) ? "–" : `${zahl(mengeWert(l), stellen)} ${mengeName()}`);
 
@@ -203,6 +199,12 @@ function platzJetzt(): number | null {
   }
   return beobachter.platz;
 }
+/** Platz in der eigenen Klasse – danach rechnen iRating und Fortschritt; bei nur einer Klasse dasselbe wie platzJetzt() */
+const klassenPlatzJetzt = (): number | null => klassenPlatz(letztesFeld, sitzung?.fahrer ?? [], imRennen()) ?? platzJetzt();
+/** So viele Runden standen schon da, als diese Sitzung begann. Training, Qualifying und Rennen laufen in iRacing in einem Stück weiter –
+ *  die Runden bleiben für Bestzeit und Coaching, im Bericht zum Rennen zählen nur seine eigenen (Fund 31.12.) */
+let sitzungAb = 0;
+const sitzungsRunden = (): Runde[] => (sitzungAb > 0 && imRennen() ? zaehler.runden.slice(sitzungAb) : zaehler.runden);
 const eigeneRundenzeit = () => rundenzeitSchnitt(zaehler.runden.filter((r) => gruppe(r) === jetztGruppe())) ?? rundenzeitSchnitt(zaehler.runden) ?? zaehler.beste?.zeit ?? null;
 /** Fund 25.12.: Vor der ersten eigenen Runde galten überall 90 Sekunden – auf der Nordschleife kamen die Abstände damit um ein
  *  Vielfaches zu klein heraus. iRacing nennt für jedes Auto eine typische Rundenzeit dieser Strecke. */
@@ -693,9 +695,7 @@ function boxLage(): BoxLage {
   return {
     // Fund 29.11. (Oschersleben): steigender Verbrauch, langsame Startrunde und der Führende vor dir – alles einrechnen
     sprit: p?.sprit ?? null, verbrauch: verbrauchStrategie(zaehler.runden), rundenzeit: rundenzeitRennen(zaehler.runden),
-    anteil: p?.anteil ?? null, restZeit: p?.restZeit ?? null,
-    // nach der karierten Flagge ist an deiner nächsten Linie Schluss
-    restRunden: rennen && zielFlaggeGesehen ? 0 : p?.restRunden ?? null,
+    anteil: p?.anteil ?? null, ...restBisZiel(p, { rennen, zielflagge: zielFlaggeGesehen, rundeLaeuft: zaehler.laufend != null, restzeitZuletzt }),
     tank: sitzung?.tankL ?? null, boxVerlust: boxVerlustMessen(zaehler.runden),
     fuehrungVorRunden: f?.vorne ?? null, fuehrungRundenzeit: f?.rundenzeit ?? null,
     haken: p?.boxHaken ?? null, mischungen: sitzung?.reifenMischungen ?? null,
@@ -818,6 +818,8 @@ const demo = new DemoQuelle((liste) => proben(liste), (f) => feldAufnehmen(f));
 // Wirkung nach außen: keine KI von selbst (nur auf eigene Fragen im Chat, Fund 06.12.), keine Uploads, keine Box-Befehle
 // an iRacing, nichts ins Rundenarchiv.
 let aufzeichner: Aufzeichner | null = null;
+/** Letzter echter Stand der Simulation – läuft auch während Demo und Wiedergabe weiter mit */
+let echterStatus: Status | null = null;
 let ausWiedergabe = false; // Daten stammen aus einer Wiedergabe (bleibt bis zur nächsten echten Sitzung)
 const aufzeichnungAn = () => {
   if (!istApp || ausWiedergabe) return false;
@@ -837,7 +839,7 @@ async function aufzeichnungSichern(): Promise<string | null> {
   aufzeichner = null;
   if (!a || !istApp || a.anzahl < 60 * 60) return null;
   const s = sitzung;
-  const name = [a.erstellt.slice(0, 16).replace(/[T:]/g, "-"), s?.strecke, s?.sitzungsart].filter(Boolean).join("-")
+  const name = [new Date(a.erstellt).toLocaleString("sv-SE").slice(0, 16).replace(/[ :]/g, "-"), s?.strecke, s?.sitzungsart].filter(Boolean).join("-")
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9-]+/g, "-").slice(0, 80);
   try {
     const bytes = await a.datei();
@@ -924,7 +926,7 @@ let wiedergabeName = "";
 function wiedergabeStarten(a: Aufnahme, name: string) {
   if (demo.laeuft) demo.stop();
   if (wiedergabe.laeuft) wiedergabe.stop();
-  aufzeichner = null;
+  void aufzeichnungSichern(); // eine laufende echte Aufzeichnung nicht verlieren
   ausWiedergabe = true;
   wiedergabeName = name;
   statusSetzen({ simulation: "iracing", verbunden: false, meldung: null, sitzung: null });
@@ -935,8 +937,22 @@ function wiedergabeStarten(a: Aufnahme, name: string) {
 }
 function wiedergabeBeenden(amEnde = false) {
   if (wiedergabe.laeuft) wiedergabe.stop();
+  if (echteSitzungWeiter()) {
+    if (amEnde) hinweis(`Wiedergabe von ${wiedergabeName} fertig – weiter geht es mit deiner laufenden Sitzung.`, "ok");
+    return;
+  }
   if (status?.verbunden && ausWiedergabe) statusSetzen({ simulation: status.simulation, verbunden: false, meldung: null, sitzung: null });
   if (amEnde) hinweis(`Wiedergabe von ${wiedergabeName} fertig – die Nachbesprechung folgt wie nach einem echten Rennen.`, "ok");
+}
+/** Nach Demo oder Wiedergabe: Läuft die Simulation schon, geht es mit der echten Sitzung weiter. Fund 31.12.: Die App blieb sonst bei der
+ *  Demo-Strecke bzw. hielt alles Weitere für eine Wiedergabe – ohne Aufzeichnung, Rundenarchiv, Box-Zurufe und Signalwort */
+function echteSitzungWeiter(): boolean {
+  if (!echterStatus?.verbunden) return false;
+  ausWiedergabe = false;
+  status = null; // damit sie als neue Sitzung beginnt
+  if (!echterStatus.sitzung) sitzung = null; // noch keine Angaben: nicht Strecke und Auto der Demo stehen lassen
+  statusSetzen(echterStatus);
+  return true;
 }
 async function wiedergabeAusDatei(datei: File) {
   if (datei.size > 300 * 1024 * 1024) return hinweis("Die Aufzeichnung ist zu groß.", "fehler");
@@ -1091,6 +1107,7 @@ function statusZeigen() {
 
 function allesZuruecksetzen() {
   zaehler.zuruecksetzen();
+  sitzungAb = 0;
   reifenStint.zuruecksetzen();
   reifenGesagt.clear();
   verlauf.tempo.length = verlauf.gas.length = verlauf.bremse.length = 0;
@@ -1134,8 +1151,9 @@ $("demoKnopf").addEventListener("click", () => {
   ausWiedergabe = false;
   if (demo.laeuft) {
     demo.stop();
-    void nachbesprechung(true); // Sitzung vorbei → Nachbesprechung kommt von selbst
+    if (!echteSitzungWeiter()) void nachbesprechung(true); // Sitzung vorbei → Nachbesprechung kommt von selbst
   } else {
+    void aufzeichnungSichern(); // eine laufende echte Aufzeichnung gehört nicht zur Demo
     allesZuruecksetzen();
     sitzung = demo.fahrt.sitzung();
     demo.start();
@@ -1191,7 +1209,8 @@ async function appVerbinden() {
   const { listen } = await import("@tauri-apps/api/event");
   const { invoke } = await import("@tauri-apps/api/core");
   await listen<Probe[]>("gsra://proben", (e) => {
-    if (demo.laeuft || wiedergabe.laeuft || !Array.isArray(e.payload)) return;
+    if (demo.laeuft || wiedergabe.laeuft || !Array.isArray(e.payload) || !e.payload.length) return;
+    if (sitzungWechselt(e.payload.at(-1)!)) void aufzeichnungSichern(); // bevor der erste Punkt der neuen Sitzung in der alten Datei landet
     if (aufzeichnungAn()) for (const p of e.payload) aufzeichnerHolen().probe(p);
     proben(e.payload);
   });
@@ -1206,8 +1225,10 @@ async function appVerbinden() {
     if (!e.payload.simulation) void probeAbgleichen().catch(() => undefined); // jetzt kennt die App das iRacing-Konto (nur in der Probezeit gefragt)
   });
   await listen<Status>("gsra://status", (e) => {
+    echterStatus = e.payload;
     // die echte Simulation hat immer Vorrang vor einer Wiedergabe
     if (e.payload.verbunden && wiedergabe.laeuft) wiedergabeBeenden();
+    if (e.payload.verbunden) ausWiedergabe = false; // ab hier echte Daten: aufzeichnen, speichern, Box-Zurufe
     statusSetzen(e.payload);
   });
   await listen<Feld>("gsra://feld", (e) => {
@@ -1218,7 +1239,8 @@ async function appVerbinden() {
   // Setup des eigenen Autos: bleibt hier, geht nie in Aufzeichnungen
   await listen<unknown>("gsra://setup", (e) => setups.melden(e.payload));
   setups.melden(await invoke<unknown>("setup_stand").catch(() => null));
-  statusSetzen(await invoke<Status>("status"));
+  echterStatus = await invoke<Status>("status");
+  statusSetzen(echterStatus);
 }
 
 /** Neue Sitzungsinfo übernehmen – bei anderem Auto, anderer Strecke oder anderer Sitzungsart ist es eine neue Sitzung */
@@ -1241,7 +1263,11 @@ function sitzungUebernehmen(neu: Sitzung) {
 function neueSitzung(autoOderStrecke: boolean) {
   naesseSchaetzer.zuruecksetzen();
   void aufzeichnungSichern(); // eigene Datei je Sitzung
+  sitzungAb = zaehler.runden.length;
+  phaseSetzen("rennen"); // sonst käme nach dem nächsten Rennen keine Nachbesprechung mehr (Fund 31.12.)
+  spar.startNr = -1; // die Rundennummern beginnen neu
   reifenStint.zuruecksetzen(); // jede Sitzung beginnt auf frischen Reifen
+  void stintplaene.auffrischen(); // damit der Plan schon bei der ersten Frage da ist
   fahrverhalten.zuruecksetzen();
   crashWaechter.zuruecksetzen();
   schadenGesagt.clear();
@@ -1253,6 +1279,13 @@ function neueSitzung(autoOderStrecke: boolean) {
   schnellsteWaechter.zuruecksetzen();
   zielGesagt = false;
   zielFlaggeGesehen = false;
+  restzeitZuletzt = null;
+  // Startplatz, Zweikämpfe, Abstände und Regen gehören zur alten Sitzung. Die meisten Simulationen zählen ihre Uhr weiter, dort
+  // merkte das niemand: „Von Platz 12 auf 3“ mit dem Platz aus dem Training (Fund 31.12.)
+  beobachter.zuruecksetzen();
+  sitzungsWetter.zuruecksetzen();
+  letzteAbstaende = new Map();
+  genannt.vor = genannt.hinter = null;
   window.setTimeout(() => fortschritt.frei(), 5000); // Erfolge aus der alten Sitzung, falls noch welche warten (ihre letzte Runde wird erst 3 s nach der Linie gespeichert)
   startGesagt = false;
   briefingGesagt = false;
@@ -1339,9 +1372,10 @@ let lageVorher: number | null = null;
 let reparaturVorher: number | null = null;
 let fastRepairVorher: number | null = null;
 /** Sitzungswechsel und Reparatur an den Messpunkten erkennen (neue Kennung, Zeit springt zurück, Garage, Box) */
+const sitzungWechselt = (p: Probe): boolean => (p.sitzungId != null && sitzungKennung != null && p.sitzungId !== sitzungKennung)
+  || (p.zeit != null && letzteProbenZeit != null && p.zeit < letzteProbenZeit - 5); // Neustart
 function sitzungPruefen(p: Probe) {
-  if (p.sitzungId != null && sitzungKennung != null && p.sitzungId !== sitzungKennung) neueSitzung(false);
-  else if (p.zeit != null && letzteProbenZeit != null && p.zeit < letzteProbenZeit - 5) neueSitzung(false); // Neustart
+  if (sitzungWechselt(p)) neueSitzung(false);
   if (p.sitzungId != null) sitzungKennung = p.sitzungId;
   if (p.zeit != null) letzteProbenZeit = p.zeit;
   if (p.lage === -1 && lageVorher !== -1 && lageVorher != null) autoRepariert();
@@ -1425,9 +1459,10 @@ function proben(liste: Probe[]) {
     // Weiße Flagge (Wunsch 02.12.): Der Führende beginnt seine letzte Runde. Deine letzte Runde beginnt an deiner
     // nächsten Linie – gerade erst darüber gefahren (oder du führst): sofort ansagen, sonst an der Linie (rundeFertig)
     if (!demo.laeuft && !weisseFlagge && !zielFlaggeGesehen && ((p.flaggen ?? 0) & 0x0002) !== 0 && istRennen(sitzung?.sitzungsart ?? null)) {
-      weisseFlagge = (p.anteil ?? 1) < 0.15 ? "gesagt" : "wartet";
+      weisseFlagge = letzteRundeSofort(p.anteil, fuehrung()?.vorne) ? "gesagt" : "wartet";
       if (weisseFlagge === "gesagt") letzteRundeAnsagen();
     }
+    if ((p.sitzungStatus ?? 0) === 4 && p.restZeit != null && p.restZeit > 0) restzeitZuletzt = p.restZeit;
     if (!demo.laeuft) boxMesser.aufnehmen(p, (a, b) => (mitZeitkurve() ? sekundenZwischen(a, b) : null));
     const strafe = demo.laeuft ? null : strafenWaechter.pruefen(p.flaggen);
     if (strafe) chat?.melden(fahrerSatz(ansageSprache(), strafe === "strafe" ? "duStrafe" : strafe === "verwarnung" ? "duVerwarnung" : "duReparatur"), "", true);
@@ -1464,6 +1499,14 @@ const reifenStint = stintEinrichten({
   angaben: () => ({ strecke: sitzung?.strecke ?? null, auto: sitzung?.fahrzeug ?? null, sitzung: sitzung?.sitzungsart ?? null, laengeM: laenge() }),
   echt: () => istApp && !demo.laeuft && !ausWiedergabe, pole, poleKasten: (text) => poleKasten(text, aboOeffnen, true), zeitText, nachschlagen: (id, text) => begriffVerweis(id, text),
 });
+/** Stint-Plan des Teams (Wunsch 31.12.): „Wann bin ich dran?“, „Wer fährt nach mir?“ */
+const stintplaene = new Stintplaene(() => istApp && hatPole());
+function stintplanLageJetzt(): Record<string, unknown> | null {
+  if (demo.laeuft || ausWiedergabe) return null; // Demo und Wiedergabe haben mit dem Rennen von heute nichts zu tun
+  void stintplaene.auffrischen();
+  const ich = letztesFeld?.ich, info = ich != null ? (sitzung?.fahrer ?? []).find((x) => x.idx === ich) : undefined;
+  return stintplaene.lage({ strecke: sitzung?.strecke ?? null, ich: [info?.name], namen: funkE.namenAnKi });
+}
 /** Setup im Auto und Setup-Tagebuch (Wunsch 24.12.) */
 const setups = new SetupBuch();
 const alsSetupRunde = (r: Runde): SetupRunde => ({ d: Date.parse(rundenDatum.get(r) ?? "") || Date.now(), zeit: r.zeit, gueltig: r.gueltig && !r.inBox && !r.ausBox, fahrbahn: gruppe(r), temp: r.bedingungen?.streckeTemp ?? null, sprit: r.bedingungen?.sprit ?? null });
@@ -1673,12 +1716,13 @@ function rundeFertig(r: Runde) {
     weisseFlagge = "gesagt";
     letzteRundeAnsagen();
   }
-  // Strategie meldet sich von selbst: Plan, Box-Fenster offen, „diese Runde rein“ (nur im Rennen)
-  if (!demo.laeuft && istRennen(sitzung?.sitzungsart ?? null)) {
+  // Strategie meldet sich von selbst: Plan, Box-Fenster offen, „diese Runde rein“ (nur im Rennen – nach dem Ziel nicht mehr,
+  // Fund 31.12.: „Für einen Stopp ist es zu spät“ auf der Auslaufrunde)
+  if (!demo.laeuft && !zielGesagt && istRennen(sitzung?.sitzungsart ?? null)) {
     const en = ansageSprache() !== "de";
     for (const a of strategieWaechter.pruefen(strategiePlan(), zaehler.laufend?.nr ?? r.nr + 1, en, boxPflichtJetzt())) chat?.melden(a.text, "", a.wichtig);
   }
-  reifenAnsagen();
+  if (!zielGesagt) reifenAnsagen();
   // Karte aus der ersten gültigen Runde mit Fahrtrichtung; Kurvennummern aus der Bestzeit
   if (!karte && r.gueltig) karte = karteBauen(r.punkte);
   if (beste && beste.punkte.length > 10) kurvenMarken = kurvenFinden(spur(beste), laenge() ?? 4000).map((k) => ({ i: k.scheitel, text: kurveKurz(k) }));
@@ -1833,6 +1877,7 @@ function funkEinrichten() {
   laut.value = String(funkE.lautstaerke);
   const merken = () => {
     funkE = { vorlesen: vorlesenFeld.checked, klang: KLAENGE.find((k) => k === klangFeld.value) ?? "natuerlich", lautstaerke: Number(laut.value), stimme: $<HTMLSelectElement>("fStimme").value, spotter: spotterFeld.checked, namenAnKi: namenFeld.checked };
+    if (funkE.vorlesen) stillModus = false; // „Sei leise“ gilt nicht weiter, wenn du „Vorlesen“ selbst wieder einschaltest
     funkSpeichern(funkE);
   };
   for (const f of [vorlesenFeld, klangFeld, spotterFeld, namenFeld, laut, $("fStimme")]) f.addEventListener("change", merken);
@@ -1888,7 +1933,7 @@ function funkEinrichten() {
 
 // KI-Nachbesprechung (Bericht): nur Fakten aus dem Bericht, Namen der Gegner aus der Startliste
 function berichtLage(): Record<string, unknown> {
-  const b = berichtErstellen(zaehler.runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
+  const b = berichtErstellen(sitzungsRunden(), beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
   const alleKurven = b.kurven.map((k) => k.kurve);
   return {
     sitzung: sitzung?.sitzungsart ?? (demo.laeuft ? "Demo" : null),
@@ -1951,12 +1996,15 @@ function phaseSetzen(p: typeof phase) {
  *  iRating-Schätzung, die Nachbesprechung folgt nach der Auslaufrunde */
 let zielGesagt = false;
 let zielFlaggeGesehen = false;
+/** letzte Restzeit über null in diesem Rennen – so ist zu erkennen, dass die Zeit wirklich abgelaufen ist (boxenfunk.ts: restBisZiel) */
+let restzeitZuletzt: number | null = null;
 function zielSatz(en: boolean): string | null {
   const start = beobachter.startPlatz;
   const ende = platzJetzt() ?? beobachter.platz;
   if (ende == null) return null;
   const l = iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null);
-  const plus = l.ich?.irating ? aenderung(l.ich.irating, l.klasse.map((x) => x.irating as number), Math.min(ende, l.klasse.length || ende)) : null;
+  const inKlasse = klassenPlatzJetzt() ?? ende;
+  const plus = l.ich?.irating ? aenderung(l.ich.irating, l.klasse.map((x) => x.irating as number), Math.min(inKlasse, l.klasse.length || inKlasse)) : null;
   // Fund 29.11. (Oschersleben): Ohne Sprit vor dem Ziel stehen geblieben – dann nicht „sauber nach Hause gefahren“
   const p = zaehler.jetzt, leer = p?.sprit != null && p.sprit < 0.1;
   return zielText({
@@ -1971,9 +2019,9 @@ function zielflagge() {
   if (satz) chat?.melden(satz, "nachbesprechung", true);
   const platz = platzJetzt();
   if (!demo.laeuft && !ausWiedergabe && platz && sitzung?.strecke && sitzung.fahrzeug) {
-    const lage = iratingLage(sitzung.fahrer ?? [], letztesFeld?.ich ?? null), x = meineX(), minuten = zaehler.runden.reduce((s, r) => s + r.zeit, 0) / 60;
-    const besteRennrunde = zaehler.runden.filter((r) => r.gueltig).reduce((s, r) => Math.min(s, r.zeit), Infinity);
-    fortschritt.rennen({ d: Date.now(), strecke: sitzung.strecke, auto: sitzung.fahrzeug, platz, start: beobachter.startPlatz ?? null, feld: lage.klasse.length || null,
+    const lage = iratingLage(sitzung.fahrer ?? [], letztesFeld?.ich ?? null), x = meineX(), minuten = sitzungsRunden().reduce((s, r) => s + r.zeit, 0) / 60;
+    const besteRennrunde = sitzungsRunden().filter((r) => r.gueltig).reduce((s, r) => Math.min(s, r.zeit), Infinity);
+    fortschritt.rennen({ d: Date.now(), strecke: sitzung.strecke, auto: sitzung.fahrzeug, platz: klassenPlatzJetzt() ?? platz, start: (mehrereKlassen(sitzung.fahrer ?? []) ? beobachter.startKlasse : beobachter.startPlatz) ?? null, feld: lage.klasse.length || null,
       ...(x != null ? { x } : {}), ...(lage.sof ? { sof: lage.sof } : {}), ...(lage.ich?.irating ? { irating: lage.ich.irating } : {}), ...(minuten >= 1 ? { minuten: Math.round(minuten) } : {}),
       ...(Number.isFinite(besteRennrunde) && ichBinSchnellster(besteRennrunde, letztesFeld, sitzung.fahrer ?? [], true) ? { schnellste: true as const } : {}) });
   }
@@ -1982,9 +2030,9 @@ function zielflagge() {
 }
 
 async function nachbesprechung(automatisch: boolean) {
-  const status = $("bKiStatus");
+  const status = $("bKiStatus"), runden = sitzungsRunden();
   // mindestens eine vollständige Runde (auch ungültige zählen – im Rennen sind wegen X oft viele ungültig)
-  if (!zaehler.runden.some((r) => r.gueltig || (r.punkte.length > 10 && !r.inBox))) {
+  if (!runden.some((r) => r.gueltig || (r.punkte.length > 10 && !r.inBox))) {
     if (!automatisch) status.textContent = "Für eine Nachbesprechung brauche ich mindestens eine ganze Runde.";
     return;
   }
@@ -1993,7 +2041,7 @@ async function nachbesprechung(automatisch: boolean) {
   if (automatisch) {
     const modus = nachbesprechungModus();
     const rennen = istRennen(sitzung?.sitzungsart ?? (demo.laeuft ? "Rennen" : null));
-    const ganze = zaehler.runden.filter((r) => r.punkte.length > 10 && !r.inBox).length;
+    const ganze = runden.filter((r) => r.punkte.length > 10 && !r.inBox).length;
     if (modus === "nie" || (modus === "rennen" && !rennen) || ganze < NACHBESPRECHUNG_AB_RUNDEN) return;
   }
   nachbesprechungLaeuft = true;
@@ -2008,7 +2056,7 @@ async function nachbesprechung(automatisch: boolean) {
       if (satz) chat?.melden(satz, "nachbesprechung", true);
     }
   }
-  const b = berichtErstellen(zaehler.runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
+  const b = berichtErstellen(runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
   // am Funk das Wichtigste, der ganze Bericht steht im Reiter „Bericht“ (Fund 22.12.: zwölf Sätze am Stück)
   // im Pole-Abo mit dem gemessenen Grund statt des allgemeinen Tipps
   const top = b.kurven.find((k) => k.schnitt > 0.03), stelle = top?.kurve.scheitel ?? -1, tipp = top?.tipp ?? "";
@@ -2473,6 +2521,7 @@ function chatLage(frage = ""): Record<string, unknown> {
     ich: meineFahrerLage(),
     boxenstopp: boxenstoppLage(),
     strategie: strategieLageKi(),
+    stintplan: stintplanLageJetzt(),
     wetter: ((w) => (w ? { ...w, ...sitzungsWetter.lage() } : null))(wetterLage(zaehler.jetzt, { uhr: simUhr(letztesFeld?.zustand?.uhrzeit), gummi: sitzung?.gummi, vorhersage: letztesFeld?.zustand?.vorhersage, nebel: letztesFeld?.zustand?.nebel, dichte: letztesFeld?.zustand?.luftDichte })),
     vergleich: vergleichFuerKi,
     // Unter-/Übersteuern der letzten Runde je Kurve (Art, Phase, Pedal, Fahrweise oder Setup, kurzer Rat)
@@ -2573,7 +2622,7 @@ function meineFahrerLage(): Record<string, unknown> {
     letzte_vorfaelle: letzteVorfaelle(),
     irating_lage: (() => {
       const l = iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null);
-      const pl = platzJetzt();
+      const pl = klassenPlatzJetzt();
       const sch = l.ich?.irating && pl ? aenderung(l.ich.irating, l.klasse.map((x) => x.irating as number), Math.min(pl, l.klasse.length)) : null;
       return l.klasse.length ? { staerke_des_felds: l.sof, mein_rang_nach_irating: l.rang, von: l.klasse.length, staerkster: l.staerkster ? `${l.staerkster.name} mit ${l.staerkster.irating} iRating` : null, schaetzung_aenderung_auf_aktuellem_platz: sch } : null;
     })(),
@@ -2657,7 +2706,7 @@ function wegAntwort(z: Zuordnung, frage: string): string | null {
     case "mitfahren": return mitfahrenUmschalten(mitfahrBefehl(t) === "an", /n(ä|ae)chste\w*\s+runde|next\s+lap/i.test(t));
     case "vorfall": return vorfallAntwort(code);
     // iRating- und Detailfragen: nur das Gefragte (Fund 29.11.: „er labert zu viel“)
-    case "irating": { const f = iratingFrage(t); return f && iratingAntwort(f, iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null), platzJetzt(), en); }
+    case "irating": { const f = iratingFrage(t); return f && iratingAntwort(f, iratingLage(sitzung?.fahrer ?? [], letztesFeld?.ich ?? null), klassenPlatzJetzt(), en); }
     case "detail": { const f = detailFrage(t); return f && detailAntwort(f, detailInfo(f.wer), en); }
     case "auto": {
       const f = autoFrage(t);
@@ -2755,8 +2804,8 @@ function autoWerteZeigen() {
   const fb = fahrbahnVon(zaehler.jetzt?.naesse), regen = regenProzent(zaehler.jetzt?.regen) ?? 0;
   if (fb && (fb !== "trocken" || regen >= 2)) k.unshift({ titel: "Strecke", wert: FAHRBAHN_NAME[fb], mehr: [regen >= 2 ? `${regenWort(regen)}, ${Math.round(regen)} %` : zaehler.jetzt?.regen == null ? "" : "kein Regen", zaehler.jetzt?.naesseGeschaetzt ? "geschätzt" : ""].filter(Boolean).join(" · ") });
   // Vorhersage, sobald sich etwas ändert (nur Simulationen, die eine nennen)
-  const bald = letztesFeld?.zustand?.vorhersage?.find(([min, r]) => min >= 1 && r * 100 >= 5 !== regen >= 5);
-  if (bald) k.unshift({ titel: "Vorhersage", wert: bald[1] * 100 >= 5 ? "Regen" : "Trocken", mehr: `in ${Math.round(bald[0])} min` });
+  const bald = letztesFeld?.zustand?.vorhersage?.find(([min, r]) => min >= 1 && r * 100 >= 2 !== regen >= 2); // Regen ab 2 % wie in wetter.ts
+  if (bald) k.unshift({ titel: "Vorhersage", wert: bald[1] * 100 >= 2 ? "Regen" : "Trocken", mehr: `in ${Math.round(bald[0])} min` });
   const stand = JSON.stringify(k);
   if (stand === autoWerteStand) return;
   autoWerteStand = stand;
@@ -2781,9 +2830,10 @@ function live() {
   $("spotterRechts").textContent = s === 6 ? "Zwei rechts ▶▶" : "Auto rechts ▶";
   $("lTempo").textContent = p?.tempo != null ? String(Math.round(p.tempo * tempoFaktor())) : "–";
   $("lGang").textContent = p?.gang == null ? "–" : p.gang === 0 ? "N" : p.gang < 0 ? "R" : String(p.gang);
-  const rpm = p?.drehzahl ?? 0;
-  $("lDrehzahl").style.width = `${Math.min(100, Math.max(0, (rpm / 8500) * 100))}%`;
-  $("lDrehzahl").classList.toggle("schalten", rpm > 7900);
+  // Höchstdrehzahl und Schaltpunkt des Autos; nur ohne Angabe die üblichen Werte (Fund 31.12.: 8.500 galten für jedes Auto)
+  const rpm = p?.drehzahl ?? 0, rpmMax = (sitzung?.drehzahlMax ?? 0) > 1000 ? sitzung!.drehzahlMax! : 8500, schaltBei = anzeigeSchalt()?.bei ?? rpmMax * 0.93;
+  $("lDrehzahl").style.width = `${Math.min(100, Math.max(0, (rpm / rpmMax) * 100))}%`;
+  $("lDrehzahl").classList.toggle("schalten", rpm > schaltBei);
   $("lDrehzahlText").textContent = p?.drehzahl != null ? `${Math.round(rpm).toLocaleString("de-DE")} U/min` : "U/min";
   $("lGas").style.height = `${Math.round((p?.gas ?? 0) * 100)}%`;
   $("lBremse").style.height = `${Math.round((p?.bremse ?? 0) * 100)}%`;
@@ -3564,6 +3614,7 @@ function letzteFahrtZeigen() {
 /** Gespeicherte Runde in den Vergleich: ihre Strecke laden (falls nötig) und als Referenz bzw. deine Runde setzen */
 async function rundeAusArchiv(strecke: string, id: number, rolle: "ref" | "x") {
   if (archiv.strecke !== strecke) await streckeWaehlen(strecke);
+  else await streckeBereit;
   const r = archiv.runden.find((x) => archiv.info.get(x)?.id === id);
   if (!r) return;
   if (rolle === "ref") {
@@ -3756,7 +3807,10 @@ $("vAlleRunden").addEventListener("click", () => {
 rundenSuche.addEventListener("input", rundenDialogFuellen);
 $("rundenZu").addEventListener("click", () => rundenDialog.close());
 
-async function streckeWaehlen(strecke: string | null) {
+/** Läuft noch das Laden einer Strecke? Die zuletzt angeklickte gilt – sonst mischten sich die Runden zweier Strecken (Fund 31.12.) */
+let streckenWahl = 0, streckeBereit: Promise<void> = Promise.resolve();
+const streckeWaehlen = (strecke: string | null): Promise<void> => (streckeBereit = streckeLaden(strecke, ++streckenWahl));
+async function streckeLaden(strecke: string | null, wahl: number): Promise<void> {
   if (geteilterVergleich) {
     geteilterVergleich = null;
     geteiltAnsicht?.beenden();
@@ -3769,7 +3823,9 @@ async function streckeWaehlen(strecke: string | null) {
   archiv.profil = null;
   archivKarten.clear();
   if (strecke) {
-    for (const a of await rundenDerStrecke(strecke).catch(() => [] as ArchivRunde[])) {
+    const da = await rundenDerStrecke(strecke).catch(() => [] as ArchivRunde[]);
+    if (wahl !== streckenWahl) return;
+    for (const a of da) {
       const r = alsRunde(a);
       archiv.runden.push(r);
       archiv.info.set(r, a);
@@ -3778,7 +3834,9 @@ async function streckeWaehlen(strecke: string | null) {
     const L = archiv.runden.map((r) => archiv.info.get(r)?.laengeM).find((x) => x);
     if (L && !kurvenDerStrecke(strecke, L)) kurvenLernen(strecke, L, sitzung?.strecke === strecke ? sitzung.kurvenAnzahl : null, archiv.runden);
     // Streckenprofil aus einer Telemetrie-Datei (Höhen, Randsteine, Breite) – falls schon übernommen
-    archiv.profil = await profilLaden(strecke).catch(() => null);
+    const profil = await profilLaden(strecke).catch(() => null);
+    if (wahl !== streckenWahl) return;
+    archiv.profil = profil;
   }
   messStandZeigen();
   auswahl = { ref: null, x: null };
@@ -5164,9 +5222,9 @@ function vKarteZeichnen() {
         buehneLaedt(null);
         // unter dem Bild steht ehrlich, woher Strecke und Linien stammen
         const g = d.gemeinsam, pa = d.profil?.ausRunden;
-        const quelle = g ? `Strecke aus den gemeinsamen Daten (${g.beitraege} Fahrer, ${g.runden} Runden${g.eigenesProfil ? " und deine eigenen" : ""}).`
+        const quelle = g ? `Strecke aus den gemeinsamen Daten (${g.beitraege} Fahrer, ${g.runden} ${g.runden === 1 ? "Runde" : "Runden"}${g.eigenesProfil ? " und deine eigenen" : ""}).`
           : pa ? `Strecke aus ${d.profil!.runden === 1 ? "einer Runde" : `${d.profil!.runden} Runden`} gerechnet${pa.mitHoehe ? "" : ", ohne Höhen"} – jede weitere Runde macht Breite und Randsteine genauer.`
-            : d.profil ? `Strecke aus deiner Telemetrie-Datei (${d.profil.runden} Runden).` : "Nur die Form der Strecke: In diesen Runden fehlen Daten für Breite und Randsteine.";
+            : d.profil ? `Strecke aus deiner Telemetrie-Datei (${d.profil.runden} ${d.profil.runden === 1 ? "Runde" : "Runden"}).` : "Nur die Form der Strecke: In diesen Runden fehlen Daten für Breite und Randsteine.";
         const ART = { gps: "aus GPS", gemessen: "aus Tempo und Fahrtrichtung gemessen", gerechnet: "gerechnet, auf etwa einen Meter genau (ältere Aufzeichnung)" } as const;
         const ohne = ohneLenkung(auswahl.ref), wie = (l: typeof lr) => (l ? ART[l.art] : "nicht bestimmbar (Lücke in der Runde) – gezeigt wird die Streckenmitte");
         h.textContent = `${quelle} Fahrlinie: ${ohne ? `deine ${wie(lx)}. Linie und Lenkung der GSRA-Referenz sind nicht bekannt, ihr Auto fährt auf der Streckenmitte` : wie(lr) === wie(lx) ? `beide ${wie(lx)}` : `deine ${wie(lx)}, Referenz ${wie(lr)}`}.`;
@@ -5816,9 +5874,9 @@ function gegenSchnellstenLage(): Record<string, unknown> | null {
     meine_bestzeit_s: runden3(g.meine), meine_bestzeit_text: zeitText(g.meine), rueckstand_s: runden3(g.rueckstand),
     // nach Kurvennummer (Fahrtrichtung) sortiert, „rang“ = wo am meisten liegt (Fund 28.11.: „nach Kurve 6 folgt Kurve 5“)
     groesste_verluste: g.verluste.filter((v) => v.verlust > 0.02).slice(0, 3).map((v, i) => ({ kurve: `Kurve ${v.kurve}`, rang: i + 1, verlust_s: runden3(v.verlust) }))
-      .sort((a, b) => Number(a.kurve.slice(6)) - Number(b.kurve.slice(6))),
+      .sort((a, b) => a.kurve.localeCompare(b.kurve, "de", { numeric: true })),
     hier_schneller: g.verluste.filter((v) => v.verlust < -0.02).slice(-2).map((v) => ({ kurve: `Kurve ${v.kurve}`, gewinn_s: runden3(-v.verlust) }))
-      .sort((a, b) => Number(a.kurve.slice(6)) - Number(b.kurve.slice(6))),
+      .sort((a, b) => a.kurve.localeCompare(b.kurve, "de", { numeric: true })),
   };
 }
 
@@ -5886,8 +5944,8 @@ function feldRefZeigen() {
   }
   const wer = `${g.nummer ? `#${g.nummer} ` : ""}${g.name}${g.auto ? ` im ${g.auto}` : ""}`;
   text.textContent = g.rueckstand > 0.005
-    ? `Schnellste Runde ${ganzeKlasse ? "deiner Klasse" : "im Feld"}: ${wer}, ${zeitText(g.zeit)}. Deine Bestzeit ${zeitText(g.meine)} – ${zahl(g.rueckstand, 2)} s langsamer.`
-    : `Du bist der Schnellste ${ganzeKlasse ? "deiner Klasse" : "mit diesem Auto"}! ${wer} kommt mit ${zeitText(g.zeit)} am nächsten (${zahl(-g.rueckstand, 2)} s langsamer als du).`;
+    ? `Schnellste Runde ${ganzeKlasse ? "deiner Klasse" : "mit diesem Auto"}: ${wer}, ${zeitText(g.zeit)}. Deine Bestzeit ${zeitText(g.meine)} – ${zahl(g.rueckstand, 2)} s langsamer.`
+    : `Du bist der Schnellste ${ganzeKlasse ? "deiner Klasse" : "mit diesem Auto"}! ${wer} kommt mit ${zeitText(g.zeit)} am nächsten (${zahl(Math.max(0, -g.rueckstand), 2)} s langsamer als du).`;
   const saetze: string[] = [];
   const verlust = g.verluste.filter((v) => v.verlust > 0.02).slice(0, 3);
   if (verlust.length) saetze.push(`Am meisten verlierst du in ${verlust.map((v) => `Kurve ${v.kurve} (${zahl(v.verlust, 2)} s)`).join(", ")}.`);
@@ -6414,7 +6472,7 @@ function berichtZeigen() {
   $("bFahrt").hidden = !alt;
   if (alt && f) $("bFahrt").textContent = `Letzte Fahrt: ${[f.strecke, f.fahrzeug, datumKurz(f.datum)].filter(Boolean).join(" · ")}`;
   document.querySelector<HTMLElement>('[data-seite="bericht"]')?.classList.toggle("alte-fahrt", Boolean(alt));
-  const b = alt ? berichtErstellen(alt.runden, null, alt.laengeM) : berichtErstellen(zaehler.runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
+  const b = alt ? berichtErstellen(alt.runden, null, alt.laengeM) : berichtErstellen(sitzungsRunden().length ? sitzungsRunden() : zaehler.runden, beobachter, laenge() ?? 4000, sitzung?.fahrer ?? []);
   $("bRunden").textContent = b.runden ? String(b.gueltig) : "–";
   $("bRundenInfo").textContent = b.runden ? `gültig von ${b.runden}` : "gültig";
   $("bBeste").textContent = rundenzeitText(b.beste);
@@ -6478,8 +6536,9 @@ function spritZeigen() {
   const form = $<HTMLFormElement>("sForm");
   const art = (form.elements.namedItem("art") as HTMLSelectElement).value === "runden" ? "runden" : "zeit";
   $("sRestLabel").textContent = art === "zeit" ? "Restzeit in Minuten" : "Restrunden";
-  const rest = Number((form.elements.namedItem("rest") as HTMLInputElement).value);
-  const reserve = Number((form.elements.namedItem("reserve") as HTMLInputElement).value);
+  const zahlAus = (feld: string) => { const w = (form.elements.namedItem(feld) as HTMLInputElement).value.trim(); return w === "" ? NaN : Number(w); }; // leer ist nicht null
+  const rest = zahlAus("rest");
+  const reserve = zahlAus("reserve");
   const p = zaehler.jetzt;
   const v = verbrauchProRunde(zaehler.runden);
   const ziel = $("sErgebnis");

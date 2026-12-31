@@ -27,8 +27,10 @@ function chips(box: HTMLElement, eintraege: Array<{ key: string; label: string; 
   }));
 }
 
+/** Kennung aus der Adresse; ein kaputter Link („#%“) zählt wie keiner */
+const kennung = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ""; } };
 function oeffneAusAdresse(liste: HTMLElement) {
-  const id = decodeURIComponent(location.hash.slice(1));
+  const id = kennung();
   if (!/^[\w-]{1,60}$/.test(id)) return;
   const ziel = liste.querySelector<HTMLDetailsElement>(`details[data-id="${id}"]`);
   if (!ziel) return;
@@ -91,9 +93,19 @@ function starteHilfe() {
   };
   let timer: number | undefined;
   eingabe.addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(() => { f.suche = eingabe.value.trim(); zeige(); }, 150); });
+  // Ist die Antwort gerade herausgefiltert (Treffer aus der Suche oben auf der Seite), Filter und Suche zurücksetzen
+  const springe = () => {
+    const id = kennung();
+    if (HILFE.some((a) => a.id === id) && !liste.querySelector(`details[data-id="${id}"]`)) {
+      f.thema = "alle";
+      f.suche = eingabe.value = "";
+      zeige();
+    }
+    oeffneAusAdresse(liste);
+  };
   zeige();
-  oeffneAusAdresse(liste);
-  window.addEventListener("hashchange", () => oeffneAusAdresse(liste));
+  springe();
+  window.addEventListener("hashchange", springe);
 }
 
 // ---------- Nachschlagewerk ----------
@@ -166,7 +178,7 @@ function starteNachschlagewerk() {
   eingabe.addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(() => { f.suche = eingabe.value.trim(); zeige(); }, 150); });
   // „Siehe auch“ und direkte Links: Ist der Begriff gerade herausgefiltert, Filter und Suche zurücksetzen
   const springe = () => {
-    const id = decodeURIComponent(location.hash.slice(1));
+    const id = kennung();
     if (NACH_ID.has(id) && !liste.querySelector(`details[data-id="${id}"]`)) {
       f.thema = "alle";
       f.suche = "";

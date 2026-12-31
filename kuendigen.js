@@ -12,7 +12,8 @@
     if (!client || !form) return;
 
     const value = (name) => form.querySelector(`input[name="${name}"]:checked`)?.value || "";
-    const day = (iso) => new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+    // Reine Datumsangaben („2027-01-31“) sind Tage, keine Zeitpunkte: sonst zeigt der Browser westlich von London den Tag davor
+    const day = (iso) => new Date(/^\d{4}-\d\d-\d\d$/.test(iso) ? `${iso}T12:00` : iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
     const dateTime = (iso) => new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
     // Zusatzfelder nur bei Bedarf
@@ -28,7 +29,9 @@
     const presetRadio = preset && form.querySelector(`input[name="contract"][value="${presetValue}"]`);
     if (presetRadio) presetRadio.checked = true;
     const dateInput = /** @type {HTMLInputElement} */ (document.getElementById("kdDate"));
-    dateInput.min = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const morgen = new Date();
+    morgen.setDate(morgen.getDate() + 1);
+    dateInput.min = `${morgen.getFullYear()}-${String(morgen.getMonth() + 1).padStart(2, "0")}-${String(morgen.getDate()).padStart(2, "0")}`;
     toggleFields();
 
     // Angemeldet: Felder vorausfüllen und laufende Verträge zeigen

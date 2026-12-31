@@ -32,6 +32,8 @@ let titelAktiv = "";
 const gescheitert = new Set<string>();
 let offline: OfflineAnsicht | null = null;
 let ladeUhr = 0;
+/** Seite, die fertig wurde, während der Aufruf noch lief */
+let fertigGeladen: string | null = null;
 const LANGE_MS = 25_000;
 const neuLaden = (seite: string) => aufrufen("bereich_aktion", { seite, aktion: "neu" }).catch(() => {});
 function offlineZeigen(): void {
@@ -139,12 +141,14 @@ export async function webZeigen(seite: string, titel: string, anker?: string): P
   await new Promise((r) => requestAnimationFrame(() => r(null))); // Fläche ist sichtbar und vermessen
   if (aktiv !== seite) return;
   try {
-    await aufrufen("bereich_zeigen", { seite, anker: anker ?? null, ...flaeche() });
+    fertigGeladen = null;
+    const schonDa = await aufrufen<Ort | null>("bereich_zeigen", { seite, anker: anker ?? null, ...flaeche() });
     if (aktiv !== seite) return;
     if (gescheitert.has(seite)) {
       offlineZeigen();
       if (!anker) void neuLaden(seite); // vielleicht ist die Verbindung inzwischen da
-    } else ladeUhr = window.setTimeout(() => { if (aktiv === seite && !dialogOffen()) offlineZeigen(); }, LANGE_MS); // das Netz schweigt
+    } else if (schonDa) ortMelden(schonDa);
+    else if (fertigGeladen !== seite) ladeUhr = window.setTimeout(() => { if (aktiv === seite && !dialogOffen()) offlineZeigen(); }, LANGE_MS); // das Netz schweigt
   } catch (e) {
     ortZeigen("Fehler", "fehler");
     $("webVorschauText").textContent = typeof e === "string" ? e : "Die Seite konnte nicht geöffnet werden.";
@@ -266,11 +270,14 @@ export async function webEinrichten(app: boolean): Promise<void> {
     }
     if (!o.laedt) gescheitert.delete(o.seite);
     if (o.gsra && !o.laedt) for (const f of gsraGeladen) f();
-    if (o.seite !== aktiv) return;
-    if (!o.laedt) { window.clearTimeout(ladeUhr); offline?.weg(); $("webVorschau").hidden = false; }
-    if (o.laedt) ortZeigen("Lädt …", "laedt");
-    else if (o.gsra) ortZeigen("GSRA · sicher verbunden", "gsra");
-    else if (o.host === "stripe.com" || o.host.endsWith(".stripe.com")) ortZeigen(`Sichere Zahlung · ${o.host}`, "zahlung");
-    else ortZeigen(o.host || "Seite", "fremd");
+    if (o.seite === aktiv) ortMelden(o);
   });
+}
+
+function ortMelden(o: Ort): void {
+  if (!o.laedt) { fertigGeladen = o.seite; window.clearTimeout(ladeUhr); offline?.weg(); $("webVorschau").hidden = false; }
+  if (o.laedt) ortZeigen("Lädt …", "laedt");
+  else if (o.gsra) ortZeigen("GSRA · sicher verbunden", "gsra");
+  else if (o.host === "stripe.com" || o.host.endsWith(".stripe.com")) ortZeigen(`Sichere Zahlung · ${o.host}`, "zahlung");
+  else ortZeigen(o.host || "Seite", "fremd");
 }

@@ -101,7 +101,7 @@ function zeichne(box: HTMLElement, liste: Punkt[], proFahrer: boolean) {
   box.hidden = false;
 }
 
-async function laden(userId: string): Promise<{ eintraege: Eintrag[]; m: Meilensteine } | null> {
+async function laden(userId: string): Promise<{ eintraege: Eintrag[]; m: Meilensteine; fehlt: boolean } | null> {
   const client = sb();
   if (!client || !userId) return null;
   const [e, m] = await Promise.all([
@@ -110,7 +110,7 @@ async function laden(userId: string): Promise<{ eintraege: Eintrag[]; m: Meilens
     client.rpc("career_milestones", { _user: userId }),
   ]);
   if (e.error && m.error) return null; // SQL 044 noch nicht eingespielt oder nicht angemeldet
-  return { eintraege: (e.data || []) as Eintrag[], m: (m.data || {}) as Meilensteine };
+  return { eintraege: (e.data || []) as Eintrag[], m: (m.data || {}) as Meilensteine, fehlt: Boolean(e.error) };
 }
 
 export async function zeigeKarriere(box: HTMLElement, userId: string) {
@@ -137,10 +137,12 @@ async function editor(box: HTMLElement) {
 
   const neuLaden = async () => {
     const daten = await laden(ich);
-    if (!daten) { box.hidden = true; return; }
+    if (!daten) { if (!liste.childElementCount) box.hidden = true; return; } // nach dem Speichern kurz kein Netz: Die Karte bleibt
     box.hidden = false;
+    if (daten.fehlt && liste.childElementCount) return;
     liste.replaceChildren();
-    if (!daten.eintraege.length) liste.append(el("li", "career-leer", "Noch keine Stationen eingetragen. Füge deine erste hinzu – zum Beispiel dein Team oder eine Meisterschaft."));
+    if (daten.fehlt) liste.append(el("li", "career-leer", "Deine Stationen konnten gerade nicht geladen werden. Bitte lade die Seite neu."));
+    else if (!daten.eintraege.length) liste.append(el("li", "career-leer", "Noch keine Stationen eingetragen. Füge deine erste hinzu – zum Beispiel dein Team oder eine Meisterschaft."));
     for (const e of daten.eintraege) {
       const li = el("li", "career-zeile");
       const text = el("span", "career-text");
@@ -170,6 +172,7 @@ async function editor(box: HTMLElement) {
         if (!ok) return;
         const { error } = await client.from("career_entries").delete().eq("id", e.id);
         if (error) return toast("Die Station konnte nicht gelöscht werden.", "error");
+        if (bearbeiteId === e.id) form.reset(); // stand gerade im Formular: Speichern liefe sonst ins Leere
         toast("Station gelöscht.", "success");
         void neuLaden();
       });
@@ -192,15 +195,16 @@ async function editor(box: HTMLElement) {
     const werte = { year: jahr, month: monat, kind: feld<HTMLSelectElement>("kind").value, title: titel.slice(0, 80), detail: detail.slice(0, 7000) || null, link: link || null };
     const knopf = form.querySelector("button[type=submit]") as HTMLButtonElement;
     knopf.disabled = true;
-    const { error } = bearbeiteId
-      ? await client.from("career_entries").update(werte).eq("id", bearbeiteId)
+    const id = bearbeiteId, { data: geaendert, error } = id
+      ? await client.from("career_entries").update(werte).eq("id", id).select("id")
       : await client.from("career_entries").insert({ ...werte, user_id: ich });
     knopf.disabled = false;
+    if (!error && id && !geaendert?.length) { form.reset(); void neuLaden(); return toast("Diese Station gibt es nicht mehr.", "error"); }
     if (error) {
       const meldung = /40 Karriere-Einträge/.test(error.message || "") ? error.message : "Die Station konnte nicht gespeichert werden.";
       return toast(meldung, "error");
     }
-    toast(bearbeiteId ? "Station aktualisiert." : "Station hinzugefügt.", "success");
+    toast(id ? "Station aktualisiert." : "Station hinzugefügt.", "success");
     bearbeiteId = null;
     form.reset();
     knopf.textContent = "Station hinzufügen";

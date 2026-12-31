@@ -2,6 +2,13 @@
 // Testdaten enthalten absichtlich Schadcode – er muss überall als Text erscheinen und darf window.__boese nie setzen.
 // Im Test ergänzen:  __attrappe.tabellen.setups = [...]; __attrappe.rpc.my_support = () => ({...});
 (() => {
+  // Fehlerbuch für rundgang-pruefung.js: Dieses Skript läuft auf jeder Seite als erstes und bekommt alles mit
+  const fehler = [], notiz = (art, text) => { if (fehler.length < 60) fehler.push({ art, text: String(text ?? "").slice(0, 400) }); };
+  window.addEventListener("error", (e) => { const z = /** @type {any} */ (e.target); notiz(z !== window && z?.tagName ? "Datei" : "Fehler", z !== window && z?.tagName ? `${z.tagName} ${z.src || z.href}` : e.error?.stack || e.message); }, true);
+  window.addEventListener("unhandledrejection", (e) => notiz("Ablehnung", e.reason?.stack || e.reason?.message || JSON.stringify(e.reason) || e.reason));
+  const konsole = console.error.bind(console);
+  console.error = (...a) => { notiz("Konsole", a.map((x) => x?.stack || x?.message || (typeof x === "object" ? JSON.stringify(x) : x)).join(" ")); konsole(...a); };
+
   const gewuenscht = new URLSearchParams(location.search).get("als");
   if (gewuenscht) sessionStorage.setItem("attrappe-als", gewuenscht);
   const als = sessionStorage.getItem("attrappe-als") || "mitglied";
@@ -48,6 +55,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     anzeige(3, `Loadcell-Pedale ${BOESE}`, 279.5, { category: "pedals", condition: "new" }), anzeige(4, "Aluprofil-Rig mit Sitz und Monitorhalter", 480, { category: "rigs", status: "reserviert" }),
     anzeige(5, "Triple-Monitore 32 Zoll, 165 Hz", 720, { category: "monitors", screen_size_inch: 32, status: "verkauft" }), anzeige(6, "Sequentieller Schalthebel", 145, { category: "shifters", seller_id: ICH, seller_name: "TestFahrer" }),
   ];
+  for (const a of anzeigen) a.user_id = a.seller_id; // so heißt die Spalte in der Datenbank
   const setup = (n, car_model, track_name, mehr = {}) => ({ id: ID(500 + n), car_model, track_name, simulation: "iRacing", setup_type: "Rennen", description: "Stabil im Heck, schont die Hinterreifen im langen Stint.", likes: 12 - n, dislikes: n % 3,
     download_count: 90 - n * 7, file_name: "setup.sto", file_url: BILD, is_pro: false, uploader_id: ID(3), created_at: vor(n * 900), ...mehr });
   const angebot = (n, coach_id, title, category, duration_minutes, price_cents) => ({ id: ID(600 + n), coach_id, title, category, duration_minutes, price_cents, description: `${title}: Wir schauen deine Runden gemeinsam an.`, simulation: "iRacing", active: true, created_at: vor(n * 500), updated_at: vor(n * 500) });
@@ -118,7 +126,7 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
   const plaene = JSON.parse(sessionStorage.getItem("attrappe-plaene") || "[]");
   tabellen.stint_plans = plaene;
   Object.assign(rpc, {
-    stint_plan_list: () => plaene.map(({ data, ...p }) => ({ ...p, role: "eigentuemer", rolle: "eigentuemer" })),
+    stint_plan_list: () => plaene.map(({ data, nur, ...p }) => ({ ...p, role: nur ?? "eigentuemer", rolle: nur ?? "eigentuemer", owner_name: "Max Bremser" })),
     stint_plan_save: (w) => {
       let p = plaene.find((x) => x.id === w._id);
       if (!p) plaene.push((p = { id: crypto.randomUUID(), owner_id: ICH, version: 0 }));
@@ -623,6 +631,6 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: als === "admin" ? { currentLevel: "aal2", nextLevel: "aal2" } : { currentLevel: "aal1", nextLevel: "aal1" }, error: null }), listFactors: async () => ({ data: { all: [], totp: [] }, error: null }), enroll: nichts, challenge: nichts, verify: nichts, unenroll: nichts },
     },
   };
-  window.__attrappe = { zentrale, gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, stickerDateien, stickerAlle, lackDateien, lackAlle, kanaele, schreib, BOESE, ID };
+  window.__attrappe = { fehler, zentrale, gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, stickerDateien, stickerAlle, lackDateien, lackAlle, kanaele, schreib, BOESE, ID };
   window.supabase = { createClient: () => client };
 })();

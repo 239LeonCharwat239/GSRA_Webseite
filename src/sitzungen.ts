@@ -24,7 +24,7 @@ function wann(iso: string): string {
   const min = Math.round((Date.now() - d.getTime()) / 60000);
   if (min < 2) return "gerade eben";
   if (min < 60) return `vor ${min} Minuten`;
-  if (min < 60 * 24) return `vor ${Math.round(min / 60)} Stunden`;
+  if (min < 60 * 24) return Math.round(min / 60) === 1 ? "vor 1 Stunde" : `vor ${Math.round(min / 60)} Stunden`;
   return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 

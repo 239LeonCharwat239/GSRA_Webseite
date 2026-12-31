@@ -125,6 +125,8 @@ window.gsraMfa = (() => {
         const { data, error } = await client.auth.mfa.enroll({ factorType: "totp", friendlyName: member ? "GSRA" : "GSRA Admin", issuer: "GSRA" });
         if (error || !data?.totp) {
             gate.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Die Zwei-Faktor-Anmeldung konnte nicht vorbereitet werden. Bitte lade die Seite neu.';
+            gate.style.display = "";
+            if (member) showToast("Die Zwei-Faktor-Anmeldung konnte nicht vorbereitet werden. Bitte lade die Seite neu.", "error");
             return false;
         }
         const intro = document.createElement("div");

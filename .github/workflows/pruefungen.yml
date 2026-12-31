@@ -80,7 +80,7 @@ jobs:
           done
           exit $fehler
       - name: Verständliche Fehlermeldungen (Übersetzer)
-        run: node tests/ui/fehlertexte.test.mjs && node tests/ui/ladefehler.test.mjs && node tests/ui/bezahlseite.test.mjs && node --no-warnings tests/ui/kosten.test.mjs && node --no-warnings tests/ui/mitteilungen.test.mjs && node --no-warnings tests/ui/klaenge.test.mjs && node --no-warnings tests/ui/anruf-daten.test.mjs && node --no-warnings tests/ui/lack.test.mjs
+        run: node tests/ui/fehlertexte.test.mjs && node tests/ui/ladefehler.test.mjs && node tests/ui/bezahlseite.test.mjs && node --no-warnings tests/ui/kosten.test.mjs && node --no-warnings tests/ui/mitteilungen.test.mjs && node --no-warnings tests/ui/klaenge.test.mjs && node --no-warnings tests/ui/anruf-daten.test.mjs && node --no-warnings tests/ui/lack.test.mjs && node --no-warnings tests/ui/werkstatt.test.mjs && node --no-warnings tests/ui/stint.test.mjs && node --no-warnings tests/ui/server-sicherheit.test.mjs
 
   typen:
     name: TypeScript-Prüfung und Build

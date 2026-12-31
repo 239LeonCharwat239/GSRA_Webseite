@@ -40,10 +40,10 @@ export function regler(titel: string, von: number, bis: number, wert: number, te
 }
 
 export async function einstellungen(u: Umgebung, start: Reiter = "mikrofon"): Promise<void> {
-  let messer: Messer | null = null, uhr = 0, eigenesMikro: MediaStream | null = null, vorschau: MediaStream | null = null, offen = true;
+  let messer: Messer | null = null, uhr = 0, eigenesMikro: MediaStream | null = null, vorschau: MediaStream | null = null, offen = true, mikroNr = 0, kameraNr = 0, tasteWeg: (() => void) | null = null;
   const mikroAus = () => { messer?.ende(); messer = null; eigenesMikro?.getTracks().forEach((t) => t.stop()); eigenesMikro = null; };
   const kameraAus = () => { vorschau?.getTracks().forEach((t) => t.stop()); vorschau = null; };
-  const { box } = fenster("Ton und Bild", "fa-sliders", "an-einstellungen", () => { offen = false; clearInterval(uhr); mikroAus(); kameraAus(); vorhoerenStoppen(); navigator.mediaDevices?.removeEventListener?.("devicechange", neuLesen); });
+  const { box } = fenster("Ton und Bild", "fa-sliders", "an-einstellungen", () => { offen = false; clearInterval(uhr); tasteWeg?.(); mikroAus(); kameraAus(); vorhoerenStoppen(); navigator.mediaDevices?.removeEventListener?.("devicechange", neuLesen); });
   const reiter = el("div", "gr-reiter"), seiten = {} as Record<Reiter, HTMLElement>, tasten = {} as Record<Reiter, HTMLButtonElement>;
   reiter.setAttribute("role", "tablist");
   const zeigen = (r: Reiter) => { for (const k of Object.keys(seiten) as Reiter[]) { seiten[k].hidden = k !== r; tasten[k].classList.toggle("aktiv", k === r); tasten[k].setAttribute("aria-selected", String(k === r)); tasten[k].tabIndex = k === r ? 0 : -1; } if (r !== "klaenge") vorhoerenStoppen(); if (r !== "kamera") vorschauZeigen(false); };
@@ -96,8 +96,8 @@ export async function einstellungen(u: Umgebung, start: Reiter = "mikrofon"): Pr
   const anteil = (db: number) => Math.max(0, Math.min(1, (db + 70) / 55)); // −70 bis −15 dB, wie der Regler darunter
   const testen = knopf("Mikrofon testen", "secondary", async () => {
     if (eigenesMikro) { mikroAus(); testZeigen(); return; }
-    const { strom, fehlt } = await mikrofonOeffnen();
-    if (!offen) { strom?.getTracks().forEach((t) => t.stop()); return; }
+    const nr = ++mikroNr, { strom, fehlt } = await mikrofonOeffnen();
+    if (!offen || nr !== mikroNr) { strom?.getTracks().forEach((t) => t.stop()); return; }
     if (fehlt) { pegelSatz.textContent = MIKRO_SATZ[fehlt]; return; }
     eigenesMikro = strom;
     messer = strom ? pegelmesser(strom) : null;
@@ -140,15 +140,17 @@ export async function einstellungen(u: Umgebung, start: Reiter = "mikrofon"): Pr
   empfindlich.feld.classList.add("an-schwelle");
   marke.style.left = `${anteil(schwelle()) * 100}%`;
   const taste = el("div", "an-tastenwahl"), tasteKnopf = knopf(tastenName(merken().taste ?? TASTE), "secondary", () => {
+    tasteWeg?.();
     tasteKnopf.textContent = "Taste drücken …";
     const hoeren = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopImmediatePropagation();
-      removeEventListener("keydown", hoeren, true);
+      tasteWeg?.();
       if (e.code && e.code !== "Escape") merke({ taste: e.code });
       tasteKnopf.textContent = tastenName(merken().taste ?? TASTE);
     };
     addEventListener("keydown", hoeren, true);
+    tasteWeg = () => { removeEventListener("keydown", hoeren, true); tasteWeg = null; };
   });
   taste.append(el("strong", "", "Sprechtaste"), tasteKnopf, el("small", "", "Halten zum Sprechen, auf dem Handy den Mikrofon-Knopf. Die Taste wirkt nur, solange die GSRA im Vordergrund ist. Beim Fahren nimm „Beim Sprechen“."));
   const art = auswahlFeld("Wann hören dich die anderen?", "", [["offen", "Immer, solange das Mikrofon an ist"], ["stimme", "Beim Sprechen (Sprachaktivierung)"], ["taste", "Nur mit gedrückter Sprechtaste"]], modus());
@@ -173,6 +175,7 @@ export async function einstellungen(u: Umgebung, start: Reiter = "mikrofon"): Pr
   weich.zeile.hidden = !kannWeich(u.kamera()?.getVideoTracks()[0]);
   weich.feld.addEventListener("change", () => { merke({ weich: weich.feld.checked }); for (const t of [vorschau, u.kamera()]) { const spur = t?.getVideoTracks()[0]; if (spur && kannWeich(spur)) void weichzeichnen(spur, weich.feld.checked); } });
   async function vorschauZeigen(an: boolean): Promise<void> {
+    const nr = ++kameraNr; // nur die letzte Anfrage zählt, sonst bliebe bei einem Doppelklick eine Kamera an
     kameraAus();
     bild.srcObject = null;
     bild.hidden = true;
@@ -180,7 +183,7 @@ export async function einstellungen(u: Umgebung, start: Reiter = "mikrofon"): Pr
     bildSatz.textContent = "";
     if (!an) return;
     const { strom, fehlt } = await kameraOeffnen(u.guete());
-    if (!offen || seiten.kamera.hidden) { strom?.getTracks().forEach((t) => t.stop()); return; }
+    if (!offen || nr !== kameraNr || seiten.kamera.hidden) { strom?.getTracks().forEach((t) => t.stop()); return; }
     if (fehlt) { bildSatz.textContent = KAMERA_SATZ[fehlt]; return; }
     vorschau = strom;
     bild.srcObject = strom;

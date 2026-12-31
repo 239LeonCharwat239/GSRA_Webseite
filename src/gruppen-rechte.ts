@@ -2,7 +2,7 @@
 // stummschalten, sperren, Langsam-Modus und Regeln. Jedes Recht prüft die Datenbank; hier wird nur angezeigt, was geht.
 // messenger.js benutzt window.gsraGruppen. Fehlt SQL 073 noch, bleibt alles beim Alten (Gruppenadmin / Mitglied).
 
-import { el, fenster, knopf, kleinerKnopf, RECHTE, rechteText, rufen, schalter, symbol, toast, db, w, zeit, type Recht } from "./gruppen-fenster";
+import { el, fehlt, fenster, knopf, kleinerKnopf, RECHTE, rechteText, rufen, schalter, symbol, toast, db, w, zeit, type Recht } from "./gruppen-fenster";
 import { einladenFenster, einladungenSeite, einladungZeigen, kanaeleSeite, protokollSeite, type SeitenZugang } from "./gruppen-seiten";
 import type { Kanal } from "./kanaele";
 
@@ -26,19 +26,22 @@ const STUMM: [number, string][] = [[5, "5 Minuten"], [60, "1 Stunde"], [1440, "1
 const ADMIN_RANG = 100000;
 
 let stand: Stand | null = null;
-let standChat = "";
+let standChat = "", gefragt = "";
 
 /** Kennt die Datenbank schon Kanäle, Einladungen und das Protokoll? */
 const kann079 = () => Boolean(stand && "kanaele" in stand);
 const rechteListe = () => RECHTE.filter((r) => !r.neu || kann079());
 
 async function laden(chatId: string): Promise<Stand | null> {
+  gefragt = chatId;
   const { data, error } = await db().rpc("group_state", { _chat: chatId });
+  if (gefragt !== chatId) return null; // inzwischen ist eine andere Gruppe offen: Ihre Rechte nicht überschreiben
+  if (error && standChat === chatId && !fehlt(error)) return stand; // kurz kein Netz: Die bekannten Rechte gelten weiter
   stand = error || !data || !Array.isArray(data.rechte) ? null : (data as Stand);
   standChat = stand ? chatId : "";
   return stand;
 }
-const leeren = () => { stand = null; standChat = ""; };
+const leeren = () => { gefragt = ""; stand = null; standChat = ""; };
 
 /** „sonst“ gilt, solange die Datenbank die neuen Rechte noch nicht kennt */
 const darf = (recht: Recht, sonst: boolean) => (stand ? stand.rechte.includes(recht) : sonst);
@@ -298,13 +301,13 @@ function schreibSperre(kanal?: string | null): string | null {
 
 function regelnZeigen(chat: Chat, nachher: () => void): void {
   if (!stand?.regeln) return;
-  const { box, zu } = fenster(`Regeln in „${chat.title}“`, "fa-scroll");
+  const s = stand, { box, zu } = fenster(`Regeln in „${chat.title}“`, "fa-scroll");
   box.append(el("p", "gr-regeln", stand.regeln));
   const unten = el("div", "gsra-dialog-actions");
   if (stand.regeln_offen) {
     unten.append(knopf("Einverstanden", "primary", async () => {
       if (!await rufen("group_rules_accept", { _chat: chat.id })) return;
-      if (stand) stand.regeln_offen = false;
+      s.regeln_offen = false;
       zu();
       nachher();
     }));

@@ -73,7 +73,9 @@ function lastSeenText(userId) {
     if (minutes < 60) return `zuletzt online vor ${minutes} Min.`;
     const time = seen.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
     if (seen.toDateString() === new Date().toDateString()) return `zuletzt online heute um ${time}`;
-    if (seen.toDateString() === new Date(Date.now() - 86400000).toDateString()) return `zuletzt online gestern um ${time}`;
+    const gestern = new Date();
+    gestern.setDate(gestern.getDate() - 1);
+    if (seen.toDateString() === gestern.toDateString()) return `zuletzt online gestern um ${time}`;
     return `zuletzt online am ${seen.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })}`;
 }
 
@@ -323,7 +325,10 @@ function updateReadTicks() {
 
 /* ---------- Als ungelesen markieren (neueste Nachricht der anderen) ---------- */
 
-const SYSTEM_TEXT_PATTERN = /hat den Chat|hat das Forum|zum Forum hinzugefügt|umbenannt|aus der Gruppe entfernt|hat die Gruppe verlassen|ist dem Forum beigetreten/;
+// Hinweise wie „Max hat den Chat eröffnet.“ – der ganze Satz muss passen. Sonst gälte auch „Hab mein Setup umbenannt“ als Hinweis:
+// ohne Menü, nicht zu melden und beim zweiten Mal ausgeblendet
+const SYSTEM_TEXT_PATTERN = new RegExp("^[^\\n]{1,80}? (?:hat den Chat eröffnet\\.|hat das Forum erstellt\\.|hat (?:das Forum|den Chat) in \"[^\\n]*\" umbenannt\\.|hat [^\\n]{1,80} (?:zum Forum hinzugefügt|aus der Gruppe entfernt)\\."
+    + "|hat die Gruppe verlassen\\.|ist dem Forum beigetreten\\.|hat das Forum (?:öffentlich|wieder privat) gemacht\\.[^\\n]*|hat selbstlöschende Nachrichten (?:ein|aus)geschaltet[^\\n]{0,40})$");
 
 function isNewestForeignMessage(msg) {
     if (!msg || String(msg.sender_id) === String(currentUser?.id)) return false;

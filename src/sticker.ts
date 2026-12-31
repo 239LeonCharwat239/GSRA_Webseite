@@ -255,12 +255,13 @@ async function malen(): Promise<void> {
   const eigene = meine.filter((s) => s.art === reiter);
   if (ordnen && !eigene.length) ordnen = false;
   const suche = feld.querySelector<HTMLInputElement>(".st-suche");
-  feld.replaceChildren(...(suche && reiter === "sticker" ? [suche] : []));
+  // Das Suchfeld bleibt, wo es ist: Umgehängt verlöre es nach jedem Buchstaben den Fokus
+  for (const c of [...feld.children]) if (c !== suche || reiter !== "sticker") c.remove();
   if (reiter === "gif") {
     abschnitt("Meine GIFs", [neuKachel("gif"), ...eigene.map((s) => kachel(s, "GIF"))], eigene.length > 0);
     if (!eigene.length) feld.append(el("p", "st-hinweis", "Mach aus einem kurzen Video ein GIF – mit Schrift, Zeitlupe oder hin und zurück. Oder öffne ein GIF im Chat und behalte es."));
   } else {
-    if (!suche) {
+    if (!suche?.isConnected) {
       const s = el("input", "gsra-dialog-input st-suche");
       s.type = "search";
       s.placeholder = "Sticker suchen, z. B. Regen";

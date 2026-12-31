@@ -17,7 +17,7 @@ const THEMEN: Array<[Thema, RegExp]> = [
   // Unter-/Übersteuern (Wunsch 06.12.): „schiebt“, „Heck kommt“, Balance, Setup
   ["fahrverhalten", /untersteu|übersteu|uebersteu|understeer|oversteer|\bheck\b|schiebt|rutsch|balance|setup|grip|haftung|\brear\b|front|fahrwerk|dämpfer|fahrhöhe|bodenfreiheit|aufsetz|feder|stabi|suspension|damper|ride\s*height/i],
   ["auto", /motor|\böl|wasser|temperatur|bremsbalance|bias|\babs\b|traktion|\btc\b|reifen|profil|verschlei|abschlepp|engine|\boil\b|water|tyre|tire/i],
-  ["ablauf", /wie\s+lange|wie\s+viele\s+runden|noch\s+(zu\s+)?fahren|ende|dauert|quali|ablauf|grenze|boxentempo|start|how\s+(long|many\s+laps)|limit|schedule/i],
+  ["ablauf", /wie\s+lange|wie\s+viele\s+runden|noch\s+(zu\s+)?fahren|ende|dauert|quali|ablauf|ablös|\bdran\b|fahrerwechsel|(?:nächste[rn]?|welcher|letzte[rn]?)\s+fahrer|wer\s+(?:fährt|übernimmt|kommt)|driver\s+(?:change|swap)|who(?:'s|\s+is)?\s+(?:next|driving)|my\s+(?:next\s+)?stint|grenze|boxentempo|start|how\s+(long|many\s+laps)|limit|schedule/i],
 ];
 
 /** große Listen: nur bei passendem Thema (oder wenn keines erkennbar ist) */
@@ -31,6 +31,7 @@ const GROSS: Record<string, Thema[]> = {
   // aus den eigenen Fahrdaten (Wunsch 24.12.): warum Zeit liegt, Fahrwerk, Reifen über den Stint, Übungsplan
   ursachen: ["zeit", "fahrverhalten", "auto"],
   fahrwerk: ["fahrverhalten", "auto"],
+  stintplan: ["strategie", "ablauf", "sprit"],
   reifen_stint: ["auto", "strategie", "fahrverhalten", "zeit"],
   uebungsplan: ["zeit", "fahrverhalten"],
   // Setup-Vorschläge aus den eigenen Messwerten (Wunsch 24.12.); die Werte selbst nur, wenn es ums Auto geht

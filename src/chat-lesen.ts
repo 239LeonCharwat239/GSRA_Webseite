@@ -379,7 +379,7 @@ document.addEventListener("gsra-chat-offen", () => { sucheZu(); sofortLoeschen()
 document.addEventListener("visibilitychange", () => { if (document.hidden) sofortLoeschen(); else if (erinnern.length) wecken(); });
 window.addEventListener("pagehide", sofortLoeschen);
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && lage().chatId && !document.querySelector(".gsra-dialog-overlay") && !suchfeld) { e.preventDefault(); suche(); }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && lage().chatId && !document.querySelector(".gsra-dialog-overlay:not([hidden])") && !suchfeld) { e.preventDefault(); suche(); }
 });
 beiStart((d) => {
   d.gemerkt.forEach((id) => gemerkt.add(String(id)));

@@ -3,7 +3,7 @@
 // Kein Netz, keine echten Schlüssel: die Sitzung ist erfunden, fetch antwortet nur aus diesem Test.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { KontoOffline, kontoLaden, sb, serverMeldung } from "../src/konto.ts";
+import { abmelden, KontoOffline, kontoLaden, sb, serverMeldung } from "../src/konto.ts";
 
 const SPEICHER = "gsra-app-auth";
 const echteUhr = Date.now;
@@ -64,6 +64,15 @@ test("Anmeldung: ohne Netz beim Start gilt die App nicht als abgemeldet (Fund 06
     { status: 400, headers: { "Content-Type": "application/json" } })) as typeof fetch;
   assert.equal(await kontoLaden(), null);
   assert.equal(await gespeichert(), null, "abgelehnte Anmeldung wird entfernt");
+});
+
+test("Abmelden ohne Netz: die Anmeldung ist danach wirklich weg (Fund 31.12.)", async () => {
+  await speichern(abgelaufen("abmelden-ohne-netz"));
+  globalThis.fetch = (async () => { throw new TypeError("Failed to fetch"); }) as typeof fetch;
+  schnelleUhr();
+  await abmelden();
+  Date.now = echteUhr;
+  assert.equal(await gespeichert(), null, "sonst ist man nach dem nächsten Start wieder angemeldet");
 });
 
 test("Fehlender Zwei-Faktor-Code wird nicht als Sperre gemeldet (Fund 11.12.)", async () => {

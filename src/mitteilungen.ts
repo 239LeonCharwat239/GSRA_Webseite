@@ -52,10 +52,12 @@ export async function oeffnen(gleichAn = false): Promise<void> {
   const sagen = (text: string, wie: "gut" | "schlecht" | "") => { meldung = text; art = wie; };
 
   const speichern = async (neu: Partial<Wahl>) => {
-    const wahl = { ...stand.wahl, ...neu, zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin" };
+    const davor = stand.wahl, wahl = { ...davor, ...neu, zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin" };
+    stand = { ...stand, wahl }; // gleich merken: Ein zweiter Schalter kurz danach nähme den ersten sonst wieder zurück
     const r = await db().rpc("push_wahl_setzen", { _wahl: wahl });
     sagen(r.error ? grund(r.error) : "", r.error ? "schlecht" : "");
-    if (!r.error) stand = r.data as Stand;
+    if (stand.wahl !== wahl) return; // inzwischen kam eine neuere Änderung dazu
+    stand = r.error ? { ...stand, wahl: davor } : (r.data as Stand);
     zeichnen();
   };
   const tun = async (arbeit: () => Promise<Stand | null>, gut: string) => {

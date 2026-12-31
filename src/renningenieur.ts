@@ -40,7 +40,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text = "
   return e;
 };
 
-const zustand = { ich: null as string | null, e: { ...STANDARD } as Einstellungen, gedaechtnis: [] as Eintrag[] };
+const zustand = { ich: null as string | null, /** eigene Einstellungen gelesen (oder es gibt noch keine) */ geladen: false, e: { ...STANDARD } as Einstellungen, gedaechtnis: [] as Eintrag[] };
 
 // ---------------------------------------------------------
 // Beispiel-Funk im gewählten Stil (Beispieldaten – im Rennen kommen die Werte aus der Simulation)
@@ -182,7 +182,7 @@ async function funken(zeilen: Array<{ wer: "fahrer" | "box"; text: string }>) {
     if (z.wer === "box") {
       led?.classList.add("an");
       await sprechen(z.text, zustand.e);
-      led?.classList.remove("an");
+      if (lauf === funkLaeuft) led?.classList.remove("an"); // sonst ginge die Lampe des neuen Funkspruchs aus
     } else {
       await new Promise((r) => setTimeout(r, 500));
     }
@@ -246,8 +246,12 @@ async function speichern(ev: SubmitEvent) {
   ev.preventDefault();
   const e = ausFormular();
   if (!zustand.ich) { toast("Melde dich an, um deinen Renningenieur zu speichern.", "info"); return; }
+  if (!zustand.geladen) { toast("Deine gespeicherten Einstellungen konnten nicht geladen werden. Bitte lade die Seite neu, sonst würden sie überschrieben.", "error"); return; }
+  const knopf = (ev.currentTarget as HTMLFormElement).querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (knopf) knopf.disabled = true;
   const { error } = await client()!.rpc("race_engineer_save", { _name: e.name, _rufname: e.rufname, _art: e.art, _gespraechig: e.gespraechig,
     _stimme: e.stimme, _sprache: e.sprache, _themen: e.themen });
+  if (knopf) knopf.disabled = false;
   if (error) { toast(/schema cache|could not find/i.test(error.message) ? "Der Renningenieur ist gleich verfügbar – die Datenbank wird gerade aktualisiert." : error.message, "error"); return; }
   toast(`${e.name} ist gespeichert.`, "success");
 }
@@ -259,7 +263,11 @@ async function gedaechtnisLaden() {
   const sb = client();
   if (!sb || !zustand.ich) return;
   const { data, error } = await sb.from("race_engineer_memory").select("id, art, text, quelle, created_at").order("created_at", { ascending: false }).limit(100);
-  zustand.gedaechtnis = error ? [] : (data as Eintrag[]) || [];
+  if (error) { // nicht geladen heißt nicht „weiß noch nichts“
+    if (!zustand.gedaechtnis.length) $("reGedaechtnis")?.replaceChildren(el("li", "re-leer", "Das Gedächtnis konnte gerade nicht geladen werden. Bitte lade die Seite neu."));
+    return;
+  }
+  zustand.gedaechtnis = (data as Eintrag[]) || [];
   gedaechtnisZeigen();
 }
 
@@ -308,7 +316,11 @@ async function merken(ev: SubmitEvent) {
   const text = feld.value.trim();
   if (text.length < 2) { toast("Bitte schreib, was er sich merken soll.", "error"); return; }
   if (!zustand.ich) { toast("Melde dich an, um das Gedächtnis zu nutzen.", "info"); return; }
+  const knopf = f.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (knopf?.disabled) return;
+  if (knopf) knopf.disabled = true; // Doppelklick merkte sich dasselbe zweimal
   const { error } = await client()!.rpc("race_engineer_remember", { _art: art, _text: text });
+  if (knopf) knopf.disabled = false;
   if (error) { toast(error.message, "error"); return; }
   feld.value = "";
   toast(`${zustand.e.name} merkt sich das.`, "success");
@@ -334,7 +346,8 @@ async function starten() {
   const { data } = await sb.auth.getSession();
   zustand.ich = data.session?.user.id || null;
   if (!zustand.ich) { gedaechtnisZeigen(); return; }
-  const { data: e } = await sb.from("race_engineer_settings").select("name, rufname, art, gespraechig, stimme, sprache, themen").eq("user_id", zustand.ich).maybeSingle();
+  const { data: e, error } = await sb.from("race_engineer_settings").select("name, rufname, art, gespraechig, stimme, sprache, themen").eq("user_id", zustand.ich).maybeSingle();
+  zustand.geladen = !error || /schema cache|does not exist|could not find/i.test(error.message);
   if (e) insFormular({ ...STANDARD, ...(e as Einstellungen), themen: { ...STANDARD.themen, ...((e as Einstellungen).themen || {}) } });
   await gedaechtnisLaden();
 }

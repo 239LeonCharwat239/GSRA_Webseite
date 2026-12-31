@@ -6,7 +6,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const client = window.supabaseClient || window.supabase;
     const gate = document.getElementById("adminGate");
     const content = document.getElementById("adminContent");
-    const list = document.getElementById("adminList");
+    const list = document.getElementById("adminList"); // die Reiter bekommen beim Laden je ein eigenes Feld darin
     const countOpen = document.getElementById("countOpen");
     const countBans = document.getElementById("countBans");
     if (!client || !gate) return;
@@ -53,7 +53,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         gate.innerHTML = '<i class="fa-solid fa-lock"></i> Bitte melde dich an. <a href="login.html" class="text-yellow">Zum Login</a>';
         return;
     }
-    const { data: me } = await client.from("profiles").select("role").eq("id", session.user.id).maybeSingle();
+    const { data: me, error: rolleFehler } = await client.from("profiles").select("role").eq("id", session.user.id).maybeSingle();
+    if (rolleFehler) {
+        gate.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Dein Zugang konnte gerade nicht geprüft werden. Bitte lade die Seite neu.';
+        return;
+    }
     if (!["admin", "moderator"].includes(me?.role)) {
         gate.innerHTML = '<i class="fa-solid fa-lock"></i> Kein Zugriff – dieser Bereich ist nur für das Moderationsteam.';
         return;
@@ -132,7 +136,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     <span class="admin-context-range">Kopie vom Zeitpunkt der Meldung</span>
                 </div>
                 <div class="admin-msg">
-                    <strong>${escapeHtml(listing.title || "Ohne Titel")}</strong> · ${escapeHtml(String(listing.price ?? ""))} €
+                    <strong>${escapeHtml(listing.title || "Ohne Titel")}</strong> · ${escapeHtml((Number(listing.price) || 0).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }))} €
                     · ${escapeHtml([listing.category, listing.subcategory].filter(Boolean).join(" › "))}${listing.location ? ` · ${escapeHtml(listing.location)}` : ""}
                     <div class="admin-msg-text">${escapeHtml(listing.description || "")}</div>
                     ${images.length ? `<span class="admin-msg-media"><i class="fa-solid fa-image"></i> Bilder: ${images.map((url, i) => `<a href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener">Bild ${i + 1}</a>`).join(", ")}</span>` : ""}
@@ -190,7 +194,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         return `
             <div class="admin-context">
                 <div class="admin-context-title"><i class="fa-solid fa-comments"></i> Gesprächsverlauf
-                    <span class="admin-context-range">${escapeHtml(range)} · ${messages.length} Nachrichten${deletedCount ? ` · ${deletedCount} gelöscht` : ""}</span>
+                    <span class="admin-context-range">${escapeHtml(range)} · ${messages.length} ${messages.length === 1 ? "Nachricht" : "Nachrichten"}${deletedCount ? ` · ${deletedCount} gelöscht` : ""}</span>
                 </div>
                 ${messages.map(m => messageHtml(m, report)).join("")}
             </div>`;
@@ -300,9 +304,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         let after = null;
         let total = 0;
         let loading = false;
+        let nummer = 0;
         const load = async (reset) => {
-            if (loading) return;
+            if (loading && !reset) return;
             loading = true;
+            const meine = ++nummer;
             if (reset) {
                 after = null;
                 total = 0;
@@ -312,6 +318,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             more.disabled = true;
             more.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Lade …';
             const { data, error } = await client.rpc("admin_report_window", { _report_id: report.id, _after: after, _limit: PAGE, _only_reported: only.checked });
+            if (meine !== nummer) return; // Häkchen inzwischen geändert
             loading = false;
             more.disabled = false;
             if (error) {
@@ -352,14 +359,22 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
-    async function render() {
-        list.innerHTML = '<div class="admin-empty" data-gsra-laden-klein="Wird geladen …">Wird geladen …</div>';
+    function render() {
+        // Eigenes Feld je Aufruf: Antwortet ein vorher angeklickter Reiter später, schreibt er nicht mehr in die sichtbare Liste
+        const feld = document.createElement("div");
+        feld.className = "admin-list";
+        feld.innerHTML = '<div class="admin-empty" data-gsra-laden-klein="Wird geladen …">Wird geladen …</div>';
+        list.replaceChildren(feld);
         updateCounts();
-        if (currentTab === "sperren") return renderBans();
-        if (currentTab === "coaching") return renderDisputes();
-        if (currentTab === "team" && isAdmin) return renderTeam();
-        if (currentTab === "protokoll" && isAdmin) return renderLog();
-        if (currentTab === "fehler" && isAdmin) return renderErrors();
+        return renderTab(feld);
+    }
+
+    async function renderTab(list) {
+        if (currentTab === "sperren") return renderBans(list);
+        if (currentTab === "coaching") return renderDisputes(list);
+        if (currentTab === "team" && isAdmin) return renderTeam(list);
+        if (currentTab === "protokoll" && isAdmin) return renderLog(list);
+        if (currentTab === "fehler" && isAdmin) return renderErrors(list);
         if (currentTab === "kosten" && isAdmin && window.gsraKosten) return window.gsraKosten(list, client);
         // Team, Protokoll, Kosten und Fehler sind Admin-Bereiche – nie stattdessen die Meldungen zeigen
         if (["team", "protokoll", "kosten", "fehler"].includes(currentTab)) {
@@ -367,17 +382,18 @@ document.addEventListener("DOMContentLoaded", async () => {
             return;
         }
 
-        const statuses = currentTab === "offen" ? ["offen"] : ["verwarnt", "gesperrt", "verworfen", "entfernt"];
+        const nurOffen = currentTab === "offen";
+        const statuses = nurOffen ? ["offen"] : ["verwarnt", "gesperrt", "verworfen", "entfernt"];
         let query = client.from("reports").select("*").in("status", statuses);
         // Erledigte Meldungen verschwinden nach zwei Wochen aus der Liste (in der Datenbank bleiben sie als Nachweis)
-        if (currentTab !== "offen") query = query.gte("resolved_at", new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString());
-        const { data: reports, error } = await query.order("created_at", { ascending: currentTab === "offen" }).limit(100);
+        if (!nurOffen) query = query.gte("resolved_at", new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString());
+        const { data: reports, error } = await query.order("created_at", { ascending: nurOffen }).limit(100);
         if (error) {
             list.innerHTML = `<div class="admin-empty"><i class="fa-solid fa-database"></i> Die Moderations-Tabellen fehlen noch – bitte die SQL in Supabase ausführen. (${escapeHtml(error.message)})</div>`;
             return;
         }
         if (!reports || reports.length === 0) {
-            list.innerHTML = `<div class="admin-empty"><i class="fa-solid fa-mug-hot"></i> ${currentTab === "offen" ? "Keine offenen Meldungen – alles ruhig." : "Keine erledigten Meldungen in den letzten 14 Tagen."}</div>`;
+            list.innerHTML = `<div class="admin-empty"><i class="fa-solid fa-mug-hot"></i> ${nurOffen ? "Keine offenen Meldungen – alles ruhig." : "Keine erledigten Meldungen in den letzten 14 Tagen."}</div>`;
             return;
         }
 
@@ -441,7 +457,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }));
     }
 
-    async function renderBans() {
+    async function renderBans(list) {
         const { data: bans, error } = await client.from("user_bans").select("*").is("lifted_at", null).order("created_at", { ascending: false });
         if (error) {
             list.innerHTML = `<div class="admin-empty"><i class="fa-solid fa-database"></i> Die Moderations-Tabellen fehlen noch – bitte die SQL in Supabase ausführen.</div>`;
@@ -484,7 +500,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // --- Team (nur Admins): Moderatoren ernennen und entfernen ---
     const ROLE_LABELS = { admin: "Admin", moderator: "Moderator", user: "Mitglied" };
-    async function renderTeam() {
+    async function renderTeam(list) {
         const { data: team, error } = await client.from("profiles").select("id, username, gsra_id, role, avatar_url")
             .in("role", ["admin", "moderator"]).order("role").order("username");
         if (error) {
@@ -498,7 +514,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             <p><strong>Moderatoren</strong> bearbeiten Meldungen, verwarnen und sperren bis zu 30 Tage. Dauerhafte Sperren, Rollen, Events
             und das Löschen fremder Inhalte bleiben Admins vorbehalten. Beim ersten Besuch richten Moderatoren die Zwei-Faktor-Anmeldung ein.</p>
             <form class="admin-team-form" autocomplete="off">
-                <input type="text" inputmode="numeric" placeholder="GSRA-ID, z. B. 100123" maxlength="12" required>
+                <input type="text" inputmode="numeric" placeholder="GSRA-ID, z. B. 100123" aria-label="GSRA-ID für die Moderator-Rolle" maxlength="12" required>
                 <button type="submit" class="admin-btn warn"><i class="fa-solid fa-user-plus"></i> Zum Moderator ernennen</button>
             </form>
             <p class="admin-team-note">Neue Admins lassen sich aus Sicherheitsgründen nur im Supabase SQL Editor ernennen.</p>
@@ -507,23 +523,23 @@ document.addEventListener("DOMContentLoaded", async () => {
             Coach werden, offene Anfragen enden, bezahlte künftige Termine werden voll erstattet, der Coach bekommt die Begründung per E-Mail.
             Aufheben lässt sich das nur hier über „Wiederherstellen“.</p>
             <form class="admin-team-form admin-license-form" autocomplete="off">
-                <input type="text" inputmode="numeric" placeholder="GSRA-ID" maxlength="12" required>
-                <input type="text" placeholder="Begründung (nicht beim Wiederherstellen)" maxlength="300">
+                <input type="text" inputmode="numeric" placeholder="GSRA-ID" aria-label="GSRA-ID des Coaches" maxlength="12" required>
+                <input type="text" aria-label="Begründung zur Coach-Lizenz" placeholder="Begründung (nicht beim Wiederherstellen)" maxlength="300">
                 <button type="submit" class="admin-btn warn" data-license="revoke"><i class="fa-solid fa-ban"></i> Lizenz entziehen</button>
                 <button type="submit" class="admin-btn ban" data-license="ban"><i class="fa-solid fa-user-lock"></i> Dauerhaft sperren</button>
                 <button type="submit" class="admin-btn dismiss" data-license="restore"><i class="fa-solid fa-rotate-left"></i> Wiederherstellen</button>
             </form>
             <p><strong>Pro-Fahrer</strong> veröffentlichen Pro Setups und erscheinen im Coaching oben als Pro-Coaches (ohne Lizenz).</p>
             <form class="admin-team-form admin-pro-form" autocomplete="off">
-                <input type="text" inputmode="numeric" placeholder="GSRA-ID" maxlength="12" required>
+                <input type="text" inputmode="numeric" placeholder="GSRA-ID" aria-label="GSRA-ID für den Pro-Fahrer" maxlength="12" required>
                 <button type="submit" class="admin-btn warn"><i class="fa-solid fa-crown"></i> Zum Pro-Fahrer machen</button>
             </form>
             <div class="admin-pro-list"></div>
             <p><strong>Painter-Lizenz</strong> (Liveries) entziehen (mit Begründung, Angebote werden pausiert) oder wiederherstellen.
             Verwarnungen und Sperren entziehen sie automatisch. <strong>Pro-Painter</strong> trägt das Admin-Team ein – sie bieten ohne Lizenz an.</p>
             <form class="admin-team-form admin-painter-form" autocomplete="off">
-                <input type="text" inputmode="numeric" placeholder="GSRA-ID" maxlength="12" required>
-                <input type="text" placeholder="Begründung (nicht beim Wiederherstellen)" maxlength="300">
+                <input type="text" inputmode="numeric" placeholder="GSRA-ID" aria-label="GSRA-ID des Painters" maxlength="12" required>
+                <input type="text" aria-label="Begründung zur Painter-Lizenz" placeholder="Begründung (nicht beim Wiederherstellen)" maxlength="300">
                 <button type="submit" class="admin-btn warn" data-painter="revoke"><i class="fa-solid fa-ban"></i> Painter-Lizenz entziehen</button>
                 <button type="submit" class="admin-btn dismiss" data-painter="restore"><i class="fa-solid fa-rotate-left"></i> Wiederherstellen</button>
                 <button type="submit" class="admin-btn warn" data-painter="pro"><i class="fa-solid fa-palette"></i> Zum Pro-Painter machen</button>
@@ -693,12 +709,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         // Erstattungen gleich bei Stripe ausführen (sonst übernimmt es der Zeitplan in spätestens 15 Minuten)
         if (data?.erstattungen) await client.functions.invoke("coaching-refund", { body: { action: "reklamationen" } }).catch(() => null);
-        showToast(`${name} ist dauerhaft als Coach gesperrt. ${data?.abgelehnt || 0} Anfragen abgelehnt, ${data?.storniert || 0} storniert, ${data?.erstattungen || 0} Termine werden erstattet.`, "success");
+        showToast(`${name} ist dauerhaft als Coach gesperrt. Anfragen abgelehnt: ${data?.abgelehnt || 0}, storniert: ${data?.storniert || 0}, Erstattungen: ${data?.erstattungen || 0}.`, "success");
         return true;
     }
     const DISPUTE_STATUS_TEXT = { offen: "Coach hat noch Zeit", widerspruch: "Widerspruch", erstattung: "Erstattung läuft", erstattet: "Erstattet", teilweise_erstattet: "Teilweise erstattet", abgelehnt: "Abgelehnt" };
 
-    async function renderDisputes() {
+    async function renderDisputes(list) {
         const { data: disputes, error } = await client.from("coaching_disputes").select("*").order("created_at", { ascending: false }).limit(100);
         if (error) {
             list.innerHTML = '<div class="admin-empty"><i class="fa-solid fa-database"></i> Die Reklamationen fehlen noch – bitte 035_coaching_reklamation.sql in Supabase ausführen.</div>';
@@ -829,7 +845,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     // Fehlerprotokoll der Webseite (SQL 034): was bei Nutzern schiefgeht, gruppiert und gezählt – nur Admins
-    async function renderErrors() {
+    async function renderErrors(list) {
         const { data: rows, error } = await client.from("client_errors").select("*").order("last_seen", { ascending: false }).limit(200);
         if (error) {
             list.innerHTML = '<div class="admin-empty"><i class="fa-solid fa-database"></i> Das Fehlerprotokoll fehlt noch – bitte 034_fehlerprotokoll.sql in Supabase ausführen.</div>';
@@ -867,7 +883,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const { error: delError } = await client.from("client_errors").delete().gte("id", 0);
             if (delError) return showToast("Die Liste konnte nicht geleert werden.", "error");
             showToast("Fehlerliste geleert.", "success");
-            renderErrors();
+            renderErrors(list);
         });
         head.appendChild(clear);
         box.appendChild(head);
@@ -892,7 +908,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         list.replaceChildren(box);
     }
 
-    async function renderLog() {
+    async function renderLog(list) {
         const { data: log, error } = await client.from("moderation_log").select("*").order("id", { ascending: false }).limit(200);
         if (error) {
             list.innerHTML = `<div class="admin-empty"><i class="fa-solid fa-database"></i> Das Protokoll fehlt noch – bitte 021_moderation.sql in Supabase ausführen. (${escapeHtml(error.message)})</div>`;
@@ -923,7 +939,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             coach_lizenz_entzogen: ["fa-ban", `hat die Coach-Lizenz entzogen${d(e).grund ? ` – Begründung: ${d(e).grund}` : ""}`],
             coach_lizenz_automatisch: ["fa-robot", `Coach-Lizenz automatisch entzogen (${String(d(e).grund || "").replace(/^Automatisch:\s*/, "")})`],
             coach_lizenz_wiederhergestellt: ["fa-rotate-left", "hat die Coach-Lizenz wiederhergestellt"],
-            coach_dauerhaft_gesperrt: ["fa-user-lock", `hat einen Coach dauerhaft gesperrt – Begründung: ${d(e).grund || "–"} (${d(e).abgelehnt ?? 0} Anfragen abgelehnt, ${d(e).storniert ?? 0} storniert, ${d(e).erstattungen ?? 0} Erstattungen)`],
+            coach_dauerhaft_gesperrt: ["fa-user-lock", `hat einen Coach dauerhaft gesperrt – Begründung: ${d(e).grund || "–"} (Anfragen abgelehnt: ${d(e).abgelehnt ?? 0}, storniert: ${d(e).storniert ?? 0}, Erstattungen: ${d(e).erstattungen ?? 0})`],
             coach_sperre_aufgehoben: ["fa-unlock", "hat eine dauerhafte Coach-Sperre aufgehoben"],
             coaching_reklamation_entschieden: ["fa-gavel", `hat eine Coaching-Reklamation entschieden (${euroText(d(e).erstattung_cent)} erstattet)${d(e).grund ? ` – ${d(e).grund}` : ""}`],
             coaching_bewertung_geloescht: ["fa-comment-slash", "hat eine Coach-Bewertung entfernt"],

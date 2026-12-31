@@ -66,17 +66,26 @@ function initVoiceMessages() {
 
 /* ---------- Aufnahme ---------- */
 
+let mikrofonStartet = false; // die Frage nach dem Mikrofon steht noch offen
 async function startVoiceRecording() {
-    if (voiceRecording || !activeChatId || !currentUser?.id || (messageInput && messageInput.disabled)) return;
+    if (voiceRecording || mikrofonStartet || !activeChatId || !currentUser?.id || (messageInput && messageInput.disabled)) return;
     if (isOfficialForum(activeChatId) && !isAdminUser) return;
 
     let stream;
+    const ort = ortJetzt();
+    mikrofonStartet = true;
     try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (err) {
         showToast(err?.name === "NotAllowedError"
             ? "Bitte erlaube den Zugriff auf dein Mikrofon, um Sprachnachrichten aufzunehmen."
             : "Es wurde kein Mikrofon gefunden.", "error");
+        return;
+    } finally {
+        mikrofonStartet = false;
+    }
+    if (ort !== ortJetzt()) { // während der Frage den Chat gewechselt: nicht im falschen aufnehmen, Mikrofon wieder aus
+        stream.getTracks().forEach(track => track.stop());
         return;
     }
 
@@ -199,7 +208,8 @@ function toggleVoicePause(rec) {
 function cleanupVoiceRecording(rec, keepUi = false) {
     clearInterval(rec.timer);
     rec.stream.getTracks().forEach(track => track.stop());
-    try { rec.audioContext?.close(); } catch (e) { /* schon geschlossen */ }
+    rec.audioContext?.close().catch(() => {});
+    rec.audioContext = null;
     if (voiceRecording === rec) voiceRecording = null;
     if (!keepUi) removeVoiceRecorder(rec);
 }
@@ -264,7 +274,7 @@ async function sendVoiceRecording() {
         rec.ui.querySelector(".voice-rec-send").innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
     }
     const supabase = window.supabaseClient || window.supabase;
-    const result = await finishVoiceRecording(rec);
+    const result = rec.fertig ??= await finishVoiceRecording(rec); // zweiter Versuch: dieselbe Aufnahme
     if (result.duration < 1 || result.blob.size === 0) {
         removeVoiceRecorder(rec);
         showToast("Die Sprachnachricht ist zu kurz.", "info");
@@ -304,10 +314,20 @@ async function sendVoiceRecording() {
         const notSetUp = /audio_url|voice_|transcript|schema cache/i.test(err?.message || "");
         showToast(grund ? grund : notSetUp
             ? "Sprachnachrichten sind in der Datenbank noch nicht eingerichtet."
-            : `Die Sprachnachricht konnte nicht gesendet werden: ${err?.message || "Unbekannter Fehler"}`, "error");
-    } finally {
-        removeVoiceRecorder(rec);
+            : "Die Sprachnachricht konnte nicht gesendet werden. Deine Aufnahme ist noch da – versuche es gleich noch einmal.", "error");
+        // Aufnahme behalten, solange der Chat noch offen ist: Zehn Minuten Gesprochenes sind nach einem Funkloch nicht weg
+        if (rec.ui && !voiceRecording && ortJetzt() === rec.ort && !notSetUp) {
+            Object.assign(rec, { sending: false, paused: true, elapsedMs: result.duration * 1000 });
+            voiceRecording = rec;
+            rec.ui.classList.remove("busy");
+            rec.ui.querySelector(".voice-rec-send").innerHTML = '<i class="fa-solid fa-paper-plane"></i>';
+            rec.ui.querySelector(".voice-rec-pause").hidden = true; // weitersprechen geht nicht mehr
+            updateVoiceRecorder(rec);
+            return;
+        }
     }
+    if (voiceRecording === rec) voiceRecording = null;
+    removeVoiceRecorder(rec);
 }
 
 /* ---------- Aufnahmeleiste: Löschen · Zeit · Wellenform · Pause/Mikrofon · Senden ---------- */
@@ -345,7 +365,7 @@ async function aufnahmeAnhoeren(rec) {
             setTimeout(weiter, 400);
             try { rec.recorder.requestData(); } catch (e) { fertig(); }
         });
-        if (!rec.paused || rec.stopped) return;
+        if (!rec.paused || (rec.stopped && !rec.fertig)) return;
         rec.probe = new Audio(URL.createObjectURL(new Blob(rec.chunks, { type: (rec.recorder.mimeType || rec.chunks[0]?.type || "audio/webm").split(";")[0] })));
         ["play", "pause", "ended"].forEach(art => rec.probe.addEventListener(art, () => updateVoiceRecorder(rec)));
     }

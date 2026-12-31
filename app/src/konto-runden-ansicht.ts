@@ -6,6 +6,7 @@ import { alleRunden, einfuegen, streckeLoeschen, type ArchivRunde } from "./rund
 import { hochladeReihenfolge, istDemoRunde, kontoRundeHochladen, kontoRundeHolen, kontoRundeLoeschen, kontoRunden, rundenSchluessel, sperrFehler, type KontoRunde } from "./konto-runden.ts";
 import { anmeldeText } from "./konto-ansicht.ts";
 import { gruppe } from "./naesse.ts";
+import { rundenzeitText } from "./rennbericht.ts";
 import { webAnsicht } from "./web-ansicht.ts";
 import { ladeAnzeige } from "../../src/ladeanimation.ts";
 
@@ -27,11 +28,7 @@ const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: 
   if (text != null) e.textContent = text;
   return e;
 };
-export const zeitKurz = (s: number) => {
-  if (!Number.isFinite(s) || s <= 0) return "–";
-  const m = Math.floor(s / 60);
-  return `${m}:${(s - m * 60).toFixed(3).padStart(6, "0").replace(".", ",")}`;
-};
+export const zeitKurz = (s: number) => rundenzeitText(s);
 const datumKurz = (d: string) => {
   const t = new Date(d);
   return Number.isNaN(t.getTime()) ? "" : t.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });

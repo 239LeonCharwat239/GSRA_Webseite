@@ -2,6 +2,110 @@
    GSRA - Eigene Dialoge & Hinweise (statt der Browser-Fenster alert/confirm/prompt)
 ========================================= */
 
+// Alles, was sich über die Seite legt. Das zuletzt geöffnete liegt oben (die Suche immer ganz oben).
+const GSRA_FENSTER = ".gsra-dialog-overlay, .modal-overlay, .gsra-lightbox, .gsra-action-menu, .gsra-search";
+const gsraOffeneFenster = () => [...document.querySelectorAll(GSRA_FENSTER)].filter(f => f.getClientRects().length > 0);
+function gsraOberstesFenster() {
+    const offen = gsraOffeneFenster();
+    return offen.find(f => f.classList.contains("gsra-search")) || offen[offen.length - 1] || null;
+}
+
+// Tastatur und Vorleser für alle Fenster, egal welches Skript sie öffnet: Der Fokus springt beim Öffnen hinein, Tab bleibt
+// darin, danach geht es zurück zum Knopf davor. Liegen mehrere übereinander, schließt Escape nur das oberste.
+(() => {
+    const TASTBAR = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, iframe, video[controls], audio[controls], [contenteditable="true"], [tabindex]';
+    /** @type {Map<Element, Element | null>} offenes Fenster → was davor den Fokus hatte */
+    const offen = new Map();
+    /** @type {Array<Element | null>} die letzten Stellen mit Fokus (null = nirgends) */
+    const spur = [];
+    let nummer = 0;
+    const merken = (e) => { spur.push(e); if (spur.length > 6) spur.shift(); };
+    const karte = (f) => f.querySelector('[role="dialog"], .gsra-dialog, .modal-content') || f;
+    const frei = () => !document.activeElement || document.activeElement === document.body || !document.activeElement.getClientRects().length;
+
+    function geoeffnet(f) {
+        offen.set(f, [...spur].reverse().find(e => !e || !f.contains(e)) || null);
+        const k = karte(f);
+        k.setAttribute("role", "dialog");
+        k.setAttribute("aria-modal", "true");
+        if (!k.hasAttribute("aria-label") && !k.hasAttribute("aria-labelledby")) {
+            const titel = k.querySelector("h1, h2, h3, h4");
+            if (titel) {
+                if (!titel.id) titel.id = `fensterTitel${++nummer}`;
+                k.setAttribute("aria-labelledby", titel.id);
+            }
+        }
+        // Felder ohne eigene Beschriftung: Vorleser nennen sonst nur "Eingabefeld"
+        const titelText = k.querySelector("h1, h2, h3, h4")?.textContent.trim() || "";
+        for (const feld of /** @type {NodeListOf<HTMLInputElement>} */ (k.querySelectorAll('input:not([type="hidden"]), textarea, select'))) {
+            const name = feld.placeholder || titelText;
+            if (name && !feld.labels?.length && !feld.title && !feld.hasAttribute("aria-label") && !feld.hasAttribute("aria-labelledby")) feld.setAttribute("aria-label", name);
+        }
+        if (f.contains(document.activeElement)) return;
+        if (!k.hasAttribute("tabindex")) k.setAttribute("tabindex", "-1");
+        k.style.outline = "none";
+        k.focus({ preventScroll: true });
+    }
+    function geschlossen(f) {
+        const davor = offen.get(f);
+        offen.delete(f);
+        if (!frei()) return;
+        const oben = gsraOberstesFenster();
+        // Am Handy nicht zurück in ein Textfeld: sonst klappt die Tastatur auf
+        const textfeld = davor?.matches("input, textarea, [contenteditable]") && window.matchMedia("(pointer: coarse)").matches;
+        if (davor?.isConnected && davor.getClientRects().length && !textfeld && (!oben || oben.contains(davor))) {
+            davor.focus({ preventScroll: true });
+            // Der Knopf ist noch gesperrt, bis seine Aufgabe zu Ende ist: gleich noch einmal
+            if (document.activeElement !== davor) setTimeout(() => { if (frei() && davor.isConnected && gsraOberstesFenster() === oben) davor.focus({ preventScroll: true }); }, 60);
+        }
+        else if (oben && !oben.classList.contains("gsra-action-menu")) karte(oben).focus({ preventScroll: true });
+    }
+    function nachsehen() {
+        const jetzt = gsraOffeneFenster().filter(f => !f.matches(".gsra-action-menu, .gsra-search"));
+        for (const f of [...offen.keys()]) if (!jetzt.includes(f)) geschlossen(f);
+        for (const f of jetzt) if (!offen.has(f)) geoeffnet(f);
+    }
+    function starten() {
+        const waechter = new MutationObserver(nachsehen);
+        waechter.observe(document.body, { childList: true });
+        // Fenster, die schon in der Seite stehen, werden nur ein- und ausgeblendet
+        document.querySelectorAll(".gsra-dialog-overlay, .modal-overlay").forEach(f => waechter.observe(f, { attributes: true, attributeFilter: ["hidden", "style", "class"] }));
+        nachsehen();
+    }
+    document.addEventListener("focusin", (e) => { if (e.target instanceof Element) merken(e.target); }, true);
+    document.addEventListener("focusout", (e) => { if (!e.relatedTarget && !/** @type {any} */ (e.target)?.disabled) merken(null); }, true); // ein gesperrter Knopf verliert den Fokus nur vorübergehend
+
+    // Vor allen anderen (window, capture): Bei mehreren Fenstern würde sonst jedes auf dieselbe Escape-Taste hören
+    window.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || e.isComposing || document.querySelector(".gsra-select-list, .gsra-dp-pop")) return;
+        // Offene Vorschlagsliste unter einem Feld: Escape schließt zuerst die Liste
+        if ([...document.querySelectorAll(".autocomplete-dropdown, .combo-box-dropdown, .gsra-combo-list")].some(l => l.getClientRects().length)) return;
+        const alle = gsraOffeneFenster(), oben = gsraOberstesFenster();
+        if (!oben || (alle.length < 2 && !oben.classList.contains("modal-overlay"))) return;
+        const zu = /** @type {any} */ (oben).gsraZu || oben.querySelector(".gsra-dialog-close, .modal-close, .gsra-lightbox-close, .gsra-search-close");
+        if (!zu) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (typeof zu === "function") zu();
+        else if (!zu.disabled) zu.click();
+    }, true);
+    document.addEventListener("keydown", (e) => {
+        if (e.key !== "Tab" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+        const f = gsraOberstesFenster(), jetzt = document.activeElement;
+        if (!f || (jetzt && jetzt !== document.body && !f.contains(jetzt))) return;
+        const felder = /** @type {any[]} */ ([...f.querySelectorAll(TASTBAR)]).filter(x => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length
+            && !(x.type === "radio" && !x.checked && x.name && f.querySelector(`input[type="radio"][name="${CSS.escape(x.name)}"]:checked`)));
+        const erstes = felder[0], letztes = felder[felder.length - 1], draussen = !jetzt || jetzt === document.body || jetzt === karte(f);
+        if (!erstes) { e.preventDefault(); return; }
+        const ziel = e.shiftKey ? (draussen || jetzt === erstes ? letztes : null) : (draussen || jetzt === letztes ? erstes : null);
+        if (!ziel) return;
+        e.preventDefault();
+        ziel.focus();
+    });
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", starten);
+    else starten();
+})();
+
 // Dialog im GSRA-Design. Ergebnis: eingegebener Text bzw. true – beim Abbrechen null (mit Eingabefeld) bzw. false.
 // input.multiline: mehrzeiliges Feld (Strg+Enter bestätigt). choices: mehrere Knöpfe [{ value, text, danger }],
 // Ergebnis ist dann der value des gewählten Knopfs (Abbrechen: null).
@@ -83,9 +187,13 @@ function showDialog({ icon = "fa-circle-info", title = "", message = "", input =
             }
         };
         const onKey = (e) => {
-            if (e.isComposing) return;
-            // Im mehrzeiligen Feld macht Enter eine neue Zeile (Strg+Enter bestätigt); mit Auswahlknöpfen bestätigt Enter nichts
-            const enterSubmits = e.key === "Enter" && !choices && (!input?.multiline || e.ctrlKey || e.metaKey);
+            if (e.isComposing || gsraOberstesFenster() !== overlay) return;
+            const amKnopf = document.activeElement instanceof HTMLButtonElement && overlay.contains(document.activeElement) ? document.activeElement : null;
+            // Enter noch gedrückt vom Öffnen des Fensters: bestätigt nichts
+            if (e.key === "Enter" && e.repeat && !input?.multiline) { e.preventDefault(); return; }
+            // Im mehrzeiligen Feld macht Enter eine neue Zeile (Strg+Enter bestätigt); mit Auswahlknöpfen bestätigt Enter nichts.
+            // Steht der Fokus auf „Abbrechen“ oder dem Kreuz, drückt Enter genau diesen Knopf
+            const enterSubmits = e.key === "Enter" && !choices && (!input?.multiline || e.ctrlKey || e.metaKey) && (!amKnopf || amKnopf === confirmBtn);
             if (e.key === "Escape" || enterSubmits) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -197,6 +305,7 @@ function showToast(message, type = "info", dauerMs = 0) {
 
     const toast = document.createElement("div");
     toast.className = `toast toast-${type}`;
+    toast.setAttribute("role", type === "error" ? "alert" : "status"); // Vorleser sagen den Hinweis an
 
     let icon = '<i class="fa-solid fa-circle-info text-blue"></i>';
     if (type === "success") icon = '<i class="fa-solid fa-circle-check" style="color: var(--h-gruen, #00ff88);"></i>';
@@ -235,8 +344,11 @@ function showActionMenu(anchor, items) {
     const close = () => {
         document.removeEventListener("mousedown", onOutside, true);
         document.removeEventListener("keydown", onKey, true);
+        const drin = menu.contains(document.activeElement);
         menu.remove();
+        if (drin && anchor.isConnected) anchor.focus({ preventScroll: true });
     };
+    /** @type {any} */ (menu).gsraZu = close;
     const onOutside = (e) => { if (!menu.contains(e.target)) close(); };
     const onKey = (e) => {
         if (e.key !== "Escape") return;
@@ -267,6 +379,7 @@ function showImageLightbox(url) {
     if (!url) return;
     const overlay = document.createElement("div");
     overlay.className = "gsra-lightbox";
+    overlay.setAttribute("aria-label", "Bild in Großansicht");
     overlay.innerHTML = '<button type="button" class="gsra-lightbox-close" title="Schließen (Esc)"><i class="fa-solid fa-xmark"></i></button><img alt="Großansicht">';
     overlay.querySelector("img").src = url;
     const close = () => {
