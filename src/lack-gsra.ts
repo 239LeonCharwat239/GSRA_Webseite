@@ -4,7 +4,7 @@
 //   schau/   Lackbild für 3D und Vorlage       spiel/  Lackbild in voller Güte, nur für „Ins Spiel legen“
 //   auto/    Karosserie und feste Teile        flicken/ Lack für Stellen, an denen in der Vorlage andere Teile liegen
 // Zuerst laden nur Kacheln und ein Standbild. Datenbank wird keine gefragt – die Bibliothek geht auch ohne Anmeldung.
-import { el, kopieren, symbol } from "./gruppen-fenster";
+import { el, kopieren, symbol, toast } from "./gruppen-fenster";
 import { betrachter, vorlageVon } from "./lack-betrachter";
 import type { AutoId } from "./lack-modelle";
 import { PLAENE } from "./lack-vorlage";
@@ -41,6 +41,14 @@ export function alsLack(a: AutoId, d: Design): Lack {
 function saisonDesign(heute = new Date()): string | null {
   const tag = (heute.getMonth() + 1) * 100 + heute.getDate();
   return tag >= 1227 || tag <= 106 ? "newyear" : tag >= 1201 ? "winter" : null;
+}
+
+/** Eigene Lackierung gestalten (werkstatt.ts); der Baustein lädt erst mit dem ersten Klick */
+async function werkstatt(auto: AutoId, design?: string, b?: HTMLButtonElement): Promise<void> {
+  if (b) b.disabled = true;
+  try { await (await import("./werkstatt")).werkstattOeffnen({ knopf: b, auto, design, autos: AUTOS.map(({ id, kurz }) => ({ id, kurz })), designs: DESIGNS.map(({ id, name }) => ({ id, name })) }); }
+  catch (e) { console.warn("Werkstatt:", e); toast("Die Werkstatt ließ sich nicht laden. Prüfe deine Verbindung und versuche es noch einmal.", "error"); }
+  finally { if (b) b.disabled = false; }
 }
 
 export function gsraBibliothek(box: HTMLElement): void {
@@ -90,7 +98,12 @@ export function gsraBibliothek(box: HTMLElement): void {
     teilen.setAttribute("aria-label", "Link kopieren");
     teilen.append(symbol("fa-link"));
     teilen.addEventListener("click", () => void kopieren(`${location.origin}/liveries.html?gsra=${l.pfad.replace(/^.*\/|\.webp$/g, "")}`, "Link kopiert."));
-    taten.replaceChildren(spielPlatz(l, "gsra-dialog-btn primary"), teilen);
+    const anpassen = el("button", "co-btn lk-anpassen");
+    anpassen.type = "button";
+    anpassen.title = "Dieses Design mit eigenen Texten und Logos weiter gestalten";
+    anpassen.append(symbol("fa-pen-ruler"), " Anpassen");
+    anpassen.addEventListener("click", () => void werkstatt(auto, design.id, anpassen));
+    taten.replaceChildren(spielPlatz(l, "gsra-dialog-btn primary"), anpassen, teilen);
     b.zeigen({ auto, name: `GSRA ${design.name}`, spiegel: design.spiegel, standbild: `${ORT}bild/${bildname(auto, design.id)}`, vorlage: () => vorlageVon(adresse),
       flicken: PLAENE[auto].loecher.length > 5 ? () => vorlageVon(adresse.replace("/schau/", "/flicken/")) : undefined });
   }
@@ -100,8 +113,14 @@ export function gsraBibliothek(box: HTMLElement): void {
   const vorn = Boolean(saisonDesign()), leiste = el("div", `lk-designs${vorn ? " saison-zuerst" : ""}`);
   const reihen = [reihe("rennen", "Rennen", designs.filter((x) => !x.d.saison).map((x) => x.k.feld)), reihe("saison", "Winter & Silvester", designs.filter((x) => x.d.saison).map((x) => x.k.feld))];
   leiste.append(...(vorn ? reihen.reverse() : reihen));
-  box.replaceChildren(reihe("autos", "Auto", autos.map((x) => x.k.feld)), b.feld, leiste);
+  const oben = el("div", "lk-oben"), selbst = el("button", "gsra-dialog-btn primary lk-selbst");
+  selbst.type = "button";
+  selbst.append(symbol("fa-pen-ruler"), " Selbst gestalten");
+  selbst.addEventListener("click", () => void werkstatt(auto, undefined, selbst));
+  oben.append(reihe("autos", "Auto", autos.map((x) => x.k.feld)), selbst);
+  box.replaceChildren(oben, b.feld, leiste);
   zeigen();
+  if (new URLSearchParams(location.search).has("werkstatt")) void werkstatt(auto); // Link zur Werkstatt und Rückkehr von der Anmeldung
   // Bei schmalem Bildschirm die gewählte Kachel ins Bild holen, ohne die Seite zu verschieben
   for (const k of box.querySelectorAll<HTMLElement>(".lk-kachel.an")) { const r = k.closest<HTMLElement>(k.classList.contains("auto") ? ".lk-kacheln" : ".lk-designs"); if (r) r.scrollLeft = k.offsetLeft - (r.clientWidth - k.offsetWidth) / 2; }
 }

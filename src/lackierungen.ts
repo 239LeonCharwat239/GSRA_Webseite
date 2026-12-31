@@ -15,8 +15,10 @@ export type Lack = {
   id: string; titel: string; beschreibung: string; auto_ordner: string; auto_name: string; klasse: Klasse; eigene_nummer: boolean; kante: number;
   vorschau: string; bilder: string[]; pfad: string; glanz: string | null; oeffentlich: boolean; benutzt: number; gemerkt: number; am: string;
   eigen: boolean; ich_gemerkt: boolean; person: { id: string; name: string | null; bild: string | null };
-  /** Aus der GSRA-Bibliothek (lack-gsra.ts): feste Dateien der Webseite, steht nicht in der Datenbank */
+  /** Aus der GSRA-Bibliothek oder der Werkstatt: steht nicht in der Datenbank */
   gsra?: boolean;
+  /** Werkstatt: Die Vorlage wird erst jetzt in voller Güte gemalt, statt sie zu laden */
+  malen?: () => Promise<HTMLCanvasElement>;
 };
 type Stand = Record<string, { id: string; titel: string }>;
 type Antwort = { art: "liegt" | "weg" | "nummer" | "fehler" | "stand"; grund?: string; nummer?: number; neuGeladen?: boolean; gesichert?: boolean; stand?: Stand };
@@ -24,7 +26,7 @@ type Antwort = { art: "liegt" | "weg" | "nummer" | "fehler" | "stand"; grund?: s
 const NOCH_NICHT = "Die Lackierungen sind gleich verfügbar (Datenbank wird aktualisiert).";
 const DATEI_ZIEL = 2.5 * 1024 * 1024, DATEI_MAX = 6 * 1024 * 1024, BILD_MAX = 1.5 * 1024 * 1024;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
-const inApp = () => Array.isArray(w.gsraAppKann) && w.gsraAppKann.includes("lack");
+export const inApp = () => Array.isArray(w.gsraAppKann) && w.gsraAppKann.includes("lack");
 const adresse = (pfad: string): string => pfad.startsWith("/lack/1/") ? pfad : db()?.storage.from("lackierungen").getPublicUrl(pfad).data.publicUrl || "";
 
 const zustand = { ich: null as string | null, moderator: false, art: "alle" as "alle" | "gemerkt" | "meine", klasse: "" as Klasse | "", auto: "", suche: "", sort: "neu", liste: [] as Lack[], mehr: false, lauf: 0, im: {} as Stand };
@@ -103,7 +105,8 @@ async function verkleinern(f: HTMLCanvasElement): Promise<Blob> {
 }
 
 /** Gespeichertes Bild → TGA für iRacing */
-async function alsTga(pfad: string): Promise<Uint8Array<ArrayBuffer>> {
+async function alsTga(pfad: string, malen?: Lack["malen"]): Promise<Uint8Array<ArrayBuffer>> {
+  if (malen) { const f = await malen(), { c } = flaecheMit(f.width); c.drawImage(f, 0, 0); return tgaSchreiben(c.getImageData(0, 0, f.width, f.width).data, f.width); }
   const a = await fetch(adresse(pfad));
   if (!a.ok) throw new Error("Die Lackierung ließ sich nicht laden. Prüfe deine Verbindung und versuche es noch einmal.");
   const bild = await createImageBitmap(await a.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
@@ -161,13 +164,13 @@ async function nummerFragen(warum: string): Promise<number | null> {
 }
 
 let arbeitet = false;
-async function insSpiel(l: Lack, b?: HTMLButtonElement): Promise<void> {
+export async function insSpiel(l: Lack, b?: HTMLButtonElement): Promise<void> {
   if (arbeitet) return;
   arbeitet = true;
   const vorher = b ? [...b.childNodes] : [];
   if (b) { b.disabled = true; b.replaceChildren(symbol("fa-spinner fa-spin"), " Wird hingelegt …"); }
   try {
-    const [bild, glanz] = await Promise.all([alsTga(l.pfad), l.glanz ? alsTga(l.glanz) : null]);
+    const [bild, glanz] = await Promise.all([alsTga(l.pfad, l.malen), l.glanz ? alsTga(l.glanz) : null]);
     if (!inApp()) return await herunterladen(l, bild, glanz);
     const auftrag: Auftrag = { tat: "legen", ordner: l.auto_ordner, id: l.id, titel: l.titel, eigene_nummer: l.eigene_nummer, nummer: null };
     let a = await anApp(auftrag, bild, glanz);
@@ -493,11 +496,11 @@ function dateiFeld(icon: string, titel: string, klein: string, annehmen: string,
   return { feld, bild: (e, text) => { feld.classList.toggle("mit-bild", Boolean(e)); platz.replaceChildren(...(e ? [e] : [])); t.textContent = e ? text || "Andere Datei wählen" : titel; } };
 }
 
-/** vorab: Datei und Auto aus „Live am Auto“ */
-function hochladenFenster(vorab?: { datei: File; ordner: string }): void {
+/** vorab: Datei und Auto aus „Live am Auto“ oder der Werkstatt (die auch den Namen kennt und nach dem Schließen weitermacht) */
+export function hochladenFenster(vorab?: { datei: File; ordner: string; titel?: string; zu?: () => void }): void {
   if (!zustand.ich) { toast("Melde dich an, um Lackierungen hochzuladen.", "info"); return; }
   const adressen: string[] = [];
-  const f = fenster("Lackierung hochladen", "fa-spray-can-sparkles", "lk-dialog lk-hochladen", () => { adressen.forEach((a) => URL.revokeObjectURL(a)); drei?.weg(); });
+  const f = fenster("Lackierung hochladen", "fa-spray-can-sparkles", "lk-dialog lk-hochladen", () => { adressen.forEach((a) => URL.revokeObjectURL(a)); drei?.weg(); vorab?.zu?.(); });
   let auto: Vorlage | null = null, glanz: Vorlage | null = null;
   const fotos: File[] = [];
   const klein = (v: Vorlage) => { const { f: k, c } = flaecheMit(320); c.imageSmoothingQuality = "high"; c.drawImage(v.flaeche, 0, 0, 320, 320); return k; };
@@ -527,7 +530,7 @@ function hochladenFenster(vorab?: { datei: File; ordner: string }): void {
   const wahl = auswahlFeld("Auto", "Jede Vorlage passt nur auf genau ein Auto.", [], "");
   autosFuellen(wahl.wahl, "Auto wählen …", vorab?.ordner || localStorage.getItem("gsra_lack_auto") || "");
   wahl.wahl.addEventListener("change", probeZeigen);
-  const titel = textFeld("Name der Lackierung", 60), text = beschreibungFeld();
+  const titel = textFeld("Name der Lackierung", 60, vorab?.titel ?? ""), text = beschreibungFeld();
 
   const fotoBox = el("div", "lv-upload");
   const fotoFeld = dateiFeld("fa-camera", "Bilder aus dem Spiel", "Freiwillig, bis zu 3 · so sehen andere, wie sie auf dem Auto wirkt", "image/png,image/jpeg,image/webp", true, (d) => {

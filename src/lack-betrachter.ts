@@ -5,7 +5,7 @@
 import type { Blick, LackBild, LackBuehne, LackStelle } from "./lack-3d";
 import type { AutoId } from "./lack-modelle";
 import { el, symbol, toast } from "./gruppen-fenster";
-import { KANTE, nummerFarben, nummerInVorlage, PLAENE } from "./lack-vorlage";
+import { KANTE, nummerFarben, nummerInVorlage, PLAENE, type Kasten } from "./lack-vorlage";
 
 export type Ansicht = "3d" | "vorlage" | "beides";
 export type Motiv = {
@@ -25,13 +25,34 @@ export type Betrachter = {
   ueber: HTMLElement;
   zeigen: (m: Motiv | null) => void;
   /** Auf der Vorlage-Leinwand wurde gemalt (Werkstatt, verfolgte Datei) */
-  gemalt: (schnell?: boolean) => void;
+  gemalt: (schnell?: boolean, bereiche?: Kasten[]) => void;
   ansicht: (a: Ansicht) => void;
   /** Neutrales Bild für Kacheln: Standard-Blickwinkel, ohne Startnummer. null = kein 3D möglich */
   titelbild: (breite: number, hoehe: number) => Promise<Blob | null>;
+  /** Foto der jetzigen Ansicht mit Hintergrund (JPG) */
+  foto: (breite: number, hoehe: number) => Promise<Blob | null>;
+  /** 3D-Bühne zurückholen, wenn sie zwischendurch woanders gebraucht wurde */
+  wecken: () => void;
+  /** Für die Werkstatt: die Flächen, die 3D-Bühne (sobald das Auto steht) und die Stelle der Vorlage unter dem Zeiger */
+  innen: { raum: HTMLElement; blatt: HTMLElement; lage: HTMLElement; buehne: () => LackBuehne | null; stelleAuf: (e: PointerEvent | MouseEvent) => LackStelle | null };
   weg: () => void;
 };
-type Optionen = { /** 3D gleich laden (Großansicht) */ sofort?: boolean; /** Das Mausrad zoomt immer */ ganz?: boolean; /** Startnummer am Anfang zeigen */ nummer?: boolean; ansicht?: Ansicht };
+/** Die Werkstatt malt selbst auf der Vorlage und bekommt jeden Griff zuerst – auf dem Auto genauso wie auf der Vorlage */
+export type Werkstattgriffe = {
+  flaeche: HTMLCanvasElement;
+  /** true = der Griff gehört der Werkstatt, bis der Finger wieder weg ist */
+  griff: (wo: "auto" | "blatt", e: PointerEvent) => boolean;
+  zug: (e: PointerEvent) => void;
+  los: (e: PointerEvent) => void;
+  klick: (wo: "auto" | "blatt", s: LackStelle, e: PointerEvent) => void;
+  doppel: (wo: "auto" | "blatt", e: MouseEvent) => boolean;
+  schweben: (wo: "auto" | "blatt", s: LackStelle | null) => void;
+  /** Auto oder Vorlage haben sich im Bild bewegt */
+  bild: () => void;
+  /** Das 3D-Auto steht (oder geht auf diesem Gerät nicht) */
+  bereit: (ok: boolean) => void;
+};
+type Optionen = { /** 3D gleich laden (Großansicht) */ sofort?: boolean; /** Das Mausrad zoomt immer */ ganz?: boolean; /** Startnummer am Anfang zeigen */ nummer?: boolean; ansicht?: Ansicht; werkstatt?: Werkstattgriffe };
 
 const BLICKE: [Blick, string][] = [["schraeg", "Schräg"], ["vorn", "Vorn"], ["seite", "Seite"], ["hinten", "Hinten"], ["oben", "Oben"]];
 const ANSICHTEN: [Ansicht, string, string][] = [["3d", "3D", "fa-cube"], ["vorlage", "Vorlage", "fa-vector-square"], ["beides", "Beides", "fa-table-columns"]];
@@ -64,7 +85,7 @@ export function fotoGrund(c: CanvasRenderingContext2D): void {
   c.fillRect(0, 0, b, h);
 }
 
-export function betrachter({ sofort = false, ganz = false, nummer = true, ansicht: anfang = "3d" }: Optionen = {}): Betrachter {
+export function betrachter({ sofort = false, ganz = false, nummer = true, ansicht: anfang = "3d", werkstatt: griffe }: Optionen = {}): Betrachter {
   const feld = el("div", "lk-betrachter"), flaechen = el("div", "lk-flaechen"), raum = el("div", "lk-raum"), blatt = el("div", "lk-blatt"), standbild = el("img", "lk-standbild"), ueber = el("div", "lk-ueber");
   let motiv: Motiv | null = null, bild: LackBild | null = null, stand = 0, ansicht: Ansicht = anfang, hier = false, tot = false, dreht = false;
   standbild.alt = "";
@@ -81,10 +102,13 @@ export function betrachter({ sofort = false, ganz = false, nummer = true, ansich
   }
 
   // ---------- Vorlage (flach) ----------
-  const lage = el("div", "lk-lage"), flach = Object.assign(el("canvas", "lk-flach"), { width: 1, height: 1 }), marke = el("span", "lk-marke");
+  const lage = el("div", "lk-lage"), flach = griffe?.flaeche ?? Object.assign(el("canvas"), { width: 1, height: 1 }), marke = el("span", "lk-marke");
+  // In der Werkstatt ist die Vorlage selbst zu sehen; die Startnummer liegt dann als eigene Folie darüber
+  const folie = griffe ? Object.assign(el("canvas", "lk-folie"), { width: KANTE / 2, height: KANTE / 2 }) : null;
+  flach.classList.add("lk-flach");
   marke.hidden = true;
   flach.setAttribute("role", "img");
-  lage.append(flach, marke);
+  lage.append(flach, ...(folie ? [folie] : []), marke);
   blatt.append(lage);
   const zoom = { z: 1, x: 0, y: 0 };
   const lageSetzen = () => {
@@ -94,6 +118,7 @@ export function betrachter({ sofort = false, ganz = false, nummer = true, ansich
     lage.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})`;
     marke.style.setProperty("--klein", String(1 / zoom.z));
     blatt.classList.toggle("nah", zoom.z > 1.01);
+    griffe?.bild();
   };
   const blattZoom = (f: number, mx = 0, my = 0) => {
     const z = Math.min(8, Math.max(1, zoom.z * f)), q = z / zoom.z;
@@ -112,6 +137,13 @@ export function betrachter({ sofort = false, ganz = false, nummer = true, ansich
   };
   const flachMalen = () => {
     if (!bild || !motiv || ansicht === "3d") return;
+    if (folie) {
+      const f = folie.getContext("2d")!;
+      f.setTransform(1, 0, 0, 1, 0, 0);
+      f.clearRect(0, 0, folie.width, folie.height);
+      if (zahl()) nummerInVorlage(f, motiv.auto, zahl(), null, nummerFarben(motiv.auto, bild));
+      return;
+    }
     if (flach.width !== KANTE) flach.width = flach.height = KANTE;
     const c = flach.getContext("2d")!;
     c.setTransform(1, 0, 0, 1, 0, 0);
@@ -119,8 +151,50 @@ export function betrachter({ sofort = false, ganz = false, nummer = true, ansich
     if (zahl()) nummerInVorlage(c, motiv.auto, zahl(), null, nummerFarben(motiv.auto, bild));
   };
   let ruhe = 0, zieht: { x: number; y: number; weg: number } | null = null;
-  const mitAuto = () => ansicht === "beides" && hier;
+  const mitAuto = () => ansicht === "beides" && hier && !griffe;
+  // Werkstatt: ein Finger greift eine Ebene oder schiebt die vergrößerte Vorlage, zwei Finger zoomen
+  if (griffe) {
+    const finger = new Map<number, { x: number; y: number }>(), fremd = new Set<number>();
+    let weg = 0, weite = 0, ruf = 0;
+    const los = (e: PointerEvent) => {
+      if (fremd.delete(e.pointerId)) { griffe.los(e); return; }
+      if (!finger.delete(e.pointerId)) return;
+      weite = 0;
+      const s = stelleAuf(e);
+      if (s && !finger.size && weg < 6 && e.type === "pointerup" && e.button === 0) griffe.klick("blatt", s, e);
+    };
+    blatt.addEventListener("pointerdown", (e) => {
+      if (e.button > 1) return;
+      try { blatt.setPointerCapture(e.pointerId); } catch { /* Zeiger schon weg */ }
+      if (!finger.size && e.button === 0 && griffe.griff("blatt", e)) { fremd.add(e.pointerId); return; }
+      if (!finger.size) weg = 0;
+      weite = 0;
+      finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    });
+    blatt.addEventListener("pointermove", (e) => {
+      if (fremd.has(e.pointerId)) { griffe.zug(e); return; }
+      const f = finger.get(e.pointerId);
+      if (!f) { if (e.pointerType === "mouse" && !ruf) ruf = requestAnimationFrame(() => { ruf = 0; griffe.schweben("blatt", stelleAuf(e)); }); return; }
+      const dx = e.clientX - f.x, dy = e.clientY - f.y;
+      weg += Math.abs(dx) + Math.abs(dy);
+      f.x = e.clientX;
+      f.y = e.clientY;
+      zoom.x += dx / finger.size;
+      zoom.y += dy / finger.size;
+      if (finger.size === 2) {
+        const [a, b] = [...finger.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = blatt.getBoundingClientRect();
+        if (weite) blattZoom(d / weite, (a.x + b.x) / 2 - r.left - r.width / 2, (a.y + b.y) / 2 - r.top - r.height / 2);
+        weite = d;
+      }
+      lageSetzen();
+    });
+    blatt.addEventListener("pointerup", los);
+    blatt.addEventListener("pointercancel", los);
+    blatt.addEventListener("pointerleave", () => griffe.schweben("blatt", null));
+    blatt.addEventListener("dblclick", (e) => { if (griffe.doppel("blatt", e)) return; const r = blatt.getBoundingClientRect(); if (zoom.z > 1.01) blattZoom(0.01); else blattZoom(3, e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); });
+  }
   blatt.addEventListener("pointermove", (e) => {
+    if (griffe) return;
     if (zieht && zoom.z > 1.01) { zoom.x += e.clientX - zieht.x; zoom.y += e.clientY - zieht.y; zieht.weg += Math.abs(e.clientX - zieht.x) + Math.abs(e.clientY - zieht.y); zieht.x = e.clientX; zieht.y = e.clientY; lageSetzen(); return; }
     if (e.pointerType !== "mouse" || !mitAuto()) return;
     const s = stelleAuf(e);
@@ -130,7 +204,7 @@ export function betrachter({ sofort = false, ganz = false, nummer = true, ansich
     window.clearTimeout(ruhe);
     if (s && da) ruhe = window.setTimeout(() => { if (mitAuto()) buehne!.markieren(s, true); }, 260);
   });
-  blatt.addEventListener("pointerdown", (e) => { zieht = { x: e.clientX, y: e.clientY, weg: 0 }; if (zoom.z > 1.01) blatt.setPointerCapture(e.pointerId); });
+  blatt.addEventListener("pointerdown", (e) => { if (griffe) return; zieht = { x: e.clientX, y: e.clientY, weg: 0 }; if (zoom.z > 1.01) blatt.setPointerCapture(e.pointerId); });
   const blattLos = (e: PointerEvent) => {
     const klick = zieht && zieht.weg < 6 && e.type === "pointerup";
     zieht = null;
@@ -223,12 +297,14 @@ export function betrachter({ sofort = false, ganz = false, nummer = true, ansich
       hier = true;
       fertigFuer = n;
       melden("", "");
+      griffe?.bereit(true);
       requestAnimationFrame(() => requestAnimationFrame(() => { if (hier) feld.classList.add("hat-3d"); }));
       return true;
     } catch (e) {
       console.warn("3D-Ansicht:", e);
       if (n === stand) melden("fa-image", geht ? "Das 3D-Auto ließ sich nicht laden. Tippe noch einmal darauf." : "Dein Gerät kann kein 3D. Du siehst das Standbild.");
       feld.classList.toggle("ohne-3d", !geht);
+      griffe?.bereit(false);
       if (!geht && !m.standbild && ansicht === "3d") { melden("", ""); ansichtSetzen("vorlage"); } // kein leeres Feld: dann eben flach
       return false;
     } finally { window.clearTimeout(warten); }
@@ -236,8 +312,10 @@ export function betrachter({ sofort = false, ganz = false, nummer = true, ansich
   let flickenAlt: ImageBitmap | null = null, fertigFuer = -1, nochmal = false;
   const wuensche = {
     ganz,
-    beiKlick: (s: LackStelle) => { if (ansicht === "beides") { buehne!.markieren(s); blattMarke(s, true); } },
-    beiStelle: (s: LackStelle | null) => { if (ansicht === "beides" && !feld.classList.contains("fest")) blattMarke(s); },
+    frei: Boolean(griffe),
+    ...(griffe && { beiGriff: (e: PointerEvent) => griffe.griff("auto", e), beiZug: griffe.zug, beiLos: griffe.los, beiDoppel: (e: MouseEvent) => griffe.doppel("auto", e), beiBild: griffe.bild }),
+    beiKlick: (s: LackStelle, e: PointerEvent) => { if (griffe) griffe.klick("auto", s, e); else if (ansicht === "beides") { buehne!.markieren(s); blattMarke(s, true); } },
+    beiStelle: (s: LackStelle | null) => { if (griffe) griffe.schweben("auto", s); else if (ansicht === "beides" && !feld.classList.contains("fest")) blattMarke(s); },
     beiAusfall: () => { abgeben(); melden("fa-image", "Die 3D-Grafik ist kurz ausgefallen. Tippe auf das Auto, um sie neu zu starten."); },
   };
   // Erste Berührung lädt das 3D-Auto (Maus: kurz verweilen genügt)
@@ -282,7 +360,10 @@ export function betrachter({ sofort = false, ganz = false, nummer = true, ansich
       if (ansicht !== "3d") void vorlageHolen().then(flachMalen);
       if (hier || sofort) { if (laeuft) nochmal = true; else void laden3d(); }
     },
-    gemalt(schnell) { if (hier) buehne!.geaendert(schnell); flachMalen(); },
+    gemalt(schnell, bereiche) { if (hier) buehne!.geaendert(schnell, bereiche); if (!griffe || !schnell) flachMalen(); },
+    foto: (b, h) => foto(b, h),
+    wecken: () => { if (motiv && !hier) void laden3d(); },
+    innen: { raum, blatt, lage, buehne: () => (hier ? buehne : null), stelleAuf },
     ansicht: ansichtSetzen,
     weg() {
       tot = true;

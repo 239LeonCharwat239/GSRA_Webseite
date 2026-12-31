@@ -10,6 +10,8 @@ import type { Karosserie, Netz } from "./lack-karosserie";
 
 export type AutoId = "bmwm4gt3" | "fer296gt3" | "por992gt3" | "f4" | "ray";
 export type Stelle = "nose" | "cockpit" | "side" | "rear";
+/** Lackbild lesen und erst hier in lineare Farben umrechnen. Als sRGB-Textur bräuchte das Hochladen auf vielen Grafikkarten das Sechzehnfache (gemessen: 96 statt 6 ms) */
+const LACKBILD = "#ifdef USE_MAP\ndiffuseColor*=sRGBTransferEOTF(texture2D(map,vMapUv));\n#endif";
 export type Modell = {
   gruppe: THREE.Group;
   /** Lackierte Flächen (für „Wo sitzt das am Auto?“), Bildstellen im Attribut uv */
@@ -136,7 +138,7 @@ export function autoBauen(id: AutoId, karosserie: Karosserie | null): Modell {
   // Innenseiten bleiben auch dunkel, damit keine Schrift von der anderen Seite spiegelverkehrt durchscheint.
   lack.onBeforeCompile = (q) => {
     q.vertexShader = `attribute float aIn;varying float vIn;\n${q.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvIn=aIn;")}`;
-    q.fragmentShader = `varying float vIn;\n${q.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n#ifdef USE_ALPHAMAP\nif(texture2D(alphaMap,vAlphaMapUv).r<.5)diffuseColor.rgb=vec3(.008,.009,.012);\n#endif\nif(!gl_FrontFacing&&vIn>.5)diffuseColor.rgb=vec3(.006,.008,.016);")}`;
+    q.fragmentShader = `varying float vIn;\n${q.fragmentShader.replace("#include <map_fragment>", LACKBILD + "\n#ifdef USE_ALPHAMAP\nif(texture2D(alphaMap,vAlphaMapUv).r<.5)diffuseColor.rgb=vec3(.008,.009,.012);\n#endif\nif(!gl_FrontFacing&&vIn>.5)diffuseColor.rgb=vec3(.006,.008,.016);")}`;
   };
 
   let hinein: THREE.Object3D = wurzel;
@@ -289,7 +291,7 @@ export function autoBauen(id: AutoId, karosserie: Karosserie | null): Modell {
     lack.color.setScalar(1.16);
     // Maske: Rot = Glanz, Blau = durchsichtige Scheibe
     lack.onBeforeCompile = (q) => {
-      q.fragmentShader = q.fragmentShader.replace("#include <alphamap_fragment>", "float gs_=1.;\n#ifdef USE_ALPHAMAP\nvec3 mk_=texture2D(alphaMap,vAlphaMapUv).rgb;gs_=mk_.r;if(mk_.b>.5)discard;\n#endif")
+      q.fragmentShader = q.fragmentShader.replace("#include <map_fragment>", LACKBILD).replace("#include <alphamap_fragment>", "float gs_=1.;\n#ifdef USE_ALPHAMAP\nvec3 mk_=texture2D(alphaMap,vAlphaMapUv).rgb;gs_=mk_.r;if(mk_.b>.5)discard;\n#endif")
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor=mix(.85,roughness,gs_);")
         .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.clearcoat*=smoothstep(.45,1.,gs_);");
     };

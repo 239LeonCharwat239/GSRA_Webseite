@@ -15,7 +15,7 @@
 import * as THREE from "three";
 import { karosserieLaden } from "./lack-karosserie";
 import { autoBauen, type AutoId, type Modell } from "./lack-modelle";
-import { autobildMalen, bereicheImAutobild, KANTE, nummerFarben, PLAENE, stueckBei, zumAutobild, zurVorlage, type FesteBilder, type Kasten } from "./lack-vorlage";
+import { autobildMalen, bereicheImAutobild, KANTE, nummerFarben, PLAENE, stueckBei, zumAutobild, zurVorlage, zusammenfassen, type FesteBilder, type Kasten } from "./lack-vorlage";
 
 export type Blick = "schraeg" | "vorn" | "seite" | "rechts" | "hinten" | "oben";
 /** Stelle in der Vorlage, in Pixeln von 2048 */
@@ -35,6 +35,8 @@ export type LackBuehne = {
   zoom: (faktor: number) => void;
   drehen: (an: boolean) => void;
   stelleBei: (clientX: number, clientY: number) => LackStelle | null;
+  /** Liegt hier eine Scheibe, Lampe oder Öffnung über dem Lack? */
+  verdeckt: (s: LackStelle) => boolean;
   /** Stelle der Vorlage am Auto zeigen; hin = Auto dreht sich so, dass man sie sieht. false = kommt am Auto nicht vor */
   markieren: (s: LackStelle | null, hin?: boolean) => boolean;
   /** Wo liegt diese Stelle der Vorlage gerade im Bild? x, y in Punkten der Leinwand; j = Bildpunkte je Vorlagenpunkt (quer x, y · hoch x, y);
@@ -46,7 +48,7 @@ export type LackBuehne = {
   foto: (breite: number, hoehe: number, o?: { grund?: (c: CanvasRenderingContext2D) => void; neutral?: boolean }) => Promise<Blob>;
   weg: () => void;
 };
-export type ImBild = { x: number; y: number; j: [number, number, number, number]; sicht: number };
+export type ImBild = { x: number; y: number; j: [number, number, number, number]; sicht: number; /** Blech an der Seite des Autos (nicht Haube, Dach, Front oder Heck) */ seite: boolean };
 export type BuehnenOptionen = {
   /** Finger oder Maus aufs Auto gesetzt: true = gehört dem Aufrufer (Werkstatt), das Auto dreht sich dann nicht. Danach kommen beiZug und beiLos */
   beiGriff?: (e: PointerEvent) => boolean;
@@ -59,7 +61,7 @@ export type BuehnenOptionen = {
   /** Wischen gehört ganz der Ansicht, die Seite scrollt nicht mit */
   frei?: boolean;
   /** Klick aufs Auto (Stelle der Vorlage) */
-  beiKlick?: (s: LackStelle) => void;
+  beiKlick?: (s: LackStelle, e: PointerEvent) => void;
   /** Zeiger fährt übers Auto; null = daneben */
   beiStelle?: (s: LackStelle | null) => void;
   beiBewegung?: () => void;
@@ -77,23 +79,13 @@ const BLICKE: Record<Blick, [number, number, number, number?]> = { schraeg: [-7.
 const MITTE = new THREE.Vector3(0, 0.8, 0), NAH = 2.2, FERN = 26;
 const ruhig = () => matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.bewegung === "aus";
 
-/** Überlappende Rechtecke zusammenlegen; mehr als acht werden zu einem */
-export function zusammenfassen(liste: Kasten[]): Kasten[] {
-  const aus: Kasten[] = [], mit = (a: Kasten, b: Kasten): Kasten => { const x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]); return [x, y, Math.max(a[0] + a[2], b[0] + b[2]) - x, Math.max(a[1] + a[3], b[1] + b[3]) - y]; };
-  for (let k of liste) {
-    for (let i = 0; i < aus.length; i++) { const g = mit(aus[i], k); if (g[2] * g[3] <= (aus[i][2] * aus[i][3] + k[2] * k[3]) * 1.15) { k = g; aus.splice(i, 1); i = -1; } }
-    aus.push(k);
-  }
-  return aus.length > 8 ? [aus.reduce(mit)] : aus;
-}
-
 const bildHolen = async (adresse: string): Promise<ImageBitmap> => {
   const r = await fetch(adresse);
   if (!r.ok) throw new Error(`Bild fehlt (${r.status})`);
   return createImageBitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
 };
 
-type Wagen = { modell: Modell; maske: THREE.Texture; feste: FesteBilder | null; suche: Suche | null };
+type Wagen = { modell: Modell; maske: THREE.Texture; feste: FesteBilder | null; suche: Suche | null; decke?: Uint8ClampedArray };
 /** Autos bleiben geladen, solange die Seite offen ist (höchstens drei, das älteste geht zuerst) */
 async function wagenLaden(id: AutoId, renderer: THREE.WebGLRenderer): Promise<Wagen> {
   const eigenes = PLAENE[id].eigenesBild, b = (n: string) => bildHolen(`${ORT}${id}-${n}.webp`);
@@ -213,7 +205,7 @@ export function lackBuehne(platz: HTMLElement, optionen: BuehnenOptionen = {}): 
   // ---------- Lackbild: Vorlage → Autobild → Grafikkarte ----------
   const bildFlaeche = (kante: number) => {
     const f = Object.assign(document.createElement("canvas"), { width: kante, height: kante }), t = new THREE.CanvasTexture(f);
-    t.colorSpace = THREE.SRGBColorSpace;
+    // ohne sRGB-Angabe: Das Hochladen ist so um ein Vielfaches schneller, umgerechnet wird im Lack-Material (lack-modelle.ts)
     t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     return { c: f.getContext("2d")!, t };
   };
@@ -315,37 +307,57 @@ export function lackBuehne(platz: HTMLElement, optionen: BuehnenOptionen = {}): 
     marke.classList.toggle("hinten", v.copy(kamera.position).sub(markiert.ort).dot(markiert.richtung) < 0);
   };
 
-  // ---------- Welche Stelle liegt unter dem Zeiger? Ein einziger Punkt, in dem die Farbe die Bildstelle ist ----------
-  const einPunkt = new THREE.WebGLRenderTarget(1, 1), punktFarbe = new Uint8Array(4);
+  // ---------- Welche Stelle liegt unter dem Zeiger? Ein Bild, in dem die Farbe die Bildstelle ist ----------
+  // Einmal je Kamerastellung zeichnen und zurücklesen, danach ist jede Frage nur ein Griff in den Speicher: Auf die Grafikkarte
+  // zu warten kostet sonst bei jeder Zeigerbewegung über 20 ms (gemessen beim Ziehen in der Werkstatt)
+  const stellenBild = new THREE.WebGLRenderTarget(1, 1);
+  let stellen: { fuer: string; b: number; h: number; farbe: Uint8Array } = { fuer: "", b: 0, h: 0, farbe: new Uint8Array(4) };
   const suchLack = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { maske: { value: null }, formel: { value: false } },
     vertexShader: "varying vec2 vS;void main(){vS=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
     fragmentShader: "varying vec2 vS;uniform sampler2D maske;uniform bool formel;void main(){if(formel&&texture2D(maske,vS).g<.5)discard;vec2 s=clamp(vS,0.,.99999)*256.;gl_FragColor=vec4(floor(s)/255.,fract(s)).xzyw;}" });
   const suchRest = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, toneMapped: false });
-  const stelleBei = (clientX: number, clientY: number): LackStelle | null => {
-    const w = id && wagen.get(id), r = leinwand.getBoundingClientRect(), x = clientX - r.left, y = clientY - r.top;
-    if (!w || !id || x < 0 || y < 0 || x >= r.width || y >= r.height) return null;
-    const vorher: [THREE.Mesh, THREE.Material, boolean][] = [];
+  const stellenLesen = (w: Wagen, auto: AutoId): void => {
+    const p = kamera.position, k = kamera.quaternion, fuer = [auto, breite, hoehe, versatz, p.x, p.y, p.z, k.x, k.y, k.z, k.w].join();
+    if (stellen.fuer === fuer) return;
+    const b = Math.max(1, Math.round(breite)), h = Math.max(1, Math.round(hoehe)), vorher: [THREE.Mesh, THREE.Material, boolean][] = [];
     suchLack.uniforms.maske.value = w.maske;
-    suchLack.uniforms.formel.value = !PLAENE[id].eigenesBild;
+    suchLack.uniforms.formel.value = !PLAENE[auto].eigenesBild;
     w.modell.gruppe.traverse((n) => { if (n instanceof THREE.Mesh) { const m = n.material as THREE.Material; vorher.push([n, m, n.visible]); if (w.modell.lackNetze.includes(n)) n.material = suchLack; else if (m.transparent) n.visible = false; else n.material = suchRest; } });
     boden.visible = unter.visible = false;
-    kamera.setViewOffset(r.width, r.height, x - r.width * versatz, y, 1, 1);
     const umgebung = szene.environment;
     szene.environment = null;
-    renderer.setRenderTarget(einPunkt);
+    if (stellen.b !== b || stellen.h !== h) { stellenBild.setSize(b, h); stellen = { fuer: "", b, h, farbe: new Uint8Array(b * h * 4) }; }
+    renderer.setRenderTarget(stellenBild);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.render(szene, kamera);
-    renderer.readRenderTargetPixels(einPunkt, 0, 0, 1, 1, punktFarbe);
+    renderer.readRenderTargetPixels(stellenBild, 0, 0, b, h, stellen.farbe);
     renderer.setRenderTarget(null);
     szene.environment = umgebung;
-    ausschnitt(breite, hoehe, versatz);
     boden.visible = unter.visible = true;
     for (const [n, m, s] of vorher) { n.material = m; n.visible = s; }
-    const [a, b, c, d] = punktFarbe;
+    stellen.fuer = fuer;
+  };
+  const stelleBei = (clientX: number, clientY: number): LackStelle | null => {
+    const w = id && wagen.get(id), r = leinwand.getBoundingClientRect(), x = clientX - r.left, y = clientY - r.top;
+    if (!w || !id || !breite || !hoehe || x < 0 || y < 0 || x >= r.width || y >= r.height) return null;
+    stellenLesen(w, id);
+    const o = ((stellen.h - 1 - Math.min(stellen.h - 1, Math.floor((y / r.height) * stellen.h))) * stellen.b + Math.min(stellen.b - 1, Math.floor((x / r.width) * stellen.b))) * 4, [a, b, c, d] = stellen.farbe.subarray(o, o + 4);
     if (a + b + c + d === 0) return null;
     const s = zurVorlage(id, ((a + b / 256) / 256) * KANTE, (1 - (c + d / 256) / 256) * KANTE);
     return s && { x: s[0], y: s[1] };
+  };
+  const verdeckt = (s: LackStelle): boolean => {
+    const w = id && wagen.get(id);
+    if (!w?.feste || !id) return false;
+    if (!w.decke) {
+      const c = Object.assign(document.createElement("canvas"), { width: 256, height: 256 }).getContext("2d", { willReadFrequently: true })!;
+      c.imageSmoothingQuality = "high"; // verkleinert verschwinden Fugen und Schrauben, Scheiben und Lampen bleiben
+      c.drawImage(w.feste.fest, 0, 0, 256, 256);
+      w.decke = c.getImageData(0, 0, 256, 256).data;
+    }
+    const d = w.decke;
+    return zumAutobild(id, s.x, s.y).some(([x, y]) => d[(Math.min(255, Math.max(0, y >> 3)) * 256 + Math.min(255, Math.max(0, x >> 3))) * 4 + 3] > 140);
   };
   const markieren = (s: LackStelle | null, hin = false): boolean => {
     const w = id && wagen.get(id);
@@ -358,7 +370,8 @@ export function lackBuehne(platz: HTMLElement, optionen: BuehnenOptionen = {}): 
       markiert = treffer.sort((a, b) => sicht(b) - sicht(a))[0] ?? null;
       if (markiert && hin && sicht(markiert) < 0.35) {
         const n = markiert.richtung;
-        soll.az = naechster(Math.atan2(n.x + markiert.ort.x * 0.05, n.z));
+        // Dach und Haube von vorn: So herum stehen dort Schrift und Logos
+        soll.az = naechster(Math.atan2(n.y > 0.75 && markiert.ort.x < 2 ? -0.3 : n.x + markiert.ort.x * 0.05, n.z));
         soll.el = Math.max(0.16, Math.min(1.1, Math.asin(Math.max(-1, Math.min(1, n.y))) * 0.8 + 0.12));
         if (soll.d > 11) soll.d = Math.max(soll.d, 15); // quer braucht das Auto mehr Platz
         drehtSich = false;
@@ -385,7 +398,7 @@ export function lackBuehne(platz: HTMLElement, optionen: BuehnenOptionen = {}): 
       }
       return null;
     }, quer = schritt(1, 0), hoch = schritt(0, 1);
-    return quer && hoch && { x, y, j: [quer[0], quer[1], hoch[0], hoch[1]], sicht: sicht(mitte) };
+    return quer && hoch && { x, y, j: [quer[0], quer[1], hoch[0], hoch[1]], sicht: sicht(mitte), seite: Math.abs(mitte.richtung.z) > 0.6 };
   };
 
   // ---------- Bedienung: ziehen dreht, zwei Finger zoomen und schieben, Doppelklick geht näher ran ----------
@@ -421,7 +434,7 @@ export function lackBuehne(platz: HTMLElement, optionen: BuehnenOptionen = {}): 
     if (fremd.delete(e.pointerId)) { o.beiLos?.(e); return; }
     const war = finger.delete(e.pointerId);
     abstandVorher = 0;
-    if (war && e.type === "pointerup" && !finger.size && weg < 6 && e.button === 0) { const s = o.beiKlick ? stelleBei(e.clientX, e.clientY) : null; if (s) o.beiKlick?.(s); }
+    if (war && e.type === "pointerup" && !finger.size && weg < 6 && e.button === 0) { const s = o.beiKlick ? stelleBei(e.clientX, e.clientY) : null; if (s) o.beiKlick?.(s, e); }
   };
   hoeren("pointerup", los);
   hoeren("pointercancel", los);
@@ -479,7 +492,7 @@ export function lackBuehne(platz: HTMLElement, optionen: BuehnenOptionen = {}): 
   blick("schraeg", true);
 
   return {
-    leinwand, umziehen, stelleBei, markieren, zoom, blick, aufBild,
+    leinwand, umziehen, stelleBei, verdeckt, markieren, zoom, blick, aufBild,
     dreiecke() { const w = id && wagen.get(id); return w && id ? dreieckeVon(id, w.modell) : null; },
     async auto(neu) {
       const n = ++lauf;
@@ -491,6 +504,7 @@ export function lackBuehne(platz: HTMLElement, optionen: BuehnenOptionen = {}): 
         for (const [alt, a] of wagen) if (wagen.size > 3 && alt !== neu && alt !== id) { szene.remove(a.modell.gruppe); a.modell.weg(); a.maske.dispose(); wagen.delete(alt); }
       }
       if (n !== lauf) return; // inzwischen ein anderes Auto gewählt
+      stellen.fuer = "";
       if (id !== neu) { for (const a of wagen.values()) szene.remove(a.modell.gruppe); id = neu; szene.add(w.modell.gruppe); markiert = null; renderer.shadowMap.needsUpdate = true; }
       farben = quelle && nummer ? nummerFarben(neu, quelle) : undefined;
       offen = "scharf";
@@ -536,7 +550,7 @@ export function lackBuehne(platz: HTMLElement, optionen: BuehnenOptionen = {}): 
       scharf.t.dispose();
       grob?.t.dispose();
       for (const f of kleine) f.t.dispose();
-      einPunkt.dispose();
+      stellenBild.dispose();
       suchLack.dispose();
       suchRest.dispose();
       pmrem.dispose();

@@ -89,6 +89,9 @@
 .lk-reihe h3 { margin: 0 0 7px; text-align: left; color: var(--text-muted); font-size: 12px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; }
 .lk-reihe.autos h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .lk-kacheln { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.lk-oben { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; }
+.lk-oben > * { min-width: 0; }
+.lk-selbst { align-self: stretch; padding-inline: 26px; white-space: nowrap; }
 .lk-kachel { position: relative; display: flex; align-items: center; min-width: 0; margin: 0; padding: 4px 6px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--h-karte, #15161a); color: var(--h-text2, #cfd3dc); font-family: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.25; cursor: pointer; transition: border-color 0.15s, background 0.15s, color 0.15s; }
 .lk-kachel img { display: block; aspect-ratio: 2 / 1; height: auto; object-fit: contain; transition: transform 0.25s var(--kurve, ease); }
 .lk-kachel.auto { gap: 10px; padding: 5px 12px 5px 8px; font-size: 14px; text-align: left; }
@@ -112,8 +115,9 @@
 .lk-design, .lk-titel h2 { padding: 0; border: 0; text-align: left; }
 .lk-design { margin: 0; color: var(--h-text, #fff); font-size: clamp(24px, 3.1cqw, 38px); font-weight: 900; line-height: 1.05; text-transform: uppercase; }
 .lk-design-text { margin: 8px 0 14px; color: var(--h-text2, #cfd3dc); font-size: 14px; line-height: 1.45; }
-.lk-taten { display: flex; align-items: center; gap: 8px; }
-.lk-taten .gsra-dialog-btn { white-space: nowrap; }
+.lk-taten { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lk-anpassen { flex: 1; height: 42px; justify-content: center; white-space: nowrap; }
+.lk-taten .gsra-dialog-btn { flex: 1 1 100%; justify-content: center; white-space: nowrap; }
 .lk-teilen { min-width: 44px; height: 42px; justify-content: center; padding: 0; }
 [data-ansicht="beides"] .lk-design-text { display: none; }
 [data-ansicht="beides"] .lk-design { font-size: 24px; }
@@ -132,6 +136,8 @@
 }
 @media (max-width: 900px) {
     .lk-gsra { min-height: 0; margin-bottom: 26px; }
+    .lk-oben { grid-template-columns: minmax(0, 1fr); }
+    .lk-selbst { min-height: 46px; justify-content: center; }
     /* Kacheln zum Wischen, eine Reihe je Auswahl */
     .lk-reihe.autos .lk-kacheln, .lk-designs { margin: 0 -14px; padding: 0 14px 4px; overflow-x: auto; scrollbar-width: none; scroll-padding: 14px; scroll-snap-type: x proximity; }
     .lk-kachel { scroll-snap-align: start; }

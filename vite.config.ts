@@ -98,8 +98,8 @@ export default defineConfig({
       input: { ...Object.fromEntries(seiten.map((s) => [s.replace(/\.html$/, ""), resolve(ROOT, s)])), sw: resolve(ROOT, "src/sw.ts") },
       // Der Service Worker braucht einen festen Namen im Hauptordner, sonst gilt er nicht für alle Seiten
       output: { entryFileNames: (c) => (c.name === "sw" ? "sw.js" : "assets/[name]-[hash].js"),
-        // 3D-Ansicht der Lackierungen (three.js) nach lack/: so lädt sie nur, wer ein Auto ansieht, und nie der Vorrat für offline
-        chunkFileNames: (c) => `${/^lack-3d/.test(c.name) ? "lack" : "assets"}/[name]-[hash].js` },
+        // 3D-Ansicht der Lackierungen (three.js) und die Werkstatt nach lack/: so lädt sie nur, wer sie öffnet, und nie der Vorrat für offline
+        chunkFileNames: (c) => `${/^(lack-3d|werkstatt)/.test(c.name) ? "lack" : "assets"}/[name]-[hash].js` },
     },
   },
   plugins: [klassischeDateien(), lackOrdner(), alsApp(), offlineListe()],

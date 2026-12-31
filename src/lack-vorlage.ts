@@ -119,6 +119,16 @@ export function autobildMalen(c: Flaeche, id: AutoId, vorlage: Bild, feste: Fest
 }
 const GEHAEUSE: Kasten = [1980, 2031, 50, 17];
 
+/** Überlappende Rechtecke zusammenlegen; mehr als acht werden zu einem */
+export function zusammenfassen(liste: Kasten[]): Kasten[] {
+  const aus: Kasten[] = [], mit = (a: Kasten, b: Kasten): Kasten => { const x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]); return [x, y, Math.max(a[0] + a[2], b[0] + b[2]) - x, Math.max(a[1] + a[3], b[1] + b[3]) - y]; };
+  for (let k of liste) {
+    for (let i = 0; i < aus.length; i++) { const g = mit(aus[i], k); if (g[2] * g[3] <= (aus[i][2] * aus[i][3] + k[2] * k[3]) * 1.15) { k = g; aus.splice(i, 1); i = -1; } }
+    aus.push(k);
+  }
+  return aus.length > 8 ? [aus.reduce(mit)] : aus;
+}
+
 /** Welche Rechtecke des Autobilds ändern sich, wenn sich dieses Rechteck der Vorlage ändert? */
 export function bereicheImAutobild(id: AutoId, [X, Y, B, H]: Kasten): Kasten[] {
   const { regeln, loecher, spiegel: [sx, sy], eigenesBild } = PLAENE[id], aus: Kasten[] = [];
