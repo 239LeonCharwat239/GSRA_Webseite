@@ -37,12 +37,19 @@
     <main class="container">
         <!-- Hero-Bereich -->
         <section class="hero-section home-hero">
-            <h1 class="hero-title">GLOBAL SIMRACING ALLIANCE</h1>
-            <p class="hero-subtitle">
-                <span class="text-blue">Die zentrale Plattform</span> 
-                <span class="text-white">für das</span> 
-                <span class="text-yellow">wettbewerbsorientierte Simracing</span>
-            </p>
+            <div class="home-hero-text">
+                <h1 class="hero-title"><span>Global</span> <span>Simracing</span> <span class="text-yellow">Alliance</span></h1>
+                <p class="hero-subtitle">Die zentrale Plattform für das wettbewerbsorientierte Simracing</p>
+                <!-- Für Angemeldete tauscht startseite.js den ersten Knopf gegen das Dashboard -->
+                <div class="home-hero-knoepfe">
+                    <a href="login.html?registrieren=1" class="co-btn primary" id="homeStart"><i class="fa-solid fa-user-plus"></i> <span>Kostenlos mitmachen</span></a>
+                    <a href="app.html" class="co-btn ghost"><i class="fa-solid fa-headset"></i> <span>App ansehen</span></a>
+                </div>
+            </div>
+            <a class="home-hero-auto" href="liveries.html?gsra=bmwm4gt3-topo">
+                <img src="/lack/1/bild/bmwm4gt3-topo.webp" width="1440" height="720" alt="BMW M4 GT3 in der blau-gelben GSRA-Lackierung Topo" fetchpriority="high" decoding="async">
+                <span>GSRA-Lackierung „Topo“ ansehen <i class="fa-solid fa-arrow-right"></i></span>
+            </a>
         </section>
 
         <!-- Neuigkeiten wie in einer Zeitung (SQL 056, src/startseite-beitraege.ts) – Beiträge schreiben nur Admins -->
@@ -72,7 +79,7 @@
                 <a href="coaching.html" class="home-bereich"><i class="fa-solid fa-chalkboard-user"></i><strong>Coaching</strong><span>Termin bei erfahrenen Fahrern buchen – oder selbst Coach werden.</span></a>
                 <a href="stintplaner.html" class="home-bereich"><i class="fa-solid fa-stopwatch"></i><strong>Stint-Planer</strong><span>Langstrecke im Team planen: Stints, Sprit, Reifen und Fahrerwechsel.</span></a>
                 <a href="marktplatz.html" class="home-bereich"><i class="fa-solid fa-tags"></i><strong>Marktplatz</strong><span>Simracing-Hardware von Fahrer zu Fahrer kaufen und verkaufen.</span></a>
-                <a href="liveries.html" class="home-bereich"><i class="fa-solid fa-palette"></i><strong>Liveries</strong><span>Den passenden Painter für dein Auto finden oder Designs anbieten.</span></a>
+                <a href="liveries.html" class="home-bereich"><i class="fa-solid fa-palette"></i><strong>Liveries</strong><span>Lackierungen in 3D ansehen und mit einem Klick ins Spiel legen.</span></a>
                 <a href="messenger.html" class="home-bereich"><i class="fa-solid fa-comments"></i><strong>Messenger</strong><span>Chats, Gruppen und Foren – mit deinem Team und der Community.</span></a>
                 <a href="nachschlagewerk.html" class="home-bereich"><i class="fa-solid fa-book-open"></i><strong>Nachschlagewerk</strong><span>Fahrtechnik, Setup und Fahrphysik verständlich erklärt.</span></a>
             </div>

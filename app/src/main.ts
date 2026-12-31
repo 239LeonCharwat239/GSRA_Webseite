@@ -49,7 +49,7 @@ import { SetupBuch, setupFuerKi, setupKachelnFuellen, setupSatz, tagebuchFuerKi,
 import type { SetupRunde } from "./setup-tagebuch.ts";
 import { reifenAnsage, reifenMeldung, reifenWechsel, stintAuswerten, stintFuerKi, stintKopf } from "./reifen-stint.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
-import { aufnahmeAbspielen, beiFehlenderStimme, beiSpruch, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
+import { aufnahmeAbspielen, beiFehlenderStimme, beiSpruch, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, gespraechSetzen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
 import { spracheName, spracheVonText } from "./sprachen.ts";
 import { gedaechtnisVerdichten, kiFragen, kiVerfuegbar, merkenSpeichern, persoenlichkeitLaden, type Persoenlichkeit } from "./ki.ts";
@@ -99,9 +99,10 @@ import type { GeteilterVergleich } from "./vergleich-teilen.ts";
 import { startbildZeigen } from "./startbild.ts";
 import { ladeAnzeige } from "../../src/ladeanimation.ts";
 import { istRennen, liveNachbarn, livePlatz } from "./feld-live.ts";
-import { anrufleisteEinrichten } from "./anrufleiste.ts";
+import { anrufleisteEinrichten, anrufWahl, leistenText, type Nachricht } from "./anrufleiste.ts";
+import { anrufAnsageEinrichten } from "./anruf-ansage.ts";
 import { anrufTat, beiGsraSeite, bereicheAbmelden, bereicheAnmelden, messengerBereithalten, webAktiv, webEinrichten, webMenueAnmelden, webNeuLaden, webSuche, webVerbergen, webZeigen } from "./webbereich.ts";
-import { sprechtasteEinrichten } from "./sprechtaste.ts";
+import { sprechtasteEinrichten, type SprechtasteSteuerung } from "./sprechtaste.ts";
 import { angemeldeteId, webseitenSchluessel } from "./konto.ts";
 import { Praesenz } from "./praesenz.ts";
 import { reEinstellungenEinrichten } from "./re-einstellungen.ts";
@@ -1802,7 +1803,8 @@ function funkMelden(vorlage: string, lage: Record<string, unknown>, besonders = 
 }
 
 function vorlesen(text: string) {
-  return sprechen(text, funkE, { sprache: persoenlichkeit?.sprache ?? "de", stimmlage: persoenlichkeit?.stimme ?? "ruhig" });
+  // Beim Telefonieren schweigt er – außer, er wurde gerade selbst gefragt
+  return sprechen(text, funkE, { sprache: persoenlichkeit?.sprache ?? "de", stimmlage: persoenlichkeit?.stimme ?? "ruhig", imGespraech: Date.now() - sprachfrageZeit < 30_000 });
 }
 
 function stimmenFuellen() {
@@ -6118,8 +6120,18 @@ if (istApp) void import("@tauri-apps/api/event").then(({ listen }) => {
   const leiste = anrufleiste = anrufleisteEinrichten({
     oeffnen: () => webBereichZeigen("messenger.html"), messengerOffen: () => webAktiv() === "messenger.html", tat: anrufTat, bereithalten: messengerBereithalten,
     faehrt: () => status?.verbunden === true && !demo.laeuft && !wiedergabe.laeuft && zaehler.jetzt?.aufStrecke === true, angemeldet, spielt: () => aktuellesSpiel() != null,
+    sagtAn: () => anrufAnsageAn(),
+    nachVorn: () => void import("@tauri-apps/api/core").then(({ invoke }) => invoke("hauptfenster_zeigen")).catch(() => undefined),
+    nachrichtZeigen: async (nachricht, offen) => (await import("@tauri-apps/api/core")).invoke<boolean>("nachricht_zeigen", { nachricht, offen }),
+    beiStand: (a) => {
+      anrufAnsage.stand(a);
+      const t = leistenText(a, Date.now()), zuruf = anrufAnsageAn() && sprechSteuerung?.kannHoeren();
+      anzeigen?.anruf(a.art === "klingelt" ? { titel: t.titel, lage: t.lage, hilfe: zuruf ? "Sag „Ja“ oder „Nein“" : "Annehmen in der GSRA-App" } : null);
+    },
   });
   void listen("gsra://anruf", (e) => leiste.stand(e.payload));
+  void listen("gsra://anruf-wahl", (e) => leiste.wahl(e.payload, true));
+  void listen<Nachricht>("gsra://nachricht", (e) => void leiste.nachricht(e.payload));
 });
 // Link geöffnet (Webseite: …/telemetrie/?vergleich=<Kennung>)
 {
@@ -6717,11 +6729,26 @@ beiKontoWechsel(() => {
   void webAnmeldungPruefen();
 });
 
+// Anrufe ansagen (Wunsch 30.12.: „Person XY ruft dich an, soll ich annehmen?“) – nur, wenn der Renningenieur an ist und gefahren wird
+let sprechSteuerung: SprechtasteSteuerung | null = null;
+const anrufAnsageAn = () => anrufWahl().ansage && funkE.vorlesen && status?.verbunden === true && !demo.laeuft && !wiedergabe.laeuft;
+const anrufAnsage = anrufAnsageEinrichten({
+  an: anrufAnsageAn,
+  sprache: () => ansageSprache(),
+  sagen: (text) => sprechen(text, funkE, { sprache: ansageSprache(), stimmlage: persoenlichkeit?.stimme ?? "ruhig" }),
+  kannHoeren: () => sprechSteuerung?.kannHoeren() ?? false,
+  hoeren: async () => { await sprechSteuerung?.einmalHoeren(); },
+  tat: (wort) => anrufleiste?.wahl(wort),
+  pause: (an) => gespraechSetzen(an ? { spotter: anrufWahl().spotter } : null),
+});
+
 const sprechtaste = sprechtasteEinrichten(istApp, (text) => {
+  if (anrufAnsage.text(text)) return;
   sprachfrageZeit = Date.now();
   if (aktiverReiter !== "chat") hinweis(`Du: ${text.slice(0, 160)}`, "ok");
   void chat?.senden(text);
 }, hinweis, () => persoenlichkeit?.name ?? "Kim", () => {
+  if (anrufAnsage.nichts()) return;
   // Nichts verstanden: sofort ein fertiger Satz in der Sprache des Fahrers, statt still zu bleiben
   const code = ansageSprache();
   const satz = nichtVerstanden(code);
@@ -6734,6 +6761,7 @@ const sprechtaste = sprechtasteEinrichten(istApp, (text) => {
 }).catch(() => null);
 void sprechtaste.then((s) => {
   if (!s) return;
+  sprechSteuerung = s;
   sprachSim = (an) => s.simGeaendert(an);
   s.simGeaendert(Boolean(status?.verbunden) && !ausWiedergabe);
 });

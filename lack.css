@@ -1,0 +1,177 @@
+/* GSRA – Lackierungen: Bibliothek, 3D-Bühne und „Live am Auto“ (liveries.html, src/lack-*.ts).
+   Die übrigen .lk-Regeln (Karten, Filter, Hochladen) stehen in style.css. Farben nur über Variablen, siehe design.css. */
+
+/* ---------- Bühne: ein Fotostudio, in jedem Modus passend ---------- */
+.lk-betrachter {
+    --studio-mitte: #47516a; --studio-rand: #12151d; --studio-boden: #1c212d; --leiste: rgba(11, 13, 19, 0.72);
+    position: relative; container: betrachter / inline-size; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 14px;
+    background: radial-gradient(75% 85% at 50% 46%, var(--studio-mitte), var(--studio-boden) 62%, var(--studio-rand)); color: var(--h-text, #fff);
+}
+:root[data-modus="hell"] .lk-betrachter { --studio-mitte: #ffffff; --studio-rand: #cfd6e2; --studio-boden: #e6eaf1; --leiste: rgba(255, 255, 255, 0.82); }
+:root[data-modus="schwarz"] .lk-betrachter { --studio-mitte: #333b4d; --studio-rand: #000; --studio-boden: #0d1017; }
+.lk-flaechen { display: grid; grid-template-columns: minmax(0, 1fr); }
+.lk-raum, .lk-blatt { position: relative; min-width: 0; height: clamp(230px, 50cqw, 520px); overflow: hidden; }
+.lk-raum { cursor: grab; }
+.lk-raum:active { cursor: grabbing; }
+.lk-3d, .lk-standbild { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.lk-standbild { object-fit: contain; transform: translateX(calc(var(--versatz, 0) * 100%)); transition: opacity 0.25s; }
+.lk-3d { outline: 0; opacity: 0; touch-action: pan-y; transition: opacity 0.25s; user-select: none; -webkit-user-select: none; }
+.hat-3d .lk-3d { opacity: 1; }
+.hat-3d .lk-standbild { opacity: 0; }
+.lk-raum:has(.lk-3d:focus-visible) { box-shadow: inset 0 0 0 2px var(--gsra-yellow); }
+.lk-hinweis-3d { position: absolute; left: 50%; bottom: 70px; max-width: min(90%, 420px); padding: 8px 14px; transform: translateX(-50%); border-radius: 10px; background: var(--leiste); color: var(--h-text, #fff); font-size: 13px; font-weight: 600; text-align: center; pointer-events: none; }
+.lk-hinweis-3d:empty { display: none; }
+.lk-einladung { position: absolute; left: 50%; bottom: 20px; z-index: 2; padding: 6px 12px; transform: translateX(-50%); border-radius: 20px; background: var(--leiste); color: var(--h-text2, #cfd3dc); font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.lk-einladung i { color: var(--gelb-schrift); }
+.lk-raum:has(.lk-hinweis-3d:not(:empty)) .lk-einladung { display: none; }
+
+/* Vorlage */
+.lk-blatt { display: flex; align-items: center; justify-content: center; cursor: zoom-in; touch-action: pan-y; }
+.lk-blatt.nah { cursor: grab; touch-action: none; }
+.lk-lage { position: relative; flex: none; width: min(calc(100% - 28px), calc(clamp(230px, 50cqw, 520px) - 28px)); aspect-ratio: 1; }
+.lk-flach { display: block; width: 100%; height: 100%; border-radius: 4px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35); }
+.lk-betrachter[data-ansicht="3d"] .lk-blatt, .lk-betrachter[data-ansicht="vorlage"] .lk-raum { display: none; }
+.lk-betrachter[data-ansicht="beides"] .lk-blatt { cursor: crosshair; }
+
+/* Marke: dieselbe Stelle auf Auto und Vorlage */
+.lk-marke { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 2; }
+.lk-marke::before { content: ""; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; box-sizing: border-box; border: 3px solid var(--gsra-yellow); border-radius: 50%; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.65), inset 0 0 0 2px rgba(0, 0, 0, 0.65); }
+.lk-lage .lk-marke { transform: scale(var(--klein, 1)); }
+.lk-marke.hinten { opacity: 0.35; }
+.lk-marke[hidden] { display: none; }
+
+/* Leisten auf der Bühne */
+.lk-umschalter, .lk-blicke, .lk-nummer, .lk-werkzeuge { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: var(--leiste); backdrop-filter: blur(8px); }
+.lk-umschalter { position: absolute; right: 12px; top: 12px; z-index: 3; }
+.lk-betrachter :is(.lk-umschalter, .lk-blicke) button, .lk-werkzeug { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 36px; height: 34px; padding: 0 11px; border: 0; border-radius: 7px; background: none; color: var(--h-text2, #cfd3dc); font-family: inherit; font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer; transition: color 0.15s, background 0.15s; }
+.lk-werkzeug { padding: 0; }
+.lk-betrachter :is(.lk-umschalter, .lk-blicke) button:hover, .lk-werkzeug:hover { background: rgba(var(--h-schleier, 255, 255, 255), 0.12); color: var(--h-text, #fff); }
+.lk-betrachter .lk-umschalter button[aria-pressed="true"], .lk-werkzeug[aria-pressed="true"] { background: var(--gsra-blue); color: var(--auf-blau, #fff); }
+.lk-betrachter button:focus-visible { outline: 2px solid var(--gsra-yellow); outline-offset: 1px; }
+.lk-unten { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 3; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.lk-unten > * { pointer-events: auto; }
+.lk-werkzeuge { margin-left: auto; }
+.lk-nr { width: 50px; height: 30px; margin: 0; padding: 0 4px; border: 1px solid rgba(var(--h-schleier, 255, 255, 255), 0.22); border-radius: 7px; background: var(--h-mulde, #0b0f19); color: var(--h-text, #fff); font-family: inherit; font-size: 16px; font-weight: 900; font-style: italic; line-height: 1; text-align: center; }
+.lk-nr:focus { border-color: var(--gsra-yellow); outline: 0; }
+.lk-betrachter[data-ansicht="vorlage"] :is(.lk-blicke, .lk-werkzeuge [title="Von selbst drehen"]), .ohne-3d :is(.lk-blicke, .lk-umschalter button:not([data-ansicht="vorlage"])) { display: none; }
+
+@container betrachter (min-width: 720px) {
+    [data-ansicht="beides"] > .lk-flaechen { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+    .lk-gsra [data-ansicht="beides"] > .lk-flaechen { padding-top: 44px; } /* Platz für die Umschalter über der Vorlage */
+    .lk-gsra [data-ansicht="beides"] > .lk-flaechen > .lk-raum { margin-top: -44px; height: calc(clamp(250px, 38cqw, 470px) + 44px); }
+    [data-ansicht="beides"] > .lk-flaechen .lk-lage { width: min(calc(100% - 28px), calc(clamp(250px, 38cqw, 470px) - 66px)); margin-bottom: 44px; }
+}
+@container betrachter (max-width: 719px) {
+    .lk-raum, .lk-blatt { height: clamp(220px, 62cqw, 420px); }
+    .lk-lage { width: min(calc(100% - 20px), calc(clamp(220px, 62cqw, 420px) - 16px)); }
+    [data-ansicht="vorlage"] .lk-blatt, [data-ansicht="vorlage"] > .lk-flaechen > .lk-blatt { height: min(100cqw, 560px); }
+    [data-ansicht="vorlage"] > .lk-flaechen .lk-lage { width: min(calc(100% - 20px), 540px); }
+    .lk-flaechen { padding-top: 26px; } /* Umschalter liegen darüber */
+    .lk-einladung { bottom: 8px; }
+    .lk-umschalter { right: 8px; top: 8px; }
+    .lk-unten { position: static; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 8px; }
+    .lk-blicke { flex: 1 1 auto; justify-content: space-between; }
+    .lk-betrachter .lk-blicke button { flex: 1; min-width: 0; padding: 0 6px; }
+    .lk-hinweis-3d { bottom: 14px; }
+}
+/* Vollbild */
+.lk-betrachter:fullscreen { border: 0; border-radius: 0; }
+.lk-betrachter:fullscreen :is(.lk-raum, .lk-blatt) { height: 100vh; }
+.lk-betrachter:fullscreen .lk-3d { touch-action: none; }
+.lk-betrachter:fullscreen .lk-lage { width: min(calc(100% - 40px), calc(100vh - 90px)); }
+.lk-betrachter:fullscreen .lk-unten { position: absolute; }
+
+/* ---------- Bibliothek der GSRA-Lackierungen ---------- */
+.lk-offen .co-hero { margin-bottom: 12px; padding: 8px 0 0; }
+.lk-offen .hero-subtitle { max-width: none; font-size: 16px; }
+.lk-gsra { display: grid; gap: 12px; min-height: 640px; margin-bottom: 34px; }
+.lk-gsra > * { min-width: 0; }
+.lk-reihe h3 { margin: 0 0 7px; text-align: left; color: var(--text-muted); font-size: 12px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; }
+.lk-reihe.autos h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.lk-kacheln { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.lk-kachel { position: relative; display: flex; align-items: center; min-width: 0; margin: 0; padding: 4px 6px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--h-karte, #15161a); color: var(--h-text2, #cfd3dc); font-family: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.25; cursor: pointer; transition: border-color 0.15s, background 0.15s, color 0.15s; }
+.lk-kachel img { display: block; aspect-ratio: 2 / 1; height: auto; object-fit: contain; transition: transform 0.25s var(--kurve, ease); }
+.lk-kachel.auto { gap: 10px; padding: 5px 12px 5px 8px; font-size: 14px; text-align: left; }
+.lk-kachel.auto img { width: 92px; flex: none; }
+.lk-kachel.design { flex-direction: column; gap: 3px; padding: 6px 5px 8px; text-align: center; }
+.lk-kachel.design img { width: 100%; }
+.lk-kachel:hover { border-color: var(--gsra-blue); color: var(--h-text, #fff); }
+.lk-kachel:hover img { transform: scale(1.05); }
+.lk-kachel.an { border-color: var(--gsra-blue); background: rgba(var(--gsra-blue-rgb), 0.18); box-shadow: inset 0 0 0 1px var(--gsra-blue); color: var(--h-text, #fff); }
+.lk-kachel:focus-visible { outline: 2px solid var(--gsra-yellow); outline-offset: 2px; }
+.lk-designs { display: grid; grid-template-columns: 5fr 4fr; gap: 20px; }
+.lk-designs.saison-zuerst { grid-template-columns: 4fr 5fr; }
+.lk-gsra .lk-raum { height: clamp(250px, 38cqw, 470px); }
+.lk-gsra .lk-betrachter:not([data-ansicht="vorlage"]) .lk-blatt { height: clamp(250px, 38cqw, 470px); }
+.lk-gsra .lk-raum { --versatz: 0.1; } /* Platz für Name und Knöpfe links */
+.lk-gsra :is([data-ansicht="beides"], :fullscreen) .lk-raum { --versatz: 0; }
+.lk-kopf { position: absolute; left: 20px; top: 18px; z-index: 2; width: min(270px, 25%); pointer-events: none; }
+.lk-kopf .lk-taten { pointer-events: auto; }
+.lk-wagen { margin: 0 0 2px; color: var(--h-text2, #cfd3dc); font-size: 13px; font-weight: 700; }
+.lk-kopf { text-align: left; }
+.lk-design, .lk-titel h2 { padding: 0; border: 0; text-align: left; }
+.lk-design { margin: 0; color: var(--h-text, #fff); font-size: clamp(24px, 3.1cqw, 38px); font-weight: 900; line-height: 1.05; text-transform: uppercase; }
+.lk-design-text { margin: 8px 0 14px; color: var(--h-text2, #cfd3dc); font-size: 14px; line-height: 1.45; }
+.lk-taten { display: flex; align-items: center; gap: 8px; }
+.lk-taten .gsra-dialog-btn { white-space: nowrap; }
+.lk-teilen { min-width: 44px; height: 42px; justify-content: center; padding: 0; }
+[data-ansicht="beides"] .lk-design-text { display: none; }
+[data-ansicht="beides"] .lk-design { font-size: 24px; }
+[data-ansicht="beides"] .lk-taten { margin-top: 10px; }
+
+.lk-titel { display: flex; align-items: baseline; gap: 12px; margin: 0 0 12px; }
+.lk-titel h2 { margin: 0; color: var(--h-text, #fff); font-size: 20px; font-weight: 900; text-transform: uppercase; }
+.lk-titel p { margin: 0; color: var(--text-muted); font-size: 13.5px; }
+
+@media (max-width: 700px) {
+    .lk-offen .hero-subtitle { display: none; } /* das Auto soll gleich zu sehen sein */
+    .lk-titel { flex-direction: column; gap: 3px; }
+    .lk-titel h2 { font-size: 18px; }
+    .lk-leiste #lkSuche { flex: 1 1 100%; }
+    .lk-leiste :is(#lkLive, .co-primary-btn) { flex: 1 1 40%; justify-content: center; padding-inline: 8px; white-space: nowrap; }
+}
+@media (max-width: 900px) {
+    .lk-gsra { min-height: 0; margin-bottom: 26px; }
+    /* Kacheln zum Wischen, eine Reihe je Auswahl */
+    .lk-reihe.autos .lk-kacheln, .lk-designs { margin: 0 -14px; padding: 0 14px 4px; overflow-x: auto; scrollbar-width: none; scroll-padding: 14px; scroll-snap-type: x proximity; }
+    .lk-kachel { scroll-snap-align: start; }
+    .lk-reihe.autos .lk-kacheln { grid-auto-columns: max-content; }
+    .lk-kachel.auto img { width: 70px; }
+    .lk-designs { display: flex; gap: 18px; }
+    .lk-designs .lk-kacheln { grid-auto-columns: 118px; }
+    .lk-reihe h3 { position: sticky; left: 0; width: max-content; }
+}
+@container betrachter (max-width: 860px) {
+    .lk-gsra .lk-raum { --versatz: 0; height: clamp(200px, 56cqw, 420px); }
+    .lk-kopf { position: static; width: auto; padding: 4px 14px 14px; }
+    .lk-design { font-size: 26px; }
+    .lk-design-text { margin: 5px 0 12px; }
+    [data-ansicht="beides"] .lk-design-text { display: block; }
+}
+
+/* ---------- Großansicht, Hochladen, „Live am Auto“ ---------- */
+.lk-links .lk-betrachter { margin-bottom: 10px; }
+.lk-links .lk-betrachter[hidden], .lk-live [hidden] { display: none; }
+.lk-probe { margin-top: 12px; }
+.lk-probe[hidden] { display: none; }
+.lk-datei.in-3d .lk-datei-bild { display: none; }
+.lk-datei.in-3d { padding-block: 12px; }
+.lk-probe .lk-unten :is(.lk-blicke, .lk-nummer) { display: none; }
+/* Gäste: nur die Bibliothek, darunter der Weg zum Konto (auth-nav.js) */
+.nur-ansehen :is(.co-tabs, .lk-titel, .lk-leiste, #lkListe, #lkMehr) { display: none; }
+.lk-gast { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 22px; padding: 18px 20px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--h-karte, #15161a); }
+.lk-gast > div { flex: 1 1 320px; display: flex; flex-direction: column; gap: 3px; }
+.lk-gast strong { font-size: 17px; }
+.lk-gast span { color: var(--text-muted); font-size: 14.5px; }
+@media (max-width: 600px) { .lk-gast .gsra-dialog-btn { flex: 1 1 100%; justify-content: center; } }
+.gsra-dialog.gr-dialog.lk-live { width: min(1080px, calc(100vw - 32px)); max-width: none; }
+.lk-live-oben { display: flex; align-items: end; gap: 20px; margin-bottom: 14px; }
+.lk-live-oben > p { flex: 1; margin: 0; }
+.lk-live-oben .gr-feld { flex: 0 1 280px; margin: 0; padding: 0; border: 0; }
+.lk-live-leer { width: 100%; min-height: clamp(220px, 42vh, 420px); justify-content: center; font-family: inherit; }
+.lk-live-stand { min-height: 20px; margin: 10px 0 0; color: var(--h-text2, #cfd3dc); font-size: 13.5px; }
+.lk-live-stand i { color: var(--gsra-blue-light); }
+.lk-puls { font-size: 9px; vertical-align: 1px; animation: lk-puls 1.6s ease-in-out infinite; }
+@keyframes lk-puls { 50% { opacity: 0.25; } }
+@media (max-width: 700px) { .lk-live-oben { flex-direction: column; align-items: stretch; gap: 10px; } .lk-live-oben .gr-feld { flex: none; } }
+@media (prefers-reduced-motion: reduce) { .lk-puls { animation: none; } .lk-kachel img, .lk-3d, .lk-standbild { transition: none; } .lk-kachel:hover img { transform: none; } }

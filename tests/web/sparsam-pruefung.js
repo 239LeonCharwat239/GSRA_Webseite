@@ -56,6 +56,9 @@
     try {
       // 1. Liste: eine Abfrage statt vieler; Live-Nachrichten ändern sie ohne neue Anfrage
       Object.keys(localStorage).filter((k) => /^gsra_(last_read|ungelesen)_/.test(k)).forEach((k) => localStorage.removeItem(k)); // Reste eines früheren Durchlaufs
+      // Entwürfe früherer Durchläufe überstehen seit SQL 085 das Neuladen: vorher wegräumen
+      delete window.top.__schreib085;
+      Object.keys(localStorage).filter((k) => k.startsWith("gsra_merker_entwurf:")).forEach((k) => localStorage.removeItem(k));
       let s = await neu();
       await warte(600);
       ok("Chatliste mit einer Abfrage", s.anzahl("chat_uebersicht") === 1 && s.anzahl("select messages") === 0 && s.anzahl("select chats") === 0, s.w.__attrappe.aufrufe.join(", "));
@@ -183,6 +186,26 @@
       nochmal?.click();
       await warte(600);
       ok("Erneut versuchen klappt", s.d.getElementById("modalImageFull").naturalWidth === 1600 && s.d.getElementById("viewerStatus").hidden);
+      s.zu();
+
+      // 7b. GSRA-App: Hinweis auf neue Nachrichten über den Titel, mit denselben Regeln wie die Mitteilungen aufs Handy
+      s = await neu();
+      await warte(500);
+      const titel = [];
+      new s.w.MutationObserver(() => { if (s.d.title.startsWith("gsra-nachricht:")) titel.push(JSON.parse(s.d.title.slice(15))); }).observe(s.d.head, { subtree: true, childList: true, characterData: true });
+      const inApp = async (...a) => { titel.length = 0; await s.schreibt(...a); await warte(450); return titel.at(-1) ?? null; };
+      ok("Im Browser kein Hinweis über den Titel", (await inApp(LENA, 2, "Nur im Browser")) === null);
+      s.w.gsraAppKann = ["anruf", "nachricht"];
+      let h = await inApp(LENA, 2, `Hallo **du** ${s.w.__attrappe.BOESE}`);
+      ok("App: Hinweis mit Name, Text und Chat", h?.name?.includes("Lena") && h.von === "" && h.text.startsWith("Hallo du") && h.chat === LENA, JSON.stringify(h));
+      h = await inApp(TEAM, 3, "x".repeat(900));
+      ok("App: Gruppe nennt Gruppe und Person, Text gekürzt", h?.name?.startsWith("Rennteam") && h.von.length > 1 && h.text.length === 180, JSON.stringify(h));
+      ok("App: eigene Nachricht meldet sich nicht", (await inApp(LENA, Number(s.wert("currentUser.id").slice(-12)), "Von mir")) === null);
+      ok("App: leise Nachricht meldet sich nicht", (await inApp(LENA, 2, "Leise", { leise: true })) === null);
+      ok("App: Forum meldet sich nicht", (await inApp(FORUM, 3, "Im Forum")) === null);
+      ok("App: alte Nachricht meldet sich nicht", (await inApp(LENA, 2, "Alt", { created_at: new Date(Date.now() - 600000).toISOString() })) === null);
+      h = await inApp(LENA, 2, "Geheim", { expires_at: new Date(Date.now() + 60000).toISOString() });
+      ok("App: selbstlöschende Nachricht ohne Text", h?.text === "Neue Nachricht", JSON.stringify(h));
       s.zu();
 
       // 8. Datenbank noch ohne SQL 076: alles läuft über die alten Wege weiter

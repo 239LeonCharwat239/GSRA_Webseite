@@ -1891,6 +1891,26 @@ test("Stufen und Probezeit (Auftrag 24.12.): Probe öffnet Pole, nicht das Team;
   assert.equal(zugangLesen({ plan: "paddock", probe_tage: 9999 }).probeTage, 60);
 });
 
+test("Ohne Internet starten (30.12.): Die bestätigte Stufe gilt 14 Tage weiter, nur für dasselbe Konto, nie als Admin; Erreichbarkeit zählt jede Antwort", async () => {
+  const { rechte, zugangGemerkt } = await import("../src/abo.ts");
+  const jetzt = Date.parse("2026-12-30T12:00:00Z"), tag = 864e5;
+  const roh = (o: Record<string, unknown> = {}) => JSON.stringify({ id: "a", am: jetzt - tag, plan: "pole", probe_bis: null, ...o });
+  assert.equal(zugangGemerkt(roh(), "a", jetzt)?.stufe, "pole");
+  assert.equal(zugangGemerkt(roh(), "b", jetzt), null, "anderes Konto");
+  assert.equal(zugangGemerkt(roh(), null, jetzt), null, "abgemeldet");
+  assert.equal(zugangGemerkt(roh({ am: jetzt - 15 * tag }), "a", jetzt), null, "älter als 14 Tage");
+  assert.equal(zugangGemerkt(roh({ am: jetzt + tag }), "a", jetzt), null, "Uhr zurückgestellt");
+  assert.equal(zugangGemerkt(roh({ admin: true, plan: "paddock" }), "a", jetzt)?.admin, false);
+  const probe = zugangGemerkt(roh({ plan: "paddock", probe_bis: new Date(jetzt + tag).toISOString() }), "a", jetzt);
+  assert.ok(probe && rechte(probe, jetzt).pole && !rechte(probe, jetzt + 2 * tag).pole, "Probezeit endet auch ohne Netz");
+  for (const x of [null, "", "x", "[]", "7", roh({ plan: "chef" }), roh({ am: "gestern" })]) assert.equal(zugangGemerkt(x, "a", jetzt), null, String(x));
+
+  const { erreichbar } = await import("../src/offline-ansicht.ts");
+  assert.equal(await erreichbar(async () => new Response("", { status: 401 }), true), true, "auch eine Ablehnung ist eine Antwort");
+  assert.equal(await erreichbar(async () => { throw new TypeError("Failed to fetch"); }, true), false);
+  assert.equal(await erreichbar(async () => assert.fail("fragt nicht"), false), false, "Windows meldet kein Netz");
+});
+
 test("Probezeit nur einmal je Person (Wunsch 24.12.): Kennung wird geprüft, die Nummer landet nie in Aufzeichnungen", async () => {
   const { kennungLesen, probeFehlt } = await import("../src/abo.ts");
   const { readFileSync } = await import("node:fs");
@@ -1913,14 +1933,101 @@ test("Anrufleiste (29.12.): Texte, Klingeln und gespeicherte Auswahl", async () 
   assert.equal(leistenText({ ...a, art: "laeuft", seit: 1000, zahl: 4, stumm: true }, 3_726_000).lage, "4 dabei · 1:02:05 · stumm");
   assert.equal(leistenText({ ...a, art: "laeuft", seit: 9000 }, 1000).lage, "0:00", "Uhr des Rechners geht nach");
   const wahl = wahlLesen(null);
-  assert.deepEqual(wahl, { erreichbar: true, fahrtRuhe: true, benutzt: false });
+  assert.deepEqual(wahl, { erreichbar: true, fahrtRuhe: true, benutzt: false, ansage: true, spotter: false, nachrichten: true });
   for (const kaputt of ["", "null", "7", "{", '"x"', "[]"]) assert.deepEqual(wahlLesen(kaputt), wahl, kaputt);
-  assert.deepEqual(wahlLesen('{"erreichbar":false,"fahrtRuhe":false,"benutzt":true}'), { erreichbar: false, fahrtRuhe: false, benutzt: true });
+  assert.deepEqual(wahlLesen('{"erreichbar":false,"fahrtRuhe":false,"benutzt":true,"ansage":false,"spotter":true,"nachrichten":false}'), { erreichbar: false, fahrtRuhe: false, benutzt: true, ansage: false, spotter: true, nachrichten: false });
   assert.equal(klingeltHoerbar(a, wahl, false), true);
   assert.equal(klingeltHoerbar(a, wahl, true), false, "auf der Strecke nur anzeigen");
   assert.equal(klingeltHoerbar(a, { ...wahl, fahrtRuhe: false }, true), true);
   assert.equal(klingeltHoerbar({ ...a, leise: true }, wahl, false), false, "Klingelton im Messenger ausgeschaltet");
   assert.equal(klingeltHoerbar({ ...a, art: "laeuft" }, wahl, false), false);
+});
+
+test("Anrufe ansagen (30.12.): alle Sprachen, Ja und Nein, Auflegen", async () => {
+  const { anrufSatz, anruferName, antwortLesen, auflegenGemeint } = await import("../src/anruf-ansage.ts");
+  const { ansagePruefen } = await import("../src/anruf-woerter.ts");
+  const { ANSAGE_SPRACHEN } = await import("../src/ansagen.ts");
+  assert.deepEqual(ansagePruefen(ANSAGE_SPRACHEN), [], "jede Sprache des Renningenieurs vollständig");
+  const lena = { name: "Lena", von: "" };
+  assert.equal(anrufSatz("de", lena, true), "Lena ruft dich an. Soll ich annehmen?");
+  assert.equal(anrufSatz("de", lena, false), "Lena ruft dich an.", "ohne Spracherkennung keine Frage, die niemand hört");
+  assert.equal(anrufSatz("en", { name: "Endurance Team", von: "Max_Power-77" }, true), "Max Power 77 (Endurance Team) is calling you. Shall I answer?");
+  assert.equal(anrufSatz("ja", lena, true), "Lenaさんから電話です。出ますか？");
+  assert.equal(anrufSatz("xx", lena, false), "Lena ruft dich an.");
+  assert.equal(anruferName({ name: "<img src=x>🚀", von: "" }), "img srcx");
+  assert.match(anrufSatz("de", { name: "🚀", von: "" }, false), /^GSRA ruft/);
+  for (const t of ["Ja.", "Ja, bitte!", "Jo, nimm an", "Klar", "Geh ran", "okay", "Ja, kein Problem", "Yes"]) assert.equal(antwortLesen(t, "de"), "ja", t);
+  for (const t of ["Nein.", "Nee, jetzt nicht", "Nicht annehmen!", "Ablehnen", "später", "Drück ihn weg", "No"]) assert.equal(antwortLesen(t, "de"), "nein", t);
+  for (const t of ["", "Wie viel Sprit habe ich?", "Januar", "Wie ist der Abstand nach vorne und hinten gerade, ja?"]) assert.equal(antwortLesen(t, "de"), null, t);
+  for (const [code, ja, nein] of [["en", "Yeah, pick it up", "Don't answer"], ["fr", "Oui, décroche", "Non, pas maintenant"], ["es", "Sí", "No, luego"], ["it", "Sì, rispondi", "No"], ["nl", "Ja, neem op", "Nee"],
+    ["ru", "Да, ответь", "Нет"], ["bg", "Да", "Не"], ["zh", "接听", "不接"], ["ja", "はい", "いいえ"], ["fi", "Joo", "Ei"], ["da", "Ja tak", "Nej"], ["pl", "Tak", "Nie"], ["tr", "Evet", "Hayır"], ["sl", "Ja", "Ne"]] as const) {
+    assert.equal(antwortLesen(ja, code), "ja", `${code}: ${ja}`);
+    assert.equal(antwortLesen(nein, code), "nein", `${code}: ${nein}`);
+  }
+  for (const s of ANSAGE_SPRACHEN) assert.equal(auflegenGemeint("Leg auf", s), true, s);
+  assert.equal(auflegenGemeint("Hang up, please", "en"), true);
+  assert.equal(auflegenGemeint("Leg auf der Geraden mehr Tempo zu als bisher", "de"), false);
+});
+
+test("Anrufe ansagen (30.12.): Ablauf mit Annehmen, Ablehnen, Pause im Gespräch", async () => {
+  const { anrufAnsageEinrichten } = await import("../src/anruf-ansage.ts");
+  const ruhe = () => new Promise((ok) => setTimeout(ok, 0));
+  const aufbau = (an = true, hoert = true) => {
+    const log: string[] = [], uhren: { ms: number; ok: () => void }[] = [];
+    const s = anrufAnsageEinrichten({
+      an: () => an, sprache: () => "de", sagen: async (t) => { log.push(t); }, kannHoeren: () => hoert, hoeren: async () => { log.push("[hört]"); },
+      tat: (w) => log.push(`[${w}]`), pause: (p) => log.push(p ? "[still]" : "[wieder an]"), warten: (ms) => new Promise((ok) => { uhren.push({ ms, ok }); }),
+    });
+    return { s, log, weiter: async (ms: number) => { for (const u of uhren.splice(0).filter((x) => x.ms === ms)) u.ok(); await ruhe(); } };
+  };
+  const ruf = { art: "klingelt", name: "Lena", von: "", video: false, leise: false, erst: false, stumm: false, spricht: false, zahl: 0, seit: 0 } as const, aus = { ...ruf, art: "aus", name: "" } as const;
+  {
+    const { s, log } = aufbau();
+    s.stand(ruf);
+    await ruhe();
+    s.stand({ ...ruf }); // derselbe Anruf noch einmal gemeldet: nicht noch einmal ansagen
+    await ruhe();
+    assert.deepEqual(log, ["Lena ruft dich an. Soll ich annehmen?", "[hört]"]);
+    assert.equal(s.text("Ja, bitte"), true);
+    s.stand({ ...ruf, art: "laeuft" });
+    assert.equal(s.text("Wie viel Sprit habe ich noch?"), false, "eigene Fragen gehen weiter an den Renningenieur");
+    s.stand(aus);
+    await ruhe();
+    assert.deepEqual(log.slice(2), ["[annehmen]", "[still]", "[wieder an]", "Da bin ich wieder."]);
+    assert.equal(s.text("Ja"), false, "ohne Anruf ist „Ja“ keine Antwort");
+  }
+  {
+    const { s, log, weiter } = aufbau();
+    s.stand(ruf);
+    await ruhe();
+    assert.equal(s.nichts(), true, "Stille nach der Frage: kein „nicht verstanden“");
+    await ruhe();
+    await weiter(5000);
+    assert.equal(log.filter((t) => t.startsWith("Lena")).length, 2, "einmal nachfragen");
+    assert.equal(s.nichts(), true);
+    await ruhe();
+    await weiter(5000);
+    assert.equal(log.filter((t) => t.startsWith("Lena")).length, 2, "danach Ruhe");
+    assert.equal(s.nichts(), false);
+    assert.equal(s.text("Nein"), true, "antworten geht, solange es klingelt");
+    assert.deepEqual(log.slice(-2), ["[ablehnen]", "Alles klar, ich lehne ab."]);
+  }
+  {
+    const { s, log } = aufbau(true, false);
+    s.stand(ruf);
+    await ruhe();
+    assert.deepEqual(log, ["Lena ruft dich an."], "ohne Spracherkennung: nur ansagen");
+    s.stand(aus);
+    assert.equal(log.length, 1, "nicht angenommen: keine Pause, kein „wieder da“");
+  }
+  {
+    const { s, log } = aufbau(false);
+    s.stand(ruf);
+    await ruhe();
+    s.stand({ ...ruf, art: "laeuft" });
+    s.stand(aus);
+    assert.deepEqual(log, ["[still]", "[wieder an]"], "Renningenieur aus: sagt nichts");
+  }
 });
 
 test("Online-Status (Fund 02.12.): nur bei Bedienung oder laufender Simulation, Spiel automatisch; weiße Flagge", async () => {
@@ -4953,6 +5060,7 @@ test("Klassen-Vergleich (22.12.): Klasse aus Auto oder Simulation, nie geraten",
     "Porsche 911 GT3 R (992)": "GT3", "Ferrari 296 GT3": "GT3", "Audi R8 LMS EVO II GT3": "GT3", "Porsche 911 GT3 Cup (992)": "Porsche Cup", "Corvette Z06 GT3.R": "GT3",
     "BMW M4 GT4": "GT4", "Porsche 911 RSR": "GTE", "Ford GTE": "GTE", "BMW M Hybrid V8": "GTP", "Porsche 963 GTP": "GTP", "Ferrari 499P": "GTP", "Dallara P217": "LMP2", "Ligier JS P320": "LMP3",
     "Hyundai Elantra N TC": "TCR", "NASCAR Cup Series Next Gen Ford Mustang": "NASCAR Cup", "FIA F4": "Formel 4", "Mazda MX-5 Cup": null, "Super Formula SF23": null, "<script>GT3</script>": "GT3", "": null,
+    "Aston Martin Valkyrie AMR-LMH": "GTP", "Porsche 919 Hybrid": "LMP1", "Audi R18": "LMP1", "Supercars Chevrolet Camaro Gen 3": "Supercars", "HPD ARX-01c": null, "Radical SR10": null,
   };
   for (const [auto, k] of Object.entries(erwartet)) assert.equal(K.klasseVon(auto), k, auto);
   assert.equal(K.klasseVon("Unbekanntes Auto", "GT4 Class"), "GT4", "die Simulation gilt zuerst");
@@ -5091,8 +5199,14 @@ test("Einzelne Autos: der Name in iRacing führt zum richtigen Modell, jedes hat
     "Dirt Super Late Model": "dirt-late-model", "Dirt UMP Modified": "dirt-ump-modified", "Dirt Big Block Modified": "dirt-big-block-modified", "Dirt 358 Modified": "dirt-big-block-modified", "Dirt Street Stock": "dirt-street-stock", "Street Stock": "dirt-street-stock",
     "Mini Stock": "dirt-mini-stock", "Legends Ford '34 Coupe": "dirt-legends", "Dirt Legends Ford '34 Coupe": "dirt-legends", "FIA Cross Car": "fia-cross-car", "Subaru WRX STI": "subaru-wrx-sti", "Ford Fiesta RS WRC": "ford-fiesta-rs-wrc",
     "VW Beetle": "vw-beetle", "VW Beetle - Lite": "vw-beetle", "Lucas Oil Off Road Pro 2 Truck": "off-road-pro-2", "Lucas Oil Off Road Pro 2 Lite": "off-road-pro-2", "Lucas Oil Off Road Pro 4 Truck": "off-road-pro-4",
+    "Supercars Chevrolet Camaro Gen 3": "supercars-camaro", "Supercars Chevrolet Camaro Gen3": "supercars-camaro", "Gen 3 Supercars Chevrolet Camaro ZL1": "supercars-camaro", "Supercars Ford Mustang Gen 3": "supercars-mustang", "Supercars Ford Mustang Gen3": "supercars-mustang",
+    "Aston Martin Valkyrie AMR-LMH": "aston-martin-valkyrie", "Aston Martin Valkyrie": "aston-martin-valkyrie", "BMW M2 Racing (G87)": "bmw-m2-racing", "BMW M2 Racing": "bmw-m2-racing", "Supercars Ford Mustang GT": "gt-front",
+    "Supercars Holden ZB Commodore": "gt-front", "V8 Supercar Ford Falcon - 2009": "gt-front", "NASCAR Cup Series Chevrolet Camaro ZL1": "gt-front", "NASCAR Cup Series Ford Mustang": "gt-front",
+    "Porsche 919 Hybrid": "porsche-919", "Porsche 919 LMP1": "porsche-919", "Audi R18": "audi-r18", "Audi R18 LMP1": "audi-r18", "Audi R18 2016": "audi-r18",
+    "HPD ARX-01c": "hpd-arx-01c", "HPD ARX 01c": "hpd-arx-01c", "Radical SR10": "radical-sr10", "Radical SR8": "radical-sr8", "Radical SR8 V8": "radical-sr8",
+    "Caterham Academy": "caterham-academy", "Caterham 420R": "caterham-420r", "Caterham Seven 420R": "caterham-420r", "SCCA Spec Racer Ford": "spec-racer-ford", "Spec Racer Ford": "spec-racer-ford",
     // ältere Fassungen sehen anders aus: kein falsches Modell
-    "[Legacy] NASCAR Truck Chevrolet Silverado - 2008": "gt-front", "NASCAR XFINITY Chevrolet Camaro - 2018": "gt-front", "[Legacy] NASCAR Cup Chevrolet Camaro ZL1 - 2018": "gt-front", "Audi R18": "gt-front", "Cadillac CTS-V Racecar": "gt-front",
+    "[Legacy] NASCAR Truck Chevrolet Silverado - 2008": "gt-front", "NASCAR XFINITY Chevrolet Camaro - 2018": "gt-front", "[Legacy] NASCAR Cup Chevrolet Camaro ZL1 - 2018": "gt-front", "Cadillac CTS-V Racecar": "gt-front",
   };
   for (const [name, form] of Object.entries(namen)) assert.equal(autoForm(name, "gt"), form, name);
   assert.equal(autoForm(null, "formel"), "formel");

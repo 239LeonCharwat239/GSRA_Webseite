@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod anmeldung;
+mod anruffenster;
 mod anzeigen;
 mod aufnahme;
 mod aufzeichnung;
@@ -57,6 +58,7 @@ fn main() {
         .manage(anzeigen::Anzeigen::default())
         .manage(vr::Vr::default())
         .manage(webbereich::Bereiche::default())
+        .manage(anruffenster::AnrufFenster::default())
         .manage(sprache::Sprache::default())
         .manage(lenkrad::Lenkrad::default())
         .manage(stimme::Stimme::default())
@@ -86,10 +88,15 @@ fn main() {
             webbereich::bereiche_farben,
             webbereich::anruf_tat,
             webbereich::messenger_bereithalten,
+            anruffenster::anruf_fenster_bereit,
+            anruffenster::anruf_fenster_wahl,
+            anruffenster::hauptfenster_zeigen,
+            anruffenster::nachricht_zeigen,
             sprache::sprache_status,
             sprache::sprache_installieren,
             sprache::sprache_vorbereiten,
             sprache::sprechtaste,
+            sprache::einmal_hoeren,
             sprache::sprechtaste_belegen,
             sprache::hoermodus_setzen,
             sprache::mikrofone,
@@ -122,6 +129,7 @@ fn main() {
         .on_window_event(|fenster, ereignis| {
             if fenster.label() == "main" && matches!(ereignis, tauri::WindowEvent::Destroyed) {
                 anzeigen::beenden(tauri::Manager::app_handle(fenster));
+                anruffenster::beenden(tauri::Manager::app_handle(fenster));
             }
         })
         .setup(|app| {

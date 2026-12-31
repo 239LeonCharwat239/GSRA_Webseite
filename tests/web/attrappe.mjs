@@ -14,7 +14,7 @@ import { seitenVariablen, WELTEN } from "../../app/src/farbwelt.ts";
 import { vermittlerStand, zugangAusstellen } from "./vermittler.ts";
 
 const HIER = import.meta.dirname, WURZEL = resolve(HIER, "../.."), PORT = Number(process.argv[2] ?? process.env.PORT ?? 8765);
-const ART = { ".html": "text/html", ".js": "text/javascript", ".ts": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".woff2": "font/woff2" };
+const ART = { ".html": "text/html", ".js": "text/javascript", ".ts": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 // nichts ausliefern, was nicht zur Webseite gehört (auch nicht auf dem eigenen Rechner)
 const GESPERRT = /(^|[\\/])(\.|(node_modules|supabase|tests|app|dist)[\\/]|privat)/;
 
@@ -33,13 +33,14 @@ const server = http.createServer(async (anfrage, antwort) => {
     if (pfad === "/farbwelten.js") return senden(200, "text/javascript", `window.FARBWELTEN = ${JSON.stringify(farbwelten())};`);
     if (pfad === "/attrappe-supabase.js" || /^\/[a-z]+-pruefung\.js$/.test(pfad)) return senden(200, "text/javascript", await readFile(join(HIER, pfad.slice(1))));
     if (pfad === "/mediabunny.mjs") return senden(200, "text/javascript", await readFile(join(WURZEL, "node_modules/mediabunny/dist/bundles/mediabunny.min.mjs")));
-    let name = normalize(pfad === "/" ? "index.html" : pfad.slice(1));
+    if (/^\/three\.(module|core)\.js$/.test(pfad)) return senden(200, "text/javascript", await readFile(join(WURZEL, "node_modules/three/build", pfad.slice(1)))); // 3D-Ansicht der Lackierungen
+    let name = normalize(pfad === "/" ? "index.html" : /^\/sw(\.js|-mitteilung)$/.test(pfad) ? `src${pfad.replace(/\.js$/, "")}.ts` : pfad.slice(1)); // Der Service Worker gilt nur vom Hauptordner aus für alle Seiten
     if (!extname(name)) name += /^src[\\/]/.test(name) ? ".ts" : ".html"; // Module ohne Endung (macht sonst Vite)
     const datei = resolve(WURZEL, name);
     if (!datei.startsWith(WURZEL + sep) || GESPERRT.test(name)) return senden(404, "text/plain", "nicht gefunden");
     const art = ART[extname(name)] ?? "application/octet-stream";
     let inhalt = await readFile(datei);
-    if (extname(name) === ".ts") inhalt = stripTypeScriptTypes(inhalt.toString("utf8"), { mode: "transform" }).replace(/from "mediabunny"/g, 'from "/mediabunny.mjs"');
+    if (extname(name) === ".ts") inhalt = stripTypeScriptTypes(inhalt.toString("utf8"), { mode: "transform" }).replace(/from "mediabunny"/g, 'from "/mediabunny.mjs"').replace(/from "three"/g, 'from "/three.module.js"');
     if (extname(name) === ".html") {
       inhalt = inhalt.toString("utf8").replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase[^>]*><\/script>/g, '<script src="/attrappe-supabase.js"></script>');
     }

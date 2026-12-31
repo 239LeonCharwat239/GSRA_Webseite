@@ -71,3 +71,38 @@ export function hochrechnung(aktive: number): Zeile {
   const k = kosten(abosNoetig);
   return { aktive, kosten: k, jeMitglied: k / aktive, abosNoetig, quoteNoetig: abosNoetig / aktive, bei: (quote) => aktive * quote * JE_PERSON - kosten(aktive * quote) };
 }
+
+// ---------------------------------------------------------------- Einnahmen: schlecht, realistisch, gut (Wunsch 30.12.)
+/** Die Abos: Preis, Personen und was nach Umsatzsteuer, Zahlungsgebühr, KI, Dateien und Anrufen bleibt – im Schnitt und wenn
+ *  jemand alles ausreizt. „plus“: Vorschlag, noch nicht im Verkauf */
+export const ABOS = {
+  pole: { name: "Pole", preis: 8.99, personen: 1, typisch: 6.27, teuerster: 4.05, plus: false },
+  alliance: { name: "Alliance", preis: 39.99, personen: 7, typisch: 27.78, teuerster: 20.04, plus: false },
+  polePlus: { name: "Pole Plus", preis: 12.99, personen: 1, typisch: 8.97, teuerster: 4.8, plus: true },
+  alliancePlus: { name: "Alliance Plus", preis: 59.99, personen: 7, typisch: 39.85, teuerster: 23.5, plus: true },
+} as const;
+export type AboArt = keyof typeof ABOS;
+
+/** Annahmen je Fall. „teile“: wie sich die zahlenden Personen verteilen; „voll“: Personen in einem Alliance-Team im Schnitt */
+export const FAELLE = {
+  schlecht: { name: "Schlecht", quote: 0.01, teile: { pole: 0.9, alliance: 0.1, polePlus: 0, alliancePlus: 0 }, voll: 7, rest: "teuerster", kostenMal: 2, text: "Jeder Hundertste zahlt, niemand nimmt Plus, alle reizen ihr Abo aus, und die Seite kostet doppelt so viel wie geschätzt" },
+  realistisch: { name: "Realistisch", quote: 0.03, teile: { pole: 0.7, alliance: 0.15, polePlus: 0.1, alliancePlus: 0.05 }, voll: 5, rest: "typisch", kostenMal: 1, text: "Drei von hundert zahlen, in einem Alliance-Team sind im Schnitt fünf Personen" },
+  gut: { name: "Gut", quote: 0.06, teile: { pole: 0.55, alliance: 0.15, polePlus: 0.2, alliancePlus: 0.1 }, voll: 4, rest: "typisch", kostenMal: 1, text: "Sechs von hundert zahlen, jeder Dritte davon nimmt Plus, in einem Team sind im Schnitt vier Personen" },
+} as const;
+export type Fall = keyof typeof FAELLE;
+
+export type Ergebnis = { zahlende: number; abos: number; umsatz: number; ausAbos: number; kosten: number; uebrig: number };
+/** Ein Monat in Euro. Umsatz: was die Mitglieder zahlen, mit Umsatzsteuer. Übrig: vor Gewinnsteuern, Werbung und Gehältern */
+export function einnahmen(aktive: number, fall: Fall, mitPlus = true): Ergebnis {
+  const f = FAELLE[fall], zahlende = aktive * f.quote;
+  let abos = 0, umsatz = 0, ausAbos = 0;
+  for (const art of Object.keys(ABOS) as AboArt[]) {
+    const a = ABOS[art], ziel = a.plus && !mitPlus ? (art === "polePlus" ? ABOS.pole : ABOS.alliance) : a; // ohne Plus nehmen sie das kleinere Abo
+    const n = (zahlende * f.teile[art]) / (a.personen === 1 ? 1 : f.voll);
+    abos += n;
+    umsatz += n * ziel.preis;
+    ausAbos += n * ziel[f.rest];
+  }
+  const kosten = monatskosten(aktive, abos).gesamt * KURS * f.kostenMal;
+  return { zahlende, abos, umsatz, ausAbos, kosten, uebrig: ausAbos - kosten };
+}

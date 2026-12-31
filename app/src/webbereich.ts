@@ -5,6 +5,7 @@
 
 import { ladeLogo } from "../../src/ladeanimation.ts";
 import { beiSeitenFarben } from "./farbwelt.ts";
+import { offlineAnsicht, type OfflineAnsicht } from "./offline-ansicht.ts";
 
 const WEBSEITE = "https://gsra-webseite.vercel.app";
 
@@ -14,6 +15,7 @@ interface Ort {
   host: string;
   gsra: boolean;
   laedt: boolean;
+  fehler?: boolean;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
@@ -26,6 +28,18 @@ let istApp = false;
 let aktiv: string | null = null;
 let aufrufenFn: Aufruf | null = null;
 let titelAktiv = "";
+/** Bereiche, die mangels Verbindung nicht laden konnten – auch der unsichtbar bereitgehaltene Messenger */
+const gescheitert = new Set<string>();
+let offline: OfflineAnsicht | null = null;
+let ladeUhr = 0;
+const LANGE_MS = 25_000;
+const neuLaden = (seite: string) => aufrufen("bereich_aktion", { seite, aktion: "neu" }).catch(() => {});
+function offlineZeigen(): void {
+  window.clearTimeout(ladeUhr);
+  $("webVorschau").hidden = true;
+  ortZeigen("Offline", "fehler");
+  offline?.zeigen(titelAktiv);
+}
 
 async function aufrufen<T>(befehl: string, daten?: Record<string, unknown>): Promise<T> {
   if (!aufrufenFn) aufrufenFn = (await import("@tauri-apps/api/core")).invoke as Aufruf;
@@ -109,6 +123,8 @@ export async function webZeigen(seite: string, titel: string, anker?: string): P
   document.body.classList.add("web-aktiv");
   $("webLeiste").hidden = !istApp;
   const vorschau = $("webVorschau");
+  window.clearTimeout(ladeUhr);
+  offline?.weg();
   if (!istApp) {
     vorschau.hidden = false;
     $("webVorschauText").textContent = `In der App erscheint hier „${titel}“ direkt – ohne Browser und ohne Weiterleitung.`;
@@ -124,6 +140,11 @@ export async function webZeigen(seite: string, titel: string, anker?: string): P
   if (aktiv !== seite) return;
   try {
     await aufrufen("bereich_zeigen", { seite, anker: anker ?? null, ...flaeche() });
+    if (aktiv !== seite) return;
+    if (gescheitert.has(seite)) {
+      offlineZeigen();
+      if (!anker) void neuLaden(seite); // vielleicht ist die Verbindung inzwischen da
+    } else ladeUhr = window.setTimeout(() => { if (aktiv === seite && !dialogOffen()) offlineZeigen(); }, LANGE_MS); // das Netz schweigt
   } catch (e) {
     ortZeigen("Fehler", "fehler");
     $("webVorschauText").textContent = typeof e === "string" ? e : "Die Seite konnte nicht geöffnet werden.";
@@ -134,6 +155,8 @@ export async function webZeigen(seite: string, titel: string, anker?: string): P
 export function webVerbergen(): void {
   if (!aktiv) return;
   aktiv = null;
+  window.clearTimeout(ladeUhr);
+  offline?.weg();
   document.body.classList.remove("web-aktiv");
   $("webLeiste").hidden = true;
   if (istApp) void aufrufen("bereich_verbergen").catch(() => {});
@@ -202,6 +225,12 @@ export async function webEinrichten(app: boolean): Promise<void> {
     if (aktiv && istApp) void aufrufen("bereich_aktion", { seite: aktiv, aktion: "anfang" }).catch(() => {});
   });
   if (!istApp) return;
+  offline = offlineAnsicht($("webOffline"), {
+    erneut: () => { if (aktiv) void neuLaden(aktiv); },
+    gehe: (reiter) => document.querySelector<HTMLElement>(`[data-reiter="${reiter}"]`)?.click(),
+  });
+  // Wieder Netz: auch den bereitgehaltenen Messenger nachholen, sonst kämen keine Anrufe an
+  window.addEventListener("online", () => { for (const s of gescheitert) if (s !== aktiv) void neuLaden(s); });
 
   // Farbwelt und Hell/Dunkel gelten auch in den Seiten (geprüft in webbereich.rs)
   beiSeitenFarben((farben) => void aufrufen("bereiche_farben", { farben }).catch(() => {}));
@@ -229,8 +258,16 @@ export async function webEinrichten(app: boolean): Promise<void> {
   const { listen } = await import("@tauri-apps/api/event");
   await listen<Ort>("gsra://web", (e) => {
     const o = e.payload;
-    if (o && o.gsra && !o.laedt) for (const f of gsraGeladen) f();
-    if (!o || o.seite !== aktiv) return;
+    if (!o) return;
+    if (o.fehler) {
+      gescheitert.add(o.seite);
+      if (o.seite === aktiv && !dialogOffen()) offlineZeigen();
+      return;
+    }
+    if (!o.laedt) gescheitert.delete(o.seite);
+    if (o.gsra && !o.laedt) for (const f of gsraGeladen) f();
+    if (o.seite !== aktiv) return;
+    if (!o.laedt) { window.clearTimeout(ladeUhr); offline?.weg(); $("webVorschau").hidden = false; }
     if (o.laedt) ortZeigen("Lädt …", "laedt");
     else if (o.gsra) ortZeigen("GSRA · sicher verbunden", "gsra");
     else if (o.host === "stripe.com" || o.host.endsWith(".stripe.com")) ortZeigen(`Sichere Zahlung · ${o.host}`, "zahlung");

@@ -1,0 +1,29 @@
+/* Kleines Fenster unten rechts, wenn jemand anruft (anruf.html) – Farben aus stil.css */
+html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+body { user-select: none; }
+#karte { box-sizing: border-box; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px 14px; height: calc(100vh - 8px); margin: 4px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--rand-stark); background: var(--flaeche); color: var(--text); animation: af-rein 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.15); }
+#karte:empty { visibility: hidden; }
+@keyframes af-rein { from { transform: translateY(18px); opacity: 0; } }
+.af-bild { position: relative; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; background: var(--blau); color: var(--auf-blau, #fff); font: 800 20px/1 var(--schrift); }
+.af-bild::after { content: ""; position: absolute; inset: -4px; border: 2px solid var(--gruen, #0d7f45); border-radius: 50%; animation: af-ring 1.4s ease-out infinite; }
+@keyframes af-ring { from { transform: scale(0.94); opacity: 1; } to { transform: scale(1.22); opacity: 0; } }
+.af-text { display: grid; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.af-text strong { overflow: hidden; font-size: 16px; color: var(--text-stark); text-overflow: ellipsis; white-space: nowrap; }
+.af-text small { overflow: hidden; font-size: 13px; color: var(--leise); text-overflow: ellipsis; white-space: nowrap; }
+.af-text:is(:hover, :focus-visible) strong { text-decoration: underline; }
+.af-knoepfe { grid-column: 1 / -1; display: flex; gap: 8px; }
+.af-knopf { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; height: 40px; padding: 0 8px; border: 1px solid var(--rand-stark); border-radius: 10px; background: var(--flaeche-3); color: var(--text-stark); font: 700 13px/1 var(--schrift); cursor: pointer; }
+.af-knopf svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.af-knopf.an { background: #0d7f45; border-color: #0d7f45; color: #fff; }
+.af-knopf.weg { background: #c62828; border-color: #c62828; color: #fff; }
+.af-knopf:is(:hover, :focus-visible) { border-color: var(--text-stark); filter: brightness(1.12); }
+.af-knopf:disabled { opacity: 0.55; cursor: default; }
+/* Neue Nachricht: niedriger, zwei Zeilen Text, Kreuz zum Ausblenden */
+#karte.nachricht { grid-template-columns: auto 1fr auto; padding: 10px 10px 10px 14px; }
+.nachricht .af-bild { width: 42px; height: 42px; font-size: 18px; }
+.nachricht .af-bild::after { display: none; }
+.nachricht .af-text strong { font-size: 14px; }
+.nachricht .af-text small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+.af-zu { align-self: start; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--leise); font: 400 20px/1 var(--schrift); cursor: pointer; }
+.af-zu:is(:hover, :focus-visible) { background: var(--flaeche-3); color: var(--text-stark); }
+@media (prefers-reduced-motion: reduce) { #karte, .af-bild::after { animation: none; } }

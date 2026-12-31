@@ -1,40 +1,52 @@
 // Anrufe im Messenger: Einzelanruf, Gruppenanruf, Sprachräume, Kamera und Bildschirm teilen (SQL 081).
 //  * Wer mit wem sprechen darf, entscheidet die Datenbank; sie überbringt auch das Klingeln und die Verbindungsdaten.
-//  * Ton und Bild laufen direkt zwischen den Geräten (src/anruf-verbindung.ts).
+//  * Ton und Bild laufen direkt zwischen den Geräten (src/anruf-verbindung.ts), ebenso Reaktionen, Hand heben und der Chat im
+//    Sprachraum (src/anruf-daten.ts). Der Chat in Einzel- und Gruppenanrufen ist der echte Messenger, daneben gestellt.
+//  * Geräte und Sprachaktivierung: src/anruf-geraete.ts, Einstellungen: src/anruf-einstellungen.ts, Klänge: src/klaenge.ts,
+//    Klappen und Raum-Chat: src/anruf-mehr.ts.
 //  * Fehlt SQL 081 noch, erscheint nichts: keine Knöpfe, kein Klingeln.
 // In der App bleibt der Messenger beim Fahren geöffnet; die App zeigt den Anruf dann über allen Reitern an.
 
-import { auswahlFeld, db, el, fehlt, fenster, holen, kleinerKnopf, knopf, messenger, schalter, symbol, toast, w } from "./gruppen-fenster";
+import { db, einfuegen, el, fehlt, fenster, holen, kleinerKnopf, knopf, messenger, symbol, toast, w } from "./gruppen-fenster";
 import { verbindungen, type Guete, type Leitung, type Signal, type Verbindungen } from "./anruf-verbindung";
+import { bremse, gueteklasse, guetesatz, lesen, packen, REAKTION_NAMEN, sprecherWahl, textSauber, type Gueteklasse, type Nachricht } from "./anruf-daten";
+import { ausgabeSetzen, bildschirmOeffnen, geraeteLesen, kameraOeffnen, klangLaut, lautMerken, lautVon, merke, merken, mikrofonOeffnen, modus, pegelmesser, schwelle, sprachtor, TASTE, tastenName, verstaerker, werkAusgabe, type Fehlt, type Messer, type Tor, type Verstaerker } from "./anruf-geraete";
+import { einstellungen, KAMERA_SATZ, MIKRO_SATZ, regler, type Reiter } from "./anruf-einstellungen";
+import { klappe, KUERZEL, kuerzelFenster, raumchat, reaktionsKnoepfe, schweben, zeile, type Klappe, type Raumchat } from "./anruf-mehr";
+import { freizeichenStarten, freizeichenStoppen, klaengeVorbereiten, klang, klingelnStarten, klingelnStoppen, KLINGELTOENE, type KlangName } from "./klaenge";
 
 export interface Person { id: string; name: string; avatar: string | null; sitzung: string; seit: string; ton: boolean; bild: boolean; schirm: boolean; spricht: boolean }
 interface Chat { id: string; title: string | null; user1_id: string; user2_id: string; is_public?: boolean }
 interface Ort { chat: string; kanal: string | null; titel: string; direkt: boolean }
+/** Was wir von einer Person über den Datenkanal wissen */
+interface Dort { kamera: boolean; mikro: boolean; /** Seit wann ist die Hand oben? 0 = unten */ hand: number; darf: () => boolean; darfText: () => boolean; unsinn: number; guete: Gueteklasse; schwach: number }
 interface Laufend {
-  id: string | null; ort: Ort; sitzung: string; seit: number; angenommen: boolean; spricht: boolean; liste: Person[]; netz: Verbindungen | null;
-  strom: Partial<Record<Leitung, MediaStream>>; stumm: boolean; allein: number; stand: number; stufe: string;
+  id: string | null; ort: Ort; sitzung: string; seit: number; angenommen: boolean; spricht: boolean; liste: Person[]; netz: Verbindungen | null; video: boolean;
+  strom: Partial<Record<"ton" | "kamera" | "schirm", MediaStream>>; stumm: boolean; allein: number; stand: number; stufe: string;
   umweg: { mb: number; bild: boolean; gesagt: boolean; bis: number; uhr: number }; // Vermittler: noch nicht gemeldet, Bild erlaubt?, gültig bis
+  tor: Tor | null; gedrueckt: boolean; hand: number; dort: Map<string, Dort>;
+  /** Warum gehen Mikrofon und Kamera nicht? Und wann sind sie abgezogen worden? */
+  fehlt: { mikro: Fehlt; kamera: Fehlt }; weg: { mikro: number; mikroId: string; kamera: number };
 }
-interface Ruf { anruf: string; chat: string; video: boolean; von: string; name: string; avatar: string | null; gruppe: string | null; uhr: number; karte: HTMLElement }
+interface Ruf { anruf: string; chat: string; kanal: string | null; video: boolean; von: string; name: string; avatar: string | null; gruppe: string | null; uhr: number; karte: HTMLElement }
 export interface Raum { id: string; kanal: string | null; video: boolean; seit: string; liste: Person[] }
-interface Merken { mikro?: string; kamera?: string; ausgabe?: string; leise?: boolean; gewusst?: boolean; vermittler?: boolean }
 
 const STUN: RTCConfiguration = { iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] };
-const KLINGELN_MS = 45_000, PULS_MS = 30_000, ALLEIN_MS = 10 * 60_000, RAEUME_MS = 20_000, VIDEO_PERSONEN = 4;
+const KLINGELN_MS = 45_000, PULS_MS = 30_000, ALLEIN_MS = 10 * 60_000, RAEUME_MS = 20_000, VIDEO_PERSONEN = 4, ANKLOPFEN_MS = 5_000, GUETE_MS = 5_000, WACKELT_MS = 15_000;
 const GUETE: Record<"frei" | "abo", Guete & { kameraHoehe: number; schirmHoehe: number }> = {
   frei: { ton: 40_000, kamera: 600_000, schirm: 1_500_000, bilderKamera: 24, bilderSchirm: 15, kameraHoehe: 360, schirmHoehe: 720, umweg: { kamera: 300_000, schirm: 800_000 } },
   abo: { ton: 64_000, kamera: 1_800_000, schirm: 4_000_000, bilderKamera: 30, bilderSchirm: 30, kameraHoehe: 720, schirmHoehe: 1080, umweg: { kamera: 900_000, schirm: 2_500_000 } },
 };
 const MELDEN_AB_MB = 5, ERNEUERN_VOR_MS = 30 * 60_000, ERNEUERN_NOCHMAL_MS = 5 * 60_000;
+const KURZANTWORTEN = ["Bin gerade im Rennen, melde mich gleich.", "Kann gerade nicht sprechen. Schreib mir.", "Ich rufe dich in 10 Minuten zurück."];
 
 let bereit = false, person: any = null, personId = "", offen: Chat | null = null, jetzt: Laufend | null = null, beginnt = false;
-const rufe = new Map<string, Ruf>(), frueh: any[] = [], raeume = new Map<string, Raum[]>(), laut = new Map<string, number>();
+const rufe = new Map<string, Ruf>(), frueh: any[] = [], raeume = new Map<string, Raum[]>();
 const inApp = () => Array.isArray(w.gsraAppKann) && w.gsraAppKann.includes("anruf");
 const ich = (): string => w.gsraMessengerUserId?.() ?? "";
 const istGruppe = (c: Chat) => c.title !== null && c.user1_id === c.user2_id;
-
-const merken = (): Merken => { try { return JSON.parse(localStorage.getItem("gsra_anruf") || "{}") ?? {}; } catch { return {}; } };
-const merke = (neu: Merken) => { try { localStorage.setItem("gsra_anruf", JSON.stringify({ ...merken(), ...neu })); } catch { /* Speicher gesperrt */ } };
+const klangWahl = () => ({ laut: klangLaut(), ausgabe: merken().ausgabe });
+const ton = (name: KlangName) => { if (!merken().ohneKlaenge) klang(name, klangWahl()); };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Eigener Echtzeit-Kanal: Klingeln, neue Teilnehmer, Verbindungsdaten
@@ -52,7 +64,7 @@ async function hoeren(): Promise<void> {
     if (status === "SUBSCRIBED") {
       const war = bereit;
       bereit = true;
-      if (!war) { kopfZeigen(); void raeumeLaden(); document.dispatchEvent(new CustomEvent("gsra-anruf-bereit")); }
+      if (!war) { kopfZeigen(); void raeumeLaden(); klingelnVorbereiten(); document.dispatchEvent(new CustomEvent("gsra-anruf-bereit")); }
       if (jetzt?.id) void puls(); // die Verbindung war kurz weg: Teilnehmer nachholen
     }
   });
@@ -74,7 +86,11 @@ async function post(p: any): Promise<void> {
   if (p.anruf !== j.id) return;
   if (p.art === "stand") { j.stand++; listeSetzen(p.liste); }
   else if (p.art === "signal") await j.netz?.signal({ id: p.von, sitzung: p.sitzung }, p.daten as Signal);
-  else if (p.art === "ende") { abbauen(); toast(p.ende === "abgelehnt" ? "Der Anruf wurde abgelehnt." : p.ende === "verpasst" ? "Niemand ist rangegangen." : "Anruf beendet.", "info"); }
+  else if (p.art === "ende") {
+    const { ort, video } = j, grund = p.ende === "abgelehnt" || p.ende === "verpasst" ? p.ende : null;
+    abbauen(grund === "abgelehnt" ? "abgelehnt" : grund ? "keine-antwort" : undefined);
+    if (grund && ort.direkt) danachKarte(ort, video, grund); else toast(grund ? "Niemand ist rangegangen." : "Anruf beendet.", "info");
+  }
   else if (p.art === "entfernt") { abbauen(); toast("Du wurdest aus dem Anruf entfernt.", "info"); }
   else if (p.art === "abgeloest" && p.sitzung !== j.sitzung) { abbauen(); toast("Du sprichst jetzt auf einem anderen Gerät weiter.", "info"); }
 }
@@ -82,56 +98,91 @@ async function post(p: any): Promise<void> {
 // ---------------------------------------------------------------------------------------------------------------------
 // Klingeln
 // ---------------------------------------------------------------------------------------------------------------------
-let tonwerk: AudioContext | null = null, klingelUhr = 0, titelUhr = 0, titelVorher = "";
-/** Kurze Töne aus dem Baukasten des Browsers – keine Datei, nichts zu laden */
-function toene(folge: [hertz: number, start: number, dauer: number][], staerke = 0.12): void {
-  try {
-    tonwerk ??= new AudioContext();
-    if (tonwerk.state === "suspended") void tonwerk.resume();
-    for (const [hertz, start, dauer] of folge) {
-      const o = tonwerk.createOscillator(), g = tonwerk.createGain(), t = tonwerk.currentTime + start;
-      o.frequency.value = hertz;
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(staerke, t + 0.02);
-      g.gain.setTargetAtTime(0, t + dauer * 0.6, dauer * 0.18);
-      o.connect(g).connect(tonwerk.destination);
-      o.start(t);
-      o.stop(t + dauer + 0.2);
-    }
-  } catch { /* ohne Ton geht es auch */ }
+let titelUhr = 0, titelVorher = "", klingeltFuer = "", klopfUhr = 0;
+/** Den gewählten Klingelton in Ruhe rechnen, damit er beim ersten Anruf sofort da ist */
+function klingelnVorbereiten(): void {
+  window.setTimeout(() => { if (!inApp() && !merken().leise) klaengeVorbereiten({ kurze: false, melodie: merken().melodie ?? "" }); }, 6000);
 }
-const klingelton = () => { if (!merken().leise) toene([[659, 0, 0.22], [784, 0.2, 0.22], [988, 0.4, 0.4], [659, 0.95, 0.22], [784, 1.15, 0.22], [988, 1.35, 0.4]]); };
+/** Klingelt es, klopft es nur leise an (mitten im Anruf) oder ist es still? In der App klingelt die App selbst */
+function klingelnPruefen(): void {
+  const r = [...rufe.values()][0], still = !r || inApp() || merken().leise === true;
+  if (!still && !jetzt) {
+    if (klingeltFuer !== r.anruf) { klingeltFuer = r.anruf; klingelnStarten({ ...klangWahl(), gruppe: Boolean(r.gruppe), melodie: merken().melodie }); }
+  } else if (klingeltFuer) { klingeltFuer = ""; klingelnStoppen(); }
+  if (!still && jetzt) { if (!klopfUhr) { klang("anklopfen", klangWahl()); klopfUhr = window.setInterval(() => klang("anklopfen", klangWahl()), ANKLOPFEN_MS); } }
+  else { clearInterval(klopfUhr); klopfUhr = 0; }
+}
 
-function klingeln(p: any): void {
-  if (rufe.has(p.anruf) || jetzt?.id === p.anruf || p.von === ich()) return;
-  const r: Ruf = { anruf: p.anruf, chat: String(p.chat), video: p.video === true, von: String(p.von), name: String(p.name ?? "Fahrer").slice(0, 60), avatar: typeof p.avatar === "string" ? p.avatar : null,
-    gruppe: p.gruppe ? String(p.gruppe).slice(0, 80) : null, uhr: window.setTimeout(() => rufWeg(p.anruf), KLINGELN_MS + 5000), karte: el("div", "an-ruf") };
-  const text = el("div", "an-ruf-text"), was = r.video ? "Videoanruf" : "Sprachanruf";
-  text.append(el("strong", "", r.gruppe ?? r.name), el("small", "", r.gruppe ? `${r.name} startet einen ${was}` : was));
-  const knoepfe = el("div", "an-ruf-knoepfe");
-  const taste = (klasse: string, icon: string, titel: string, tun: () => void) => {
-    const b = el("button", `an-taste ${klasse}`);
-    b.type = "button";
-    b.append(symbol(icon), el("span", "", titel));
-    b.addEventListener("click", tun);
-    knoepfe.append(b);
-  };
-  taste("weg", "fa-phone-slash", "Ablehnen", () => ablehnen(r.anruf));
-  if (r.video) taste("ohne", "fa-microphone", "Nur Ton", () => void annehmen(r.anruf, false));
-  taste("an", r.video ? "fa-video" : "fa-phone", "Annehmen", () => void annehmen(r.anruf, r.video));
-  r.karte.setAttribute("role", "alertdialog");
-  r.karte.setAttribute("aria-label", `${was} von ${r.name}`);
-  r.karte.append(bild(r.name, r.avatar, r.gruppe ? "fa-users" : ""), text, knoepfe);
+const kartenBox = (): HTMLElement => {
   let box = document.getElementById("anrufRufe");
   if (!box) { box = el("div"); box.id = "anrufRufe"; document.body.append(box); }
-  box.append(r.karte);
+  return box;
+};
+const kartenTaste = (reihe: HTMLElement, klasse: string, icon: string, titel: string, tun: () => void) => {
+  const b = el("button", `an-taste ${klasse}`);
+  b.type = "button";
+  b.append(symbol(icon), el("span", "", titel));
+  b.addEventListener("click", tun);
+  reihe.append(b);
+  return b;
+};
+const nummer = (x: unknown): string | null => (typeof x === "string" && /^[0-9a-f-]{36}$/i.test(x) ? x : null);
+function klingeln(p: any): void {
+  if (rufe.has(p.anruf) || jetzt?.id === p.anruf || p.von === ich()) return;
+  document.querySelector(".an-danach")?.remove();
+  const raum = nummer(p.kanal), r: Ruf = { anruf: p.anruf, chat: String(p.chat), kanal: raum, video: p.video === true, von: String(p.von), name: String(p.name ?? "Fahrer").slice(0, 60), avatar: typeof p.avatar === "string" ? p.avatar : null,
+    gruppe: raum ? String(p.raum ?? "Sprachraum").slice(0, 80) : p.gruppe ? String(p.gruppe).slice(0, 80) : null, uhr: window.setTimeout(() => rufWeg(p.anruf), KLINGELN_MS + 5000), karte: el("div", "an-ruf") };
+  const text = el("div", "an-ruf-text"), was = r.video ? "Videoanruf" : "Sprachanruf", imAnruf = Boolean(jetzt);
+  text.append(el("strong", "", r.gruppe ?? r.name), el("small", "", raum ? `${r.name} holt dich in den Sprachraum` : r.gruppe ? `${r.name} startet einen ${was}` : was));
+  if (imAnruf) text.append(el("small", "an-ruf-hinweis", "Nimmst du an, endet dein jetziger Anruf."));
+  const knoepfe = el("div", "an-ruf-knoepfe");
+  kartenTaste(knoepfe, "weg", "fa-phone-slash", "Ablehnen", () => ablehnen(r.anruf));
+  if (r.video) kartenTaste(knoepfe, "ohne", "fa-microphone", "Nur Ton", () => void annehmen(r.anruf, false));
+  kartenTaste(knoepfe, "an", r.video ? "fa-video" : "fa-phone", imAnruf ? "Wechseln" : "Annehmen", () => void annehmen(r.anruf, r.video));
+  r.karte.setAttribute("role", "alertdialog");
+  r.karte.setAttribute("aria-label", `${was} von ${r.name}`);
+  r.karte.append(bild(r.name, r.avatar, raum ? "fa-volume-high" : r.gruppe ? "fa-users" : ""), text, knoepfe);
+  if (!r.gruppe) r.karte.append(kurzantwort(r));
+  // Kein Kamera am Gerät (PC am Fernseher): vorher sagen, dass Annehmen trotzdem geht
+  if (r.video) void geraeteLesen().then((g) => { if (g.bekannt && !g.kameras.length && r.karte.isConnected) text.append(el("small", "an-ruf-hinweis", "Hier ist keine Kamera angeschlossen. Annehmen geht trotzdem, du siehst die anderen.")); });
+  kartenBox().append(r.karte);
   rufe.set(r.anruf, r);
-  if (!klingelUhr && !jetzt && !inApp()) { klingelton(); klingelUhr = window.setInterval(klingelton, 3200); }
+  klingelnPruefen();
   if (!inApp() && !titelUhr) {
     titelVorher = document.title;
     titelUhr = window.setInterval(() => { document.title = document.title === titelVorher ? `📞 ${r.name} ruft an` : titelVorher; }, 1000);
   }
   appMelden();
+}
+/** „Mit Nachricht ablehnen“: ein Klick schickt den Satz in den Chat und beendet das Klingeln */
+function kurzantwort(r: Ruf): HTMLElement {
+  const box = el("div", "an-kurz"), auf = el("button", "an-kurz-auf", "Mit Nachricht ablehnen"), liste = el("div", "an-kurz-liste");
+  auf.type = "button";
+  auf.setAttribute("aria-expanded", "false");
+  auf.prepend(symbol("fa-message"));
+  liste.hidden = true;
+  auf.addEventListener("click", () => { liste.hidden = !liste.hidden; auf.setAttribute("aria-expanded", String(!liste.hidden)); if (!liste.hidden) liste.querySelector("button")?.focus(); });
+  const satz = (text: string, tun: () => void) => { const b = el("button", "", text); b.type = "button"; b.addEventListener("click", tun); liste.append(b); };
+  for (const s of KURZANTWORTEN) satz(s, () => { ablehnen(r.anruf); void einfuegen({ chat_id: r.chat, sender_id: ich(), text: s }, "Die Nachricht konnte nicht gesendet werden.").then((ok) => { if (ok) toast("Abgelehnt, deine Nachricht ist da.", "success"); }); });
+  satz("Eigene Nachricht …", () => { ablehnen(r.anruf); chatZeigen(r.chat); });
+  box.append(auf, liste);
+  return box;
+}
+function chatZeigen(chat: string): void {
+  if (offen?.id !== chat) messenger().chatOeffnen?.(chat);
+  window.setTimeout(() => document.getElementById("messageInput")?.focus(), 150);
+}
+/** Niemand rangegangen oder abgelehnt: gleich noch einmal anrufen oder eine Sprachnachricht dalassen */
+function danachKarte(ort: Ort, video: boolean, grund: "abgelehnt" | "verpasst"): void {
+  document.querySelector(".an-danach")?.remove();
+  const k = el("div", "an-ruf an-danach"), text = el("div", "an-ruf-text"), reihe = el("div", "an-ruf-knoepfe"), zu = () => { clearTimeout(uhr); k.remove(); }, uhr = window.setTimeout(() => zu(), 25_000);
+  k.setAttribute("role", "status");
+  text.append(el("strong", "", ort.titel), el("small", "", grund === "abgelehnt" ? "Der Anruf wurde abgelehnt." : "Niemand ist rangegangen."));
+  const kreuz = kleinerKnopf("fa-xmark", "Schließen", "", true, zu);
+  kartenTaste(reihe, "ohne", "fa-microphone-lines", "Sprachnachricht", () => { zu(); if (offen?.id !== ort.chat) messenger().chatOeffnen?.(ort.chat); window.setTimeout(() => document.getElementById("voiceRecordBtn")?.click(), 250); });
+  kartenTaste(reihe, "an", video ? "fa-video" : "fa-phone", "Noch einmal", () => { zu(); void beitreten(ort, video); });
+  k.append(bild(ort.titel, null), text, kreuz, reihe);
+  kartenBox().append(k);
 }
 function rufWeg(id: string): void {
   const r = rufe.get(id);
@@ -140,11 +191,11 @@ function rufWeg(id: string): void {
   r.karte.remove();
   rufe.delete(id);
   if (!rufe.size) {
-    clearInterval(klingelUhr);
     clearInterval(titelUhr);
     if (titelUhr) document.title = titelVorher;
-    klingelUhr = titelUhr = 0;
+    titelUhr = 0;
   }
+  klingelnPruefen();
   appMelden();
 }
 function ablehnen(id: string): void {
@@ -156,43 +207,75 @@ async function annehmen(id: string, video: boolean): Promise<void> {
   if (!r) return;
   rufWeg(id);
   w.gsraMessenger?.chatOeffnen?.(r.chat);
-  await beitreten({ chat: r.chat, kanal: null, titel: r.gruppe ?? r.name, direkt: !r.gruppe }, video);
+  await beitreten({ chat: r.chat, kanal: r.kanal, titel: r.gruppe ?? r.name, direkt: !r.gruppe }, video);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Mikrofon, Kamera, Bildschirm
 // ---------------------------------------------------------------------------------------------------------------------
 const gueteJetzt = () => GUETE[jetzt && jetzt.stufe !== "paddock" ? "abo" : "frei"];
-const nichtErlaubt = (e: any) => e?.name === "NotAllowedError" || e?.name === "SecurityError";
-
-async function mikrofonHolen(): Promise<MediaStream | null> {
-  const wahl = merken().mikro, ton: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-  try {
-    return await navigator.mediaDevices.getUserMedia({ audio: { ...ton, ...(wahl ? { deviceId: { ideal: wahl } } : {}) } });
-  } catch (e) {
-    toast(nichtErlaubt(e) ? "Das Mikrofon ist gesperrt. Erlaube es im Browser – bis dahin hörst du nur zu." : "Kein Mikrofon gefunden. Du hörst die anderen, aber sie hören dich nicht.", "error");
-    return null;
-  }
-}
-function stromWeg(j: Laufend, l: Leitung): void {
+function stromWeg(j: Laufend, l: "ton" | "kamera" | "schirm"): void {
   j.strom[l]?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
   delete j.strom[l];
+}
+
+/** Das Mikrofon auf die Leitung legen: direkt, oder durch die Sprachaktivierung */
+async function tonLegen(j: Laufend): Promise<void> {
+  j.tor?.ende();
+  j.tor = null;
+  const strom = j.strom.ton, roh = strom?.getAudioTracks()[0] ?? null;
+  if (strom && modus() === "stimme") j.tor = sprachtor(strom, schwelle());
+  tonOffen(j);
+  messer?.ende();
+  messer = strom ? pegelmesser(strom) : null;
+  await j.netz?.spur("ton", j.tor?.spur ?? roh);
+}
+/** Mit Sprechtaste ist das Mikrofon nur offen, solange sie gedrückt ist. Die anderen erfahren das nicht extra (spart Meldungen) */
+const tonOffen = (j: Laufend) => { const an = !j.stumm && (modus() !== "taste" || j.gedrueckt); j.strom.ton?.getAudioTracks().forEach((t) => { t.enabled = an; }); };
+function sprechtaste(an: boolean): void {
+  const j = jetzt;
+  if (!j || modus() !== "taste" || j.gedrueckt === an) return;
+  j.gedrueckt = an;
+  // Beim Loslassen einen Augenblick offen lassen, sonst fehlt das letzte Wort
+  if (an) tonOffen(j); else window.setTimeout(() => { if (jetzt === j) tonOffen(j); }, 220);
+  rahmen?.classList.toggle("spricht-taste", an);
+}
+
+async function mikrofonAnschliessen(j: Laufend): Promise<boolean> {
+  const { strom, fehlt: grund } = await mikrofonOeffnen();
+  if (jetzt !== j) { strom?.getTracks().forEach((t) => t.stop()); return false; }
+  j.fehlt.mikro = grund;
+  hinweis("mikro", grund ? MIKRO_SATZ[grund] : "");
+  if (!strom) return false;
+  stromWeg(j, "ton");
+  j.strom.ton = strom;
+  const t = strom.getAudioTracks()[0];
+  t.onended = () => void mikrofonVerloren(j);
+  await tonLegen(j);
+  return true;
+}
+/** Mikrofon abgezogen: ein anderes nehmen, wenn eines da ist, sonst zuhören */
+async function mikrofonVerloren(j: Laufend): Promise<void> {
+  if (jetzt !== j) return;
+  const id = j.strom.ton?.getAudioTracks()[0]?.getSettings?.().deviceId ?? "";
+  j.weg.mikro = Date.now();
+  if (id) j.weg.mikroId = id;
+  stromWeg(j, "ton");
+  await tonLegen(j);
+  const { mikros, bekannt } = await geraeteLesen();
+  if (jetzt !== j) return;
+  if (bekannt && !mikros.length) { j.fehlt.mikro = "keins"; hinweis("mikro", "Dein Mikrofon wurde abgezogen. Steck es wieder an, dann geht es weiter."); zustandMelden(); return; }
+  if (await mikrofonAnschliessen(j)) toast(`Mikrofon gewechselt${j.strom.ton?.getAudioTracks()[0].label ? `: ${j.strom.ton.getAudioTracks()[0].label}` : ""}.`, "info");
+  zustandMelden();
 }
 
 async function stummSetzen(an: boolean): Promise<void> {
   const j = jetzt;
   if (!j?.spricht) return;
-  if (!an && !j.strom.ton) {
-    const s = await mikrofonHolen();
-    if (jetzt !== j) { s?.getTracks().forEach((t) => t.stop()); return; }
-    if (!s) return;
-    j.strom.ton = s;
-    await j.netz?.spur("ton", s.getAudioTracks()[0]);
-    lautstaerkeMessen();
-  }
+  if (!an && !j.strom.ton && !(await mikrofonAnschliessen(j))) { if (jetzt === j) { hinweisBlinken(); kachelnZeigen(); standSagen(); } return; }
   j.stumm = an;
-  j.strom.ton?.getAudioTracks().forEach((t) => { t.enabled = !an; });
-  toene([[an ? 392 : 587, 0, 0.12]], 0.05);
+  tonOffen(j);
+  ton(an ? "stumm" : "laut");
   zustandMelden();
 }
 
@@ -202,65 +285,142 @@ async function kameraSetzen(an: boolean): Promise<void> {
   if (!an) { stromWeg(j, "kamera"); await j.netz?.spur("kamera", null); zustandMelden(); return; }
   if (!j.spricht) { toast("Du hörst hier nur zu.", "info"); return; }
   if (j.liste.length > VIDEO_PERSONEN) { toast(`Kamera und Bildschirm gehen mit bis zu ${VIDEO_PERSONEN} Personen.`, "info"); return; }
-  const g = gueteJetzt(), wahl = merken().kamera;
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { height: { ideal: g.kameraHoehe }, width: { ideal: Math.round((g.kameraHoehe * 16) / 9) }, frameRate: { max: g.bilderKamera }, ...(wahl ? { deviceId: { ideal: wahl } } : {}) } });
-    if (jetzt !== j) { s.getTracks().forEach((t) => t.stop()); return; }
-    stromWeg(j, "kamera");
-    j.strom.kamera = s;
-    const t = s.getVideoTracks()[0];
-    t.onended = () => void kameraSetzen(false);
-    await j.netz?.spur("kamera", t);
-    zustandMelden();
-  } catch (e) {
-    toast(nichtErlaubt(e) ? "Die Kamera ist gesperrt. Erlaube sie im Browser und versuche es noch einmal." : "Keine Kamera gefunden – oder ein anderes Programm benutzt sie gerade.", "error");
-  }
+  const war = Boolean(j.strom.kamera), { strom, fehlt: grund } = await kameraOeffnen(gueteJetzt());
+  if (jetzt !== j) { strom?.getTracks().forEach((t) => t.stop()); return; }
+  j.fehlt.kamera = grund;
+  hinweis("kamera", grund ? KAMERA_SATZ[grund] : "");
+  if (!strom) { hinweisBlinken(); kachelnZeigen(); standSagen(); return; }
+  stromWeg(j, "kamera");
+  j.strom.kamera = strom;
+  j.weg.kamera = 0;
+  const t = strom.getVideoTracks()[0];
+  t.onended = () => void kameraVerloren(j);
+  await j.netz?.spur("kamera", t);
+  if (!war) ton("kamera");
+  zustandMelden();
+}
+async function kameraVerloren(j: Laufend): Promise<void> {
+  if (jetzt !== j) return;
+  j.weg.kamera = Date.now();
+  await kameraSetzen(false);
+  const { kameras, bekannt } = await geraeteLesen();
+  if (jetzt !== j) return;
+  if (bekannt && !kameras.length) j.fehlt.kamera = "keins";
+  hinweis("kamera", j.fehlt.kamera ? "Deine Kamera wurde abgezogen. Die anderen sehen jetzt dein Profilbild." : "Dein Kamerabild ist weg. Tippe auf die Kamera, um es wieder einzuschalten.");
+  kachelnZeigen();
+  standSagen();
 }
 
 const kannTeilen = () => typeof navigator.mediaDevices?.getDisplayMedia === "function";
 async function schirmSetzen(an: boolean): Promise<void> {
   const j = jetzt;
   if (!j) return;
-  if (!an) { stromWeg(j, "schirm"); await j.netz?.spur("schirm", null); zustandMelden(); return; }
+  if (!an) { stromWeg(j, "schirm"); await Promise.all([j.netz?.spur("schirm", null), j.netz?.spur("schirmton", null)]); zustandMelden(); return; }
   if (!j.spricht) { toast("Du hörst hier nur zu.", "info"); return; }
   if (j.liste.length > VIDEO_PERSONEN) { toast(`Kamera und Bildschirm gehen mit bis zu ${VIDEO_PERSONEN} Personen.`, "info"); return; }
-  const g = gueteJetzt();
-  try {
-    const s = await navigator.mediaDevices.getDisplayMedia({ video: { height: { max: g.schirmHoehe }, frameRate: { max: g.bilderSchirm } }, audio: false });
-    if (jetzt !== j) { s.getTracks().forEach((t) => t.stop()); return; }
-    stromWeg(j, "schirm");
-    j.strom.schirm = s;
-    const t = s.getVideoTracks()[0];
-    t.contentHint = g.bilderSchirm >= 30 ? "motion" : "detail";
-    t.onended = () => void schirmSetzen(false); // „Freigabe beenden“ des Browsers
-    await j.netz?.spur("schirm", t);
-    zustandMelden();
-  } catch (e) {
-    if (!nichtErlaubt(e)) toast("Der Bildschirm lässt sich gerade nicht teilen.", "error"); // Abbrechen in der Auswahl ist kein Fehler
-  }
+  const g = gueteJetzt(), { strom, fehlt: grund } = await bildschirmOeffnen(g);
+  if (jetzt !== j) { strom?.getTracks().forEach((t) => t.stop()); return; }
+  if (!strom) { if (grund !== "gesperrt") toast("Der Bildschirm lässt sich gerade nicht teilen.", "error"); return; } // Abbrechen in der Auswahl ist kein Fehler
+  stromWeg(j, "schirm");
+  j.strom.schirm = strom;
+  const t = strom.getVideoTracks()[0];
+  t.contentHint = g.bilderSchirm >= 30 ? "motion" : "detail";
+  t.onended = () => void schirmSetzen(false); // „Freigabe beenden“ des Browsers
+  await Promise.all([j.netz?.spur("schirm", t), j.netz?.spur("schirmton", strom.getAudioTracks()[0] ?? null)]);
+  ton("schirm");
+  zustandMelden();
 }
 
 // Eigener Pegel für den Ring um das eigene Bild
-let messer: { knoten: AnalyserNode; daten: Uint8Array<ArrayBuffer>; quelle: MediaStreamAudioSourceNode } | null = null;
-function lautstaerkeMessen(): void {
-  messer?.quelle.disconnect();
-  messer = null;
-  const s = jetzt?.strom.ton;
-  if (!s) return;
-  try {
-    tonwerk ??= new AudioContext();
-    const quelle = tonwerk.createMediaStreamSource(s), knoten = tonwerk.createAnalyser();
-    knoten.fftSize = 512;
-    quelle.connect(knoten);
-    messer = { knoten, quelle, daten: new Uint8Array(knoten.fftSize) };
-  } catch { /* ohne Anzeige */ }
+let messer: Messer | null = null;
+const eigenSpricht = (): boolean => Boolean(messer && jetzt && !jetzt.stumm && messer.db() > (modus() === "stimme" ? schwelle() : -36));
+
+/** Etwas angesteckt oder abgezogen. Von selbst geht nur weiter, was vorher schon an war; neu Angestecktes bietet sich an */
+let geraeteUhr = 0;
+navigator.mediaDevices?.addEventListener?.("devicechange", () => { clearTimeout(geraeteUhr); geraeteUhr = window.setTimeout(() => void geraeteGeaendert(), 400); });
+async function geraeteGeaendert(): Promise<void> {
+  const j = jetzt, g = await geraeteLesen();
+  if (!j || jetzt !== j || !g.bekannt) return;
+  toene_.forEach(ausgabeSetzen); // der gewählte Lautsprecher ist vielleicht wieder da
+  werkAusgabe();
+  if (!g.kameras.length) { if (!j.strom.kamera) j.fehlt.kamera = "keins"; }
+  else if (j.fehlt.kamera === "keins") {
+    j.fehlt.kamera = "";
+    if (j.weg.kamera && Date.now() - j.weg.kamera < WACKELT_MS) { hinweis("kamera", ""); void kameraSetzen(true); } // nur kurz gewackelt
+    else if (j.spricht) hinweis("kamera", "Kamera erkannt. Tippe auf die Kamera, wenn die anderen dich sehen sollen.");
+  }
+  if (!g.mikros.length) { if (!j.strom.ton) j.fehlt.mikro = "keins"; }
+  else if (j.spricht && j.fehlt.mikro === "keins") {
+    j.fehlt.mikro = "";
+    if (j.weg.mikro) { if (await mikrofonAnschliessen(j)) toast("Mikrofon wieder da.", "success"); }
+    else hinweis("mikro", "Mikrofon erkannt. Tippe auf das Mikrofon, um mitzureden.");
+  } else if (j.strom.ton && j.weg.mikroId && g.mikros.some((m) => m.deviceId === j.weg.mikroId) && (merken().mikro ?? j.weg.mikroId) === j.weg.mikroId) {
+    j.weg.mikroId = ""; // das eigentliche Mikrofon steckt wieder
+    await mikrofonAnschliessen(j);
+  }
+  if (jetzt === j) zustandMelden();
 }
-function eigenerPegel(): number {
-  if (!messer || !jetzt || jetzt.stumm) return 0;
-  messer.knoten.getByteTimeDomainData(messer.daten);
-  let spitze = 0;
-  for (const x of messer.daten) spitze = Math.max(spitze, Math.abs(x - 128));
-  return spitze / 128;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Datenkanal: Reaktionen, Hand heben, „ohne Kamera“, Chat im Sprachraum
+// ---------------------------------------------------------------------------------------------------------------------
+const sagen = (n: Nachricht, an?: string): number => jetzt?.netz?.sagen(packen(n), an) ?? 0;
+function dortVon(j: Laufend, id: string): Dort {
+  let d = j.dort.get(id);
+  if (!d) { d = { kamera: true, mikro: true, hand: 0, darf: bremse(20, 5), darfText: bremse(6, 0.7), unsinn: 0, guete: "gut", schwach: 0 }; j.dort.set(id, d); }
+  return d;
+}
+const eigenerStand = (j: Laufend): Nachricht => ({ art: "stand", kamera: !j.fehlt.kamera, mikro: !j.fehlt.mikro, oben: j.hand > 0 });
+function standSagen(): void { if (jetzt) sagen(eigenerStand(jetzt)); }
+
+function datenVon(id: string, roh: unknown): void {
+  const j = jetzt;
+  if (!j) return;
+  const d = dortVon(j, id), n = d.darf() ? lesen(roh) : null, name = j.liste.find((p) => p.id === id)?.name ?? "Fahrer";
+  if (!n) { if (++d.unsinn > 300) j.netz?.kanalZu(id); return; }
+  if (n.art === "reaktion") reagiert(id, n.nr);
+  else if (n.art === "hand" || n.art === "stand") {
+    const war = d.hand > 0;
+    if (n.art === "stand") { d.kamera = n.kamera; d.mikro = n.mikro; }
+    d.hand = n.oben ? d.hand || Date.now() : 0;
+    if (n.oben && !war) { ton("hand"); ansagen(`${name} hebt die Hand`); }
+    kachelnZeigen();
+  } else if (n.art === "text" && j.ort.kanal && d.darfText()) {
+    raum?.zeile(name, n.text, false);
+    if (!raum || raum.el.hidden) { neueNachricht(true); ton("nachricht"); }
+  }
+}
+let reaktionZuletzt = 0;
+function reagiert(id: string, nr: number): void {
+  const k = kacheln.get(id);
+  if (k) schweben(k.el, nr);
+  if (id !== ich()) ansagen(`${jetzt?.liste.find((p) => p.id === id)?.name ?? "Fahrer"}: ${REAKTION_NAMEN[nr]}`);
+  if (performance.now() - reaktionZuletzt > 350) { reaktionZuletzt = performance.now(); ton("reaktion"); }
+}
+let darfReagieren = bremse(8, 3);
+function reagieren(nr: number): void {
+  if (!jetzt?.id || !darfReagieren()) return;
+  sagen({ art: "reaktion", nr });
+  reagiert(ich(), nr);
+}
+function handHeben(an = !jetzt?.hand): void {
+  const j = jetzt;
+  if (!j?.id) return;
+  j.hand = an ? Date.now() : 0;
+  sagen({ art: "hand", oben: an });
+  if (an) ton("hand");
+  ansagen(an ? "Deine Hand ist oben" : "Deine Hand ist unten");
+  kachelnZeigen();
+}
+let darfSchreiben = bremse(6, 0.7);
+function raumSchreiben(roh: string): boolean {
+  const j = jetzt, text = textSauber(roh);
+  if (!j?.id || !text) return false;
+  if (!darfSchreiben()) { toast("Etwas langsamer – das waren viele Nachrichten auf einmal.", "info"); return false; }
+  const n = sagen({ art: "text", text });
+  raum?.zeile("Du", text, true);
+  if (!n && j.liste.length > 1) toast("Deine Nachricht kam gerade bei niemandem an.", "info");
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -331,19 +491,27 @@ function umwegSagen(): void {
 async function beitreten(ort: Ort, video = false, nurHoeren = false): Promise<void> {
   if (beginnt) return;
   if (jetzt && jetzt.ort.chat === ort.chat && jetzt.ort.kanal === ort.kanal) { groesse("gross"); return; }
+  document.querySelector(".an-danach")?.remove();
   if (!navigator.mediaDevices || typeof RTCPeerConnection !== "function") { toast("Dieser Browser kann keine Anrufe.", "error"); return; }
   beginnt = true;
   try {
     if (!(await hinweisZeigen())) return;
     if (jetzt) await auflegen();
-    const j: Laufend = { id: null, ort, sitzung: crypto.randomUUID(), seit: Date.now(), angenommen: false, spricht: true, liste: [], netz: null, strom: {}, stumm: nurHoeren, allein: Date.now(), stand: 0, stufe: "paddock", umweg: { mb: 0, bild: true, gesagt: false, bis: 0, uhr: 0 } };
+    const j: Laufend = { id: null, ort, sitzung: crypto.randomUUID(), seit: Date.now(), angenommen: false, spricht: true, liste: [], netz: null, video, strom: {}, stumm: nurHoeren, allein: Date.now(), stand: 0, stufe: "paddock", umweg: { mb: 0, bild: true, gesagt: false, bis: 0, uhr: 0 },
+      tor: null, gedrueckt: false, hand: 0, dort: new Map(), fehlt: { mikro: "", kamera: "" }, weg: { mikro: 0, mikroId: "", kamera: 0 } };
     jetzt = j;
     frueh.length = 0;
+    klingelnPruefen();
+    darfReagieren = bremse(8, 3);
+    darfSchreiben = bremse(6, 0.7);
     fensterZeigen(video ? "gross" : "klein");
     await hoeren();
-    const mikro = nurHoeren ? null : await mikrofonHolen();
-    if (jetzt !== j) { mikro?.getTracks().forEach((t) => t.stop()); return; }
-    if (mikro) j.strom.ton = mikro; else j.stumm = true;
+    const da = await geraeteLesen();
+    if (da.bekannt && !da.kameras.length) j.fehlt.kamera = "keins";
+    if (da.bekannt && !da.mikros.length) j.fehlt.mikro = "keins";
+    if (!nurHoeren) await mikrofonAnschliessen(j);
+    if (jetzt !== j) return;
+    if (!j.strom.ton) j.stumm = true;
     const antwort = await holen<any>("anruf_beitreten", { _chat: ort.chat, _channel: ort.kanal, _video: video, _sitzung: j.sitzung }, "Anrufe sind gleich verfügbar (Datenbank wird aktualisiert).");
     const a = antwort?.data;
     if (jetzt !== j) { if (a) void db().rpc("anruf_verlassen", { _anruf: a.id, _sitzung: j.sitzung }).then(() => {}, () => {}); return; }
@@ -352,37 +520,36 @@ async function beitreten(ort: Ort, video = false, nurHoeren = false): Promise<vo
     j.stufe = String(a.stufe ?? "paddock");
     j.angenommen = a.neu !== true;
     j.seit = Date.parse(a.seit) || Date.now();
-    if (!j.spricht) { stromWeg(j, "ton"); j.stumm = true; }
+    if (!j.spricht) { stromWeg(j, "ton"); j.stumm = true; hinweis("mikro", ""); }
     let eis: RTCConfiguration;
     try { eis = await wege(j, a.relay === true, a.verbergen === true); } catch { j.id = a.id; await auflegen(); toast("Anrufe in öffentlichen Gruppen sind gerade nicht möglich. In privaten Gruppen und mit Freunden kannst du weiter telefonieren.", "error"); return; }
     if (jetzt !== j) return;
     j.netz = verbindungen({ ich: ich(), eis, senden: async (an, daten) => { const { error } = await db().rpc("anruf_signal", { _anruf: a.id, _an: an.id, _sitzung: j.sitzung, _daten: daten }); if (error) throw new Error(error.message); },
-      aufStrom: stromAngekommen, aufLage: () => { kachelnZeigen(); umwegSagen(); } });
+      aufStrom: stromAngekommen, aufLage: () => { kachelnZeigen(); umwegSagen(); }, aufKanal: (id) => { sagen(eigenerStand(j), id); }, aufDaten: datenVon });
     j.netz.gueteSetzen(gueteJetzt());
     j.netz.umwegBild(j.umweg.bild);
-    if (j.strom.ton) { await j.netz.spur("ton", j.strom.ton.getAudioTracks()[0]); lautstaerkeMessen(); }
+    if (j.strom.ton) await tonLegen(j);
     j.id = a.id;
     listeSetzen(a.liste);
     for (const p of frueh.splice(0)) await post(p);
     if (jetzt !== j) return;
     pulsUhr = window.setInterval(() => void puls(), PULS_MS);
     pegelUhr = window.setInterval(pegelZeigen, 180);
+    gueteUhr = window.setInterval(() => void gueteMessen(), GUETE_MS);
+    if (ort.kanal) ton("raum-rein"); else if (j.liste.length > 1) ton("verbunden");
+    medienTasten(true);
     if (j.stumm) zustandMelden();
-    if (a.neu && !ort.kanal && ort.direkt) warteUhr = window.setTimeout(() => { if (jetzt === j && !j.angenommen) { void auflegen(); toast("Niemand ist rangegangen.", "info"); } }, KLINGELN_MS);
+    if (a.neu && !ort.kanal && ort.direkt) warteUhr = window.setTimeout(() => { if (jetzt === j && !j.angenommen) { void auflegen("keine-antwort"); danachKarte(ort, video, "verpasst"); } }, KLINGELN_MS);
     if (a.neu && !ort.kanal) freizeichen();
     if (video && j.spricht) await kameraSetzen(true);
+    klaengeVorbereiten();
     void raeumeLaden();
   } finally { beginnt = false; }
 }
 
-let pulsUhr = 0, pegelUhr = 0, warteUhr = 0, freiUhr = 0, meldeUhr = 0;
+let pulsUhr = 0, pegelUhr = 0, warteUhr = 0, gueteUhr = 0, meldeUhr = 0;
 /** „Es klingelt“ für den, der anruft – bis jemand rangeht */
-function freizeichen(): void {
-  const ton = () => { if (jetzt && !jetzt.angenommen) toene([[425, 0, 0.9]], 0.04); else clearInterval(freiUhr); };
-  clearInterval(freiUhr);
-  ton();
-  freiUhr = window.setInterval(ton, 4000);
-}
+function freizeichen(): void { if (jetzt && !jetzt.angenommen && !merken().ohneKlaenge) freizeichenStarten(klangWahl()); }
 
 async function puls(): Promise<void> {
   const j = jetzt;
@@ -398,6 +565,8 @@ async function puls(): Promise<void> {
 }
 function zustandMelden(): void {
   kachelnZeigen();
+  standSagen();
+  medienTasten(false);
   appMelden();
   clearTimeout(meldeUhr);
   meldeUhr = window.setTimeout(() => void puls(), 150);
@@ -409,45 +578,50 @@ function listeSetzen(roh: unknown): void {
   const vorher = new Set(j.liste.map((p) => p.id)), warLeer = !j.liste.length;
   j.liste = roh.filter((p) => p && typeof p.id === "string").slice(0, 25);
   const neue = j.liste.filter((p) => !vorher.has(p.id) && p.id !== ich()), weg = [...vorher].some((id) => !j.liste.some((p) => p.id === id));
-  if (!warLeer && neue.length) toene([[523, 0, 0.12], [698, 0.1, 0.16]], 0.06);
-  else if (!warLeer && weg) toene([[698, 0, 0.12], [523, 0.1, 0.16]], 0.05);
+  const erste = !warLeer && j.liste.length > 1 && !j.angenommen && !j.ort.kanal;
+  if (!warLeer && neue.length) ton(erste ? "verbunden" : "kommt");
+  else if (!warLeer && weg) ton("geht");
   if (j.liste.length > 1) {
+    freizeichenStoppen();
     if (!j.angenommen) { j.angenommen = true; j.seit = Date.now(); }
     clearTimeout(warteUhr);
   }
   j.netz?.abgleichen(j.liste);
-  for (const id of toene_.keys()) if (!j.liste.some((p) => p.id === id)) stromAufraeumen(id);
+  for (const id of new Set([...toene_.keys(), ...j.dort.keys()].map((k) => k.split("/")[0]))) if (!j.liste.some((p) => p.id === id) && vorher.has(id)) { stromAufraeumen(id); j.dort.delete(id); }
   kachelnZeigen();
   if (j.ort.kanal) w.gsraKanaele?.zeigen?.(); // Personenzahl am Sprachraum
   appMelden();
 }
 
-async function auflegen(): Promise<void> {
+async function auflegen(klangDazu?: KlangName): Promise<void> {
   const j = jetzt;
   if (!j) return;
-  abbauen();
+  abbauen(klangDazu);
   if (j.id) { void umwegMelden(j, true).catch(() => {}); try { await db().rpc("anruf_verlassen", { _anruf: j.id, _sitzung: j.sitzung }); } catch { /* das Lebenszeichen fehlt dann, der Anruf endet von selbst */ } }
   void raeumeLaden();
 }
 /** Alles Eigene beenden, ohne der Datenbank Bescheid zu geben */
-function abbauen(): void {
+function abbauen(klangDazu?: KlangName): void {
   const j = jetzt;
   if (!j) return;
   jetzt = null;
-  for (const u of [pulsUhr, pegelUhr, freiUhr]) clearInterval(u);
+  for (const u of [pulsUhr, pegelUhr, gueteUhr]) clearInterval(u);
   clearTimeout(warteUhr);
   clearTimeout(meldeUhr);
   clearTimeout(j.umweg.uhr);
+  freizeichenStoppen();
   j.netz?.ende();
-  (["ton", "kamera", "schirm"] as Leitung[]).forEach((l) => stromWeg(j, l));
-  messer?.quelle.disconnect();
+  j.tor?.ende();
+  (["ton", "kamera", "schirm"] as const).forEach((l) => stromWeg(j, l));
+  messer?.ende();
   messer = null;
-  for (const id of [...toene_.keys()]) stromAufraeumen(id);
+  for (const id of new Set([...toene_.keys()].map((k) => k.split("/")[0]))) stromAufraeumen(id);
   bilder.clear();
-  kacheln.clear();
-  document.getElementById("anrufFenster")?.remove();
-  if (j.id) toene([[494, 0, 0.14], [370, 0.12, 0.22]], 0.05);
+  fensterWeg();
+  if (j.id) ton(klangDazu ?? (j.ort.kanal ? "raum-raus" : "aufgelegt"));
   if (j.ort.kanal) w.gsraKanaele?.zeigen?.();
+  medienTasten(false);
+  klingelnPruefen(); // klopft noch jemand an, klingelt es jetzt richtig
   appMelden();
   if (document.hidden && w.gsraPausiert?.()) weghoeren();
 }
@@ -455,39 +629,59 @@ function abbauen(): void {
 // ---------------------------------------------------------------------------------------------------------------------
 // Ton und Bild der anderen
 // ---------------------------------------------------------------------------------------------------------------------
-const toene_ = new Map<string, HTMLAudioElement>(), bilder = new Map<string, MediaStream>();
+const toene_ = new Map<string, HTMLAudioElement>(), bilder = new Map<string, MediaStream>(), verstaerkt = new Map<string, Verstaerker>();
 function stromAngekommen(id: string, l: Leitung, strom: MediaStream): void {
   if (l !== "ton") { bilder.set(`${id}/${l}`, strom); kachelnZeigen(); return; }
-  let a = toene_.get(id);
-  if (!a) { a = el("audio"); a.autoplay = true; toene_.set(id, a); document.body.append(a); }
-  a.srcObject = strom;
+  verstaerkt.get(id)?.ende();
+  verstaerkt.delete(id);
+  tonSpielen(id, strom);
   lautStellen(id);
+}
+/** Ton einer Person („id“) oder ihres geteilten Bildschirms („id/schirmton“) */
+function tonSpielen(schluessel: string, strom: MediaStream): void {
+  let a = toene_.get(schluessel);
+  if (!a) { a = el("audio"); a.autoplay = true; toene_.set(schluessel, a); document.body.append(a); }
+  if (a.srcObject === strom) return;
+  a.srcObject = strom;
   ausgabeSetzen(a);
   void a.play().catch(() => { tonFehlt = true; kachelnZeigen(); });
 }
 let tonFehlt = false;
 function lautStellen(id: string): void {
-  const a = toene_.get(id), p = jetzt?.liste.find((x) => x.id === id);
+  const a = toene_.get(id), p = jetzt?.liste.find((x) => x.id === id), wert = lautVon(id), still = Boolean(p && !p.spricht); // wer nur zuhören darf, ist auch dann nicht zu hören, wenn sein Gerät etwas sendet
   if (!a) return;
-  a.volume = laut.get(id) ?? 1;
-  a.muted = Boolean(p && !p.spricht); // wer nur zuhören darf, ist auch dann nicht zu hören, wenn sein Gerät etwas sendet
+  if (wert > 1 && !still) {
+    // Mehr als 100 % kann der Browser nicht selbst: dann läuft der Ton durch einen Verstärker mit Begrenzer
+    if (!verstaerkt.has(id) && a.srcObject) { const v = verstaerker(a.srcObject as MediaStream, wert); if (v) verstaerkt.set(id, v); }
+    verstaerkt.get(id)?.laut(wert);
+  } else { verstaerkt.get(id)?.ende(); verstaerkt.delete(id); }
+  a.volume = Math.min(1, wert);
+  a.muted = still || verstaerkt.has(id);
+  const s = toene_.get(`${id}/schirmton`);
+  if (s) { s.volume = Math.min(1, wert); s.muted = still; }
 }
-function ausgabeSetzen(a: HTMLAudioElement): void {
-  const wahl = merken().ausgabe;
-  if (typeof (a as any).setSinkId === "function") void (a as any).setSinkId(wahl ?? "").catch(() => {});
+/** Den Ton eines geteilten Bildschirms nur spielen, solange geteilt wird */
+function schirmtonZeigen(p: Person): void {
+  const s = `${p.id}/schirmton`, strom = bilder.get(s);
+  if (p.schirm && strom && p.id !== ich()) { if (!toene_.has(s)) tonSpielen(s, strom); }
+  else tonWeg(s);
 }
+function tonWeg(schluessel: string): void { const a = toene_.get(schluessel); if (a) { a.srcObject = null; a.remove(); toene_.delete(schluessel); } }
 function stromAufraeumen(id: string): void {
-  const a = toene_.get(id);
-  if (a) { a.srcObject = null; a.remove(); toene_.delete(id); }
+  verstaerkt.get(id)?.ende();
+  verstaerkt.delete(id);
+  tonWeg(id);
+  tonWeg(`${id}/schirmton`);
   for (const k of [...bilder.keys()]) if (k.startsWith(`${id}/`)) bilder.delete(k);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Anruf-Fenster
 // ---------------------------------------------------------------------------------------------------------------------
-interface Kachel { el: HTMLElement; video: HTMLVideoElement; gesicht: HTMLElement; name: HTMLElement; zeichen: HTMLElement; lage: HTMLElement; mehr: HTMLButtonElement }
+interface Kachel { el: HTMLElement; video: HTMLVideoElement; gesicht: HTMLElement; name: HTMLElement; zeichen: HTMLElement; lage: HTMLElement; mehr: HTMLButtonElement; hand: HTMLElement; ohne: HTMLElement; netz: HTMLElement }
 const kacheln = new Map<string, Kachel>();
 let gross: string | null = null; // diese Kachel ist hervorgehoben
+let sprecher = sprecherWahl(), vornSprecher: string | null = null; // Sprecher-Ansicht
 
 function bild(name: string, avatar: string | null, icon = ""): HTMLElement {
   const b = el("span", "an-bild");
@@ -507,13 +701,90 @@ const dauer = (ms: number) => {
   return h ? `${h}:${z(Math.floor(s / 60) % 60)}:${z(s % 60)}` : `${Math.floor(s / 60)}:${z(s % 60)}`;
 };
 
+let rahmen: HTMLElement | null = null, klappen: Klappe[] = [], raum: Raumchat | null = null, pip: Window | null = null, neben = false;
+const hinweise = new Map<string, string>();
+const knopfVon = (name: string) => rahmen?.querySelector<HTMLButtonElement>(`.an-${name}`) ?? null;
+
 function groesse(neu?: "klein" | "gross"): void {
-  const f = document.getElementById("anrufFenster");
-  if (!f) return;
+  const f = rahmen;
+  if (!f || pip) return;
   f.dataset.groesse = neu ?? (f.dataset.groesse === "gross" ? "klein" : "gross");
   const b = f.querySelector<HTMLButtonElement>(".an-kopf .an-gross"), g = f.dataset.groesse === "gross";
   if (b) { b.title = g ? "Verkleinern – der Chat bleibt benutzbar" : "Vergrößern"; b.setAttribute("aria-label", b.title); b.replaceChildren(symbol(g ? "fa-compress" : "fa-expand")); }
+  klappen.forEach((k) => k.zu());
+  if (!g) { nebenSetzen(false); if (raum) raum.el.hidden = true; }
+  chatKnopf();
 }
+
+/** Großes Fenster neben dem echten Chat statt darüber: Das Fenster legt sich über die Chatliste, rechts (auf dem Handy unten)
+ *  bleibt der Messenger, wie er ist */
+function nebenSetzen(an: boolean): void {
+  neben = an && Boolean(rahmen) && rahmen!.dataset.groesse === "gross" && !jetzt?.ort.kanal;
+  document.body.classList.toggle("an-neben", neben);
+  rahmen?.classList.toggle("neben", neben);
+  if (neben) { nebenMessen(); nebenWache ??= new ResizeObserver(nebenMessen); const c = document.querySelector(".wa-container"); if (c) nebenWache.observe(c); }
+  else nebenWache?.disconnect();
+  chatKnopf();
+}
+let nebenWache: ResizeObserver | null = null;
+function nebenMessen(): void {
+  const r = document.querySelector(".wa-container")?.getBoundingClientRect();
+  if (!neben || !rahmen || !r) return;
+  const schmal = innerWidth <= 850, chat = schmal ? 0 : Math.round(Math.min(430, Math.max(350, r.width * 0.34))), hoch = schmal ? Math.round(r.height * 0.46) : r.height;
+  for (const [n, x] of [["l", r.left], ["t", r.top], ["w", r.width - chat], ["h", hoch]] as const) rahmen.style.setProperty(`--an-${n}`, `${Math.round(x)}px`);
+  document.body.style.setProperty("--an-chat", `${chat}px`);
+  document.body.style.setProperty("--an-teil", `${hoch}px`);
+}
+function chatSchalten(): void {
+  const j = jetzt, f = rahmen;
+  if (!j || !f) return;
+  neueNachricht(false);
+  if (j.ort.kanal && raum) {
+    if (f.dataset.groesse === "klein") { groesse("gross"); raum.el.hidden = false; } else raum.el.hidden = !raum.el.hidden;
+    if (!raum.el.hidden) raum.fokus();
+    chatKnopf();
+    return;
+  }
+  if (f.dataset.groesse === "klein") { chatZeigen(j.ort.chat); return; } // klein: Der Chat liegt schon daneben
+  if (!neben && offen?.id !== j.ort.chat) messenger().chatOeffnen?.(j.ort.chat);
+  nebenSetzen(!neben);
+  if (neben && innerWidth > 850) window.setTimeout(() => document.getElementById("messageInput")?.focus({ preventScroll: true }), 200);
+}
+const chatAuf = () => Boolean(neben || (raum && !raum.el.hidden));
+function chatKnopf(): void {
+  const b = knopfVon("chat"), auf = chatAuf();
+  if (!b) return;
+  b.classList.toggle("an", auf);
+  b.setAttribute("aria-pressed", String(auf));
+  b.title = auf ? "Chat schließen" : jetzt?.ort.kanal ? "Chat im Raum öffnen" : "Chat öffnen";
+  b.setAttribute("aria-label", b.classList.contains("neu") ? `${b.title} (neue Nachricht)` : b.title);
+}
+function neueNachricht(da: boolean): void { knopfVon("chat")?.classList.toggle("neu", da); chatKnopf(); }
+/** Kommt im Chat dieses Anrufs etwas Neues, während das große Fenster ihn verdeckt, zeigt der Chat-Knopf einen Punkt */
+let nachrichtenWache: MutationObserver | null = null;
+function nachrichtenHoeren(): void {
+  const box = document.getElementById("chatMessages");
+  nachrichtenWache?.disconnect();
+  if (!box) return;
+  nachrichtenWache = new MutationObserver((liste) => {
+    if (!jetzt || jetzt.ort.kanal || offen?.id !== jetzt.ort.chat || rahmen?.dataset.groesse !== "gross" || neben) return;
+    const neue = liste.flatMap((m) => [...m.addedNodes]).filter((n): n is HTMLElement => n instanceof HTMLElement && n.matches(".message-other") && !n.querySelector(".an-karte"));
+    if (neue.length && neue.length <= 3 && box.lastElementChild?.contains(neue[neue.length - 1])) { neueNachricht(true); ton("nachricht"); }
+  });
+  nachrichtenWache.observe(box, { childList: true, subtree: true });
+}
+
+/** Zeile unter dem Kopf: warum etwas nicht geht, in einem Satz. Wegklicken gilt, bis sich etwas ändert */
+function hinweis(was: "mikro" | "kamera" | "netz", text: string): void {
+  if (text) hinweise.set(was, text); else hinweise.delete(was);
+  const z = rahmen?.querySelector<HTMLElement>(".an-hinweis"), erster = (["kamera", "mikro", "netz"] as const).find((k) => hinweise.has(k));
+  if (!z) return;
+  z.hidden = !erster;
+  if (erster) { z.dataset.was = erster; const p = z.querySelector("p")!; if (p.textContent !== hinweise.get(erster)) p.textContent = hinweise.get(erster)!; z.querySelector("i")!.className = `fa-solid ${erster === "kamera" ? "fa-video-slash" : erster === "mikro" ? "fa-microphone-slash" : "fa-signal"}`; }
+}
+function hinweisBlinken(): void { const z = rahmen?.querySelector<HTMLElement>(".an-hinweis"); if (z) { z.classList.remove("blinkt"); void z.offsetWidth; z.classList.add("blinkt"); } }
+/** Für Vorlesehilfen */
+function ansagen(text: string): void { const a = rahmen?.querySelector(".an-ansage"); if (a) a.textContent = text; }
 
 /** Klein steht das Fenster oben rechts im Chat (die neuesten Nachrichten und das Eingabefeld bleiben frei) und lässt sich verschieben */
 function platz(f: HTMLElement, kopf: HTMLElement): void {
@@ -535,18 +806,39 @@ function platz(f: HTMLElement, kopf: HTMLElement): void {
   });
 }
 
-function fensterZeigen(start: "klein" | "gross"): void {
-  document.getElementById("anrufFenster")?.remove();
+function fensterWeg(): void {
+  pip?.close();
+  pip = null;
+  nebenSetzen(false);
+  nachrichtenWache?.disconnect();
+  klappen.forEach((k) => k.zu());
+  klappen = [];
+  hinweise.clear();
   kacheln.clear();
+  rahmen?.remove();
+  rahmen = raum = null;
+}
+function fensterZeigen(start: "klein" | "gross"): void {
+  fensterWeg();
   gross = null;
+  vornSprecher = null;
+  sprecher = sprecherWahl();
   tonFehlt = false;
   const f = el("section", "an-fenster"), kopf = el("div", "an-kopf"), text = el("div", "an-titel"), j = jetzt!;
+  rahmen = f;
   f.id = "anrufFenster";
   f.setAttribute("aria-label", `Anruf: ${j.ort.titel}`);
   text.append(el("strong", "", j.ort.titel), el("small", "an-lage", "Verbinde …"));
   const g = kleinerKnopf("fa-expand", "Vergrößern", "", true, () => groesse());
   g.classList.add("an-gross");
-  kopf.append(symbol(j.ort.kanal ? "fa-volume-high" : "fa-phone"), text, g);
+  const ansicht = kleinerKnopf("fa-table-cells-large", "Ansicht wechseln", "", true, ansichtWechseln);
+  ansicht.classList.add("an-ansicht");
+  kopf.append(symbol(j.ort.kanal ? "fa-volume-high" : "fa-phone"), text, ansicht, g);
+  const hin = el("div", "an-hinweis"), kreuz = kleinerKnopf("fa-xmark", "Hinweis ausblenden", "", true, () => { const was = hin.dataset.was as "mikro" | "kamera" | "netz"; if (was === "netz") netzStill = true; hinweis(was, ""); });
+  hin.setAttribute("role", "status");
+  hin.hidden = true;
+  hin.append(symbol("fa-video-slash"), el("p"), kreuz);
+
   const reihe = el("div", "an-knoepfe");
   const taste = (name: string, titel: string, tun: () => void) => {
     const b = el("button", `an-knopf an-${name}`);
@@ -554,37 +846,149 @@ function fensterZeigen(start: "klein" | "gross"): void {
     b.dataset.titel = titel;
     b.addEventListener("click", tun);
     reihe.append(b);
+    return b;
   };
-  taste("mikro", "Mikrofon", () => void stummSetzen(!(jetzt?.stumm ?? true)));
+  const mikro = taste("mikro", "Mikrofon", () => { if (modus() === "taste" && jetzt?.strom.ton && !jetzt.stumm) return; void stummSetzen(!(jetzt?.stumm ?? true)); });
+  // Mit Sprechtaste gilt der Knopf auch als Taste: halten zum Sprechen (Handy)
+  mikro.addEventListener("pointerdown", () => sprechtaste(true));
+  for (const e of ["pointerup", "pointercancel", "pointerleave"] as const) mikro.addEventListener(e, () => sprechtaste(false));
   taste("kamera", "Kamera", () => void kameraSetzen(!jetzt?.strom.kamera));
   if (kannTeilen()) taste("schirm", "Bildschirm teilen", () => void schirmSetzen(!jetzt?.strom.schirm));
-  taste("optionen", "Mikrofon, Kamera und Lautsprecher wählen", () => void optionen());
+  const lachen = taste("reaktionen", "Reagieren", () => reaktionen.umschalten());
+  taste("chat", "Chat", chatSchalten);
+  const punkte = taste("menue", "Mehr", () => menue.umschalten());
   taste("weg", "Auflegen", () => void auflegen());
-  const ton = knopf("Ton einschalten", "primary", () => { tonFehlt = false; toene_.forEach((a) => void a.play().catch(() => {})); kachelnZeigen(); });
-  ton.classList.add("an-ton");
-  f.append(kopf, el("div", "an-kacheln"), ton, reihe);
+  f.append(kopf, hin);
+
+  const reaktionen = klappe("reaktionen", "Reagieren", lachen, () => { menue.zu(); handZeile.text(jetzt?.hand ? "Hand senken" : "Hand heben"); });
+  reaktionsKnoepfe(reaktionen, reagieren);
+  const handZeile = zeile(reaktionen, "an-hand-zeile", "fa-hand", "Hand heben", "H", () => handHeben());
+  const menue = klappe("mehr", "Mehr", punkte, () => { reaktionen.zu(); menueFuellen(); });
+  const hand = zeile(menue, "an-hand-menue", "fa-hand", "Hand heben", "H", () => handHeben());
+  const holenZeile = zeile(menue, "an-holen", "fa-user-plus", "Weitere anrufen", "", () => void personenRufen());
+  const klein = zeile(menue, "an-pip", "fa-window-restore", "Kleines Fenster über allem", "", () => void pipStarten());
+  zeile(menue, "an-optionen", "fa-sliders", "Ton, Bild und Klänge", "", () => optionen());
+  zeile(menue, "an-tasten", "fa-keyboard", "Tastenkürzel", "", kuerzelFenster);
+  const menueFuellen = () => {
+    hand.text(jetzt?.hand ? "Hand senken" : "Hand heben");
+    klein.knopf.hidden = !kannPip();
+    holenZeile.knopf.hidden = true;
+    void kannHolen().then((ja) => { holenZeile.knopf.hidden = !ja; });
+  };
+  klappen = [reaktionen, menue];
+
+  const einschalten = knopf("Ton einschalten", "primary", () => { tonFehlt = false; toene_.forEach((a) => void a.play().catch(() => {})); kachelnZeigen(); });
+  einschalten.classList.add("an-ton");
+  const mitte = el("div", "an-mitte");
+  mitte.append(el("div", "an-kacheln"));
+  if (j.ort.kanal) { raum = raumchat(raumSchreiben, () => { if (raum) raum.el.hidden = true; chatKnopf(); knopfVon("chat")?.focus(); }); raum.el.hidden = true; mitte.append(raum.el); }
+  const ansage = el("span", "an-ansage");
+  ansage.setAttribute("aria-live", "polite");
+  f.append(mitte, einschalten, reaktionen.el, menue.el, reihe, ansage);
   document.body.append(f);
   platz(f, kopf);
   groesse(start);
   kachelnZeigen();
+  nachrichtenHoeren();
 }
+
+/** Raster: alle gleich groß. Sprecher: Wer gerade spricht, steht groß vorn */
+function ansichtWechseln(): void {
+  merke({ ansicht: merken().ansicht === "sprecher" ? "raster" : "sprecher" });
+  gross = null;
+  kachelnZeigen();
+}
+
+// Kleines Fenster, das über allen anderen Programmen liegt. Kann der Browser nur Videos so zeigen, dann wenigstens das Bild
+const pipFenster = (): { requestWindow: (o: { width: number; height: number }) => Promise<Window> } | null => (window as any).documentPictureInPicture ?? null;
+const kannPip = (): boolean => !pip && Boolean(pipFenster() || (document.pictureInPictureEnabled && rahmen?.querySelector("video:not([hidden])")));
+async function pipStarten(): Promise<void> {
+  const f = rahmen, api = pipFenster();
+  if (!f || !jetzt || pip) return;
+  if (!api) {
+    const v = f.querySelector<HTMLVideoElement>(".an-kachel.vorn video:not([hidden]), .an-kachel:not(.eigen) video:not([hidden]), video:not([hidden])");
+    await v?.requestPictureInPicture?.().catch(() => toast("Das kleine Fenster geht hier gerade nicht.", "info"));
+    return;
+  }
+  try {
+    nebenSetzen(false);
+    const p = await api.requestWindow({ width: 380, height: 320 }), vorher = f.dataset.groesse as "klein" | "gross";
+    if (rahmen !== f) { p.close(); return; }
+    for (const s of document.querySelectorAll('link[rel="stylesheet"], style')) p.document.head.append(s.cloneNode(true));
+    for (const a of document.documentElement.attributes) p.document.documentElement.setAttribute(a.name, a.value);
+    p.document.title = jetzt.ort.titel;
+    p.document.body.className = "an-pip-seite";
+    pip = p;
+    f.dataset.groesse = "pip";
+    p.document.body.append(f);
+    tastenHoeren(p);
+    videosWeiter();
+    p.addEventListener("pagehide", () => {
+      if (pip !== p) return;
+      pip = null;
+      if (rahmen !== f) return;
+      document.body.append(f);
+      groesse(vorher);
+      videosWeiter();
+      kachelnZeigen();
+    });
+    kachelnZeigen();
+  } catch { toast("Das kleine Fenster geht hier gerade nicht.", "info"); }
+}
+/** Nach dem Umzug in ein anderes Fenster stehen Videos still */
+const videosWeiter = () => rahmen?.querySelectorAll("video").forEach((v) => { if (v.srcObject) void v.play().catch(() => {}); });
+
+/** Mikrofon- und Auflegen-Tasten von Headset, Tastatur und Betriebssystem */
+let medienAn = false;
+function medienTasten(neu: boolean): void {
+  const m = navigator.mediaSession as any;
+  if (!m?.setActionHandler) return;
+  const j = jetzt, setzen = (was: string, tun: (() => void) | null) => { try { m.setActionHandler(was, tun); } catch { /* kennt dieser Browser nicht */ } };
+  if (!j) { if (medienAn) { medienAn = false; for (const x of ["togglemicrophone", "togglecamera", "hangup"]) setzen(x, null); } return; }
+  if (neu || !medienAn) { medienAn = true; setzen("togglemicrophone", () => void stummSetzen(!(jetzt?.stumm ?? true))); setzen("togglecamera", () => void kameraSetzen(!jetzt?.strom.kamera)); setzen("hangup", () => void auflegen()); }
+  try { m.setMicrophoneActive?.(!j.stumm); m.setCameraActive?.(Boolean(j.strom.kamera)); } catch { /* ebenso */ }
+}
+
+/** Schreibt gerade jemand? Dann gehören die Tasten dem Text */
+const tippt = (e: Event): boolean => Boolean((e.composedPath()[0] as Element | null)?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])"));
+const textlos = (code: string): boolean => /^(Control|Alt|Shift|F\d|CapsLock|Pause|ScrollLock)/.test(code); // stört beim Tippen nicht
+function tastenHoeren(f: Window): void {
+  f.addEventListener("keydown", (e) => {
+    const j = jetzt, sprech = merken().taste ?? TASTE;
+    if (!j || (document.querySelector(".gsra-dialog-overlay") && f === window)) return;
+    if (modus() === "taste" && e.code === sprech && (!tippt(e) || textlos(sprech))) { if (!textlos(sprech)) e.preventDefault(); sprechtaste(true); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || tippt(e)) return;
+    const ziffer = /^[1-8]$/.exec(e.key);
+    if (ziffer) { reagieren(Number(ziffer[0]) - 1); return; }
+    const tun = ({ KeyM: () => void stummSetzen(!j.stumm), KeyV: () => void kameraSetzen(!j.strom.kamera), KeyB: () => { if (kannTeilen()) void schirmSetzen(!j.strom.schirm); }, KeyH: () => handHeben(), KeyR: () => klappen[0]?.umschalten(), KeyC: chatSchalten, KeyG: () => groesse() } as Record<string, () => void>)[KUERZEL.find(([t]) => t === e.key.toUpperCase())?.[1] ?? ""];
+    if (tun) { e.preventDefault(); tun(); }
+  });
+  f.addEventListener("keyup", (e) => { if (e.code === (merken().taste ?? TASTE)) { if (jetzt && modus() === "taste" && !tippt(e) && !textlos(e.code)) e.preventDefault(); sprechtaste(false); } });
+  f.addEventListener("blur", () => sprechtaste(false));
+}
+tastenHoeren(window);
 
 function kachelFuer(schluessel: string, p: Person, schirm: boolean): Kachel {
   const da = kacheln.get(schluessel);
   if (da) return da;
-  const k: Kachel = { el: el("div", `an-kachel${schirm ? " schirm" : ""}`), video: el("video"), gesicht: bild(p.name, p.avatar), name: el("span", "an-name"), zeichen: el("span", "an-zeichen"), lage: el("div", "an-stoerung"), mehr: el("button", "an-mehr") };
+  const k: Kachel = { el: el("div", `an-kachel${schirm ? " schirm" : ""}`), video: el("video"), gesicht: bild(p.name, p.avatar), name: el("span", "an-name"), zeichen: el("span", "an-zeichen"), lage: el("div", "an-stoerung"), mehr: el("button", "an-mehr"), hand: el("span", "an-hand", "✋"), ohne: el("span", "an-ohne"), netz: el("span", "an-netz") };
   k.video.muted = true;
   k.video.autoplay = true;
   k.video.playsInline = true;
   k.mehr.type = "button";
+  k.hand.hidden = k.ohne.hidden = k.netz.hidden = true;
+  k.hand.setAttribute("role", "img");
+  k.netz.append(symbol("fa-signal"));
+  k.ohne.append(symbol("fa-video-slash"), el("span", "", "ohne Kamera"));
+  k.ohne.title = "ohne Kamera";
   k.mehr.append(symbol(schirm ? "fa-up-right-and-down-left-from-center" : "fa-sliders"));
   k.mehr.title = schirm ? "Vollbild" : `Lautstärke von ${p.name}`;
   k.mehr.setAttribute("aria-label", k.mehr.title);
   k.mehr.addEventListener("click", (e) => { e.stopPropagation(); if (schirm) void k.video.requestFullscreen?.().catch(() => {}); else personFenster(p.id); });
   const fuss = el("div", "an-fuss");
-  fuss.append(k.zeichen, k.name);
-  k.el.append(k.gesicht, k.video, k.lage, fuss, k.mehr);
-  k.el.addEventListener("click", () => { gross = gross === schluessel ? null : schluessel; if (document.getElementById("anrufFenster")?.dataset.groesse === "klein") groesse("gross"); kachelnZeigen(); });
+  fuss.append(k.zeichen, k.name, k.netz);
+  k.el.append(k.gesicht, k.video, k.ohne, k.lage, fuss, k.hand, k.mehr);
+  k.el.addEventListener("click", () => { gross = gross === schluessel ? null : schluessel; if (rahmen?.dataset.groesse === "klein") groesse("gross"); kachelnZeigen(); });
   kacheln.set(schluessel, k);
   return k;
 }
@@ -594,21 +998,30 @@ function videoSetzen(v: HTMLVideoElement, s: MediaStream | null): void {
 }
 
 function kachelnZeigen(): void {
-  const f = document.getElementById("anrufFenster"), j = jetzt;
+  const f = rahmen, j = jetzt;
   if (!f || !j) return;
   const box = f.querySelector<HTMLElement>(".an-kacheln")!, soll: HTMLElement[] = [], gebraucht = new Set<string>();
   const liste: Person[] = j.liste.length ? j.liste : [{ id: ich(), name: messenger().name?.(ich()) ?? "Du", avatar: null, sitzung: j.sitzung, seit: "", ton: !j.stumm, bild: false, schirm: false, spricht: true }];
+  const mitBild = j.video || liste.some((p) => p.bild) || Boolean(j.strom.kamera);
   for (const p of liste) {
     const eigen = p.id === ich(), da = !eigen && !j.netz?.ohneBild(p.id).her; // über den Vermittler kommt manchmal nur Ton
     const kamera = eigen ? j.strom.kamera ?? null : p.bild && da ? bilder.get(`${p.id}/kamera`) ?? null : null, schirm = eigen ? j.strom.schirm ?? null : p.schirm && da ? bilder.get(`${p.id}/schirm`) ?? null : null;
     const k = kachelFuer(p.id, p, false), lage = eigen ? "verbunden" : j.netz?.lage(p.id) ?? "verbindet", stumm = eigen ? j.stumm : !p.ton;
     gebraucht.add(p.id);
+    if (!eigen) schirmtonZeigen(p);
     lautStellen(p.id);
+    const d = eigen ? null : dortVon(j, p.id), keinMikro = eigen ? Boolean(j.fehlt.mikro) && !j.strom.ton : !d!.mikro && !p.ton, hand = eigen ? j.hand : d!.hand;
+    k.hand.hidden = !hand;
+    k.hand.setAttribute("aria-label", eigen ? "Deine Hand ist oben" : `${p.name} hebt die Hand`);
+    k.ohne.hidden = !mitBild || Boolean(kamera) || (eigen ? j.fehlt.kamera !== "keins" : d!.kamera);
+    k.netz.hidden = eigen || d!.guete === "gut" || lage !== "verbunden";
+    k.netz.dataset.guete = d?.guete ?? "gut";
+    k.netz.title = d?.guete === "schwach" ? "Verbindung schwach" : "Verbindung schwankt";
     k.el.classList.toggle("eigen", eigen);
     videoSetzen(k.video, kamera);
     k.name.textContent = eigen ? "Du" : p.name;
-    k.zeichen.replaceChildren(...(!p.spricht ? [symbol("fa-headphones")] : stumm ? [symbol("fa-microphone-slash")] : []));
-    k.zeichen.title = !p.spricht ? "Hört nur zu" : stumm ? "Stumm" : "";
+    k.zeichen.replaceChildren(...(!p.spricht || keinMikro ? [symbol("fa-headphones")] : stumm ? [symbol("fa-microphone-slash")] : []));
+    k.zeichen.title = !p.spricht ? "Hört nur zu" : keinMikro ? "Ohne Mikrofon, hört zu" : stumm ? "Stumm" : "";
     k.mehr.hidden = eigen;
     k.lage.hidden = lage === "verbunden";
     if (!k.lage.hidden && k.lage.dataset.lage !== lage) {
@@ -632,32 +1045,40 @@ function kachelnZeigen(): void {
   }
   for (const [s, k] of kacheln) if (!gebraucht.has(s)) { k.video.srcObject = null; k.el.remove(); kacheln.delete(s); if (gross === s) gross = null; }
   // Ein geteilter Bildschirm steht von selbst groß im Mittelpunkt
-  const vorn = gross ?? [...gebraucht].find((s) => s.endsWith("/schirm")) ?? null;
+  const alsSprecher = merken().ansicht === "sprecher" && f.dataset.groesse === "gross" && liste.length > 1;
+  const vorn = gross ?? [...gebraucht].find((s) => s.endsWith("/schirm")) ?? (alsSprecher ? (vornSprecher && gebraucht.has(vornSprecher) ? vornSprecher : liste.find((p) => p.id !== ich())?.id ?? null) : null);
   kacheln.forEach((k, s) => k.el.classList.toggle("vorn", s === vorn));
   box.dataset.zahl = String(soll.length);
   box.classList.toggle("mit-vorn", Boolean(vorn));
   soll.forEach((e, i) => { if (box.children[i] !== e) box.insertBefore(e, box.children[i] ?? null); });
 
-  const taste = (name: string, icon: string, an: boolean, titel: string, gesperrt = false) => {
-    const b = f.querySelector<HTMLButtonElement>(`.an-${name}`);
+  const taste = (name: string, icon: string, an: boolean, titel: string, gesperrt = false, warum = false) => {
+    const b = f.querySelector<HTMLButtonElement>(`.an-knopf.an-${name}`);
     if (!b) return;
     if (b.dataset.icon !== icon) { b.dataset.icon = icon; b.replaceChildren(symbol(icon)); }
     b.classList.toggle("an", an);
+    b.classList.toggle("fehlt", warum);
     b.disabled = gesperrt;
     b.title = titel;
     b.setAttribute("aria-label", titel);
   };
-  taste("mikro", j.stumm ? "fa-microphone-slash" : "fa-microphone", !j.stumm, !j.spricht ? "Du hörst hier nur zu" : j.stumm ? "Mikrofon einschalten" : "Stumm schalten", !j.spricht);
-  taste("kamera", j.strom.kamera ? "fa-video" : "fa-video-slash", Boolean(j.strom.kamera), j.strom.kamera ? "Kamera ausschalten" : "Kamera einschalten", !j.spricht);
+  const ohneMikro = j.spricht && Boolean(j.fehlt.mikro) && !j.strom.ton, ohneKamera = j.spricht && Boolean(j.fehlt.kamera) && !j.strom.kamera, mitTaste = modus() === "taste" && !j.stumm;
+  taste("mikro", j.stumm || ohneMikro ? "fa-microphone-slash" : "fa-microphone", !j.stumm && !ohneMikro, !j.spricht ? "Du hörst hier nur zu" : ohneMikro ? MIKRO_SATZ[j.fehlt.mikro as Exclude<Fehlt, "">] : mitTaste ? `Halten zum Sprechen (${tastenName(merken().taste ?? TASTE)})` : j.stumm ? "Mikrofon einschalten" : "Stumm schalten", !j.spricht, ohneMikro);
+  taste("kamera", j.strom.kamera ? "fa-video" : "fa-video-slash", Boolean(j.strom.kamera), !j.spricht ? "Du hörst hier nur zu" : ohneKamera ? KAMERA_SATZ[j.fehlt.kamera as Exclude<Fehlt, "">] : j.strom.kamera ? "Kamera ausschalten" : "Kamera einschalten", !j.spricht, ohneKamera);
   taste("schirm", "fa-display", Boolean(j.strom.schirm), j.strom.schirm ? "Bildschirm nicht mehr teilen" : "Bildschirm teilen", !j.spricht);
-  taste("optionen", "fa-gear", false, "Mikrofon, Kamera und Lautsprecher wählen");
+  taste("reaktionen", "fa-face-smile", j.hand > 0, "Reagieren und Hand heben");
+  taste("chat", "fa-message", chatAuf(), "Chat");
+  chatKnopf();
+  taste("menue", "fa-ellipsis", false, "Mehr");
   taste("weg", "fa-phone-slash", false, j.ort.kanal ? "Raum verlassen" : "Auflegen");
+  const ansicht = f.querySelector<HTMLButtonElement>(".an-ansicht");
+  if (ansicht) { const s = merken().ansicht === "sprecher", titel = s ? "Alle gleich groß zeigen" : "Wer spricht, groß zeigen"; ansicht.hidden = liste.length < 2; if (ansicht.title !== titel) { ansicht.title = titel; ansicht.setAttribute("aria-label", titel); ansicht.replaceChildren(symbol(s ? "fa-table-cells-large" : "fa-user-large")); } }
   f.querySelector<HTMLElement>(".an-ton")!.hidden = !tonFehlt;
   f.classList.toggle("mit-bild", liste.some((p) => p.bild || p.schirm) || Boolean(j.strom.kamera || j.strom.schirm));
   lageZeigen();
 }
 function lageZeigen(): void {
-  const t = document.querySelector("#anrufFenster .an-lage"), j = jetzt;
+  const t = rahmen?.querySelector(".an-lage"), j = jetzt;
   if (!t || !j) return;
   const n = j.liste.length;
   const text = !j.id ? "Verbinde …" : n > 1 ? `${j.ort.direkt ? "" : `${n} dabei · `}${dauer(Date.now() - j.seit)}` : j.ort.kanal ? "Du bist allein im Raum" : j.angenommen ? "Du bist gerade allein" : j.ort.direkt ? "Es klingelt …" : "Warte auf andere …";
@@ -665,27 +1086,45 @@ function lageZeigen(): void {
 }
 function pegelZeigen(): void {
   const j = jetzt;
-  if (!j || document.hidden) return;
+  if (!j || (document.hidden && !pip)) return;
+  const pegel = new Map<string, number>();
   for (const p of j.liste) {
-    const eigen = p.id === ich(), k = kacheln.get(p.id);
-    k?.el.classList.toggle("spricht", p.spricht && (eigen ? eigenerPegel() > 0.06 : p.ton && (j.netz?.pegel(p.id) ?? 0) > 0.02));
+    const eigen = p.id === ich(), k = kacheln.get(p.id), laut = !eigen && p.spricht && p.ton ? j.netz?.pegel(p.id) ?? 0 : 0;
+    if (!eigen) pegel.set(p.id, laut);
+    k?.el.classList.toggle("spricht", p.spricht && (eigen ? eigenSpricht() : laut > 0.02));
   }
+  if (merken().ansicht === "sprecher") { const neu = sprecher(pegel, performance.now()); if (neu !== vornSprecher) { vornSprecher = neu; kachelnZeigen(); } }
   lageZeigen();
+}
+/** Alle paar Sekunden nachsehen, wie gut es ankommt (rechnet nur dieses Gerät, fragt niemanden) */
+let netzStill = false;
+async function gueteMessen(): Promise<void> {
+  const j = jetzt;
+  if (!j?.netz || (document.hidden && !pip)) return;
+  let anders = false;
+  const andere = j.liste.filter((p) => p.id !== ich());
+  await Promise.all(andere.map(async (p) => {
+    const m = await j.netz?.messwert(p.id).catch(() => null), d = dortVon(j, p.id);
+    if (!m) return;
+    const k = gueteklasse(m);
+    d.schwach = k === "schwach" ? d.schwach + 1 : 0;
+    const neu = k === "schwach" && d.schwach < 2 ? "mittel" : k; // ein einzelner Aussetzer ist noch keine schwache Verbindung
+    if (neu !== d.guete) { d.guete = neu; anders = true; }
+  }));
+  if (jetzt !== j) return;
+  if (anders) kachelnZeigen();
+  const satz = guetesatz(andere.filter((p) => dortVon(j, p.id).guete === "schwach").map((p) => p.name), andere.length, Boolean(j.strom.kamera));
+  if (!satz) netzStill = false;
+  if (satz !== (hinweise.get("netz") ?? "") && !(satz && netzStill)) hinweis("netz", satz);
 }
 
 function personFenster(id: string): void {
   const p = jetzt?.liste.find((x) => x.id === id), j = jetzt;
   if (!p || !j) return;
-  const { box, zu } = fenster(p.name, "fa-sliders"), feld = el("label", "an-regler"), regler = el("input"), wert = el("output");
-  regler.type = "range";
-  regler.min = "0";
-  regler.max = "100";
-  regler.value = String(Math.round((laut.get(id) ?? 1) * 100));
-  const zeigen = () => { wert.textContent = `${regler.value} %`; };
-  regler.addEventListener("input", () => { laut.set(id, Number(regler.value) / 100); lautStellen(id); zeigen(); });
-  zeigen();
-  feld.append(el("strong", "", "Lautstärke – nur für dich"), regler, wert);
-  box.append(feld);
+  const { box, zu } = fenster(p.name, "fa-sliders"), d = dortVon(j, id);
+  const { feld, ein } = regler("Lautstärke, nur für dich", 0, 200, lautVon(id) * 100, (n) => `${n} %`, (n) => { lautMerken(id, n / 100); lautStellen(id); });
+  const mitte = knopf("Zurück auf 100 %", "secondary", () => { ein.value = "100"; ein.dispatchEvent(new Event("input")); });
+  box.append(feld, mitte, el("p", "gr-hinweis", d.guete === "gut" ? "Verbindung: gut" : d.guete === "mittel" ? "Verbindung: schwankt gerade etwas" : "Verbindung: gerade schwach. Näher am WLAN oder mit Kabel wird es besser."));
   if (!j.ort.direkt && w.gsraGruppen?.gueltig(j.ort.chat) && w.gsraGruppen.darf("stumm", false)) {
     const unten = el("div", "gsra-dialog-actions");
     unten.append(knopf("Aus dem Anruf entfernen", "secondary", async () => {
@@ -695,37 +1134,47 @@ function personFenster(id: string): void {
   }
 }
 
-async function optionen(): Promise<void> {
-  const { box } = fenster("Ton und Bild", "fa-gear");
-  const geraete = await navigator.mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[]), m = merken();
-  const wahl = (titel: string, art: MediaDeviceKind, jetztGewaehlt: string | undefined, dann: (id: string) => void) => {
-    const liste = geraete.filter((g) => g.kind === art && g.deviceId && g.deviceId !== "default");
-    if (!liste.length) return;
-    const f = auswahlFeld(titel, "", [["", "Standard des Geräts"], ...liste.map((g, i): [string, string] => [g.deviceId, g.label || `${titel} ${i + 1}`])], jetztGewaehlt ?? "");
-    f.wahl.addEventListener("change", () => dann(f.wahl.value));
-    box.append(f.feld);
-  };
-  wahl("Mikrofon", "audioinput", m.mikro, (id) => {
-    merke({ mikro: id });
-    const j = jetzt;
-    if (!j?.strom.ton) return;
-    void mikrofonHolen().then(async (s) => {
-      if (!s || jetzt !== j) { s?.getTracks().forEach((t) => t.stop()); return; }
-      stromWeg(j, "ton");
-      j.strom.ton = s;
-      s.getAudioTracks()[0].enabled = !j.stumm;
-      await j.netz?.spur("ton", s.getAudioTracks()[0]);
-      lautstaerkeMessen();
+function optionen(reiter: Reiter = "mikrofon"): void {
+  void einstellungen({
+    mikro: () => jetzt?.strom.ton ?? null, kamera: () => jetzt?.strom.kamera ?? null, guete: gueteJetzt, frei: () => gueteJetzt() === GUETE.frei,
+    mikroNeu: () => { const j = jetzt; if (j?.strom.ton) void mikrofonAnschliessen(j); },
+    kameraNeu: () => { if (jetzt?.strom.kamera) void kameraSetzen(true); },
+    ausgabeNeu: () => { toene_.forEach(ausgabeSetzen); werkAusgabe(); },
+    modusNeu: () => { const j = jetzt; if (j) { j.gedrueckt = false; void tonLegen(j); kachelnZeigen(); } },
+    schwelleNeu: (db) => jetzt?.tor?.schwelle(db),
+  }, reiter);
+}
+
+// Weitere Personen in den Gruppenanruf oder Raum holen (SQL 086). Gibt es die Funktion noch nicht, fehlt nur der Eintrag
+let holenGeht: boolean | null = null;
+async function kannHolen(): Promise<boolean> {
+  const j = jetzt;
+  if (!j?.id || j.ort.direkt || !j.spricht) return false;
+  if (holenGeht === null) { const { error } = await db().rpc("anruf_holen", { _anruf: j.id, _user: null }); holenGeht = !(error && fehlt(error)); }
+  return holenGeht;
+}
+async function personenRufen(): Promise<void> {
+  const j = jetzt;
+  if (!j) return;
+  if (offen?.id !== j.ort.chat) messenger().chatOeffnen?.(j.ort.chat);
+  const { box } = fenster("Weitere anrufen", "fa-user-plus"), liste = el("div", "an-raumliste");
+  box.append(el("p", "gr-hinweis", j.ort.kanal ? `Es klingelt bei der Person. Nimmt sie an, ist sie gleich hier in „${j.ort.titel}“.` : "Es klingelt bei der Person. Nimmt sie an, ist sie gleich dabei."), liste);
+  let leute: { user_id: string }[] = [];
+  for (let i = 0; i < 20 && !leute.length; i++) { leute = offen?.id === j.ort.chat ? messenger().mitglieder?.() ?? [] : []; if (!leute.length) await new Promise((r) => setTimeout(r, 150)); }
+  if (jetzt !== j) return;
+  const andere = leute.filter((m) => m.user_id !== ich() && !j.liste.some((p) => p.id === m.user_id));
+  if (!andere.length) { liste.append(el("p", "gr-leer", "Alle aus der Gruppe sind schon dabei.")); return; }
+  for (const m of andere) {
+    const name = String(messenger().name?.(m.user_id) ?? "Fahrer"), z = el("div", "an-raumperson"), b = knopf("Anrufen", "primary", async () => {
+      b.disabled = true;
+      const ok = jetzt === j && (await holen("anruf_holen", { _anruf: j.id, _user: m.user_id }));
+      b.textContent = ok ? "Klingelt …" : "Anrufen";
+      window.setTimeout(() => { b.disabled = false; b.textContent = "Anrufen"; }, ok ? 60_000 : 1500);
     });
-  });
-  wahl("Kamera", "videoinput", m.kamera, (id) => { merke({ kamera: id }); if (jetzt?.strom.kamera) void kameraSetzen(true); });
-  if ("setSinkId" in HTMLMediaElement.prototype) wahl("Lautsprecher", "audiooutput", m.ausgabe, (id) => { merke({ ausgabe: id }); toene_.forEach(ausgabeSetzen); });
-  const klingel = schalter("Klingelton", "Bei eingehenden Anrufen klingelt es", !m.leise, true, "klingelton");
-  klingel.feld.addEventListener("change", () => { merke({ leise: !klingel.feld.checked }); if (klingel.feld.checked) klingelton(); });
-  box.append(klingel.zeile);
-  const g = gueteJetzt();
-  box.append(el("p", "gr-hinweis", `Dein Bild: Kamera bis ${g.kameraHoehe}p, Bildschirm bis ${g.schirmHoehe}p mit ${g.bilderSchirm} Bildern je Sekunde.${g === GUETE.frei ? " Mit Pole: 720p und 1080p mit 30 Bildern." : ""}`),
-    el("p", "gr-hinweis", merken().vermittler ? "Dieser Anruf läuft verschlüsselt über einen Vermittler. Deine IP-Adresse bleibt verborgen." : "Der Anruf läuft verschlüsselt direkt zwischen euren Geräten. Die anderen im Anruf können deine IP-Adresse sehen."));
+    b.setAttribute("aria-label", `${name} anrufen`);
+    z.append(bild(name, null), el("span", "", name), b);
+    liste.append(z);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -735,10 +1184,18 @@ function titelVon(c: Chat): string {
   if (istGruppe(c)) return c.title ?? "Gruppe";
   return messenger().name?.(c.user1_id === ich() ? c.user2_id : c.user1_id) ?? "Fahrer";
 }
-const darfAnrufen = (c: Chat | null): c is Chat => Boolean(bereit && c && !messenger().istForum?.(c.id) && !(istGruppe(c) && c.is_public));
+const istNotiz = (c: Chat) => c.title === null && c.user1_id === c.user2_id; // „Notizen an mich“: da ist niemand zum Anrufen
+const darfAnrufen = (c: Chat | null): c is Chat => Boolean(bereit && c && !messenger().istForum?.(c.id) && !istNotiz(c) && !(istGruppe(c) && c.is_public));
 
 function kopfZeigen(): void {
-  const leiste = document.getElementById("chatActions");
+  const leiste = document.getElementById("chatActions"), menue = document.getElementById("sidebarMenu");
+  if (menue && bereit && !menue.querySelector(".an-einstellen")) {
+    const b = el("button", "an-einstellen"), vor = menue.querySelector('[data-action="logout"]');
+    b.type = "button";
+    b.append(symbol("fa-phone-volume"), " Anrufe: Klingelton und Geräte");
+    b.addEventListener("click", () => optionen("klaenge"));
+    menue.insertBefore(b, vor);
+  }
   if (!leiste) return;
   if (!leiste.querySelector(".an-start")) {
     const neu = (icon: string, titel: string, video: boolean) => {
@@ -801,10 +1258,12 @@ function raumOeffnen(k: { id: string; name: string; thema: string | null; stufe:
   for (const p of wer) { const z = el("div", "an-raumperson"); z.append(bild(p.name, p.avatar), el("span", "", p.name)); if (!p.ton) z.append(symbol("fa-microphone-slash")); liste.append(z); }
   if (!wer.length) liste.append(el("p", "gr-leer", "Gerade ist niemand hier. Geh hinein – die anderen sehen, dass du da bist, und kommen dazu."));
   const rein = (hoeren: boolean) => { zu(); void beitreten({ chat, kanal: k.id, titel: k.name, direkt: false }, false, hoeren); };
-  const unten = el("div", "gsra-dialog-actions");
+  const unten = el("div", "gsra-dialog-actions"), testen = el("button", "an-testen", "Mikrofon und Klänge vorher testen");
+  testen.type = "button";
+  testen.addEventListener("click", () => optionen());
   if (k.stufe >= 2) unten.append(knopf("Nur zuhören", "secondary", () => rein(true)));
   unten.append(knopf(k.stufe >= 2 ? "Mitreden" : "Zuhören", "primary", () => rein(k.stufe < 2)));
-  box.append(liste, unten);
+  box.append(liste, unten, testen);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -814,7 +1273,9 @@ let gemeldet = "";
 function appMelden(): void {
   if (!inApp()) return;
   const r = [...rufe.values()][0], j = jetzt;
-  const stand = r ? { art: "klingelt", name: r.gruppe ?? r.name, von: r.gruppe ? r.name : "", video: r.video, leise: merken().leise === true, erst: !merken().gewusst }
+  const stand = r ? { art: "klingelt", name: r.gruppe ?? r.name, von: r.gruppe ? r.name : "", video: r.video, leise: merken().leise === true, erst: !merken().gewusst,
+      // Damit die App denselben Klingelton spielt (nur eine bekannte id, nur eine Zahl von 0 bis 1)
+      melodie: KLINGELTOENE.find((k) => k.id === merken().melodie)?.id ?? "", laut: typeof merken().klangLaut === "number" ? klangLaut() : null }
     : j ? { art: "laeuft", name: j.ort.titel, seit: j.angenommen ? j.seit : 0, zahl: j.liste.length, stumm: j.stumm, spricht: j.spricht } : { art: "aus" };
   const text = `gsra-anruf:${JSON.stringify(stand)}`;
   if (text === gemeldet) return;
@@ -827,6 +1288,46 @@ function tat(was: string): void {
     if (r) { if (was === "ablehnen") ablehnen(r.anruf); else void annehmen(r.anruf, was === "annehmen-video" && r.video); }
   } else if (was === "stumm") void stummSetzen(!(jetzt?.stumm ?? true));
   else if (was === "auflegen") void auflegen();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Aus einer Mitteilung auf dem Gerät (SQL 089): /messenger.html?chat=…&anruf=1, bei „Annehmen“ zusätzlich &annehmen=1
+// ---------------------------------------------------------------------------------------------------------------------
+/** Läuft der Anruf noch, klingelt es hier ganz normal. Angenommen wird nie von selbst: Mikrofon und Ton brauchen einen Fingertipp */
+async function ausMitteilung(ziel: string): Promise<void> {
+  let u: URL;
+  try { u = new URL(ziel, location.href); } catch { return; }
+  const chat = nummer(u.searchParams.get("chat")), hervor = u.searchParams.get("annehmen") === "1";
+  if (u.origin !== location.origin || !chat || u.searchParams.get("anruf") !== "1") return;
+  const bis = async (f: () => boolean, ms: number) => { for (let t = 0; t < ms && !f(); t += 150) await new Promise((r) => setTimeout(r, 150)); return f(); };
+  if (!(await bis(() => bereit, 12_000))) return; // nicht angemeldet oder SQL 081 fehlt
+  if (jetzt?.ort.chat === chat && !jetzt.ort.kanal) { groesse("gross"); return; }
+  if (!hervorheben(chat, hervor)) {
+    const { data, error } = await db().rpc("anruf_raeume", { _chat: chat });
+    if (error) { toast("Der Anruf lässt sich gerade nicht laden. Bitte versuche es noch einmal.", "error"); return; }
+    const a = (Array.isArray(data) ? data as Raum[] : []).find((r) => r.kanal === null), wer = a?.liste[0];
+    if (!a || !wer) { toast("Der Anruf ist schon vorbei.", "info"); return; }
+    if (a.liste.some((p) => p.id === ich())) { toast("Du bist schon auf einem anderen Gerät in diesem Anruf.", "info"); return; }
+    if (!(await bis(() => offen?.id === chat, 4000))) { messenger().chatOeffnen?.(chat); await bis(() => offen?.id === chat, 3000); }
+    const gruppe = offen?.id === chat ? istGruppe(offen) : a.liste.length > 1;
+    klingeln({ anruf: a.id, chat, video: a.video, von: wer.id, name: wer.name, avatar: wer.avatar, gruppe: gruppe ? (offen?.id === chat && offen.title) || "Gruppe" : null, kanal: null });
+    hervorheben(chat, hervor);
+  }
+}
+/** Klingelt es für diesen Chat schon? Dann den Dialog nach vorn holen */
+function hervorheben(chat: string, an: boolean): boolean {
+  const r = [...rufe.values()].find((x) => x.chat === chat && !x.kanal);
+  if (!r) return false;
+  if (an) { r.karte.classList.add("hervor"); r.karte.querySelector<HTMLElement>(".an-taste.an")?.focus(); }
+  return true;
+}
+{
+  // messenger.js räumt die Adresse beim Öffnen des Chats auf, vielleicht schon vorher: Der Browser weiß noch, womit die Seite kam
+  const start = performance.getEntriesByType("navigation")[0]?.name || location.href;
+  void ausMitteilung(start);
+  const u = new URL(location.href);
+  if (u.searchParams.has("anruf") || u.searchParams.has("annehmen")) { u.searchParams.delete("anruf"); u.searchParams.delete("annehmen"); history.replaceState(history.state, "", u); }
+  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.gsra === "mitteilung" && typeof e.data.ziel === "string") void ausMitteilung(e.data.ziel); });
 }
 
 // Im Browser endet der Anruf mit der Seite: Links öffnen sich daneben, und vor dem Schließen kommt die Rückfrage
@@ -843,7 +1344,8 @@ w.gsraHintergrund?.(weghoeren, () => void hoeren());
 
 w.gsraAnruf = {
   beitreten, auflegen, karte, raumOeffnen, imRaum, raeumeLaden, tat, bereit: () => bereit, laeuft: () => (jetzt ? { id: jetzt.id, ...jetzt.ort, liste: jetzt.liste, stumm: jetzt.stumm } : null),
-  _netz: () => jetzt?.netz ?? null,
+  einstellungen: optionen,
+  _netz: () => jetzt?.netz ?? null, _dort: () => jetzt?.dort ?? null, _guete: gueteMessen, _daten: datenVon, _laufend: () => jetzt,
 };
 // Anmeldung abwarten; bei einem anderen Konto neu anfangen
 const warten = window.setInterval(() => { if (ich()) { void hoeren(); clearInterval(warten); } }, 400);

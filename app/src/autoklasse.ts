@@ -12,7 +12,8 @@ const REGELN: Array<[RegExp, string]> = [
   [/porsche.*\bcup\b/i, "Porsche Cup"], // vor GT3: „Porsche 911 GT3 Cup (992)“ ist kein GT3-Auto
   [/\bnascar cup\b/i, "NASCAR Cup"], [/\bnascar xfinity\b/i, "NASCAR Xfinity"], [/\bnascar.*truck\b/i, "NASCAR Truck"],
   [/\bgt3\b/i, "GT3"], [/\bgt4\b/i, "GT4"], [/\bgte\b|\b911 rsr\b/i, "GTE"], [/\bgt2\b/i, "GT2"],
-  [/\bgtp\b|\blmdh\b|\bm hybrid v8\b|\barx-?06\b|\bporsche 963\b|\b499p\b|\bv-series\.r\b/i, "GTP"],
+  [/\bgtp\b|\blmdh\b|\bm hybrid v8\b|\barx-?06\b|\bporsche 963\b|\b499p\b|\bv-series\.r\b|\bvalkyrie\b/i, "GTP"],
+  [/\blmp1\b|\baudi r18\b|\bporsche 919\b/i, "LMP1"], [/\bsupercars?\b/i, "Supercars"],
   [/\blmp2\b|\bp217\b/i, "LMP2"], [/\blmp3\b|\bjs ?p320\b/i, "LMP3"],
   [/\btcr\b|\belantra n tc\b|\bveloster n tc\b/i, "TCR"],
   [/\bfia f4\b|\bformula 4\b/i, "Formel 4"],

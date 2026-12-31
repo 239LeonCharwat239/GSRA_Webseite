@@ -367,6 +367,8 @@ function anhangMenue() {
     { icon: "fa-film", titel: "Videos", text: "aus deinen Videos", aktion: () => { eingabe.accept = "video/*"; eingabe.click(); } },
     { icon: "fa-sliders", titel: "Setups", text: "iRacing, ACC, AC …", aktion: () => { setupSenden(); } },
     { icon: "fa-square-poll-vertical", titel: "Umfrage", text: "alle stimmen ab", aktion: () => w.gsraChatExtras?.umfrageErstellen(), wenn: () => Boolean(w.gsraChatExtras?.bereit()) },
+    { icon: "fa-list-check", titel: "Checkliste", text: "zum Abhaken", aktion: () => w.gsraSchreiben?.listeErstellen(), wenn: () => Boolean(w.gsraSchreiben?.kannListe()) },
+    { icon: "fa-clock", titel: "Später senden", text: "zur Wunschzeit", aktion: () => w.gsraSchreiben?.planen(), wenn: () => Boolean(w.gsraSchreiben?.kannPlanen()) },
   ];
   const bedingt: Array<() => void> = [];
   for (const k of kacheln) {

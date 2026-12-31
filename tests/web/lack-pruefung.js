@@ -1,4 +1,5 @@
 // Prüft im Browser (Mock-Server) die Lackierungen (SQL 082, src/lackierungen.ts):
+//   await lackPruefung("bibliothek") GSRA-Lackierungen: Auswahl, 3D, Vorlage, Startnummer, ins Spiel legen, „Live am Auto“, ohne 3D-Grafik
 //   await lackPruefung("galerie")    Liste, Filter, Merken, groß ansehen, Schadcode, Moderation, ohne SQL 082
 //   await lackPruefung("spiel")      ins Spiel legen: Paket für die App Byte für Byte, Rückfragen, zurücknehmen; Browser ohne App
 //   await lackPruefung("hochladen")  TGA und PNG umrechnen, Fehler verständlich melden, Speichern, bearbeiten, löschen
@@ -9,7 +10,7 @@ window.lackPruefung = async function (nur) {
   const bis = async (f, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f()) return true; await warte(40); } return false; };
   const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   let rahmen;
-  const laden = async (mehr = "", { app = false, breite = 1300 } = {}) => {
+  const laden = async (mehr = "", { app = false, breite = 1300, ohne3d = false } = {}) => {
     rahmen?.remove();
     rahmen = document.createElement("iframe");
     rahmen.style.cssText = `position:fixed;left:0;top:0;width:${breite}px;height:860px;z-index:99999;background:#000`;
@@ -18,6 +19,7 @@ window.lackPruefung = async function (nur) {
     // Die App setzt ihre Fähigkeiten, bevor die Seite startet
     await bis(() => rahmen.contentWindow?.location.pathname.endsWith("liveries.html"));
     if (app) rahmen.contentWindow.gsraAppKann = ["setups", "lack"];
+    if (ohne3d) { const p = rahmen.contentWindow.HTMLCanvasElement.prototype, alt = p.getContext; p.getContext = function (art, o) { return /webgl/.test(art) ? null : alt.call(this, art, o); }; }
     if (rahmen.contentDocument.readyState !== "complete") await new Promise((r) => (rahmen.onload = r));
     if (app) rahmen.contentWindow.gsraAppKann = ["setups", "lack"];
     const w = rahmen.contentWindow, d = rahmen.contentDocument, $ = (a, wo = d) => wo.querySelector(a), $$ = (a, wo = d) => [...wo.querySelectorAll(a)];
@@ -55,6 +57,90 @@ window.lackPruefung = async function (nur) {
   const vierFarben = (kante) => malfeld(kante, (c) => { [["#e01020", 0, 0], ["#10c030", 1, 0], ["#1040e0", 0, 1], ["#f0f0f0", 1, 1]].forEach(([f, x, y]) => { c.fillStyle = f; c.fillRect(x * kante / 2, y * kante / 2, kante / 2, kante / 2); }); });
 
   const teile = {
+    async bibliothek() {
+      localStorage.removeItem("gsra_lack_gsra"); localStorage.removeItem("gsra_lack_nummer"); localStorage.removeItem("gsra_lack_nummer_an");
+      let s = await laden("gsra=por992gt3-fracture", { app: true });
+      const kachel = (t) => s.$$(".lk-kachel").find((k) => k.textContent === t), feld = () => s.$("#lkGsra .lk-betrachter"), geholt = () => s.w.performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => /^\/lack\/|three/.test(p));
+      const zeiger = (wo, art, x, y, mehr = {}) => wo.dispatchEvent(new s.w.PointerEvent(art, { bubbles: true, pointerType: "mouse", clientX: x, clientY: y, ...mehr }));
+      aus["Bibliothek oben: fünf Autos, neun Designs, Saison extra"] = s.$$(".lk-kachel.auto").length === 5 && s.$$(".lk-reihe.rennen .lk-kachel").length === 5 && s.$$(".lk-reihe.saison .lk-kachel").length === 4 && s.$("#lkGsra").compareDocumentPosition(s.$("#lkListe")) === 4;
+      aus["Link öffnet Auto und Design"] = s.$(".lk-design").textContent === "Fracture" && s.$(".lk-wagen").textContent.includes("Porsche") && kachel("Fracture").getAttribute("aria-pressed") === "true";
+      await warte(400);
+      aus["Vor der Berührung laden nur Kacheln und ein Standbild"] = geholt().every((p) => /\/(kachel|bild)\//.test(p)) && geholt().filter((p) => p.includes("/bild/")).length === 1;
+      zeiger(s.$(".lk-raum"), "pointerdown", 0, 0);
+      aus["3D-Auto erscheint nach der ersten Berührung"] = await bis(() => feld().classList.contains("hat-3d"), 20000) && s.$(".lk-3d").getAttribute("aria-label").includes("Porsche 911");
+      aus["Dafür keine Spieldatei geladen"] = !geholt().some((p) => p.includes("/spiel/"));
+      // Beides: Stelle auf dem Auto anklicken → Marke auf der Vorlage → dieselbe Stelle in der Vorlage führt wieder zum Klickpunkt
+      s.$('[data-ansicht="beides"]').click(); await warte(700);
+      const auto = s.$(".lk-3d"), r = auto.getBoundingClientRect(), marken = () => [s.$(".lk-raum .lk-marke"), s.$(".lk-lage .lk-marke")];
+      let treffer = 0, versuche = 0, abstand = 0;
+      for (const [fx, fy] of [[0.45, 0.5], [0.55, 0.45], [0.6, 0.5], [0.35, 0.52], [0.5, 0.55]]) {
+        const x = r.left + r.width * fx, y = r.top + r.height * fy;
+        zeiger(auto, "pointermove", x, y); await warte(120);
+        const m = marken()[1];
+        if (m.hidden) continue;
+        versuche++;
+        const f = s.$(".lk-flach").getBoundingClientRect();
+        zeiger(s.$(".lk-blatt"), "pointermove", f.left + f.width * parseFloat(m.style.left) / 100, f.top + f.height * parseFloat(m.style.top) / 100); await warte(120);
+        const [, mx, my] = /translate\(([-\d.]+)px, ([-\d.]+)px/.exec(marken()[0].style.transform).map(Number), d = Math.hypot(mx - (x - r.left), my - (y - r.top));
+        abstand = Math.max(abstand, d);
+        if (d < 6) treffer++;
+        zeiger(s.$(".lk-blatt"), "pointerleave", 0, 0);
+      }
+      aus["Auto → Vorlage → Auto trifft dieselbe Stelle"] = versuche >= 3 && treffer === versuche ? true : `${treffer}/${versuche}, ${abstand.toFixed(1)} px`;
+      const nr = s.$(".lk-nr");
+      nr.value = "4a7b"; nr.dispatchEvent(new s.w.Event("input"));
+      aus["Startnummer: nur Ziffern, wird gemerkt"] = nr.value === "47" && localStorage.getItem("gsra_lack_nummer") === "47";
+      kachel("FIA F4").click(); kachel("Topo").click();
+      aus["Wechseln: Name, Standbild und 3D ziehen mit"] = await bis(() => feld().classList.contains("hat-3d") && s.$(".lk-3d").getAttribute("aria-label").includes("FIA F4"), 15000) && s.$(".lk-design").textContent === "Topo" && s.$(".lk-standbild").src.endsWith("/bild/f4-topo.webp");
+      s.$('[data-ansicht="3d"]').click();
+      // Ins Spiel legen: derselbe Weg wie bei allen, mit der Datei in voller Güte
+      const knopf = () => s.$(".lk-taten [data-lack-knopf] button");
+      aus["In der App: Ins Spiel legen"] = knopf().textContent.trim() === "Ins Spiel legen";
+      knopf().click(); await bis(() => s.geladen.length === 1, 20000);
+      const p = paket(await s.geladen[0].bytes), vor = await createImageBitmap(await (await fetch("/lack/1/spiel/f4-topo.webp")).blob(), { colorSpaceConversion: "none" }), c = malfeld(2048, (k) => k.drawImage(vor, 0, 0)).getContext("2d");
+      aus["Paket: richtiger Ordner, gültige Kennung, 2048"] = p.auftrag.ordner === "formulair04" && /^[0-9a-f-]{36}$/.test(p.auftrag.id) && p.auftrag.titel === "GSRA Topo" && (p.bild[12] | (p.bild[13] << 8)) === 2048;
+      aus["Farben wie im Original"] = [[300, 300], [1200, 700], [600, 1700], [1900, 1900]].every(([x, y]) => punkt(p.bild, x, y).join() === [...c.getImageData(x, y, 1, 1).data].slice(0, 3).join());
+      s.w.gsraAppLack({ art: "liegt", neuGeladen: false, gesichert: false, stand: { formulair04: { id: p.auftrag.id, titel: "GSRA Topo" } } });
+      aus["Danach lässt sie sich herausnehmen"] = await bis(() => knopf().textContent.trim() === "Aus dem Spiel nehmen");
+      aus["Zählt nicht in der Datenbank"] = !s.w.__attrappe.aufrufe.includes("rpc lack_benutzt");
+      // Live am Auto: Datei verfolgen
+      const hol = async (n) => (await fetch(`/lack/1/schau/f4-${n}.webp`)).blob(), a = await hol("topo"), b = await hol("gift"), dat = (x, t) => new s.w.File([x], "mein-auto.webp", { type: "image/webp", lastModified: t });
+      let jetzt = dat(a, 1);
+      localStorage.setItem("gsra_lack_auto", "formulair04");
+      s.w.showOpenFilePicker = async () => [{ kind: "file", getFile: async () => jetzt }];
+      s.$("#lkLive").click(); await warte(150); s.$(".lk-live-leer").click();
+      const satz = () => s.$(".lk-live-stand").textContent;
+      aus["Live: Datei gewählt, Auto da"] = await bis(() => satz().includes("wird verfolgt") && s.$(".lk-live .hat-3d"), 15000);
+      const flach = () => { const k = malfeld(8, (x) => x.drawImage(s.$(".lk-live .lk-flach"), 0, 0, 8, 8)); return [...k.getContext("2d").getImageData(0, 0, 8, 8).data].join(); };
+      s.$('.lk-live [data-ansicht="beides"]').click(); await warte(200);
+      const bild1 = flach();
+      jetzt = dat(b, 2);
+      aus["Live: nach dem Speichern neuer Stand"] = await bis(() => flach() !== bild1, 6000);
+      jetzt = dat(b.slice(0, 5000), 3); await warte(1500);
+      aus["Live: halb geschriebene Datei stört nicht"] = satz().includes("wird verfolgt");
+      jetzt = dat(a, 4);
+      aus["Live: danach geht es weiter"] = await bis(() => flach() === bild1, 6000);
+      await s.druecken("Hochladen");
+      aus["Live → Hochladen übernimmt Datei und Auto"] = await bis(() => s.$(".lk-hochladen .lk-datei-bild canvas")) && s.$(".lk-hochladen select").value === "formulair04" && s.$(".lk-hochladen .gsra-dialog-input").value === "mein auto";
+      localStorage.removeItem("gsra_lack_auto");
+      s = await laden("gsra=ray-knit", { ohne3d: true });
+      zeiger(s.$(".lk-raum"), "pointerdown", 0, 0);
+      aus["Ohne 3D-Grafik: Standbild bleibt, ein Satz erklärt es"] = await bis(() => s.$(".lk-hinweis-3d").textContent.includes("kein 3D")) && s.$(".lk-standbild").naturalWidth === 1440;
+      s.$('[data-ansicht="vorlage"]').click();
+      aus["Ohne 3D-Grafik: Vorlage geht"] = await bis(() => s.$(".lk-flach").width === 2048);
+      s = await laden("als=gast"); await warte(300);
+      aus["Ohne Anmeldung: Bibliothek baut sich ohne Fehler auf"] = s.$$(".lk-kachel").length === 14 && s.$(".lk-taten button").textContent.trim() === "Laden";
+      aus["Gast: Bibliothek offen, Community und Painter nicht"] = await bis(() => s.$(".lk-gast")) && !s.$("#loginRequired") && s.$("#lkGsra").checkVisibility() && !["#lkListe", ".co-tabs", "#lkHochladen", "#lkLive"].some((x) => s.$(x).checkVisibility());
+      { let geholt = 0; const holen = s.w.fetch.bind(s.w); s.w.fetch = (...a) => { if (/\/spiel\//.test(String(a[0]))) geholt++; return holen(...a); }; s.$(".lk-taten button").click(); await warte(400); aus["Gast: Laden führt zum Konto, nicht zur Datei"] = /kostenlos/.test(s.dialog()?.textContent ?? "") && geholt === 0; }
+      s = await laden("als=gast&tab=angebote"); await warte(500);
+      aus["Gast: Painter brauchen weiter ein Konto"] = Boolean(s.$("#loginRequired"));
+      s = await laden("als=mitglied&gsra=<img src=x onerror=__boese=1>-world");
+      aus["Unsinn im Link stört nicht"] = s.w.__boese === undefined && s.$$(".lk-kachel.an").length === 2;
+      s = await laden("", { breite: 375 });
+      aus["Handy: Bibliothek ragt nicht heraus"] = s.d.documentElement.scrollWidth <= 376 && s.$(".lk-designs").scrollWidth > s.$(".lk-designs").clientWidth;
+      localStorage.removeItem("gsra_lack_gsra"); localStorage.removeItem("gsra_lack_nummer");
+    },
+
     async galerie() {
       let s = await laden();
       aus["Lackierungen sind der erste Reiter"] = s.$(".co-tab.active").dataset.tab === "lackierungen" && !s.$('[data-panel="lackierungen"]').hidden && s.$("#lvFilterArea").hidden && s.$('[data-schritte="painter"]').hidden;
@@ -81,9 +167,10 @@ window.lackPruefung = async function (nur) {
       aus["Merken zählt sofort"] = herz.classList.contains("an") && herz.textContent.trim() === "97" && s.w.__attrappe.lackAlle.find((l) => l.titel === "Blauer Blitz").ich_gemerkt;
       s.$(".lv-card-bild", s.karte("Blauer Blitz")).click(); await warte(200);
       let g = s.dialog();
-      aus["Groß ansehen: Bilder und Vorlage"] = s.$$(".lv-leiste button", g).length === 3 && g.textContent.includes("1024 × 1024") && !g.textContent.includes("Löschen") && g.textContent.includes("Melden");
+      aus["Groß ansehen: Bilder und 3D"] = s.$$(".lv-leiste button", g).length === 3 && g.textContent.includes("1024 × 1024") && !g.textContent.includes("Löschen") && g.textContent.includes("Melden");
+      aus["Bild lässt sich vergrößern"] = (s.$(".lk-buehne", g).click(), s.$(".lk-buehne", g).classList.contains("nah"));
       s.$$(".lv-leiste button", g)[2].click();
-      aus["Vorlage lässt sich vergrößern"] = (s.$(".lk-buehne", g).click(), s.$(".lk-buehne", g).classList.contains("nah"));
+      aus["Eigenes Auto in 3D"] = await bis(() => s.$(".lk-betrachter.hat-3d", g), 15000) && s.$(".lk-buehne", g).hidden;
       await s.druecken("Melden");
       await bis(() => s.dialog() !== g);
       await s.druecken("Beleidigend", s.dialog());
@@ -93,6 +180,10 @@ window.lackPruefung = async function (nur) {
       g = s.dialog();
       aus["Schadcode in der Beschreibung bleibt Text"] = s.w.__boese === undefined && g.textContent.includes("onerror") && !s.$('img[src="x"]', g);
       s.$(".gsra-dialog-close", g).click();
+      const ohne = s.karten().find((k) => !/BMW M4|Ferrari 296|Porsche 911|FIA F4|Ray FF|iR-04/.test(k.textContent));
+      s.$(".lv-card-bild", ohne).click(); await warte(200);
+      aus["Auto ohne 3D-Modell: wie bisher mit Vorlage"] = !s.$(".lk-betrachter", s.dialog()) && s.$$(".lv-leiste button", s.dialog()).pop().textContent.includes("Vorlage");
+      s.$(".gsra-dialog-close", s.dialog()).click();
       s = await laden(`lack=${ID(961)}`);
       aus["Geteilter Link öffnet die Lackierung"] = await bis(() => s.dialog()?.textContent.includes("Blauer Blitz"));
       s = await laden(`lack=${ID(1999)}`);
@@ -188,7 +279,8 @@ window.lackPruefung = async function (nur) {
       aus["Name wird vorgeschlagen"] = titel.value === "Mein Rennwagen 2027";
       los().click();
       aus["Ohne Auto: Hinweis"] = await s.meldung("Für welches Auto ist sie?");
-      s.$("select", f).value = "ferrari296gt3";
+      s.$("select", f).value = "ferrari296gt3"; s.$("select", f).dispatchEvent(new s.w.Event("change"));
+      aus["Eigene Lackierung sofort auf dem 3D-Auto"] = await bis(() => s.$(".lk-probe .hat-3d", f), 15000);
       los().click();
       aus["Ohne Bestätigung: Hinweis"] = await s.meldung("bestätige noch");
       const foto = malfeld(900, (k) => { k.fillStyle = "#345"; k.fillRect(0, 0, 900, 900); });

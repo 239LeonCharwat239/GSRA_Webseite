@@ -23,6 +23,10 @@ let konto: Konto | null = null;
 let wartet = false;
 /** Gespeicherte Anmeldung da, aber gerade keine Verbindung (Fund 06.12.) – dann nicht „Anmelden“ zeigen, sondern neu versuchen */
 let offline = false;
+/** Name vom letzten Mal, damit der Knopf auch ohne Netz weiß, wer angemeldet ist */
+const NAME = "gsra.konto-name";
+const nameMerken = (n: string | null) => { try { if (n) localStorage.setItem(NAME, n); else localStorage.removeItem(NAME); } catch { /* ohne Gerätespeicher: „Offline“ */ } };
+const nameGemerkt = () => { try { return localStorage.getItem(NAME)?.slice(0, 40) ?? ""; } catch { return ""; } };
 const beobachter = new Set<() => void>();
 
 /** Angemeldet und (falls eingerichtet) Zwei-Faktor bestätigt */
@@ -48,7 +52,7 @@ function zeigen() {
     knopf.textContent = konto.braucheCode ? "Code eingeben" : konto.name;
     knopf.title = konto.braucheCode ? "Zwei-Faktor-Code bestätigen" : "Konto";
   } else if (offline) {
-    knopf.textContent = "Verbinde …";
+    knopf.textContent = nameGemerkt() ? `${nameGemerkt()} · offline` : "Offline";
     knopf.title = "Keine Verbindung – klicken für einen neuen Versuch";
   } else {
     knopf.textContent = "Anmelden";
@@ -82,6 +86,7 @@ async function aktualisieren() {
   const vorherCode = konto?.braucheCode ?? false;
   konto = neu;
   offline = ohneNetz;
+  if (!ohneNetz) nameMerken(neu && !neu.braucheCode ? neu.name : null);
   if (nochmalUhr) clearTimeout(nochmalUhr);
   nochmalUhr = null;
   if (ohneNetz) {

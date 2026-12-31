@@ -529,7 +529,8 @@ const initAuthNav = async () => {
         logoutBtn.addEventListener("click", async (e) => {
             e.preventDefault();
             // Beim Abmelden sofort offline – der Spielstatus verschwindet
-            await Promise.race([client.rpc("touch_presence", { _offline: true }), new Promise(resolve => setTimeout(resolve, 1500))]).catch(() => {});
+            // … und dieses Gerät bekommt keine Mitteilungen mehr für dieses Konto
+            await Promise.race([Promise.all([client.rpc("touch_presence", { _offline: true }), window.gsraMitteilungenAb?.()]), new Promise(resolve => setTimeout(resolve, 2500))]).catch(() => {});
             await client.auth.signOut();
             await clearDeviceMedia();
             window.location.href = "login.html";
@@ -542,6 +543,7 @@ const initAuthNav = async () => {
 async function clearDeviceMedia() {
     try { if (window.caches) await caches.delete("gsra-chat-medien-v1"); } catch (e) { /* egal */ }
     try { localStorage.removeItem("gsra_chat_medien_index"); } catch (e) { /* egal */ }
+    await window.gsraOfflineLeeren?.();
     window.gsraMerker.allesWeg();
 }
 window.gsraClearDeviceMedia = clearDeviceMedia;
@@ -839,10 +841,12 @@ function buildMainNav() {
             <div class="gsra-nav-menu gsra-account-menu" id="gsraAccountMenu" role="menu">
                 <div class="gsra-account-name"></div>
                 ${GSRA_ACCOUNT_MENU.map(it => `<a role="menuitem" href="${it.href}"${isHere(it.href) ? ' class="active"' : ""}><i class="fa-solid ${it.icon}"></i> ${navEscape(it.label)}</a>`).join("")}
+                <a role="menuitem" href="#mitteilungen" id="mitteilungenBtn"><i class="fa-solid fa-bell"></i> Mitteilungen</a>
                 <button type="button" id="logoutBtn" role="menuitem"><i class="fa-solid fa-right-from-bracket"></i> Abmelden</button>
             </div>
         </div>`;
     nav.insertAdjacentElement("afterend", tools);
+    tools.querySelector("#mitteilungenBtn")?.addEventListener("click", (e) => { e.preventDefault(); document.querySelector(".gsra-nav-group.open")?.classList.remove("open"); window.gsraMitteilungen?.(); });
     // Die Suche kann schon vor der Navigation entstanden sein – dann nach rechts zu den Werkzeugen holen
     const search = header.querySelector(".gsra-search-btn");
     if (search) tools.prepend(search);
@@ -912,9 +916,34 @@ function addNavToggle() {
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") setOpen(false); });
 }
 
+/** Die GSRA-Lackierungen sind feste, öffentliche Dateien: Gäste sehen sie in 3D. Laden, Community und Painter brauchen ein Konto.
+ *  Links zu einem Angebot oder Painter führen wie bisher zur Anmeldung. */
+function lackierungenFuerGaeste() {
+    const bibliothek = document.getElementById("lkGsra"), fragen = new URLSearchParams(window.location.search);
+    if (!bibliothek || ["tab", "suche", "angebot"].some((f) => fragen.has(f))) return false;
+    document.body.classList.add("nur-ansehen");
+    const karte = document.createElement("div");
+    karte.className = "lk-gast";
+    karte.innerHTML = `
+        <div><strong>Fahr sie selbst</strong><span>Mit einem kostenlosen Konto lädst du jede Lackierung mit einem Klick, dazu alle aus der Community.</span></div>
+        <a href="${loginLinkHere("registrieren=1&")}" class="gsra-dialog-btn primary"><i class="fa-solid fa-user-plus"></i> Kostenlos mitmachen</a>
+        <a href="${loginLinkHere()}" class="gsra-dialog-btn secondary"><i class="fa-solid fa-right-to-bracket"></i> Anmelden</a>`;
+    bibliothek.after(karte);
+    // „Laden“ führt Gäste zum Konto statt zur Datei
+    bibliothek.addEventListener("click", async (e) => {
+        if (!/** @type {Element} */ (e.target).closest("[data-lack-knopf]")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const ja = await window.showDialog?.({ icon: "fa-palette", title: "Fast geschafft", message: "Zum Laden brauchst du ein GSRA-Konto. Es ist kostenlos und in einer Minute angelegt.", confirmText: "Kostenlos mitmachen", cancelText: "Später" });
+        if (ja) window.location.href = loginLinkHere("registrieren=1&");
+    }, true);
+    return true;
+}
+
 function showLoginRequiredOverlay() {
     const page = currentPageName();
     if (PUBLIC_PAGES.includes(page) || document.getElementById("loginRequired")) return;
+    if (page === "liveries" && lackierungenFuerGaeste()) return;
     const [area, text] = LOGIN_REQUIRED_TEXTS[page] || ["diese Seite", "Mit deinem GSRA-Konto hast du Zugriff auf alle Bereiche der Global Simracing Alliance."];
     const overlay = document.createElement("div");
     overlay.id = "loginRequired";

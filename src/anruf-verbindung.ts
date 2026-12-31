@@ -1,13 +1,17 @@
 // Direkte Verbindungen eines Anrufs (Ton, Kamera, Bildschirm): jedes Gerät ist mit jedem anderen verbunden.
 //  * Alles ist verschlüsselt und läuft an unseren Servern vorbei; nur der Verbindungsaufbau geht über die Datenbank.
 //  * Je Paar baut genau ein Gerät auf (das mit der kleineren Nummer) – so gibt es keine doppelten Angebote.
-//  * Drei feste Leitungen von Anfang an: Ton, Kamera, Bildschirm. An- und Ausschalten tauscht nur den Inhalt der Leitung,
-//    die Verbindung bleibt dieselbe und nichts ruckelt.
+//  * Vier feste Leitungen von Anfang an: Ton, Kamera, Bildschirm, Ton des Bildschirms. An- und Ausschalten tauscht nur den
+//    Inhalt der Leitung, die Verbindung bleibt dieselbe und nichts ruckelt.
+//  * Dazu ein Datenkanal für Kleinigkeiten (Reaktionen, Hand heben …, src/anruf-daten.ts). Ein Gerät mit einer älteren Fassung
+//    der Seite kennt ihn und den Bildschirm-Ton nicht: Dann fehlt nur das, der Anruf läuft.
 //  * Lässt ein Netz keine direkte Verbindung zu, geht es über den Vermittler („Umweg“). Das kostet Geld: Dort senden wir
 //    sparsamer, zählen mit (messen) und können das Bild weglassen (umwegBild), während direkte Verbindungen alles behalten.
 // Oberfläche und Datenbank kennt dieses Modul nicht (src/anruf.ts).
 
-export type Leitung = "ton" | "kamera" | "schirm";
+import type { Messwert } from "./anruf-daten";
+
+export type Leitung = "ton" | "kamera" | "schirm" | "schirmton";
 export type Lage = "verbindet" | "verbunden" | "gestoert";
 export interface Partner { id: string; sitzung: string }
 /** Was die Geräte austauschen: Angebot/Antwort, gesammelte Wege, Bitte um neuen Aufbau */
@@ -18,6 +22,7 @@ interface Paar {
   partner: Partner; pc: RTCPeerConnection; baue: boolean; sender: Partial<Record<Leitung, RTCRtpSender>>; stroeme: Partial<Record<Leitung, MediaStream>>;
   wege: RTCIceCandidateInit[]; wegUhr: number; frueh: RTCIceCandidateInit[]; versuche: number; stoerUhr: number; lage: Lage; kette: Promise<void>;
   umweg: boolean; gezaehlt: Map<string, number>; ohneBild: boolean; ohneGesagt: boolean;
+  kanal: RTCDataChannel | null; stand: { da: number; weg: number };
 }
 export interface Optionen {
   ich: string;
@@ -25,9 +30,14 @@ export interface Optionen {
   senden: (an: Partner, signal: Signal) => Promise<void>;
   aufStrom: (id: string, leitung: Leitung, strom: MediaStream) => void;
   aufLage: (id: string, lage: Lage) => void;
+  /** Der Datenkanal zu dieser Person ist offen */
+  aufKanal?: (id: string) => void;
+  /** Rohe Daten dieser Person, noch ungeprüft */
+  aufDaten?: (id: string, roh: unknown) => void;
 }
 
-const LEITUNGEN: Leitung[] = ["ton", "kamera", "schirm"];
+const LEITUNGEN: Leitung[] = ["ton", "kamera", "schirm", "schirmton"], SCHIRMTON_BIT = 96_000;
+const istBild = (l: Leitung): l is "kamera" | "schirm" => l === "kamera" || l === "schirm";
 const WEGE_SAMMELN_MS = 250, GEDULD_MS = 12_000, VERSUCHE = 4, WEG_ANSEHEN_MS = 1200;
 
 export function verbindungen(o: Optionen) {
@@ -47,9 +57,9 @@ export function verbindungen(o: Optionen) {
     const w = s.getParameters();
     if (!w.encodings?.length) return;
     // Bild kostet jedes weitere Gerät noch einmal Leitung: mit mehr Teilnehmern je Verbindung weniger
-    const teiler = l === "ton" ? 1 : Math.max(1, paare.size * 0.6);
-    w.encodings[0].maxBitrate = Math.round((l !== "ton" && p.umweg && guete.umweg ? Math.min(guete[l], guete.umweg[l]) : guete[l]) / teiler);
-    if (l !== "ton") w.encodings[0].maxFramerate = l === "kamera" ? guete.bilderKamera : guete.bilderSchirm;
+    const teiler = istBild(l) ? Math.max(1, paare.size * 0.6) : 1, viel = l === "schirmton" ? SCHIRMTON_BIT : guete[l];
+    w.encodings[0].maxBitrate = Math.round((istBild(l) && p.umweg && guete.umweg ? Math.min(viel, guete.umweg[l]) : viel) / teiler);
+    if (istBild(l)) w.encodings[0].maxFramerate = l === "kamera" ? guete.bilderKamera : guete.bilderSchirm;
     await s.setParameters(w).catch(() => {}); // manche Browser erlauben das erst nach dem Verbinden
   }
   const alleSpuren = async (p: Paar) => { for (const l of LEITUNGEN) await spurSetzen(p, l); };
@@ -85,7 +95,7 @@ export function verbindungen(o: Optionen) {
   }
 
   function leitungenMerken(p: Paar): void {
-    p.pc.getTransceivers().slice(0, 3).forEach((t, i) => {
+    p.pc.getTransceivers().slice(0, LEITUNGEN.length).forEach((t, i) => {
       const l = LEITUNGEN[i];
       if (t.direction !== "sendrecv" && t.direction !== "stopped") t.direction = "sendrecv";
       p.sender[l] = t.sender;
@@ -119,8 +129,13 @@ export function verbindungen(o: Optionen) {
 
   function aufnehmen(partner: Partner): Paar {
     const pc = new RTCPeerConnection(eis);
-    const p: Paar = { partner, pc, baue: o.ich < partner.id, sender: {}, stroeme: {}, wege: [], wegUhr: 0, frueh: [], versuche: 0, stoerUhr: 0, lage: "verbindet", kette: Promise.resolve(), umweg: false, gezaehlt: new Map(), ohneBild: false, ohneGesagt: false };
+    const p: Paar = { partner, pc, baue: o.ich < partner.id, sender: {}, stroeme: {}, wege: [], wegUhr: 0, frueh: [], versuche: 0, stoerUhr: 0, lage: "verbindet", kette: Promise.resolve(), umweg: false, gezaehlt: new Map(), ohneBild: false, ohneGesagt: false, kanal: null, stand: { da: 0, weg: 0 } };
     paare.set(partner.id, p);
+    try { // auf beiden Seiten gleich verabredet: braucht keine Absprache über die Datenbank
+      const k = p.kanal = pc.createDataChannel("gsra", { negotiated: true, id: 1 });
+      k.onopen = () => { if (paare.get(partner.id) === p) o.aufKanal?.(partner.id); };
+      k.onmessage = (e) => { if (paare.get(partner.id) === p) o.aufDaten?.(partner.id, e.data); };
+    } catch { /* dann ohne Reaktionen */ }
     pc.onicecandidate = (e) => {
       if (!e.candidate) { wegeSenden(p); return; }
       p.wege.push(e.candidate.toJSON());
@@ -135,7 +150,7 @@ export function verbindungen(o: Optionen) {
     p.stoerUhr = window.setTimeout(() => { if (pc.connectionState !== "connected") neuVersuchen(p); }, GEDULD_MS);
     o.aufLage(partner.id, "verbindet");
     if (p.baue) void danach(p, async () => {
-      for (const l of LEITUNGEN) pc.addTransceiver(l === "ton" ? "audio" : "video", { direction: "sendrecv" });
+      for (const l of LEITUNGEN) pc.addTransceiver(istBild(l) ? "video" : "audio", { direction: "sendrecv" });
       leitungenMerken(p);
       await alleSpuren(p);
       await anbieten(p);
@@ -150,6 +165,7 @@ export function verbindungen(o: Optionen) {
     clearTimeout(p.wegUhr);
     clearTimeout(p.stoerUhr);
     p.pc.onicecandidate = p.pc.onconnectionstatechange = null;
+    if (p.kanal) p.kanal.onopen = p.kanal.onmessage = null;
     p.pc.close();
   }
 
@@ -215,6 +231,31 @@ export function verbindungen(o: Optionen) {
     /** Wie laut spricht diese Person gerade? 0 bis 1 */
     pegel(id: string): number {
       return paare.get(id)?.pc.getTransceivers()[0]?.receiver.getSynchronizationSources?.()[0]?.audioLevel ?? 0;
+    },
+    /** Etwas an alle (oder nur an eine Person) über den Datenkanal. Antwort: wie viele es bekommen */
+    sagen(text: string, an?: string): number {
+      let n = 0;
+      for (const [id, p] of paare) if ((!an || an === id) && p.kanal?.readyState === "open" && p.kanal.bufferedAmount < 65_536) { try { p.kanal.send(text); n++; } catch { /* gerade geschlossen */ } }
+      return n;
+    },
+    kanalOffen: (id: string): boolean => paare.get(id)?.kanal?.readyState === "open",
+    /** Diese Person schickt nur noch Unsinn: nicht mehr zuhören (Ton und Bild laufen weiter) */
+    kanalZu(id: string): void { const k = paare.get(id)?.kanal; if (k) { k.onmessage = null; k.close(); } },
+    /** Wie gut kommt es an? Seit dem letzten Aufruf gemessen; null = noch nicht verbunden */
+    async messwert(id: string): Promise<Messwert | null> {
+      const p = paare.get(id);
+      if (!p || p.pc.connectionState !== "connected") return null;
+      const m: Messwert = { weg: 0, schwanken: 0, verlustHer: 0, verlustHin: 0 }, stimme = p.pc.getTransceivers()[0]?.mid;
+      (await p.pc.getStats()).forEach((r: any) => {
+        if (r.type === "candidate-pair" && (r.nominated || r.selected) && r.state === "succeeded") m.weg = Math.max(m.weg, 1000 * (Number(r.currentRoundTripTime) || 0));
+        else if (r.type === "remote-inbound-rtp" && r.kind === "audio") m.verlustHin = Math.max(m.verlustHin, Number(r.fractionLost) || 0);
+        else if (r.type === "inbound-rtp" && r.kind === "audio" && (r.mid === undefined || r.mid === stimme)) {
+          const da = Number(r.packetsReceived) || 0, weg = Math.max(0, Number(r.packetsLost) || 0), neu = da - p.stand.da, fehlt = Math.max(0, weg - p.stand.weg);
+          if (neu + fehlt > 20) { m.verlustHer = fehlt / (neu + fehlt); m.schwanken = 1000 * (Number(r.jitter) || 0); }
+          p.stand = { da, weg };
+        }
+      });
+      return m;
     },
     nochmal(id: string): void { const p = paare.get(id); if (p) { p.versuche = 0; lageSetzen(p, "verbindet"); neuVersuchen(p); } },
     ende(): void { zu = true; for (const id of [...paare.keys()]) trennen(id); },

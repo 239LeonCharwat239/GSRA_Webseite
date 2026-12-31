@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const BY_NUMBER = Object.fromEntries(readdirSync(MIGRATIONS).filter(f => /^\d{3}_.+\.sql$/.test(f)).map(f => [f.slice(0, 3), join(MIGRATIONS, f)]));
 const [ROLES_SQL, GUARD_SQL, AUSBAU_SQL, AUSBAU2_SQL, AUSBAU3_SQL, SICHERHEIT_SQL, NAMEN_SQL, ORT_SQL, MARKT_SQL, UMKREIS_SQL, ZAHLUNG_SQL, ZAHLUNG2_SQL, KUENDIGUNG_SQL, SETUPHUB_SQL, PRONUR_SQL, SICHERHEIT2_SQL, ADVISOR_SQL, ADMIN_MFA_SQL, MFA_PFLICHT_SQL, LIMITS_SQL, MODERATION_SQL, EVENTS_SQL, BEWERTUNGEN_SQL, COACHING_SQL, BEZAHLUNG_SQL, LIZENZ_SQL, PRO_SQL, ROLLE_SQL, SPRACHEN_SQL, KALENDER_SQL, ALLE_SPRACHEN_SQL, ANHAENGE_SQL, ERINNERUNG_SQL, FEHLER_SQL, REKLAMATION_SQL, COACH_SPERRE_SQL, URLAUB_SQL, VARIANTEN_SQL, ZAEHLER_SQL, SUCHE_SQL, CHAT_SETUPS_SQL, GERAET_SQL, UNTERSTUETZER_SQL, KARRIERE_SQL, STINTPLAN_SQL, LIVERIES_SQL, CHATSICHER_SQL, AUFRAEUMEN_SQL, ONLINE_SQL, RE_STIL_SQL, APP_LOGIN_SQL, RE_KI_SQL, RE_CHAT_SQL, RE_MERKEN_SQL, LAENGER_SQL, STARTSEITE_SQL, ALTREGELN_SQL, HINWEIS_SQL, RE_SPRACHEN_SQL, REFERENZ_SQL, KARTEN_SQL, GEDAECHTNIS_SQL, AUFZ_SQL, GSRA_ID_SQL, STRECKENPROFIL_SQL, ONLINE_AKTIV_SQL, STRECKENBREITE_SQL, KONTO_RUNDEN_SQL, VERGLEICH_TEILEN_SQL, KI_KOSTEN_SQL, KI_ABO_SQL, ABO2_SQL, GRUPPEN_SQL, RENNKALENDER_SQL, EHRLICH_SQL, KOSTEN_SQL, PROBE_SQL, TEAM_NASS_SQL, KANAELE_SQL, STICKER_SQL, ANRUFE_SQL, LACK_SQL, WETTER_SQL] =
-    Array.from({ length: 84 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
-const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 84);
+    Array.from({ length: 85 }, (_, i) => BY_NUMBER[String(i + 1).padStart(3, "0")]);
+const unknown = Object.keys(BY_NUMBER).filter(n => Number(n) > 85);
 if (unknown.length) console.log(`Hinweis: Skripte ${unknown.join(", ")} sind noch nicht im Test berücksichtigt.\n`);
 // ALT_SETUPS=1: Tabelle setups wie in der echten Datenbank ohne uploader_id (und weitere Spalten der Seite)
 const ALT_SETUPS = process.env.ALT_SETUPS === "1";
@@ -7209,6 +7209,265 @@ if (WETTER_SQL) {
     check("084: mit dem Konto verschwindet der Verbrauch", (await one("select count(*)::int as n from public.anruf_vermittlung")).n === 0);
 }
 
+// --- 086: Weitere Personen in den Gruppenanruf oder Sprachraum holen (Wunsch 30.12.) ---
+{
+    const id = (n) => `86860000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`, S = (n) => `96860000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
+    const [CHEF, ANNA, BEN, FREMD, BANN, STUMM, RUHE, BLOCK, MOD] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id), GR = id(90), PAAR = id(91), alle = [CHEF, ANNA, BEN, FREMD, BANN, STUMM, RUHE, BLOCK, MOD];
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((x, i) => `('${x}', 'Hol${i}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      insert into public.chats (id, user1_id, user2_id, title) values ('${GR}', '${CHEF}', '${CHEF}', 'Hol-Test'), ('${PAAR}', '${ANNA}', '${BEN}', null);
+      insert into public.chat_members (chat_id, user_id, role) values ${[ANNA, BEN, BANN, STUMM, RUHE, BLOCK].map((x) => `('${GR}', '${x}', 'member')`).join(", ")}, ('${GR}', '${MOD}', 'admin');
+      insert into public.friendships (user_id, friend_id, status) values ('${ANNA}', '${BEN}', 'accepted');
+      update public.chat_members set stumm_bis = now() + interval '1 hour' where chat_id = '${GR}' and user_id = '${STUMM}';
+      insert into public.chat_mutes (chat_id, user_id, bis) values ('${GR}', '${RUHE}', now() + interval '1 hour');
+      insert into public.user_blocks (blocker_id, blocked_id) values ('${BLOCK}', '${ANNA}');`);
+    await db.exec(readFileSync(BY_NUMBER["086"], "utf8"));
+    const c86 = await db.exec(readFileSync(BY_NUMBER["086"], "utf8")), r86 = c86[c86.length - 1].rows;
+    console.log("Kontrolle 086:\n  " + r86.map((r) => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 086: bereit, nichts direkt erreichbar", r86.map((r) => r.ergebnis).join(",") === "bereit,ja");
+
+    const wert = async (uid, sql) => { const r = await as(uid, () => q(`select ${sql} as w`)); return r.error ? { fehler: r.error } : r.rows[0]?.w; };
+    const rein = (uid, n, kanal = null, chat = GR) => wert(uid, `public.anruf_beitreten('${chat}', ${kanal ? `'${kanal}'` : "null"}, false, '${S(n)}')`);
+    const holen = async (uid, anruf, wen) => (await wert(uid, `public.anruf_holen('${anruf}', ${wen ? `'${wen}'` : "null"})`))?.fehler ?? "";
+    const post = async () => { const r = (await db.query("select topic, payload from realtime.messages order by nr")).rows; await db.exec("delete from realtime.messages"); return r.map((z) => ({ an: z.topic.replace("person:", ""), ...z.payload })); };
+    const alt = () => db.exec("update public.anruf_rufe set am = am - interval '61 seconds'");
+
+    const g = await rein(ANNA, 2);
+    await post();
+    check("086 erlaubt: Mitglied holt ein anderes Mitglied, dort klingelt es mit Namen und Gruppe", (await holen(ANNA, g.id, BEN)) === "");
+    let p = await post();
+    check("086: genau eine Meldung, an die richtige Person", p.length === 1 && p[0].an === BEN && p[0].art === "klingelt" && p[0].anruf === g.id && p[0].chat === GR && p[0].name === "Hol1" && p[0].gruppe === "Hol-Test" && p[0].kanal === null, JSON.stringify(p));
+    check("086 verboten: gleich noch einmal", /klingelt es gerade schon/.test(await holen(ANNA, g.id, BEN)));
+    check("086 verboten: als Gast", /denied|melde/.test(await holen(null, g.id, BEN)));
+    check("086 verboten: ohne Person oder sich selbst (daran erkennt die Seite, dass es 086 gibt)", /andere Person/.test(await holen(ANNA, g.id, null)) && /andere Person/.test(await holen(ANNA, g.id, ANNA)));
+    check("086 verboten: wer nicht im Anruf ist", /nicht in diesem Anruf/.test(await holen(CHEF, g.id, BEN)) && /nicht in diesem Anruf/.test(await holen(FREMD, g.id, BEN)));
+    check("086 verboten: jemanden holen, der nicht in der Gruppe ist", /nicht hinein/.test(await holen(ANNA, g.id, FREMD)));
+    check("086: stummer Chat und Blockierung klingen gleich und verraten nichts", (await holen(ANNA, g.id, RUHE)) === (await holen(ANNA, g.id, BLOCK)) && /nicht erreichbar/.test(await holen(ANNA, g.id, RUHE)));
+    await rein(STUMM, 6);
+    check("086 verboten: Wer nur zuhört, holt niemanden", /nur zu/.test(await holen(STUMM, g.id, CHEF)));
+    check("086 verboten: Wer schon dabei ist", /schon dabei/.test(await holen(ANNA, g.id, STUMM)));
+    await db.exec(`insert into public.user_bans (user_id, reason) values ('${BANN}', 'Test')`);
+    check("086 verboten: gesperrtes Konto holen", /nicht hinein/.test(await holen(ANNA, g.id, BANN)));
+    for (const [text, sql] of [["Tabelle lesen", "select * from public.anruf_rufe"], ["selbst eintragen", `insert into public.anruf_rufe (anruf_id, user_id, von) values ('${g.id}', '${BEN}', '${CHEF}') returning am`], ["Zeilen löschen (Grenze umgehen)", "delete from public.anruf_rufe returning am"], ["Auslöser direkt aufrufen", "select public.anruf_rufe_still()"]]) {
+        const r = await as(ANNA, () => q(sql)); check(`086 verboten: ${text}`, r.error !== null || r.rows.length === 0, r.error || (r.rows.length ? "durchgelassen!" : ""));
+    }
+    await alt(); check("086: nach einer Minute wieder", (await holen(ANNA, g.id, BEN)) === "");
+    await alt(); check("086: … und ein drittes Mal", (await holen(ANNA, g.id, BEN)) === "");
+    await alt(); check("086 verboten: viertes Mal in zehn Minuten", /ziemlich oft/.test(await holen(ANNA, g.id, BEN)));
+    await db.exec(`insert into public.anruf_rufe (anruf_id, user_id, von, am) select '${g.id}', '${FREMD}', '${ANNA}', now() - interval '2 minutes' from generate_series(1, 12)`);
+    check("086 verboten: insgesamt mehr als 15 in zehn Minuten", /ziemlich oft/.test(await holen(ANNA, g.id, CHEF)));
+    await db.exec("update public.anruf_rufe set am = now() - interval '2 days'");
+    check("086: später geht es wieder, alte Zeilen sind weg", (await holen(ANNA, g.id, CHEF)) === "" && (await one("select count(*)::int as n from public.anruf_rufe")).n === 1);
+    // Entfernte kommen nicht durch die Hintertür zurück
+    await rein(BEN, 3); await rein(MOD, 9);
+    await wert(MOD, `public.anruf_entfernen('${g.id}', '${BEN}')`);
+    check("086 verboten: gerade Entfernte zurückholen", /nicht erreichbar/.test(await holen(ANNA, g.id, BEN)));
+    await db.exec("update public.gsra_werte set zahl = 3 where name = 'anruf_personen'; delete from public.anruf_rufe");
+    check("086 verboten: voller Anruf", /voll/.test(await holen(ANNA, g.id, CHEF)));
+    await db.exec("update public.gsra_werte set zahl = 8 where name = 'anruf_personen'");
+    // Ende: Das Klingeln hört auf
+    await holen(ANNA, g.id, CHEF);
+    await post();
+    for (const [u, n] of [[ANNA, 2], [STUMM, 6], [MOD, 9]]) await wert(u, `public.anruf_verlassen('${g.id}', '${S(n)}')`);
+    p = await post();
+    check("086: Ist der Anruf vorbei, hört es bei der geholten Person auf zu klingeln", p.some((x) => x.an === CHEF && x.art === "still" && x.anruf === g.id), JSON.stringify(p.map((x) => x.art)));
+    check("086 verboten: in einen beendeten Anruf holen", /nicht in diesem Anruf/.test(await holen(ANNA, g.id, BEN)));
+    // Sprachraum: Es klingelt mit dem Raum, privat bleibt privat
+    const raum = await wert(CHEF, `public.group_raum_neu('${GR}', 'Boxenfunk', null, '[{"rolle":null,"stufe":2}]')`), geheim = await wert(CHEF, `public.group_raum_neu('${GR}', 'Leitung', null, '[{"rolle":null,"stufe":0}]')`);
+    const r1 = await rein(ANNA, 2, raum);
+    await db.exec("delete from public.anruf_rufe");
+    await post();
+    await holen(ANNA, r1.id, CHEF);
+    p = await post();
+    check("086: In einen Sprachraum holen nennt den Raum", p.length === 1 && p[0].an === CHEF && p[0].kanal === raum && p[0].raum === "Boxenfunk", JSON.stringify(p));
+    const r2 = await rein(CHEF, 1, geheim);
+    check("086 verboten: in einen privaten Raum holen, in den die Person nicht darf", /nicht hinein/.test(await holen(CHEF, r2.id, ANNA)), JSON.stringify(r2));
+    // Einzelanruf bleibt zu zweit
+    const e = await rein(ANNA, 2, null, PAAR);
+    check("086 verboten: in Einzelanrufe jemanden holen", /nur in Gruppen/.test(await holen(ANNA, e.id, CHEF)), JSON.stringify(e));
+    await db.exec(`delete from public.messages where chat_id in ('${GR}', '${PAAR}'); delete from public.chats where id in ('${GR}', '${PAAR}'); delete from public.user_bans where user_id = '${BANN}'; delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")}); delete from realtime.messages`);
+    check("086: mit den Chats verschwindet alles", (await one("select count(*)::int as n from public.anruf_rufe")).n === 0);
+}
+
+// --- 085: Messenger – Notizen, Entwürfe, Merken, Erinnern, Später senden, Checklisten (Wunsch 30.12.) ---
+{
+    const id = (n) => `85850000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
+    const [ICH, FREUND, FREMD, BANN, MODER, ADMIN] = [1, 2, 3, 4, 5, 6].map(id), alle = [ICH, FREUND, FREMD, BANN, MODER, ADMIN];
+    const DM = id(80), GR = id(90), N1 = id(71), N2 = id(72);
+    const wert = async (uid, sql) => { const r = await as(uid, () => q(`select ${sql} as w`)); return r.error ? { fehler: r.error } : r.rows[0]?.w; };
+    const nein = (label, r, muster) => check(`085 verboten: ${label}`, muster.test(r?.fehler ?? r?.error ?? ""), r?.fehler ?? r?.error ?? "durchgelassen!");
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((x, i) => `('${x}', 'Schreib${i}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      update public.profiles set role = 'admin' where id = '${ADMIN}'; update public.profiles set role = 'moderator' where id = '${MODER}';
+      insert into public.friendships (user_id, friend_id, status) values ('${ICH}', '${FREUND}', 'accepted');
+      insert into public.chats (id, user1_id, user2_id, title) values ('${DM}', '${ICH}', '${FREUND}', null), ('${GR}', '${FREUND}', '${FREUND}', 'Schreib-Test');
+      insert into public.chat_members (chat_id, user_id, role) values ('${GR}', '${ICH}', 'member'), ('${GR}', '${BANN}', 'member') on conflict do nothing;`);
+    await db.exec(readFileSync(BY_NUMBER["085"], "utf8"));
+    const c85 = await db.exec(readFileSync(BY_NUMBER["085"], "utf8")), r85 = c85[c85.length - 1].rows;
+    console.log("Kontrolle 085:\n  " + r85.map((r) => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 085: bereit, nichts direkt erreichbar", r85[0].ergebnis === "bereit" && r85[1].ergebnis === "ja");
+    await db.exec(`insert into public.user_bans (user_id, reason) values ('${BANN}', 'Test');
+      insert into public.messages (id, chat_id, sender_id, text, created_at) values ('${N1}', '${DM}', '${FREUND}', 'Bring die Reifen mit', now() - interval '1 hour'), ('${N2}', '${GR}', '${FREUND}', 'Gruppe', now() - interval '1 hour')`);
+
+    // Notizen
+    const NOTIZ = await wert(ICH, "public.notizen_chat()"), n2 = await wert(ICH, "public.notizen_chat()");
+    check("085 erlaubt: Notizen anlegen, immer derselbe Chat", typeof NOTIZ === "string" && NOTIZ === n2 && (await one(`select count(*)::int as n from public.chats where user1_id = '${ICH}' and user2_id = '${ICH}' and title is null`)).n === 1, JSON.stringify([NOTIZ, n2]));
+    nein("Notizen als Gast", await wert(null, "public.notizen_chat()"), /denied|melde/);
+    nein("Notizen mit gesperrtem Konto", await wert(BANN, "public.notizen_chat()"), /gesperrt/);
+    nein("zweiter Notizen-Chat direkt", await as(ICH, () => q(`insert into public.chats (user1_id, user2_id, title) values ('${ICH}', '${ICH}', null)`)), /row-level security/);
+    const gruppe = await as(ICH, () => q(`insert into public.chats (user1_id, user2_id, title) values ('${ICH}', '${ICH}', 'Neue Gruppe') returning id`));
+    check("085 erlaubt: Gruppe anlegen geht weiterhin", gruppe.error === null, gruppe.error || "");
+    const schreiben = (uid, chat, text, mehr = "", werte = "") => as(uid, () => q(`insert into public.messages (chat_id, sender_id, text${mehr}) values ('${chat}', '${uid}', '${text}'${werte}) returning id, text, leise, liste`));
+    const notiz = await schreiben(ICH, NOTIZ, "Reifendruck prüfen");
+    check("085 erlaubt: in die eigenen Notizen schreiben und sie lesen", notiz.error === null && (await as(ICH, () => q(`select id from public.messages where chat_id = '${NOTIZ}'`))).rows.length === 1, notiz.error || "");
+    for (const [wer, uid] of [["Freund", FREUND], ["Moderator", MODER], ["Admin", ADMIN], ["Gast", null]]) {
+        const r = await as(uid, () => q(`select id from public.messages where chat_id = '${NOTIZ}'`)), c = await as(uid, () => q(`select id from public.chats where id = '${NOTIZ}'`));
+        check(`085 verboten: ${wer} liest fremde Notizen`, r.rows.length + c.rows.length === 0, r.rows.length + c.rows.length ? "durchgelassen!" : "");
+    }
+    nein("in fremde Notizen schreiben", await schreiben(FREUND, NOTIZ, "Hallo"), /row-level security|nicht/);
+    nein("Anruf in den Notizen", await wert(ICH, `public.anruf_beitreten('${NOTIZ}', null, false, '${id(60)}')`), /Notizen/);
+    check("085: Übersicht zeigt die Notizen ohne „neu“", (await as(ICH, () => q(`select chat ->> 'title' as t, fremd_am from public.chat_uebersicht() where chat ->> 'id' = '${NOTIZ}'`))).rows[0]?.fremd_am === null);
+    const pinnen = await wert(ICH, `public.message_pin('${notiz.rows[0]?.id}', true)`);
+    check("085 erlaubt: in den Notizen anpinnen", !pinnen?.fehler, pinnen?.fehler ?? "");
+
+    // Ablage
+    const ablegen = (uid, k, w) => wert(uid, `public.messenger_ablegen('${k}', ${w === null ? "null" : `'${JSON.stringify(w)}'::jsonb`})`), start = (uid) => wert(uid, "public.messenger_start()");
+    await ablegen(ICH, "e:" + DM, { t: "Angefangen", a: N1 });
+    await ablegen(ICH, "ordnung", { oben: [DM] });
+    const s1 = await start(ICH);
+    check("085 erlaubt: Entwurf und Ordnung kommen beim Start zurück", s1.ablage?.length === 2 && s1.ablage.find((x) => x.k === "e:" + DM)?.w.t === "Angefangen", JSON.stringify(s1));
+    check("085: andere bekommen davon nichts", (await start(FREUND)).ablage.length === 0 && (await start(ADMIN)).ablage.length === 0);
+    nein("Start als Gast", await start(null), /denied/);
+    check("085 verboten: Start mit gesperrtem Konto", (await start(BANN)) === null);
+    nein("Ablegen mit gesperrtem Konto", await ablegen(BANN, "ordnung", {}), /gesperrt/);
+    nein("fremder Schlüssel", await ablegen(ICH, "beliebig", {}), /ablegen/);
+    nein("zu groß", await ablegen(ICH, "e:" + GR, { t: "x".repeat(17000) }), /groß/);
+    await db.exec(`insert into public.messenger_ablage (user_id, schluessel, wert, stand) select '${ICH}', 'e:' || gen_random_uuid(), '{}', now() - interval '1 day' from generate_series(1, 70);
+      insert into public.messenger_ablage (user_id, schluessel, wert, stand) values ('${ICH}', 'e:' || gen_random_uuid(), '{"t":"uralt"}', now() - interval '100 days')`);
+    await ablegen(ICH, "e:" + GR, { t: "neu" });
+    const nAbl = await one(`select count(*) filter (where schluessel <> 'ordnung')::int as e, count(*) filter (where schluessel = 'ordnung')::int as o, count(*) filter (where wert ->> 't' in ('neu', 'Angefangen'))::int as gut from public.messenger_ablage where user_id = '${ICH}'`);
+    check("085: höchstens 50 Entwürfe, die neuesten bleiben", nAbl.e === 50 && nAbl.o === 1 && nAbl.gut === 2, JSON.stringify(nAbl));
+    await ablegen(ICH, "e:" + DM, null);
+    check("085: null löscht den Entwurf", !(await start(ICH)).ablage.some((x) => x.k === "e:" + DM));
+    for (const t of ["messenger_ablage", "message_marks", "messages_geplant"]) nein(`${t} direkt lesen`, await as(ICH, () => q(`select * from public.${t}`)), /denied/);
+
+    // Merken und erinnern
+    const merken = (uid, m, an = true) => wert(uid, `public.nachricht_merken('${m}', ${an})`), erinnern = (uid, m, am) => wert(uid, `public.nachricht_erinnern('${m}', ${am})`);
+    await merken(ICH, N1); await merken(ICH, N1); await merken(ICH, N2);
+    const g1 = await wert(ICH, "public.gemerkte_liste()");
+    check("085 erlaubt: merken, Liste mit Absender und Text", g1.length === 2 && g1.some((x) => x.text === "Bring die Reifen mit" && x.name === "Schreib1") && (await start(ICH)).gemerkt.length === 2, JSON.stringify(g1));
+    nein("fremde Nachricht merken", await merken(FREMD, N1), /gibt es nicht/);
+    nein("fremde Nachricht erinnern", await erinnern(FREMD, N1, "now() + interval '1 hour'"), /gibt es nicht/);
+    nein("Merken mit gesperrtem Konto", await merken(BANN, N2), /gesperrt/);
+    nein("Erinnern in der Vergangenheit", await erinnern(ICH, N1, "now() - interval '1 hour'"), /12 Monaten/);
+    await erinnern(ICH, N1, "now() + interval '1 hour'");
+    await merken(ICH, N1, false);
+    check("085: Sternchen weg, Erinnerung bleibt", (await start(ICH)).erinnern.length === 1 && (await start(ICH)).gemerkt.length === 1);
+    const allesGelesen = () => db.exec(`delete from public.chat_reads where user_id = '${ICH}';
+      insert into public.chat_reads (chat_id, user_id, last_read_at) select x, '${ICH}', now() from unnest(array['${DM}', '${GR}', public.offizielles_forum_id()::text]::uuid[]) x where x is not null`);
+    await allesGelesen();
+    check("085: noch nicht fällig – Menü bleibt ruhig", (await wert(ICH, "public.messenger_hinweis()")) === false);
+    await db.exec(`update public.message_marks set erinnern_am = now() - interval '1 minute' where user_id = '${ICH}' and message_id = '${N1}'`);
+    check("085: fällige Erinnerung macht das Menü rot, nur bei mir", (await wert(ICH, "public.messenger_hinweis()")) === true && (await wert(FREUND, "public.erinnerung_faellig()")) === false);
+    await erinnern(ICH, N1, "null");
+    check("085: erledigt – Hinweis ist weg", (await wert(ICH, "public.messenger_hinweis()")) === false && (await start(ICH)).erinnern.length === 0);
+    // Wer die Gruppe verlässt, sieht auch Gemerktes daraus nicht mehr
+    await db.exec(`delete from public.chat_members where chat_id = '${GR}' and user_id = '${ICH}'`);
+    check("085 verboten: Gemerktes aus einer verlassenen Gruppe lesen", (await wert(ICH, "public.gemerkte_liste()")).length === 0);
+    await db.exec(`insert into public.chat_members (chat_id, user_id, role) values ('${GR}', '${ICH}', 'member') on conflict do nothing`);
+
+    // Leise
+    const leise = await schreiben(FREUND, DM, "pst", ", leise", ", true");
+    check("085: leise gesendet – Menü bleibt ruhig", leise.rows[0]?.leise === true && (await wert(ICH, "public.messenger_hinweis()")) === false, leise.error || "");
+    nein("leise nachträglich ändern", await as(FREUND, () => q(`update public.messages set leise = false where id = '${leise.rows[0]?.id}'`)), /Häkchen/);
+    await schreiben(FREUND, DM, "laut");
+    check("085: normale Nachricht meldet sich weiterhin", (await wert(ICH, "public.messenger_hinweis()")) === true);
+
+    // Später senden
+    const planen = (uid, chat, text, am = "now() + interval '1 hour'", mehr = "") => wert(uid, `public.nachricht_planen('${chat}', null, '${text}', ${am}${mehr})`);
+    const p1 = await planen(ICH, DM, "Alles Gute!", "now() + interval '61 minutes'", `, _antwort => '${N1}', _leise => true`);
+    check("085 erlaubt: planen, auf volle 5 Minuten gerundet", !p1.fehler && new Date(p1.senden_am).getTime() % 300000 === 0 && p1.leise === true && !("user_id" in p1), JSON.stringify(p1));
+    nein("Planen als Gast", await planen(null, DM, "x"), /denied/);
+    nein("Planen im fremden Chat", await planen(FREMD, DM, "x"), /nicht schreiben/);
+    nein("Planen mit gesperrtem Konto", await planen(BANN, GR, "x"), /gesperrt/);
+    nein("leere Nachricht planen", await planen(ICH, DM, "   "), /Zeichen/);
+    nein("Planen in der Vergangenheit", await planen(ICH, DM, "x", "now() - interval '1 minute'"), /12 Monaten/);
+    nein("fremde Planung ändern", await wert(FREUND, `public.nachricht_planen('${DM}', null, 'gekapert', now() + interval '1 hour', _id => '${p1.id}')`), /gibt es nicht/);
+    check("085 verboten: fremde Planung löschen", (await wert(FREUND, `public.geplant_loeschen('${p1.id}')`)) === false && (await start(ICH)).geplant.length === 1);
+    nein("den Auftrag selbst auslösen", await wert(ICH, "public.geplante_senden()"), /denied/);
+    const p1neu = await wert(ICH, `public.nachricht_planen('${DM}', null, 'Alles Gute zum Sieg!', now() + interval '2 hours', _leise => true, _id => '${p1.id}')`);
+    check("085 erlaubt: eigene Planung ändern", p1neu.id === p1.id && p1neu.text === "Alles Gute zum Sieg!", JSON.stringify(p1neu));
+    const p2 = await planen(ICH, GR, "Aus der Gruppe"), p3 = await planen(ICH, DM, "Noch nicht dran"), p4 = await planen(ICH, DM, "Wird gelöscht");
+    check("085 erlaubt: eigene Planung löschen", (await wert(ICH, `public.geplant_loeschen('${p4.id}')`)) === true && (await wert(ICH, `public.geplant_loeschen('${p4.id}')`)) === false);
+    await db.exec(`update public.messages_geplant set senden_am = now() - interval '1 minute' where id in ('${p1.id}', '${p2.id}');
+      delete from public.chat_members where chat_id = '${GR}' and user_id = '${ICH}'`); // inzwischen nicht mehr in der Gruppe
+    const nSenden = (await one("select public.geplante_senden() as n")).n, rolle = await one("select current_user::text as r, auth.uid() as u");
+    const da = (await db.query("select sender_id, text, reply_to, leise from public.messages where text in ('Alles Gute zum Sieg!', 'Aus der Gruppe', 'Noch nicht dran')")).rows, rest = (await start(ICH)).geplant;
+    check("085: Fälliges gesendet, als die Person selbst, leise und mit Bezug", nSenden === 1 && da.length === 1 && da[0].sender_id === ICH && da[0].leise === true && da[0].reply_to === N1, JSON.stringify({ nSenden, da }));
+    check("085: verlassene Gruppe – nicht gesendet, Grund steht dabei", rest.find((x) => x.id === p2.id)?.fehler?.length > 5 && rest.some((x) => x.id === p3.id && !x.fehler), JSON.stringify(rest));
+    check("085: danach ist die Rolle wieder die alte", rolle.r === "postgres" && rolle.u === null, JSON.stringify(rolle));
+    check("085: ein zweiter Lauf sendet nichts doppelt", (await one("select public.geplante_senden() as n")).n === 0);
+    // Blockiert nach dem Planen: gilt genauso wie beim Schreiben
+    const p5 = await planen(ICH, DM, "Trotz Blockierung");
+    await db.exec(`insert into public.user_blocks (blocker_id, blocked_id) values ('${FREUND}', '${ICH}'); update public.messages_geplant set senden_am = now() - interval '1 minute' where id = '${p5.id}'`);
+    const direkt = await schreiben(ICH, DM, "direkt trotz Blockierung");
+    await one("select public.geplante_senden() as n");
+    // Wer blockiert ist, darf weiter schreiben, erfährt nichts davon – und beim anderen kommt nichts an
+    const beide = "select count(*)::int as n from public.messages where text in ('Trotz Blockierung', 'direkt trotz Blockierung')";
+    check("085: nach einer Blockierung kommt auch Geplantes nicht an (wie beim Schreiben)", direkt.error === null && (await one(beide)).n === 2 && (await as(FREUND, () => q(beide))).rows[0]?.n === 0, direkt.error || "");
+    await db.exec(`delete from public.user_blocks where blocker_id = '${FREUND}'; insert into public.chat_members (chat_id, user_id, role) values ('${GR}', '${ICH}', 'member') on conflict do nothing`);
+    await db.exec(`insert into public.messages_geplant (user_id, chat_id, text, senden_am) select '${ICH}', '${DM}', 'voll', now() + interval '1 day' from generate_series(1, 30)`);
+    nein("mehr als 30 geplante Nachrichten", await planen(ICH, DM, "eine zu viel"), /schon 30/);
+
+    // Checklisten
+    const L = (l) => `, '${JSON.stringify(l)}'::jsonb`, liste = (uid, chat, l) => schreiben(uid, chat, "", ", liste", L(l));
+    const l1 = await liste(ICH, DM, { titel: " Vor dem Rennen ", punkte: [{ t: "Tanken", ok: true }, { t: "Reifen" }], alle: false, extra: 1 });
+    check("085 erlaubt: Checkliste senden, sauber aufgeräumt", l1.rows[0]?.text === "☑️ Vor dem Rennen\n• Tanken\n• Reifen" && l1.rows[0].liste.punkte.every((p) => p.ok === false) && !("extra" in l1.rows[0].liste), l1.error || JSON.stringify(l1.rows));
+    for (const [text, l] of [["ohne Titel", { titel: "", punkte: [{ t: "a" }] }], ["ohne Punkte", { titel: "x", punkte: [] }], ["mit 31 Punkten", { titel: "x", punkte: Array.from({ length: 31 }, () => ({ t: "a" })) }], ["mit leerem Punkt", { titel: "x", punkte: [{}] }], ["in falscher Form", { titel: "x", punkte: "a" }]])
+        nein(`Checkliste ${text}`, await liste(ICH, DM, l), /Checkliste|Punkt|Titel/);
+    nein("Checkliste mit Umfrage", await schreiben(ICH, DM, "", ", liste, umfrage", L({ titel: "x", punkte: [{ t: "a" }] }) + L({ frage: "x", optionen: ["a", "b"] })), /keine Dateien/);
+    const LI = l1.rows[0]?.id, haken = (uid, m, nr, an) => wert(uid, `public.liste_haken('${m}', ${nr}, ${an})`);
+    const h1 = await haken(ICH, LI, 1, true);
+    check("085 erlaubt: eigene Liste abhaken", h1.punkte?.[1].ok === true && h1.punkte[1].von === ICH && h1.punkte[0].ok === false, JSON.stringify(h1));
+    check("085: Haken wieder weg", (await haken(ICH, LI, 1, false)).punkte?.[1].ok === false);
+    nein("fremde Liste abhaken, die nicht für alle ist", await haken(FREUND, LI, 0, true), /geschickt hat/);
+    nein("Liste in fremdem Chat abhaken", await haken(FREMD, LI, 0, true), /gibt es nicht/);
+    nein("Punkt außerhalb der Liste", await haken(ICH, LI, 7, true), /gibt es nicht/);
+    nein("Liste direkt ändern", await as(ICH, () => q(`update public.messages set liste = '{"titel":"x"}' where id = '${LI}'`)), /Häkchen/);
+    nein("Text der Liste ändern", await as(ICH, () => q(`update public.messages set text = 'x' where id = '${LI}'`)), /bearbeiten/);
+    const lp = await wert(ICH, `public.liste_punkt('${LI}', 'Helm')`);
+    check("085 erlaubt: Punkt ergänzen, Text zieht mit", lp.punkte?.length === 3 && (await one(`select text from public.messages where id = '${LI}'`)).text.endsWith("• Helm"), JSON.stringify(lp));
+    nein("fremder Liste einen Punkt geben", await wert(FREUND, `public.liste_punkt('${LI}', 'x')`), /geschickt hat/);
+    const l2 = await liste(FREUND, DM, { titel: "Gemeinsam", punkte: [{ t: "a" }, { t: "b" }], alle: true }), h2 = await haken(ICH, l2.rows[0]?.id, 0, true);
+    check("085 erlaubt: gemeinsame Liste – der andere hakt ab", h2.punkte?.[0].von === ICH, l2.error || JSON.stringify(h2));
+    const weg = await as(ICH, () => q(`update public.messages set text = 'Du hast diese Nachricht gelöscht' where id = '${LI}' returning liste`));
+    check("085 erlaubt: Liste löschen – Inhalt ist weg", weg.error === null && weg.rows[0].liste === null, weg.error || "");
+
+    // Reaktionen: nur ein kurzes Zeichen, nie HTML (Fund 30.12.: Die Seite setzte es ungeprüft ein)
+    const boese = "<img src=x onerror=alert(1)>", reagieren = (uid, wert, zuletzt) => as(uid, () => q(`update public.messages set reactions = '${JSON.stringify(wert)}'::jsonb${zuletzt === undefined ? "" : `, last_reaction_user = '${uid}', last_reaction_emoji = '${zuletzt}', last_reaction_at = now()`} where id = '${N1}' returning id`));
+    for (const [text, emoji] of [["👍", "👍"], ["zusammengesetztes Emoji", "👩🏽‍🚀"], ["Flagge", "🏴‍☠️"]]) {
+        const r = await reagieren(ICH, { [ICH]: emoji }, emoji);
+        check(`085 erlaubt: mit ${text} reagieren`, r.error === null && r.rows.length === 1, r.error || "keine Zeile");
+    }
+    nein("Schadcode als Reaktion", await reagieren(ICH, { [ICH]: boese }), /ungültig/);
+    nein("Schadcode als letzte Reaktion", await reagieren(ICH, { [ICH]: "👍" }, boese), /ungültig/);
+    nein("Schadcode als Reaktion auf die eigene Nachricht", await as(FREUND, () => q(`update public.messages set reactions = '${JSON.stringify({ [FREUND]: boese })}'::jsonb where id = '${N1}' returning id`)), /ungültig/);
+    nein("Schadcode schon beim Senden", await schreiben(ICH, DM, "mit Reaktion", ", reactions", `, '${JSON.stringify({ [ICH]: boese })}'::jsonb`), /ungültig/);
+    nein("Reaktionen als Liste statt je Person", await reagieren(ICH, ["👍"]), /ungültig/);
+    check("085 erlaubt: Reaktion wieder wegnehmen", (await reagieren(ICH, {})).error === null);
+
+    // Uhrzeit der Antwort: daran erkennt die Seite eine alte Antwort aus dem Offline-Speicher
+    const jetzt = Number((await start(ICH)).jetzt);
+    check("085: Start nennt die Uhrzeit der Datenbank", Math.abs(jetzt - Date.now()) < 10 * 60_000, String(jetzt));
+
+    // Konto weg: Notizen und alles Eigene gehen mit
+    await db.exec(`delete from public.messages where chat_id in ('${DM}', '${GR}', '${gruppe.rows[0]?.id}'); delete from public.chats where id in ('${DM}', '${GR}', '${gruppe.rows[0]?.id}');
+      delete from public.profiles where id = '${ICH}'`);
+    check("085: mit dem Profil verschwinden die Notizen", (await one(`select count(*)::int as n from public.chats where id = '${NOTIZ}'`)).n === 0);
+    await db.exec(`delete from public.user_bans where user_id = '${BANN}'; delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")}); delete from realtime.messages`);
+    check("085: mit dem Konto verschwinden Entwürfe, Sternchen und Geplantes", Number((await one(`select (select count(*) from public.messenger_ablage where user_id = '${ICH}') + (select count(*) from public.message_marks where user_id = '${ICH}') + (select count(*) from public.messages_geplant where user_id = '${ICH}') as n`)).n) === 0);
+}
+
 // --- Versehentlich ein ALTES Skript erneut ausgeführt (25.11.: 043 nach 054): darf nichts zurücksetzen ---
 // Vergleicht alle Funktionen, Prüfregeln, Zugriffsregeln (RLS) und Rechte vorher und nachher.
 if (UNTERSTUETZER_SQL && RE_MERKEN_SQL) {
@@ -7243,6 +7502,221 @@ await as(U.lena, async () => {
 await db.exec(`set request.jwt.claims = ''`);
 const lenaVotes = Number((await one(`select count(*) as n from public.setup_votes where user_id = '${U.lena}'`)).n);
 check("Stimmen gelöschter Konten verschwinden", lenaVotes === 0, String(lenaVotes));
+
+// --- 089: Mitteilungen aufs Gerät (Wunsch 30.12.) ---
+if (BY_NUMBER["089"] && BY_NUMBER["085"] && ANRUFE_SQL) {
+    const id = (n) => `89890000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
+    const [ANNA, BEN, CARL, CHEF, BANN, FREMD] = [1, 2, 3, 4, 5, 6].map(id), DM = id(90), GR = id(92), GROSS = id(94), OFFEN = id(95), KANAL = id(96), NOTIZ = id(97);
+    await db.exec(`insert into auth.users (id) values ${[ANNA, BEN, CARL, CHEF, BANN, FREMD].map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ${[ANNA, BEN, CARL, CHEF, BANN, FREMD].map((x, i) => `('${x}', 'Push${i}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      insert into public.chats (id, user1_id, user2_id, title) values ('${DM}', '${ANNA}', '${BEN}', null), ('${GR}', '${CHEF}', '${CHEF}', 'Endurance'), ('${GROSS}', '${CHEF}', '${CHEF}', 'Große'), ('${OFFEN}', '${CHEF}', '${CHEF}', 'Offene'), ('${NOTIZ}', '${ANNA}', '${ANNA}', null);
+      update public.chats set is_public = true where id = '${OFFEN}';
+      insert into public.chat_members (chat_id, user_id, role) values ('${GR}', '${ANNA}', 'member'), ('${GR}', '${BEN}', 'member'), ('${GR}', '${BANN}', 'member'), ('${GROSS}', '${ANNA}', 'member'), ('${GROSS}', '${BEN}', 'member'), ('${OFFEN}', '${ANNA}', 'member'), ('${OFFEN}', '${BEN}', 'member');
+      insert into auth.users (id) select ('89890000-0000-0000-0001-' || lpad(n::text, 12, '0'))::uuid from generate_series(1, 60) n;
+      insert into public.profiles (id, username) select ('89890000-0000-0000-0001-' || lpad(n::text, 12, '0'))::uuid, 'Masse' || n from generate_series(1, 60) n on conflict (id) do nothing;
+      insert into public.chat_members (chat_id, user_id, role) select '${GROSS}', ('89890000-0000-0000-0001-' || lpad(n::text, 12, '0'))::uuid, 'member' from generate_series(1, 60) n;
+      insert into public.friendships (user_id, friend_id, status) values ('${ANNA}', '${BEN}', 'accepted');
+      insert into public.user_bans (user_id, reason) values ('${BANN}', 'Test');
+      create schema if not exists net; create table net.auftraege (nr serial, url text, headers jsonb, body jsonb);
+      create function net.http_post(url text, headers jsonb, body jsonb, timeout_milliseconds integer) returns bigint language sql as 'insert into net.auftraege (url, headers, body) values ($1, $2, $3) returning nr::bigint';`);
+    await db.exec(readFileSync(BY_NUMBER["089"], "utf8"));
+    const c89 = await db.exec(readFileSync(BY_NUMBER["089"], "utf8")), r89 = c89[c89.length - 1].rows;
+    console.log("Kontrolle 089:\n  " + r89.map((r) => `${r.pruefung}: ${r.ergebnis}`).join("\n  "));
+    check("Kontrolle 089: bereit, nichts direkt erreichbar", r89[0].ergebnis === "bereit" && r89[1].ergebnis === "ja");
+    const ruf = async (uid, sql) => { const r = await as(uid, () => q(`select ${sql} as w`)); return r.error ? { fehler: r.error } : r.rows[0]?.w; };
+    const nein = (label, r, muster) => check(`089 verboten: ${label}`, muster.test(r?.fehler ?? ""), r?.fehler ?? "durchgelassen!");
+    const P = "B".repeat(87), G = (z) => z.repeat(22), adr = (n, dienst = "https://fcm.googleapis.com/fcm/send/") => `${dienst}geraet-${n}-abcdefghij`;
+    const an = (uid, n, { a = adr(n), g = G("a"), name = "Handy" } = {}) => ruf(uid, `public.push_anmelden('${a}', '${P}', '${g}', '${name}')`);
+    const holen = async () => (await one("select public.push_holen(200) as w")).w;
+    const leer = () => db.exec("delete from public.push_warte; delete from net.auftraege; update public.push_lauf set am = '-infinity'");
+    const schreibe = (uid, chat, text, mehr = "") => as(uid, () => q(`insert into public.messages (chat_id, sender_id, text${mehr ? ", " + mehr.split("=")[0] : ""}) values ('${chat}', '${uid}', '${text}'${mehr ? ", " + mehr.slice(mehr.indexOf("=") + 1) : ""}) returning id`));
+
+    // Geräte
+    nein("Gast meldet ein Gerät an", await an(null, 1), /permission denied/);
+    nein("Gesperrtes Konto meldet ein Gerät an", await an(BANN, 1), /gesperrt/);
+    for (const [was, a] of [["interne Adresse", "https://169.254.169.254/latest/meta-data"], ["eigener Server", "https://boese.example/fcm.googleapis.com/x-abcdefgh"], ["ohne Verschlüsselung", "http://fcm.googleapis.com/fcm/send/abcdefgh"],
+        ["getarnter Dienst", "https://fcm.googleapis.com.boese.example/abcdefgh"], ["Zugangsdaten davor", "https://fcm.googleapis.com@boese.example/abcdefgh"], ["Zeilenumbruch", "https://fcm.googleapis.com/abc\ndefghijk"]]) nein(`Gerät mit fremder Adresse (${was})`, await an(ANNA, 1, { a }), /lässt sich nicht anmelden/);
+    nein("Gerät mit falschem Schlüssel", await ruf(ANNA, `public.push_anmelden('${adr(1)}', 'kurz', '${G("a")}', 'x')`), /lässt sich nicht anmelden/);
+    const g1 = await an(ANNA, 1, { name: " <b>Annas Handy</b> " });
+    check("089 erlaubt: Gerät anmelden, Name ohne spitze Klammern", g1.geraete?.length === 1 && !/[<>]/.test(g1.geraete[0].name) && g1.geraete[0].name.includes("Annas Handy"), JSON.stringify(g1));
+    check("089: Adresse und Geheimnis verlassen die Datenbank nicht", !JSON.stringify(g1).includes("geraet-1") && !JSON.stringify(g1).includes(G("a")));
+    for (const [was, a] of [["Firefox", "https://updates.push.services.mozilla.com/wpush/v2/gAAAA"], ["Windows", "https://wns2-par02p.notify.windows.com/w/?token=BQYAAAB"], ["Apple", "https://web.push.apple.com/QGk3example"]]) {
+        const r = await an(CARL, 0, { a });
+        check(`089 erlaubt: Adresse von ${was}`, !r?.fehler, r?.fehler ?? "");
+    }
+    nein("fremdes Gerät übernehmen, ohne dessen Geheimnis zu kennen", await an(FREMD, 1, { g: G("z") }), /lässt sich nicht anmelden/);
+    await an(FREMD, 1);
+    check("089: anderes Konto auf demselben Gerät: das Gerät gehört dem neuen", (await ruf(ANNA, "public.push_stand()")).geraete.length === 0 && (await ruf(FREMD, "public.push_stand()")).geraete.length === 1);
+    await an(ANNA, 1);
+    for (let i = 10; i < 22; i++) await an(FREMD, i);
+    check("089: höchstens 10 Geräte je Konto", (await ruf(FREMD, "public.push_stand()")).geraete.length === 10);
+    const fremdes = (await one(`select id from public.push_geraete where user_id = '${ANNA}'`)).id;
+    await ruf(FREMD, `public.push_abmelden(null, '${fremdes}')`);
+    check("089 verboten: fremdes Gerät abmelden", (await one(`select count(*)::int as n from public.push_geraete where id = '${fremdes}'`)).n === 1);
+    for (const t of ["push_geraete", "push_wahl", "push_warte", "push_schluessel", "push_lauf"]) { const r = await as(ANNA, () => q(`select * from public.${t}`)); check(`089 verboten: ${t} direkt lesen`, /permission denied/.test(r.error || ""), r.error || "durchgelassen!"); }
+    for (const f of ["push_holen(5)", "push_schluessel_lesen()", "push_schluessel_legen('x', '{}')", "push_takt()", "push_anstossen(true)", "push_ergebnis(null, null, null)", `push_ruhe('${BEN}')`]) nein(`${f} als Mitglied`, await ruf(ANNA, `public.${f}`), /permission denied/);
+
+    // Schlüssel: einmal, nie überschrieben
+    await db.query(`select public.push_schluessel_legen('${P}', '{"d":"geheim"}')`);
+    await db.query(`select public.push_schluessel_legen('${"C".repeat(87)}', '{"d":"anders"}')`);
+    check("089: Schlüsselpaar bleibt, wie es ist; Mitglieder sehen nur den öffentlichen Teil", (await ruf(ANNA, "public.push_stand()")).schluessel === P && !JSON.stringify(await ruf(ANNA, "public.push_stand()")).includes("geheim\""));
+
+    // Nachrichten
+    await an(BEN, 2);
+    await leer();
+    await schreibe(ANNA, DM, "Hallo Ben");
+    await schreibe(ANNA, DM, "Bist du da?");
+    let w = (await db.query("select user_id, art, anzahl, ab <= now() as jetzt from public.push_warte")).rows;
+    check("089: zwei Nachrichten, eine Zeile, nur für den Empfänger", w.length === 1 && w[0].user_id === BEN && w[0].anzahl === 2 && w[0].jetzt === true, JSON.stringify(w));
+    const auf = (await db.query("select url, body from net.auftraege")).rows;
+    check("089: der Versand wird nur einmal angestoßen (höchstens alle 3 Sekunden)", auf.length === 1 && auf[0].url.endsWith("/functions/v1/mitteilungen"), JSON.stringify(auf));
+    let l = (await holen()).liste;
+    check("089: Mitteilung mit Name, Text und Anzahl", l.length === 1 && l[0].was.titel === "Push0" && l[0].was.text === "Bist du da?\nund eine weitere Nachricht" && l[0].was.ziel === `/messenger.html?chat=${DM}` && l[0].geraete[0].adresse === adr(2), JSON.stringify(l));
+    check("089: danach ist die Warteschlange leer", (await holen()).liste.length === 0);
+    await schreibe(ANNA, DM, "Gelesen");
+    await db.exec(`insert into public.chat_reads (chat_id, user_id, last_read_at) values ('${DM}', '${BEN}', now() + interval '1 second') on conflict (chat_id, user_id) do update set last_read_at = excluded.last_read_at`);
+    check("089: schon gelesen – keine Mitteilung", (await holen()).liste.length === 0);
+    await db.exec(`update public.chat_reads set last_read_at = now() - interval '1 hour' where user_id = '${BEN}'`);
+    await db.exec(`insert into public.user_presence (user_id, last_seen_at) values ('${BEN}', now()) on conflict (user_id) do update set last_seen_at = now(), offline_at = null, current_game = null`);
+    await leer();
+    await schreibe(ANNA, DM, "Am PC");
+    check("089: wer am PC aktiv ist, bekommt sie erst später", (await holen()).liste.length === 0 && (await one("select count(*)::int as n from public.push_warte where ab > now() + interval '20 seconds'")).n === 1);
+    await db.exec(`update public.user_presence set current_game = 'iRacing' where user_id = '${BEN}'`);
+    await leer();
+    await schreibe(ANNA, DM, "Im Rennen");
+    check("089: im Rennen sofort aufs Handy", (await holen()).liste.length === 1);
+    await db.exec(`delete from public.user_presence where user_id = '${BEN}'`);
+
+    // Einstellungen
+    const setze = (o) => ruf(BEN, `public.push_wahl_setzen('${JSON.stringify(o)}')`);
+    await setze({ vorschau: false });
+    await leer();
+    await schreibe(ANNA, DM, "Streng geheim");
+    l = (await holen()).liste;
+    check("089: ohne Vorschau steht kein Text in der Mitteilung", l.length === 1 && l[0].was.text === "Neue Nachricht" && !JSON.stringify(l).includes("geheim ") && !JSON.stringify(l).includes("Streng"), JSON.stringify(l[0]?.was));
+    await setze({ nachrichten: false });
+    await schreibe(ANNA, DM, "Aus");
+    check("089: Nachrichten ausgeschaltet", (await holen()).liste.length === 0);
+    const jetzt = (await one("select to_char((now() at time zone 'UTC') - interval '1 hour', 'HH24:MI') as a, to_char((now() at time zone 'UTC') + interval '1 hour', 'HH24:MI') as b"));
+    await setze({ ruhe_ab: jetzt.a, ruhe_bis: jetzt.b, zone: "UTC" });
+    await schreibe(ANNA, DM, "Nachts");
+    check("089: Ruhezeit", (await holen()).liste.length === 0);
+    await setze({ ruhe_ab: jetzt.b, ruhe_bis: jetzt.a, zone: "UTC" });
+    await schreibe(ANNA, DM, "Tags");
+    check("089: außerhalb der Ruhezeit", (await holen()).liste.length === 1);
+    nein("Ruhezeit mit Unsinn", await setze({ ruhe_ab: "abc", ruhe_bis: "07:00" }), /Uhrzeit/);
+    check("089: unbekannte Zeitzone wird zur deutschen", (await setze({ zone: "Mond/Krater'); --".replace("'", "") })).wahl.zone === "Europe/Berlin");
+    check("089: alles wieder an", (await setze({})).wahl.nachrichten === true);
+
+    // Wer bekommt keine?
+    await leer();
+    await schreibe(ANNA, NOTIZ, "Nur für mich");
+    await schreibe(ANNA, DM, "Leise", "leise=true");
+    await db.exec(`insert into public.chat_mutes (user_id, chat_id, bis) values ('${BEN}', '${DM}', now() + interval '1 day')`);
+    await schreibe(ANNA, DM, "Stumm");
+    await db.exec(`delete from public.chat_mutes where user_id = '${BEN}'; insert into public.user_blocks (blocker_id, blocked_id) values ('${BEN}', '${ANNA}')`);
+    await db.exec(`insert into public.messages (chat_id, sender_id, text) values ('${GR}', '${ANNA}', 'Blockiert in der Gruppe')`);
+    await db.exec(`delete from public.user_blocks where blocker_id = '${BEN}'`);
+    check("089: Notizen, leise, stumm und blockiert – keine Mitteilung", (await one(`select count(*)::int as n from public.push_warte where user_id in ('${ANNA}', '${BEN}')`)).n === 0);
+
+    // Gruppen
+    await leer();
+    await schreibe(ANNA, GR, "An alle hier");
+    l = (await holen()).liste;
+    check("089: kleine Gruppe mit Gruppenname und Absender", l.length === 1 && l[0].was.titel === "Endurance" && l[0].was.text === "Push0: An alle hier", JSON.stringify(l));
+    await leer();
+    await schreibe(ANNA, GROSS, "In der großen Gruppe");
+    await schreibe(ANNA, OFFEN, "In der offenen Gruppe");
+    check("089: große und offene Gruppen melden sich nicht bei jeder Nachricht", (await holen()).liste.length === 0);
+    await schreibe(ANNA, GROSS, "Ben, komm mal", `erwaehnt=array['${BEN}']::uuid[]`);
+    check("089: Erwähnung in der großen Gruppe schon", (await holen()).liste.length === 1);
+    const kanalId = (await db.query(`insert into public.group_channels (id, chat_id, name) values ('${KANAL}', '${GR}', 'geheim') returning id`)).rows[0].id;
+    const geheim = await as(CHEF, () => q(`select public.group_channel_save('${GR}', '${kanalId}', 'geheim', '', 0, '{"alle": 0}'::jsonb) as w`));
+    const stufe = (await one(`select public.channel_stufe('${kanalId}', '${BEN}') as s`)).s;
+    await leer();
+    await db.exec(`insert into public.messages (chat_id, channel_id, sender_id, text) values ('${GR}', '${kanalId}', '${CHEF}', 'Nur für Eingeweihte')`);
+    check("089: Wer einen Kanal nicht sieht, erfährt auch nichts daraus", stufe >= 1 ? (await one(`select count(*)::int as n from public.push_warte where user_id = '${BEN}'`)).n === 1 : (await one(`select count(*)::int as n from public.push_warte where user_id = '${BEN}'`)).n === 0, `Stufe ${stufe} ${geheim.error ?? ""}`);
+
+    // Anrufe
+    await leer();
+    const a = await ruf(ANNA, `public.anruf_beitreten('${DM}', null, true, '${id(50)}')`);
+    l = (await holen()).liste;
+    check("089: Anruf klingelt auf dem Gerät", l.length === 1 && l[0].was.art === "anruf" && l[0].was.titel === "Push0" && /Videoanruf/.test(l[0].was.text) && l[0].geraete.length === 1, JSON.stringify([a, l]));
+    check("089: … noch einmal erst nach 9 Sekunden", (await holen()).liste.length === 0);
+    let mal = 1;
+    for (let i = 0; i < 6; i++) { await db.exec("update public.push_warte set ab = now() where art = 'anruf'"); mal += (await holen()).liste.filter((x) => x.was.art === "anruf").length; }
+    check("089: … höchstens viermal", mal === 4, String(mal));
+    await ruf(ANNA, `public.anruf_verlassen('${a.id}', '${id(50)}')`);
+    await leer();
+    const b = await ruf(ANNA, `public.anruf_beitreten('${DM}', null, false, '${id(50)}')`);
+    const kw = (await holen()).liste[0]?.was.kennwort;
+    nein("Ablehnen mit erfundenem Kennwort wirkt nicht", { fehler: String(await ruf(null, `public.push_ablehnen('${id(77)}')`)) }, /^false$/);
+    check("089: Ablehnen aus der Mitteilung beendet den Anruf", (await ruf(null, `public.push_ablehnen('${kw}')`)) === true && (await one(`select ended_at is not null as e from public.anrufe where id = '${b.id}'`)).e === true);
+    check("089: … und nur einmal", (await ruf(null, `public.push_ablehnen('${kw}')`)) === false);
+    await leer();
+    await db.exec("delete from public.anrufe");
+    const c = await ruf(ANNA, `public.anruf_beitreten('${DM}', null, false, '${id(50)}')`);
+    await holen();
+    await ruf(BEN, `public.anruf_beitreten('${DM}', null, false, '${id(51)}')`);
+    l = (await holen()).liste;
+    check("089: am PC angenommen – das Handy hört auf zu klingeln", l.length === 1 && l[0].was.art === "anruf-ende" && l[0].was.verpasst === false && l[0].was.marke === `anruf-${c.id}`, JSON.stringify(l));
+    await ruf(ANNA, `public.anruf_verlassen('${c.id}', '${id(50)}')`);
+    await leer();
+    const e = await ruf(ANNA, `public.anruf_beitreten('${DM}', null, false, '${id(50)}')`);
+    await holen();
+    await ruf(ANNA, `public.anruf_verlassen('${e.id}', '${id(50)}')`);
+    l = (await holen()).liste;
+    check("089: niemand ging ran – „Verpasster Anruf“", l.length === 1 && l[0].was.verpasst === true && l[0].was.text === "Verpasster Anruf", JSON.stringify(l));
+
+    // In einen laufenden Gruppenanruf geholt (086): Der Anruf ist alt und klingelt in großen Gruppen nicht bei allen, beim Geholten schon
+    await leer();
+    await db.exec("delete from public.anrufe");
+    const g = await ruf(ANNA, `public.anruf_beitreten('${GROSS}', null, true, '${id(50)}')`);
+    await holen();
+    await db.exec(`update public.anrufe set started_at = now() - interval '10 minutes' where id = '${g.id}'`);
+    await leer();
+    const geholt = await ruf(ANNA, `public.anruf_holen('${g.id}', '${BEN}')`);
+    l = (await holen()).liste;
+    check("089: Wer in einen Anruf geholt wird, den ruft auch das Gerät", l.length === 1 && l[0].was.art === "anruf" && l[0].was.titel === "Große" && l[0].was.text === "Push0 holt dich in den Videoanruf" && l[0].geraete[0]?.adresse === adr(2), JSON.stringify([g, geholt, l]));
+    await setze({ anrufe: false });
+    await db.exec("delete from public.anruf_rufe; delete from public.push_warte");
+    await ruf(ANNA, `public.anruf_holen('${g.id}', '${BEN}')`);
+    check("089: … außer, Anrufe sind ausgeschaltet", (await holen()).liste.length === 0);
+    await setze({});
+    await db.exec("delete from public.anruf_rufe; delete from public.push_warte");
+    await ruf(ANNA, `public.anruf_holen('${g.id}', '${BEN}')`);
+    await holen();
+    await ruf(ANNA, `public.anruf_verlassen('${g.id}', '${id(50)}')`);
+    l = (await holen()).liste;
+    check("089: … und hört auf, wenn der Anruf endet", l.length === 1 && l[0].was.art === "anruf-ende", JSON.stringify(l));
+
+    // Erinnerung, Probe, Aufräumen, Störungen
+    await leer();
+    const mid = (await one(`select id from public.messages where text = 'Hallo Ben'`)).id;
+    await db.exec(`insert into public.message_marks (user_id, message_id, erinnern_am) values ('${BEN}', '${mid}', date_trunc('minute', now()))`);
+    await db.exec("select public.push_takt()");
+    l = (await holen()).liste;
+    check("089: „Erinnere mich“ kommt aufs Gerät", l.length === 1 && l[0].was.art === "erinnerung" && l[0].was.text === "Hallo Ben" && l[0].was.ziel.endsWith(`&msg=${mid}`), JSON.stringify(l));
+    await ruf(BEN, "public.push_testen()");
+    check("089 erlaubt: Probe an mich", (await holen()).liste[0]?.was.art === "test");
+    nein("Probe ohne Gerät", await ruf(CHEF, "public.push_testen()"), /zuerst ein/);
+    const bg = (await one(`select id from public.push_geraete where user_id = '${BEN}'`)).id;
+    await db.query(`select public.push_ergebnis(null, array['${bg}']::uuid[], null)`);
+    check("089: angekommen wird vermerkt", (await ruf(BEN, "public.push_stand()")).geraete[0].zuletzt !== null);
+    await db.query(`select public.push_ergebnis(array['${bg}']::uuid[], null, null)`);
+    check("089: abgemeldete Geräte verschwinden", (await ruf(BEN, "public.push_stand()")).geraete.length === 0);
+    await an(BEN, 2);
+    await leer();
+    await db.exec("alter table public.push_warte rename to push_warte_weg");
+    const trotz = await schreibe(ANNA, DM, "Trotz Störung");
+    await db.exec("alter table public.push_warte_weg rename to push_warte");
+    check("089: eine Störung bei den Mitteilungen hält keine Nachricht auf", trotz.error === null, trotz.error ?? "");
+    await db.exec("drop schema net cascade");
+    await db.exec("delete from public.push_warte; update public.push_lauf set am = '-infinity'");
+    check("089: ohne Versand-Erweiterung geht Schreiben weiter", (await schreibe(ANNA, DM, "Ohne pg_net")).error === null);
+    await db.exec(`delete from public.push_warte; delete from public.push_geraete; delete from public.push_schluessel; delete from public.push_wahl; delete from public.anrufe;
+      delete from public.chats where id in ('${DM}', '${GR}', '${GROSS}', '${OFFEN}', '${NOTIZ}'); delete from auth.users where id::text like '89890000-%'`);
+} else check("089 fehlt im Ordner supabase/migrations", false);
 
 // --- Der Nachbau steht am Ende wirklich auf dem Stand der letzten Skripte (Fund 30.12.) ---
 {

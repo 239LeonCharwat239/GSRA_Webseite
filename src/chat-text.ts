@@ -1,5 +1,5 @@
-// Nachrichtentext im Messenger anzeigen (SQL 079): Links, *fett*, _kursiv_, ~durchgestrichen~, `Code`, ||Spoiler|| und
-// Erwähnungen (@Name). Es entstehen nur Elemente und Textknoten – was jemand tippt, wird nie als HTML gelesen.
+// Nachrichtentext im Messenger anzeigen (SQL 079): Links, *fett*, _kursiv_, ~durchgestrichen~, `Code`, ||Spoiler||,
+// Zitate („> …“), Listen („- …“, „1. …“) und Erwähnungen (@Name). Es entstehen nur Elemente und Textknoten – was jemand tippt, wird nie als HTML gelesen.
 // Zeichen mitten im Wort bleiben, wie sie sind (setup_datei_v2, 3*4*5).
 
 import { textMitLinks } from "./links";
@@ -119,14 +119,42 @@ function schreiben(el: HTMLElement, text: string, namen: Erwaehnt[], tiefe: numb
   raus(text.length);
 }
 
+/** Zeilen, die zusammen ein Zitat oder eine Liste sind; alles andere bleibt laufender Text (auch in Codeblöcken) */
+const BLOCK = /^(?:(> ?)|([-•] )|(\d{1,3})[.)] )(?=\S)/;
+function bloecke(el: HTMLElement, text: string, namen: Erwaehnt[]): void {
+  const zeilen = text.split("\n");
+  let offen: string[] = [], imCode = false;
+  const raus = () => { if (offen.some((z) => z) || (offen.length && !el.childNodes.length)) schreiben(el, offen.join("\n"), namen, 0); offen = []; };
+  for (let i = 0; i < zeilen.length; i++) {
+    const t = imCode ? null : BLOCK.exec(zeilen[i]);
+    if (!t) {
+      if ((zeilen[i].split("```").length - 1) % 2) imCode = !imCode;
+      offen.push(zeilen[i]);
+      continue;
+    }
+    raus();
+    const art = t[1] ? 1 : t[2] ? 2 : 3, kasten = document.createElement(art === 1 ? "blockquote" : art === 2 ? "ul" : "ol");
+    kasten.className = art === 1 ? "chat-zitat" : "chat-liste";
+    if (art === 3) (kasten as HTMLOListElement).start = Number(t[3]);
+    const teile: string[] = [];
+    for (let x: RegExpExecArray | null = t; x && x[art]; x = BLOCK.exec(zeilen[++i] ?? "")) teile.push(zeilen[i].slice(x[0].length));
+    i--;
+    if (art === 1) schreiben(kasten, teile.join("\n"), namen, 0);
+    else for (const teil of teile) { const li = document.createElement("li"); schreiben(li, teil, namen, 0); kasten.append(li); }
+    el.append(kasten);
+  }
+  raus();
+}
+
 /** Text anzeigen; „namen“: wer in dieser Nachricht wirklich erwähnt ist */
 export function chatText(el: HTMLElement, text: string, namen: Erwaehnt[] = []): void {
   el.replaceChildren();
-  schreiben(el, text, [...namen].filter((n) => n.name).sort((a, b) => b.name.length - a.name.length), 0);
+  bloecke(el, text, [...namen].filter((n) => n.name).sort((a, b) => b.name.length - a.name.length));
 }
 
 /** Ohne Formatzeichen, für einzeilige Vorschauen (Angepinntes, Chatliste) */
 export function ohneFormat(text: string): string {
+  text = text.replace(/^(?:> ?|[-•] )(?=\S)/gm, "");
   if (!/[*_~|`]/.test(text)) return text.replace(/\s+/g, " ").trim();
   const kasten = document.createElement("div");
   const t = text.replace(/\|\|[^\n]+?\|\|/g, "▒▒▒").replace(/\n/g, " ");

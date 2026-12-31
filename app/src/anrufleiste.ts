@@ -4,8 +4,14 @@
 // Damit Anrufe auch ankommen, wenn der Messenger noch zu ist, lädt ihn die App unsichtbar – nur bei Leuten, die ihn schon
 // benutzt haben, und nur, solange „Für Anrufe erreichbar“ eingeschaltet ist (spart Speicher und Verbindungen).
 
-export interface AnrufStand { art: "klingelt" | "laeuft" | "aus"; name: string; von: string; video: boolean; leise: boolean; erst: boolean; stumm: boolean; spricht: boolean; zahl: number; seit: number }
-export interface AnrufWahl { erreichbar: boolean; fahrtRuhe: boolean; benutzt: boolean }
+import { klaengeVorbereiten, klang, klingelnStarten, klingelnStoppen } from "../../src/klaenge.ts";
+
+/** melodie, laut: Klingelton und Lautstärke, wie im Messenger eingestellt; leer = Standard */
+export interface AnrufStand { art: "klingelt" | "laeuft" | "aus"; name: string; von: string; video: boolean; leise: boolean; erst: boolean; stumm: boolean; spricht: boolean; zahl: number; seit: number; melodie?: string; laut?: number | null }
+/** Neue Nachricht, geprüft von webbereich.rs. von: nur bei Gruppen, laut: 0 bis 1 oder null (Standard) */
+export interface Nachricht { name: string; von: string; text: string; chat: string; laut?: number | null }
+/** ansage: Der Renningenieur sagt Anrufe an (anruf-ansage.ts); spotter: spricht auch beim Telefonieren; nachrichten: Hinweis unten rechts */
+export interface AnrufWahl { erreichbar: boolean; fahrtRuhe: boolean; benutzt: boolean; ansage: boolean; spotter: boolean; nachrichten: boolean }
 
 const SPEICHER = "gsra.anrufe";
 const NICHTS: AnrufStand = { art: "aus", name: "", von: "", video: false, leise: false, erst: false, stumm: false, spricht: false, zahl: 0, seit: 0 };
@@ -14,7 +20,7 @@ const NICHTS: AnrufStand = { art: "aus", name: "", von: "", video: false, leise:
 export function wahlLesen(roh: string | null): AnrufWahl {
   let o: Partial<AnrufWahl> = {};
   try { o = (JSON.parse(roh ?? "{}") as Partial<AnrufWahl> | null) ?? {}; } catch { /* Standard */ }
-  return { erreichbar: o.erreichbar !== false, fahrtRuhe: o.fahrtRuhe !== false, benutzt: o.benutzt === true };
+  return { erreichbar: o.erreichbar !== false, fahrtRuhe: o.fahrtRuhe !== false, benutzt: o.benutzt === true, ansage: o.ansage !== false, spotter: o.spotter === true, nachrichten: o.nachrichten !== false };
 }
 
 /** Text der Leiste: Name und was gerade ist (rein, für Tests) */
@@ -39,12 +45,21 @@ export interface AnrufUmgebung {
   angemeldet: () => boolean;
   /** Läuft eine Simulation? Dann wird nichts im Hintergrund geladen */
   spielt: () => boolean;
+  /** Sagt der Renningenieur Anrufe gerade an? */
+  sagtAn?: () => boolean;
+  /** Hauptfenster nach vorn holen (Klick im Anruf-Fenster, anruffenster.rs) */
+  nachVorn?: () => void;
+  /** Nachricht unten rechts zeigen (anruffenster.rs). true = sie ist zu sehen */
+  nachrichtZeigen?: (n: Nachricht, messengerOffen: boolean) => Promise<boolean>;
+  /** Jeder neue Stand, geprüft: für die Ansage und die Karte über dem Spiel */
+  beiStand?: (a: AnrufStand) => void;
 }
 
+export const anrufWahl = (): AnrufWahl => wahl();
 const wahl = (): AnrufWahl => { try { return wahlLesen(localStorage.getItem(SPEICHER)); } catch { return wahlLesen(null); } };
 const wahlSetzen = (neu: Partial<AnrufWahl>) => { try { localStorage.setItem(SPEICHER, JSON.stringify({ ...wahl(), ...neu })); } catch { /* Speicher gesperrt */ } };
 
-const BILD = {
+export const BILD = {
   hoerer: "M6.5 3.5l3 5-2 2a13 13 0 0 0 6 6l2-2 5 3v2.5a2 2 0 0 1-2.2 2A17 17 0 0 1 3.5 5.7a2 2 0 0 1 2-2.2z",
   weg: "M3 14.5c5-4.6 13-4.6 18 0l-2.4 2.9-3.6-1.7v-2.4a11 11 0 0 0-6 0v2.4l-3.6 1.7z",
   mikro: "M12 3.5a3 3 0 0 0-3 3V12a3 3 0 0 0 6 0V6.5a3 3 0 0 0-3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3",
@@ -52,30 +67,27 @@ const BILD = {
   video: "M3.5 7h11v10h-11zM14.5 10.5l6-3v9l-6-3z",
 } as const;
 
-export function anrufleisteEinrichten(u: AnrufUmgebung): { stand: (roh: unknown) => void; neuZeichnen: () => void; messengerBenutzt: () => void } {
+export interface Anrufleiste {
+  stand: (roh: unknown) => void; neuZeichnen: () => void; messengerBenutzt: () => void; nachricht: (n: Nachricht) => Promise<void>;
+  /** Annehmen, ablehnen, auflegen von woanders: Anruf-Fenster oder Zuruf */
+  wahl: (tat: unknown, ausFenster?: boolean) => void;
+}
+export function anrufleisteEinrichten(u: AnrufUmgebung): Anrufleiste {
   const leiste = document.getElementById("anrufLeiste");
-  let a: AnrufStand = NICHTS, uhr = 0, klingelUhr = 0, werk: AudioContext | null = null;
+  let a: AnrufStand = NICHTS, uhr = 0, klingelUhr = 0, klingelt = false;
 
-  const klingelton = () => {
-    try {
-      werk ??= new AudioContext();
-      if (werk.state === "suspended") void werk.resume();
-      for (const [hertz, start, dauer] of [[659, 0, 0.22], [784, 0.2, 0.22], [988, 0.4, 0.4], [659, 0.95, 0.22], [784, 1.15, 0.22], [988, 1.35, 0.4]] as const) {
-        const o = werk.createOscillator(), g = werk.createGain(), t = werk.currentTime + start;
-        o.frequency.value = hertz;
-        g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(0.12, t + 0.02);
-        g.gain.setTargetAtTime(0, t + dauer * 0.6, dauer * 0.18);
-        o.connect(g).connect(werk.destination);
-        o.start(t);
-        o.stop(t + dauer + 0.2);
-      }
-    } catch { /* ohne Ton geht es auch */ }
-  };
+  // Klingelton wie im Messenger gewählt (src/klaenge.ts); Gruppen haben eine eigene Fassung. Sagt der Renningenieur den Anruf an,
+  // klingelt es nicht dazu – sonst versteht man ihn nicht, und das Mikrofon hört den Klingelton statt der Antwort
   const klingelnPruefen = () => {
-    const soll = klingeltHoerbar(a, wahl(), u.faehrt());
-    if (soll && !klingelUhr) { klingelton(); klingelUhr = window.setInterval(() => { if (klingeltHoerbar(a, wahl(), u.faehrt())) klingelton(); }, 3200); }
-    else if (!soll && a.art !== "klingelt" && klingelUhr) { clearInterval(klingelUhr); klingelUhr = 0; }
+    const soll = klingeltHoerbar(a, wahl(), u.faehrt()) && !u.sagtAn?.();
+    if (soll !== klingelt) {
+      klingelt = soll;
+      if (soll) klingelnStarten({ melodie: a.melodie, laut: a.laut ?? undefined, gruppe: Boolean(a.von) });
+      else klingelnStoppen();
+    }
+    // Losgefahren, während es klingelt: Dann wird es still
+    if (a.art === "klingelt") klingelUhr ||= window.setInterval(klingelnPruefen, 1000);
+    else if (klingelUhr) { clearInterval(klingelUhr); klingelUhr = 0; }
   };
 
   const knopf = (klasse: string, bild: keyof typeof BILD, titel: string, tun: () => void, text = "") => {
@@ -134,6 +146,10 @@ export function anrufleisteEinrichten(u: AnrufUmgebung): { stand: (roh: unknown)
   // Schalter im Dialog „Anzeige“
   const erreichbar = document.getElementById("anzErreichbar") as HTMLInputElement | null, ruhe = document.getElementById("anzFahrtRuhe") as HTMLInputElement | null;
   if (erreichbar) { erreichbar.checked = wahl().erreichbar; erreichbar.addEventListener("change", () => { wahlSetzen({ erreichbar: erreichbar.checked }); void laden(); }); }
+  for (const [id, was] of [["anzAnrufAnsage", "ansage"], ["anzAnrufSpotter", "spotter"], ["anzNachrichten", "nachrichten"]] as const) {
+    const f = document.getElementById(id) as HTMLInputElement | null;
+    if (f) { f.checked = wahl()[was]; f.addEventListener("change", () => wahlSetzen({ [was]: f.checked })); }
+  }
   if (ruhe) { ruhe.checked = wahl().fahrtRuhe; ruhe.addEventListener("change", () => wahlSetzen({ fahrtRuhe: ruhe.checked })); }
 
   let geladen = false;
@@ -141,6 +157,7 @@ export function anrufleisteEinrichten(u: AnrufUmgebung): { stand: (roh: unknown)
     const w = wahl();
     if (geladen || !w.erreichbar || !w.benutzt || !u.angemeldet() || u.spielt()) return;
     geladen = true;
+    klaengeVorbereiten({ kurze: false, melodie: "" }); // damit der erste Anruf sofort klingelt
     await u.bereithalten().catch(() => { geladen = false; });
   }
   // erst, wenn die App in Ruhe gestartet ist; danach alle zwei Minuten nachsehen (Anmeldung, Simulation beendet)
@@ -155,8 +172,22 @@ export function anrufleisteEinrichten(u: AnrufUmgebung): { stand: (roh: unknown)
       uhr = a.art === "laeuft" ? window.setInterval(zeichnen, 1000) : 0;
       klingelnPruefen();
       zeichnen();
+      u.beiStand?.(a);
     },
     neuZeichnen: zeichnen,
+    /** Auf der Strecke bleibt es immer ruhig: Dort lenkt eine Nachricht nur ab, und im Messenger steht sie ja */
+    async nachricht(n) {
+      if (!wahl().nachrichten || u.faehrt() || !(await u.nachrichtZeigen?.(n, u.messengerOffen()).catch(() => false))) return;
+      if (a.art === "aus") klang("nachricht", { laut: n.laut ?? undefined });
+    },
+    wahl(tat, ausFenster = false) {
+      if (tat === "zeigen") { u.nachVorn?.(); u.oeffnen(); return; }
+      if (tat !== "annehmen" && tat !== "annehmen-video" && tat !== "ablehnen" && tat !== "auflegen") return;
+      // Video und der allererste Anruf brauchen den Messenger; sonst bleibt alles, wie es ist – auch das Spiel im Vordergrund
+      const zeigen = tat === "annehmen-video" || (tat === "annehmen" && a.erst);
+      if (zeigen && ausFenster) u.nachVorn?.();
+      tun(tat, zeigen)();
+    },
     messengerBenutzt() { geladen = true; if (!wahl().benutzt) wahlSetzen({ benutzt: true }); },
   };
 }

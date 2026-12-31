@@ -17,5 +17,8 @@ body { pointer-events: none; user-select: none; cursor: default; }
 .az-teilknoepfe button:not(:last-child) { width: 36px; padding: 6px 0; font-size: 16px; line-height: 1; }
 /* In der Brille sieht man den Mauszeiger von Windows nicht */
 .az-zeiger { position: absolute; left: -11px; top: -11px; z-index: 9; width: 22px; height: 22px; border: 3px solid #000; border-radius: 50%; background: var(--az-akzent); box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+.az-anruf { position: absolute; left: 50%; top: 5%; z-index: 7; display: grid; justify-items: center; gap: 3px; min-width: 260px; max-width: 80vw; padding: 13px 24px 14px; transform: translateX(-50%); background: rgba(10, 13, 20, 0.94); border: 1px solid rgba(255, 255, 255, 0.18); border-top: 3px solid #21c065; clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); color: #fff; text-align: center; font: 500 15px/1.35 var(--az-schrift, inherit); }
+.az-anruf strong { font-size: 21px; }
+.az-anruf small { font-size: 13px; opacity: 0.85; }
 #schirm { width: 100vw; height: 100vh; }
 #schirm[hidden] { display: none; }

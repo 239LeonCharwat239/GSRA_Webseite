@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "anruf",
+  "description": "Das kleine Fenster, wenn jemand anruft: nur Ereignisse empfangen. Annehmen und Ablehnen laufen über feste Wörter (anruffenster.rs). Kein Fenster-, Datei- oder Netzzugriff.",
+  "windows": ["anruf"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

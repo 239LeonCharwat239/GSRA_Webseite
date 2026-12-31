@@ -304,6 +304,7 @@ function applyTickState(span, state) {
 }
 
 function createReadTicks(msg) {
+    if (istNotizen(allChatsCache.find(c => c.id === msg.chat_id))) return null; // an sich selbst: niemand, der lesen könnte
     const state = readStateFor(msg.created_at, msg.chat_id);
     if (!state) return null;
     const span = document.createElement("span");

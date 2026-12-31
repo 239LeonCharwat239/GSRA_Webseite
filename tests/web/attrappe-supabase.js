@@ -463,9 +463,49 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     anruf_ablehnen: (w) => { const a = anrufVon(w._anruf); if (!a) return; if (!a.angenommen && tabellen.chats.find((c) => c.id === a.chat)?.title === null) anrufEnde(a, "abgelehnt"); else anMich(ICH, { art: "still", anruf: a.id }); },
     anruf_entfernen: (w) => { const a = anrufVon(w._anruf), t = a?.leute.find((x) => x.id === w._user && x.dabei); if (!t) return { __fehler: "Diese Person ist nicht mehr im Anruf." }; t.dabei = false; t.raus = Date.now() + 6e5; anMich(w._user, { art: "entfernt", anruf: a.id }); anrufPruefen(a); if (!a.ended) anrufMelden(a); },
     anruf_raeume: (w) => structuredClone(zentrale.anrufe.filter((a) => a.chat === w._chat && !a.ended && anrufStufe(a.chat, a.kanal, ICH)).map((a) => ({ id: a.id, kanal: a.kanal, video: a.video, seit: new Date(a.beginn).toISOString(), liste: anrufListe(a) })).filter((a) => a.liste.length)),
+    // SQL 086: jemanden in den Gruppenanruf oder Raum holen; zentrale.ohne086 = true: gibt es noch nicht
+    anruf_holen: (w) => {
+      if (zentrale.ohne086) return fehlt("anruf_holen")();
+      const a = anrufVon(w._anruf), wer = tabellen.profiles.find((p) => p.id === ICH);
+      if (!w._user || w._user === ICH) return { __fehler: "Bitte wähle eine andere Person aus." };
+      if (a?.leute.some((x) => x.id === w._user && x.dabei)) return { __fehler: "Diese Person ist schon dabei." };
+      anMich(w._user, { art: "klingelt", anruf: a.id, chat: a.chat, video: a.video, von: ICH, name: wer.username, avatar: null, gruppe: tabellen.chats.find((c) => c.id === a.chat).title, kanal: a.kanal, raum: kanalListe.find((k) => k.id === a.kanal)?.name ?? null });
+    },
     group_raum_neu: (w) => { const e = neu079.group_channel_save({ ...w, _id: null, _langsam: null }); if (e) return e; const k = kanalListe[kanalListe.length - 1]; k.art = "sprache"; return k.id; },
   };
   Object.assign(rpc, kann081 ? neu081 : Object.fromEntries(Object.keys(neu081).map((n) => [n, fehlt(n)])));
+
+  // ---------- SQL 085: Notizen, Entwürfe, Merken, Erinnern, Später senden, Checklisten ----------
+  // ?ohne085=1: gibt es in der Datenbank noch nicht, ?ohne085=0: wieder da. Der Stand liegt im obersten Fenster (überlebt ein Neuladen im Rahmen).
+  if (new URLSearchParams(location.search).get("ohne085")) sessionStorage.setItem("attrappe-ohne085", new URLSearchParams(location.search).get("ohne085"));
+  const kann085 = kann079 && sessionStorage.getItem("attrappe-ohne085") !== "1";
+  const schreib = (oben.__schreib085 ??= { ablage: new Map(), marken: new Map(), geplant: [], notizen: null, planer: true });
+  if (schreib.notizen && kann085) tabellen.chats.push(schreib.notizen);
+  const kurz085 = (id) => { const m = tabellen.messages.find((x) => String(x.id) === String(id)); return m && { id: m.id, chat: m.chat_id, kanal: m.channel_id ?? null, text: String(m.text ?? "").slice(0, 300), am: m.created_at, von: m.sender_id, name: tabellen.profiles.find((p) => p.id === m.sender_id)?.username ?? null, datei: !!m.image_url, sprache: !!m.audio_url }; };
+  const marke085 = (id, f) => { const k = String(id), z = { ...schreib.marken.get(k) }; f(z); if (z.gemerkt || z.erinnern) schreib.marken.set(k, z); else schreib.marken.delete(k); return null; };
+  const liste085 = (id) => tabellen.messages.find((x) => String(x.id) === String(id));
+  const listenText = (l) => `☑️ ${l.titel}${l.punkte.map((p) => `\n• ${p.t}`).join("")}`;
+  const neu085 = {
+    messenger_start: () => schreib.altesStart ?? ({ jetzt: Date.now(), planer: schreib.planer, ablage: [...schreib.ablage].map(([k, w]) => ({ k, w, s: vor(0) })), gemerkt: [...schreib.marken].filter(([, z]) => z.gemerkt).map(([id]) => id),
+      erinnern: [...schreib.marken].filter(([id, z]) => z.erinnern && kurz085(id)).map(([id, z]) => ({ ...kurz085(id), faellig: z.erinnern })), geplant: structuredClone(schreib.geplant) }),
+    messenger_ablegen: (w) => { if (w._wert === null) schreib.ablage.delete(w._schluessel); else schreib.ablage.set(w._schluessel, structuredClone(w._wert)); return null; },
+    notizen_chat: () => { if (!schreib.notizen) { schreib.notizen = { id: ID(105), title: null, user1_id: ICH, user2_id: ICH, created_at: vor(0), kanal_stand: null, pins: 0, stumm_bis: null }; tabellen.chats.push(schreib.notizen); } return schreib.notizen.id; },
+    nachricht_merken: (w) => marke085(w._message, (z) => { z.gemerkt = w._an ? z.gemerkt ?? new Date().toISOString() : null; }),
+    nachricht_erinnern: (w) => marke085(w._message, (z) => { z.erinnern = w._am ?? null; }),
+    gemerkte_liste: (w) => [...schreib.marken].filter(([id, z]) => z.gemerkt && (!w?._vor || z.gemerkt < w._vor) && kurz085(id)).map(([id, z]) => ({ ...kurz085(id), gemerkt: z.gemerkt })).sort((a, b) => (a.gemerkt < b.gemerkt ? 1 : -1)).slice(0, 50),
+    nachricht_planen: (w) => {
+      if (new Date(w._am) < Date.now()) return { __fehler: "Bitte wähle einen Zeitpunkt in den nächsten 12 Monaten." };
+      const z = { id: w._id ?? crypto.randomUUID(), chat_id: w._chat, channel_id: w._channel ?? null, text: w._text.trim(), antwort: w._antwort ?? null, leise: !!w._leise, erwaehnt: w._erwaehnt ?? null, alle: !!w._alle, senden_am: new Date(Math.ceil(new Date(w._am) / 3e5) * 3e5).toISOString(), fehler: null };
+      schreib.geplant = [...schreib.geplant.filter((g) => g.id !== z.id), z].sort((a, b) => (a.senden_am < b.senden_am ? -1 : 1));
+      return structuredClone(z);
+    },
+    geplant_loeschen: (w) => { const da = schreib.geplant.some((g) => g.id === w._id); schreib.geplant = schreib.geplant.filter((g) => g.id !== w._id); return da; },
+    liste_haken: (w) => { const m = liste085(w._message); if (!m?.liste) return { __fehler: "Diese Checkliste gibt es nicht mehr." }; if (m.sender_id !== ICH && !m.liste.alle) return { __fehler: "Nur wer die Checkliste geschickt hat, kann hier abhaken." };
+      m.liste = structuredClone(m.liste); m.liste.punkte[w._nr] = { t: m.liste.punkte[w._nr].t, ok: !!w._an, ...(w._an ? { von: ICH } : {}) }; melden("messages", "UPDATE", m); return structuredClone(m.liste); },
+    liste_punkt: (w) => { const m = liste085(w._message); m.liste = { ...structuredClone(m.liste), punkte: [...m.liste.punkte, { t: w._text, ok: false }] }; m.text = listenText(m.liste); melden("messages", "UPDATE", m); return structuredClone(m.liste); },
+  };
+  Object.assign(rpc, kann085 ? neu085 : Object.fromEntries(Object.keys(neu085).map((n) => [n, fehlt(n)])));
+  const listePruefen = (z) => { if (z.liste) { z.liste = { titel: z.liste.titel.trim(), punkte: z.liste.punkte.map((p) => ({ t: p.t.trim(), ok: false })), alle: !!z.liste.alle }; z.text = listenText(z.liste); } return z; };
   const passt = (filter, z) => { const t = /^(\w+)=(eq|in)\.(.*)$/.exec(filter ?? ""); return !t || (t[2] === "eq" ? String(z[t[1]]) === t[3] : t[3].slice(1, -1).split(",").includes(String(z[t[1]]))); };
   function melden(tabelle, eventType, zeile) {
     const neu = structuredClone(zeile);
@@ -496,12 +536,12 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       aufrufe.push(`${art} ${tabelle}`);
       const alle = (tabellen[tabelle] ??= []);
       if (art === "insert" || art === "upsert") {
-        const neu = [daten].flat().map((z) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...z })), abgelehnt = tabelle === "messages" && neu.map(stickerPruefen).find(Boolean);
+        const neu = [daten].flat().map((z) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...z })).map((z) => (tabelle === "messages" ? listePruefen(z) : z)), abgelehnt = tabelle === "messages" && neu.map(stickerPruefen).find(Boolean);
         if (abgelehnt) return { data: null, error: { message: abgelehnt }, count: null, status: 400 };
         if (ohne083 && tabelle === "setups" && neu.some((z) => "wetter" in z)) return { data: null, error: { code: "PGRST204", message: "Could not find the 'wetter' column of 'setups' in the schema cache" }, count: null, status: 400 };
         alle.push(...neu);
         neu.forEach((z) => melden(tabelle, "INSERT", z));
-        return { data: einzeln ? neu[0] : neu, error: null, count: neu.length, status: 201 };
+        return { data: structuredClone(einzeln ? neu[0] : neu), error: null, count: neu.length, status: 201 };
       }
       let z = alle.filter((r) => filter.every((f) => f(r)));
       if (art === "update") z.forEach((r) => { Object.assign(r, daten); melden(tabelle, "UPDATE", r); });
@@ -583,6 +623,6 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: als === "admin" ? { currentLevel: "aal2", nextLevel: "aal2" } : { currentLevel: "aal1", nextLevel: "aal1" }, error: null }), listFactors: async () => ({ data: { all: [], totp: [] }, error: null }), enroll: nichts, challenge: nichts, verify: nichts, unenroll: nichts },
     },
   };
-  window.__attrappe = { zentrale, gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, stickerDateien, stickerAlle, lackDateien, lackAlle, kanaele, BOESE, ID };
+  window.__attrappe = { zentrale, gruppe, kanalListe, angepinnt, melden, als, tabellen, rpc, aufrufe, client, dateien, stickerDateien, stickerAlle, lackDateien, lackAlle, kanaele, schreib, BOESE, ID };
   window.supabase = { createClient: () => client };
 })();

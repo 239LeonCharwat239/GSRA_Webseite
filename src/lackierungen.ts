@@ -6,12 +6,17 @@ import { CACHE_EIN_JAHR, vorschau } from "./bilder";
 import { profilZeigen } from "./fenster";
 import { auswahlFeld, db, el, fehlt, fenster, holen, kopieren, knopf, rufen, schalter, symbol, textFeld, toast, w } from "./gruppen-fenster";
 import { autoZuOrdner, KLASSEN, LACK_AUTOS, type Klasse } from "./lack-autos";
+import { betrachter, vorlageVon, type Betrachter } from "./lack-betrachter";
 import { GROESSEN, paketPacken, tgaLesen, tgaSchreiben, type Auftrag } from "./lack-datei";
+import { liveFenster } from "./lack-verfolgen";
+import { autoIdZu } from "./lack-vorlage";
 
-type Lack = {
+export type Lack = {
   id: string; titel: string; beschreibung: string; auto_ordner: string; auto_name: string; klasse: Klasse; eigene_nummer: boolean; kante: number;
   vorschau: string; bilder: string[]; pfad: string; glanz: string | null; oeffentlich: boolean; benutzt: number; gemerkt: number; am: string;
   eigen: boolean; ich_gemerkt: boolean; person: { id: string; name: string | null; bild: string | null };
+  /** Aus der GSRA-Bibliothek (lack-gsra.ts): feste Dateien der Webseite, steht nicht in der Datenbank */
+  gsra?: boolean;
 };
 type Stand = Record<string, { id: string; titel: string }>;
 type Antwort = { art: "liegt" | "weg" | "nummer" | "fehler" | "stand"; grund?: string; nummer?: number; neuGeladen?: boolean; gesichert?: boolean; stand?: Stand };
@@ -20,7 +25,7 @@ const NOCH_NICHT = "Die Lackierungen sind gleich verfügbar (Datenbank wird aktu
 const DATEI_ZIEL = 2.5 * 1024 * 1024, DATEI_MAX = 6 * 1024 * 1024, BILD_MAX = 1.5 * 1024 * 1024;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
 const inApp = () => Array.isArray(w.gsraAppKann) && w.gsraAppKann.includes("lack");
-const adresse = (pfad: string): string => db()?.storage.from("lackierungen").getPublicUrl(pfad).data.publicUrl || "";
+const adresse = (pfad: string): string => pfad.startsWith("/lack/1/") ? pfad : db()?.storage.from("lackierungen").getPublicUrl(pfad).data.publicUrl || "";
 
 const zustand = { ich: null as string | null, moderator: false, art: "alle" as "alle" | "gemerkt" | "meine", klasse: "" as Klasse | "", auto: "", suche: "", sort: "neu", liste: [] as Lack[], mehr: false, lauf: 0, im: {} as Stand };
 
@@ -40,7 +45,7 @@ const liegt = (l: Lack) => zustand.im[l.auto_ordner]?.id === l.id;
 // ---------------------------------------------------------
 // Bilder lesen und umrechnen
 // ---------------------------------------------------------
-type Vorlage = { flaeche: HTMLCanvasElement; kante: number; durchsichtig: boolean; verkleinert: boolean };
+export type Vorlage = { flaeche: HTMLCanvasElement; kante: number; durchsichtig: boolean; verkleinert: boolean };
 
 const flaecheMit = (kante: number) => {
   const f = Object.assign(document.createElement("canvas"), { width: kante, height: kante });
@@ -48,7 +53,7 @@ const flaecheMit = (kante: number) => {
 };
 
 /** Quadratische Vorlage aus TGA, PNG, JPG oder WebP; Fehler sind fertige Sätze für die Person davor */
-async function vorlageLesen(datei: File): Promise<Vorlage> {
+export async function vorlageLesen(datei: File): Promise<Vorlage> {
   if (datei.size > 80 * 1024 * 1024) throw new Error("Die Datei ist zu groß (höchstens 80 MB).");
   let bild: ImageBitmap;
   if (/\.tga$/i.test(datei.name)) {
@@ -117,6 +122,7 @@ w.gsraAppLack = (a: Antwort) => {
   if (a?.stand && typeof a.stand === "object") { zustand.im = a.stand; markieren(); }
   if (a?.art !== "stand") { wartet?.(a); wartet = null; }
 };
+if (w.gsraLackStand && typeof w.gsraLackStand === "object") zustand.im = w.gsraLackStand; // die Bibliothek braucht ihn auch ohne Anmeldung
 
 const speichern = (inhalt: Uint8Array<ArrayBuffer>, name: string) => {
   const url = URL.createObjectURL(new Blob([inhalt], { type: "application/octet-stream" })), a = el("a");
@@ -171,7 +177,7 @@ async function insSpiel(l: Lack, b?: HTMLButtonElement): Promise<void> {
       a = await anApp({ ...auftrag, nummer: n }, bild, glanz);
     }
     if (a.art !== "liegt") { toast(GRUENDE[a.grund || ""] || GRUENDE.datei, "error"); return; }
-    void db().rpc("lack_benutzt", { _id: l.id }).then(() => {}, () => {}); // ohne „then“ schickt der Client nichts ab
+    if (!l.gsra) void db().rpc("lack_benutzt", { _id: l.id }).then(() => {}, () => {}); // ohne „then“ schickt der Client nichts ab
     toast(`Fertig! „${l.titel}“ liegt im Spiel. ${a.neuGeladen ? "iRacing lädt dein Auto gerade neu." : "Beim nächsten Start siehst du sie auf deinem Auto."}${l.eigene_nummer ? " Schalte in iRacing die Startnummern aus, denn diese Lackierung hat schon eine." : ""}${a.gesichert ? " Deine bisherige Lackierung ist gesichert." : ""}`, "success");
   } catch (e) {
     toast((e as Error).message || "Das hat nicht geklappt. Bitte versuche es noch einmal.", "error");
@@ -237,15 +243,17 @@ function spielKnopf(l: Lack, klasse: string): HTMLButtonElement {
   return taste(klasse, inApp() ? "fa-gamepad" : "fa-download", inApp() ? "Ins Spiel legen" : "Laden", (b) => void insSpiel(l, b));
 }
 
-/** Knöpfe neu zeichnen, wenn sich im Spiel etwas geändert hat (Liste und offenes Fenster bleiben stehen) */
+/** Knöpfe neu zeichnen, wenn sich im Spiel etwas geändert hat (Bibliothek, Liste und offenes Fenster bleiben stehen) */
+const bekannt = new Map<string, Lack>();
 function markieren(): void {
   document.querySelectorAll<HTMLElement>("[data-lack-knopf]").forEach((platz) => {
-    const l = zustand.liste.find((x) => x.id === platz.dataset.lackKnopf) ?? offen;
-    if (l && l.id === platz.dataset.lackKnopf) platz.replaceChildren(spielKnopf(l, platz.dataset.klasse || "co-btn primary"));
+    const l = bekannt.get(platz.dataset.lackKnopf || "");
+    if (l) platz.replaceChildren(spielKnopf(l, platz.dataset.klasse || "co-btn primary"));
   });
 }
-const spielPlatz = (l: Lack, klasse: string) => {
+export const spielPlatz = (l: Lack, klasse: string) => {
   const p = el("span", "lk-platz");
+  bekannt.set(l.id, l);
   p.dataset.lackKnopf = l.id;
   p.dataset.klasse = klasse;
   p.append(spielKnopf(l, klasse));
@@ -343,10 +351,10 @@ function leer(): HTMLElement {
 // ---------------------------------------------------------
 // Groß ansehen
 // ---------------------------------------------------------
-let offen: Lack | null = null;
 function details(l: Lack): void {
-  offen = l;
-  const f = fenster(l.titel, "fa-spray-can-sparkles", "lv-details lk-details", () => { offen = null; });
+  // Für einige Autos gibt es ein 3D-Modell: dort zeigt der Betrachter Auto und Vorlage. Die Datei lädt erst beim ersten Blick
+  const auto = autoIdZu(l.auto_ordner), drei = auto ? betrachter({ sofort: true, nummer: !l.eigene_nummer }) : null;
+  const f = fenster(l.titel, "fa-spray-can-sparkles", "lv-details lk-details", () => drei?.weg());
   f.box.querySelector(".gsra-dialog-icon")?.remove();
   const buehne = el("button", "lv-buehne lk-buehne"), leiste = el("div", "lv-leiste"), gross = el("img");
   buehne.type = "button";
@@ -354,10 +362,14 @@ function details(l: Lack): void {
   buehne.append(gross);
   buehne.addEventListener("click", () => { buehne.classList.toggle("nah"); buehne.title = buehne.classList.contains("nah") ? "Verkleinern" : "Vergrößern"; });
   // Bilder aus dem Spiel zuerst, am Ende die Vorlage selbst (so sieht man jedes Detail)
-  const alle = [...l.bilder.map((p, i) => ({ p, text: `Bild ${i + 1}` })), { p: l.pfad, text: "Vorlage" }];
+  const alle = [...l.bilder.map((p, i) => ({ p, text: `Bild ${i + 1}` })), drei ? { p: "", text: "3D-Ansicht" } : { p: l.pfad, text: "Vorlage" }];
+  let geladen = false;
   const zeigen = (i: number) => {
-    gross.src = adresse(alle[i].p);
-    gross.alt = `${l.titel}: ${alle[i].text}`;
+    const im3d = !alle[i].p;
+    buehne.hidden = im3d;
+    if (drei) drei.feld.hidden = !im3d;
+    if (!im3d) { gross.src = adresse(alle[i].p); gross.alt = `${l.titel}: ${alle[i].text}`; }
+    else if (!geladen && drei && auto) { geladen = true; drei.zeigen({ auto, name: l.titel, vorlage: () => vorlageVon(adresse(l.pfad)) }); }
     buehne.classList.remove("nah");
     [...leiste.children].forEach((k, j) => k.classList.toggle("aktiv", i === j));
   };
@@ -365,7 +377,8 @@ function details(l: Lack): void {
     const t = el("button");
     t.type = "button";
     t.setAttribute("aria-label", b.text);
-    if (b.p === l.pfad) t.append(mitSymbol("span", "lk-vorlage", "fa-vector-square", "Vorlage"));
+    if (!b.p) t.append(mitSymbol("span", "lk-vorlage", "fa-cube", "3D"));
+    else if (b.p === l.pfad) t.append(mitSymbol("span", "lk-vorlage", "fa-vector-square", "Vorlage"));
     else t.append(bildVon(b.p));
     t.addEventListener("click", () => zeigen(i));
     leiste.append(t);
@@ -379,7 +392,8 @@ function details(l: Lack): void {
   if (l.eigene_nummer) meta.append(mitSymbol("span", "", "fa-hashtag", "Startnummer im Bild"));
   if (!l.oeffentlich) meta.append(mitSymbol("span", "", "fa-lock", "Nur für dich sichtbar"));
   const links = el("div", "lk-links"), rechts = el("div", "lk-rechts"), zwei = el("div", "lk-zwei");
-  links.append(buehne, leiste);
+  links.append(buehne, ...(drei ? [drei.feld] : []), leiste);
+  leiste.hidden = alle.length < 2;
   rechts.append(kopf, meta);
   zwei.append(links, rechts);
   f.box.append(zwei);
@@ -479,25 +493,40 @@ function dateiFeld(icon: string, titel: string, klein: string, annehmen: string,
   return { feld, bild: (e, text) => { feld.classList.toggle("mit-bild", Boolean(e)); platz.replaceChildren(...(e ? [e] : [])); t.textContent = e ? text || "Andere Datei wählen" : titel; } };
 }
 
-function hochladenFenster(): void {
+/** vorab: Datei und Auto aus „Live am Auto“ */
+function hochladenFenster(vorab?: { datei: File; ordner: string }): void {
   if (!zustand.ich) { toast("Melde dich an, um Lackierungen hochzuladen.", "info"); return; }
   const adressen: string[] = [];
-  const f = fenster("Lackierung hochladen", "fa-spray-can-sparkles", "lk-dialog lk-hochladen", () => adressen.forEach((a) => URL.revokeObjectURL(a)));
+  const f = fenster("Lackierung hochladen", "fa-spray-can-sparkles", "lk-dialog lk-hochladen", () => { adressen.forEach((a) => URL.revokeObjectURL(a)); drei?.weg(); });
   let auto: Vorlage | null = null, glanz: Vorlage | null = null;
   const fotos: File[] = [];
   const klein = (v: Vorlage) => { const { f: k, c } = flaecheMit(320); c.imageSmoothingQuality = "high"; c.drawImage(v.flaeche, 0, 0, 320, 320); return k; };
 
-  const haupt = dateiFeld("fa-cloud-arrow-up", "Lackierung hierher ziehen oder auswählen", "TGA, PNG, JPG oder WebP · 2048 × 2048 Pixel", ".tga,image/png,image/jpeg,image/webp", false, async ([d]) => {
+  // Gibt es das Auto in 3D, sieht man die eigene Lackierung sofort darauf
+  let drei: Betrachter | null = null;
+  const probe = el("div", "lk-probe"), probeZeigen = () => {
+    const id = autoIdZu(wahl.wahl.value), flaeche = auto?.flaeche;
+    probe.hidden = !id || !flaeche;
+    haupt.feld.classList.toggle("in-3d", !probe.hidden);
+    if (!id || !flaeche) return;
+    if (!drei) { drei = betrachter({ sofort: true, nummer: false }); probe.append(drei.feld); }
+    drei.zeigen({ auto: id, name: titel.value.trim() || "Deine Lackierung", vorlage: async () => flaeche });
+  };
+  probe.hidden = true;
+  const haupt = dateiFeld("fa-cloud-arrow-up", "Lackierung hierher ziehen oder auswählen", "TGA, PNG, JPG oder WebP · 2048 × 2048 Pixel", ".tga,image/png,image/jpeg,image/webp", false, ([d]) => void nehmen(d));
+  const nehmen = async (d: File) => {
     try {
       auto = await vorlageLesen(d);
       haupt.bild(klein(auto), "Andere Lackierung wählen");
       if (!titel.value) titel.value = /^(car|car_num|car_team)_\d+$/i.test(d.name.replace(/\.\w+$/, "")) ? "" : d.name.replace(/\.\w+$/, "").replace(/[_-]+/g, " ").slice(0, 60);
       if (auto.verkleinert) toast("Auf 2048 × 2048 Pixel verkleinert – mehr nimmt iRacing nicht.", "info");
       if (auto.durchsichtig) toast("Durchsichtige Stellen sind im Spiel schwarz.", "info");
+      probeZeigen();
     } catch (e) { toast((e as Error).message, "error"); }
-  });
+  };
   const wahl = auswahlFeld("Auto", "Jede Vorlage passt nur auf genau ein Auto.", [], "");
-  autosFuellen(wahl.wahl, "Auto wählen …", localStorage.getItem("gsra_lack_auto") || "");
+  autosFuellen(wahl.wahl, "Auto wählen …", vorab?.ordner || localStorage.getItem("gsra_lack_auto") || "");
+  wahl.wahl.addEventListener("change", probeZeigen);
   const titel = textFeld("Name der Lackierung", 60), text = beschreibungFeld();
 
   const fotoBox = el("div", "lv-upload");
@@ -553,7 +582,8 @@ function hochladenFenster(): void {
       const bild = await verkleinern(auto.flaeche), glanzBild = glanz ? await verkleinern(glanz.flaeche) : null;
       const grosse = await Promise.all(fotos.map(async (d) => { const b = (await vorschau(d, 1600, 0.84)) ?? null; return b && b.size > BILD_MAX ? vorschau(d, 1280, 0.76) : b; }));
       if (grosse.some((b) => !b || b.size > BILD_MAX)) throw new Error("Ein Bild aus dem Spiel ließ sich nicht verkleinern. Nimm es heraus oder wähle ein anderes.");
-      const kachel = await vorschau(fotos[0] ?? bild, 640, 0.76);
+      // Ohne Bild aus dem Spiel zeigt die Kachel das Auto in 3D, sonst die Vorlage
+      const kachel = await vorschau(fotos[0] ?? (probe.hidden ? null : await drei?.titelbild(1280, 720)) ?? bild, 640, 0.76);
       if (!kachel) throw new Error("Das Vorschaubild ließ sich nicht erstellen.");
       const endung = bild.type === "image/webp" && (!glanzBild || glanzBild.type === "image/webp") ? "webp" : "png";
       const [a, g] = endung === "png" && bild.type !== "image/png" ? await Promise.all([alsBlob(auto.flaeche, "image/png"), glanz ? alsBlob(glanz.flaeche, "image/png") : null]) : [bild, glanzBild];
@@ -582,10 +612,11 @@ function hochladenFenster(): void {
   knoepfe.append(knopf("Abbrechen", "secondary", f.zu), los);
   // Links die Dateien, rechts die Angaben; auf schmalen Bildschirmen untereinander
   const zwei = el("div", "lk-zwei gleich"), links = el("div"), rechts = el("div");
-  links.append(haupt.feld, fotoBox, fotoFeld.feld);
+  links.append(haupt.feld, probe, fotoBox, fotoFeld.feld);
   rechts.append(wahl.feld, titel, text.feld, mehr);
   zwei.append(links, rechts);
   f.box.append(zwei, alle.zeile, darf, knoepfe);
+  if (vorab) void nehmen(vorab.datei);
 }
 
 // ---------------------------------------------------------
@@ -619,7 +650,8 @@ export async function lackierungenStarten(ich: string, moderator: boolean): Prom
   let t = 0;
   suche?.addEventListener("input", () => { window.clearTimeout(t); t = window.setTimeout(() => { zustand.suche = suche.value.trim(); void laden(); }, 350); });
   document.querySelectorAll<HTMLElement>("#lkArt [data-art]").forEach((b) => b.addEventListener("click", () => artWaehlen(b.dataset.art as typeof zustand.art)));
-  $("lkHochladen")?.addEventListener("click", hochladenFenster);
+  $("lkHochladen")?.addEventListener("click", () => hochladenFenster());
+  $("lkLive")?.addEventListener("click", () => liveFenster((datei, ordner) => hochladenFenster({ datei, ordner })));
   $("lkMehr")?.addEventListener("click", () => void laden(true));
   await laden();
   const id = new URLSearchParams(location.search).get("lack");

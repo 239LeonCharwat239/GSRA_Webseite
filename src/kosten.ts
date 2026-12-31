@@ -1,6 +1,6 @@
 // GSRA – Reiter „Kosten“ in der Moderation (nur Admins mit Zwei-Faktor, SQL 076/077/084 kosten_uebersicht): Was kostet die Seite
 // gerade, was kommt herein, und ab wie vielen Abos trägt sie sich? Rechnung in kosten-modell.ts.
-import { HOECHSTENS, hochrechnung, KURS, monatskosten, PROBE, UEBRIG } from "./kosten-modell.ts";
+import { einnahmen, FAELLE, HOECHSTENS, hochrechnung, KURS, monatskosten, PROBE, UEBRIG, type Fall } from "./kosten-modell.ts";
 
 type Stand = {
   konten: number; aktiv: number; pole: number; alliance: number; personen: number; proben: number; proben_ende: number;
@@ -61,10 +61,22 @@ export async function kostenZeigen(ziel: HTMLElement, client: any): Promise<void
   }
   const rahmen = neu("div", "kosten-rahmen");
   rahmen.append(tabelle);
+  // Einnahmen in drei Fällen: übrig im Monat, darunter der Umsatz
+  const faelle = Object.keys(FAELLE) as Fall[], geld = neu("table", "kosten-tabelle"), geldKopf = geld.createTHead().insertRow(), geldRumpf = geld.createTBody(), geldRahmen = neu("div", "kosten-rahmen");
+  for (const t of ["Aktive im Monat", ...faelle.map((f) => FAELLE[f].name)]) geldKopf.append(neu("th", "", t));
+  for (const n of [1_000, 10_000, 100_000, 1_000_000, 5_000_000]) {
+    const zeile = geldRumpf.insertRow();
+    zeile.insertCell().textContent = zahl(n);
+    for (const f of faelle) { const e = einnahmen(n, f, false), z = neu("td", e.uebrig >= 0 ? "gut" : "schlecht", euro(e.uebrig)); z.title = `${euro(e.umsatz)} Umsatz aus ${zahl(e.abos)} Abos, ${euro(e.kosten)} Kosten der Seite`; zeile.append(z); }
+  }
+  geldRahmen.append(geld);
   ziel.replaceChildren(
     kacheln,
     neu("h3", "kosten-titel", "Und wenn es mehr werden?"),
     rahmen,
+    neu("h3", "kosten-titel", "Was bleibt im Monat übrig?"),
+    geldRahmen,
+    neu("p", "kosten-hinweis", `Nur mit Pole und Alliance gerechnet, nach Umsatzsteuer und allen Diensten, vor Gewinnsteuern, Werbung und Gehältern. ${faelle.map((f) => `${FAELLE[f].name}: ${FAELLE[f].text}.`).join(" ")}`),
     neu("p", "kosten-hinweis", `Schätzung mit vorsichtigen Annahmen, Stand der Preise 24.12.2026. Genau steht es in den Rechnungen der Dienste. Ein kostenloses Mitglied löst höchstens ${zahl(HOECHSTENS.kiUsd * KURS * 100, 1)} Cent KI im Monat aus; große Chat-Dateien verschwinden nach 30 Tagen vom Server. Eine Probezeit kostet höchstens ${zahl(PROBE.hoechstensUsd * KURS * 100, 1)} Cent KI und trägt sich, wenn etwa jede ${zahl(Math.floor(UEBRIG.pole / (PROBE.hoechstensUsd * KURS)))}. danach einen Monat Pole nimmt.`),
   );
 }

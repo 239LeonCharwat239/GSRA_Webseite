@@ -8,6 +8,7 @@ import "./links";
 import { CACHE_EIN_JAHR, vorschau } from "./bilder";
 import { dialog, profilZeigen, supabaseClient, toast } from "./fenster";
 import { KLASSEN, type Klasse } from "./lack-autos";
+import { gsraBibliothek } from "./lack-gsra";
 import { lackierungenStarten } from "./lackierungen";
 
 type Angebot = {
@@ -331,7 +332,7 @@ function tabWechseln(tab: typeof zustand.tab) {
   const filter = $("lvFilterArea");
   if (filter) filter.hidden = tab === "painter" || tab === "lackierungen";
   document.querySelector(".lv-page")?.classList.toggle("lk-offen", tab === "lackierungen");
-  document.querySelectorAll<HTMLElement>("[data-schritte]").forEach((s) => { s.hidden = (s.dataset.schritte === "lackierungen") !== (tab === "lackierungen"); });
+  document.querySelectorAll<HTMLElement>("[data-schritte]").forEach((s) => { s.hidden = tab === "lackierungen"; });
   const url = new URL(location.href);
   if (tab === "lackierungen") url.searchParams.delete("tab"); else url.searchParams.set("tab", tab);
   history.replaceState(null, "", url);
@@ -788,6 +789,8 @@ function formEinrichten() {
 // Start
 // ---------------------------------------------------------
 async function starten() {
+  const bibliothek = $("lkGsra");
+  if (bibliothek) gsraBibliothek(bibliothek); // feste Dateien der Webseite, braucht keine Datenbank
   const sb = client();
   if (!sb) return;
   filterAufbauen();

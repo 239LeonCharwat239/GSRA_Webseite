@@ -301,6 +301,18 @@ body.web-aktiv main { overflow: hidden; padding: 0; }
 .web-flaeche { height: 100%; display: grid; place-items: center; background: var(--grund); }
 .web-vorschau { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--leise); text-align: center; padding: 24px; max-width: 460px; }
 .web-vorschau[hidden] { display: none; }
+.web-flaeche #webOffline { display: contents; }
+.offline-ansicht { display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(640px, 100%); box-sizing: border-box; padding: 24px; text-align: center; color: var(--leise); }
+.offline-ansicht[hidden] { display: none; }
+.offline-ansicht > svg { width: 52px; height: 52px; fill: none; stroke: var(--text-stark); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.offline-ansicht h2 { margin: 2px 0 0; font-size: 24px; color: var(--text-stark); }
+.offline-ansicht h3 { margin: 16px 0 0; font-size: 14px; font-weight: 700; color: var(--text-stark); }
+.offline-ansicht p { margin: 0; max-width: 52ch; line-height: 1.5; }
+.offline-stand { min-height: 1.5em; font-size: 13px; }
+.offline-kacheln { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; width: 100%; }
+.offline-kachel { display: flex; flex-direction: column; gap: 3px; padding: 14px 12px; border-radius: 12px; border: 1px solid var(--rand-stark); background: rgb(var(--hell) / 0.03); color: var(--leise); font: inherit; font-size: 12.5px; text-align: center; cursor: pointer; }
+.offline-kachel strong { color: var(--text-stark); font-size: 14px; }
+.offline-kachel:is(:hover, :focus-visible) { border-color: var(--text-stark); }
 .web-vorschau-logo { width: min(260px, 50vw); }
 .web-vorschau-logo .gsra-lade-logo { width: 100%; }
 .web-vorschau p { margin: 0; }

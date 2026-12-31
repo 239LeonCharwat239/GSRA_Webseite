@@ -965,6 +965,12 @@ pub fn sprechtaste(app: AppHandle, gedrueckt: bool) {
     ausloesen(&app, gedrueckt);
 }
 
+/// Einmal zuhören, bis die Person fertig ist (Antwort auf „Soll ich annehmen?“, anruf-ansage.ts) – egal, welche Art eingestellt ist
+#[tauri::command]
+pub async fn einmal_hoeren(app: AppHandle) -> Result<(), String> {
+    druecken(&app, true)
+}
+
 /// Globale Sprechtaste (funktioniert auch, wenn die Simulation im Vordergrund ist); None = aus
 #[tauri::command]
 pub fn sprechtaste_belegen(app: AppHandle, s: State<'_, Sprache>, taste: Option<String>) -> Result<(), String> {

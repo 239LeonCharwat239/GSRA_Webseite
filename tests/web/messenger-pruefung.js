@@ -9,6 +9,9 @@ window.messengerPruefung = async function () {
   rahmen.style.cssText = "position:fixed;left:0;top:0;width:1300px;height:860px;z-index:99999;background:#000";
   document.body.append(rahmen);
   const aus = {};
+  // Entwürfe früherer Durchläufe überstehen seit SQL 085 das Neuladen: vorher wegräumen
+  delete window.top.__schreib085;
+  Object.keys(localStorage).filter((k) => k.startsWith("gsra_merker_entwurf:")).forEach((k) => localStorage.removeItem(k));
   const bis = async (f, ms = 4000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await warte(40); } return false; };
   const laden = async () => {
     rahmen.src = `messenger.html?als=mitglied&langsam=0&n=${Date.now()}`;

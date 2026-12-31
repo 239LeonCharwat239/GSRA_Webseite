@@ -59,6 +59,7 @@ const EINZELN = {
   "mazda-mx5-cup-2010": /mx-?5.*(2010|roadster)/,
   "mazda-mx5-cup": /mx-?5/,
   "toyota-gr86": /gr ?86/,
+  "bmw-m2-racing": /bmw m2(?! cs).*(racing|g87)/,
   "bmw-m2-cs-racing": /bmw m2/,
   "renault-clio-cup": /clio/,
   // Tourenwagen (TCR)
@@ -71,8 +72,22 @@ const EINZELN = {
   "cadillac-v-series-r": /cadillac v-?series/,
   "acura-arx-06": /acura arx-?06/,
   "ferrari-499p": /ferrari 499p/,
+  "aston-martin-valkyrie": /valkyrie/,
+  // Le-Mans-Prototypen der LMP1-Zeit
+  "porsche-919": /porsche.*\b919\b/,
+  "audi-r18": /audi r18/,
+  "hpd-arx-01c": /\barx[ -]?01/,
+  // Offene Zweisitzer für die Rennstrecke
+  "radical-sr10": /radical.*sr ?10/,
+  "radical-sr8": /radical.*sr ?8/,
+  "caterham-academy": /caterham.*academy/,
+  "caterham-420r": /caterham/,
+  "spec-racer-ford": /spec racer/,
   "dallara-p217": /dallara p217/,
   "ligier-js-p320": /ligier js ?p320/,
+  // Australische Supercars der dritten Generation (ältere sehen anders aus)
+  "supercars-camaro": /^(?=.*camaro)(?=.*(supercar|\bgen ?-?3\b))/,
+  "supercars-mustang": /^(?=.*mustang)(?=.*\bgen ?-?3\b)/,
   // NASCAR Cup-Serie, Next Gen
   "nascar-camaro-zl1": /next ?gen.*camaro/,
   "nascar-mustang-dark-horse": /next ?gen.*mustang/,
@@ -133,11 +148,11 @@ export type Einzelauto = keyof typeof EINZELN;
 export const EINZELAUTOS = Object.keys(EINZELN) as Einzelauto[];
 export type AutoForm = Bauform | Einzelauto;
 /** Wagen ohne Dach */
-export const ohneDach = (f: AutoForm | undefined) => f === "mazda-mx5-cup" || f === "mazda-mx5-cup-2010" || imKaefig(f);
+export const ohneDach = (f: AutoForm | undefined) => (!!f && /^(mazda-mx5|hpd-arx-01c|radical-|caterham-|spec-racer)/.test(f)) || imKaefig(f);
 /** Einsitzer im Rohrkäfig: Fahrer, Sitz und Räder gehören wie beim Formelwagen zum Modell und sind immer zu sehen */
 export const imKaefig = (f: AutoForm | undefined) => !!f && /^(usac-|dirt-(sprint|micro|midget)|fia-cross)/.test(f);
 /** Vorderräder stehen frei neben der Haube: auch aus dem Cockpit zu sehen */
-export const raederFrei = (f: AutoForm | undefined) => imKaefig(f) || (!!f && /^dirt-(ump|big|legends)/.test(f));
+export const raederFrei = (f: AutoForm | undefined) => imKaefig(f) || (!!f && /^(dirt-(ump|big|legends)|caterham-)/.test(f));
 /** Wagen, die ohne Scheiben fahren (Gitter oder nichts): die Fensterflächen bleiben offen */
 export const ohneScheiben = (f: AutoForm | undefined) => !!f && /^(dirt-(late|ump|big|street|mini|legends)|off-road-)/.test(f);
 export type Lenkradform = `lenkrad-${AutoTyp}`;

@@ -223,9 +223,12 @@
         <label class="anz-feld"><span>Slogan „United by speed. Driven globally.“</span><select id="anzSlogan"><option value="web">Wie auf der Webseite</option><option value="gross">Groß</option><option value="aus">Ausblenden</option></select></label>
       </fieldset>
       <fieldset class="anz-gruppe">
-        <legend>Anrufe</legend>
+        <legend>Anrufe und Nachrichten</legend>
         <label class="anz-haken"><input type="checkbox" id="anzErreichbar" checked> Erreichbar bleiben, auch wenn der Messenger nicht offen ist</label>
-        <label class="anz-haken"><input type="checkbox" id="anzFahrtRuhe" checked> Auf der Strecke nicht klingeln, nur anzeigen</label>
+        <label class="anz-haken"><input type="checkbox" id="anzFahrtRuhe" checked> Auf der Strecke nicht klingeln, nur ansagen und anzeigen</label>
+        <label class="anz-haken"><input type="checkbox" id="anzAnrufAnsage" checked> Der Renningenieur sagt Anrufe an, „Ja“ oder „Nein“ genügt</label>
+        <label class="anz-haken"><input type="checkbox" id="anzAnrufSpotter"> Spotter auch beim Telefonieren sprechen lassen</label>
+        <label class="anz-haken"><input type="checkbox" id="anzNachrichten" checked> Neue Nachrichten kurz unten rechts zeigen, nie auf der Strecke</label>
       </fieldset>
       <fieldset class="anz-gruppe">
         <legend>Einheiten</legend>
@@ -1202,6 +1205,7 @@
           <p id="webVorschauText">Lädt …</p>
           <button type="button" class="knopf leise" id="webVorschauKnopf" hidden>In neuem Tab öffnen</button>
         </div>
+        <div id="webOffline"></div>
       </div>
     </section>
   </main>

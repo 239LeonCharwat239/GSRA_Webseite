@@ -52,6 +52,10 @@ export interface SprechtasteSteuerung {
   vorbereiten: () => void;
   /** iRacing läuft (true) oder nicht – das Signalwort hört nur dann dauerhaft mit */
   simGeaendert: (an: boolean) => void;
+  /** Ist die Spracherkennung eingerichtet? */
+  kannHoeren: () => boolean;
+  /** Einmal zuhören, bis die Person fertig gesprochen hat (Antwort auf „Soll ich annehmen?“), höchstens 7 Sekunden Stille */
+  einmalHoeren: () => Promise<void>;
 }
 
 /** Wirksame Art für Rust: Das Signalwort hält das Mikrofon dauerhaft offen. Ohne laufende Simulation bleibt es zu
@@ -70,7 +74,7 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
   ton?: (art: "an" | "aus") => void): Promise<SprechtasteSteuerung> {
   const knopf = $<HTMLButtonElement>("sKnopf");
   const status = $("sStatus");
-  const leer: SprechtasteSteuerung = { nameGeaendert: () => {}, vorbereiten: () => {}, simGeaendert: () => {} };
+  const leer: SprechtasteSteuerung = { nameGeaendert: () => {}, vorbereiten: () => {}, simGeaendert: () => {}, kannHoeren: () => false, einmalHoeren: async () => {} };
   if (!istApp) {
     knopf.disabled = true;
     status.textContent = "Sprechen geht in der GSRA-App für Windows.";
@@ -323,5 +327,7 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
       if (art === "signalwort" && stand.installiert) void artSetzen("signalwort", true);
       else zeigen();
     },
+    kannHoeren: () => stand.installiert,
+    einmalHoeren: () => aufrufen("einmal_hoeren"),
   };
 }

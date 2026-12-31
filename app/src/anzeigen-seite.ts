@@ -58,6 +58,8 @@ export type AnzeigenUmgebung = {
 };
 export type Anzeigen = {
   zeigen: () => void; proben: (liste: readonly Probe[]) => void; funk: (name: string, text: string) => void; auffrischen: () => void;
+  /** Karte „Lena ruft an“ über dem Spiel; null = weg */
+  anruf: (karte: { titel: string; lage: string; hilfe: string } | null) => void;
   /** Sprachbefehl ausführen; Antwort für den Funk („Karte ist weg.“) oder "" */
   befehl: (b: AnzeigenBefehl, code: string) => string;
   /** Wird gerade verschoben? Dann heißt „Fertig“ fertig */
@@ -540,6 +542,7 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
       if (laufend) bild.funkSetzen(name, text, performance.now());
       if (fenster.offen) senden("gsra://anzeigen-funk", { name, text: text.slice(0, 400) });
     },
+    anruf: (karte) => { if (fenster.offen) senden("gsra://anzeigen-anruf", karte); },
     befehl: sprachbefehl,
     schiebt: () => verschieben,
   };

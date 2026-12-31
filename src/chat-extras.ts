@@ -226,17 +226,22 @@ function weiterleiten(msg: Nachricht): void {
     senden.disabled = true;
     const ziele = [...gewaehlt];
     let gut = 0;
-    for (const id of ziele) if (await weiterleitenAn(msg, id)) gut++; else break;
+    for (const id of ziele) {
+      const ziel = id === "notizen" ? await w.gsraOrdnung.notizenNummer() : id;
+      if (ziel && await weiterleitenAn(msg, ziel)) gut++; else break;
+    }
     senden.disabled = false;
     if (!gut) return;
     zu();
-    toast(gut === 1 ? `Weitergeleitet an „${messenger().chats?.().find((c: any) => c.id === ziele[0])?.titel ?? "Chat"}“.` : `An ${gut} Chats weitergeleitet.`, "success");
+    toast(gut === 1 ? (ziele[0] === "notizen" ? "In deinen Notizen gespeichert." : `Weitergeleitet an „${messenger().chats?.().find((c: any) => c.id === ziele[0])?.titel ?? "Chat"}“.`) : `An ${gut} Chats weitergeleitet.`, "success");
   });
   senden.disabled = true;
   const zeigen = () => {
     const wort = suche.value.trim().toLowerCase();
     liste.replaceChildren();
-    for (const c of (messenger().chats?.() ?? []) as { id: string; titel: string; bild: string | null; icon: string }[]) {
+    const ziele = (messenger().chats?.() ?? []) as { id: string; titel: string; bild: string | null; icon: string }[], notizen = ziele.find((c) => c.icon.includes("icon-notizen"));
+    // Notizen immer zuerst; gibt es sie noch nicht, legt sie das erste Weiterleiten an
+    for (const c of [...(notizen ? [notizen] : w.gsraOrdnung?.kannNotizen() ? [{ id: "notizen", titel: "Notizen", bild: null, icon: "fa-note-sticky icon-notizen" }] : []), ...ziele.filter((c) => c !== notizen)]) {
       if (wort && !c.titel.toLowerCase().includes(wort)) continue;
       const zeile: HTMLElement = w.createPersonRow(c.titel, { icon: c.icon, avatarUrl: c.bild });
       zeile.tabIndex = 0;
@@ -309,15 +314,15 @@ function vorschlaege(): void {
   const liste = el("div", "erw-liste");
   liste.hidden = true;
   liste.setAttribute("role", "listbox");
-  liste.setAttribute("aria-label", "Mitglieder erwähnen");
+  liste.setAttribute("aria-label", "Vorschläge");
   form.append(liste);
-  let stelle = 0, von = -1, treffer: { name: string; erklaert: string }[] = [];
+  let stelle = 0, von = -1, lauf = 0, treffer: { name: string; erklaert: string; ein: string }[] = []; // ein = was im Text landet
   const zu = () => { liste.hidden = true; von = -1; };
-  const einsetzen = (name: string) => {
+  const einsetzen = (ein: string) => {
     if (von < 0) return;
     const bis = feld.selectionStart, danach = feld.value.slice(bis);
-    feld.value = `${feld.value.slice(0, von)}@${name} ${danach.replace(/^ /, "")}`;
-    feld.selectionStart = feld.selectionEnd = von + name.length + 2;
+    feld.value = `${feld.value.slice(0, von)}${ein} ${danach.replace(/^ /, "")}`;
+    feld.selectionStart = feld.selectionEnd = von + ein.length + 1;
     zu();
     feld.focus();
   };
@@ -327,21 +332,33 @@ function vorschlaege(): void {
       b.type = "button";
       b.setAttribute("role", "option");
       b.setAttribute("aria-selected", String(i === stelle));
-      b.append(el("strong", "", `@${t.name}`));
+      b.append(el("strong", "", t.name));
       if (t.erklaert) b.append(el("small", "", t.erklaert));
-      b.addEventListener("mousedown", (e) => { e.preventDefault(); einsetzen(t.name); });
+      b.addEventListener("mousedown", (e) => { e.preventDefault(); einsetzen(t.ein); });
       return b;
     }));
     liste.hidden = !treffer.length;
   };
   const suchen = () => {
-    const vor = feld.value.slice(0, feld.selectionStart), at = vor.lastIndexOf("@");
+    const vor = feld.value.slice(0, feld.selectionStart), at = vor.lastIndexOf("@"), nr = ++lauf;
+    // „:daumen“: Emojis nach ihrem deutschen Namen (src/chat-emoji.ts)
+    const emoji = /(?:^|[\s(]):([\p{L}\d_]{2,20})$/u.exec(vor);
+    if (emoji) {
+      von = vor.length - emoji[1].length - 1;
+      void import("./chat-emoji").then((m) => m.emojiSuchen(emoji[1])).then((gefunden) => {
+        if (nr !== lauf) return; // inzwischen wurde weitergetippt
+        treffer = gefunden.map(([zeichen, name]) => ({ name: `${zeichen}  ${name}`, erklaert: "", ein: zeichen }));
+        stelle = 0;
+        malen();
+      });
+      return;
+    }
     const wort = at < 0 ? "" : vor.slice(at + 1);
     if (at < 0 || !bereit() || !istGruppe() || WORT.test(vor[at - 1] ?? "") || wort.length > 24 || /\n/.test(wort)) return zu();
     const klein = wort.toLowerCase();
-    treffer = mitglieder().filter((m) => m.username.toLowerCase().startsWith(klein) || (klein.length > 1 && m.username.toLowerCase().includes(klein))).slice(0, 6).map((m) => ({ name: m.username, erklaert: "" }));
-    if (darfAlle() && "alle".startsWith(klein)) treffer.push({ name: "alle", erklaert: "benachrichtigt jedes Mitglied" });
-    if (!treffer.length || (treffer.length === 1 && treffer[0].name.toLowerCase() === klein)) return zu();
+    treffer = mitglieder().filter((m) => m.username.toLowerCase().startsWith(klein) || (klein.length > 1 && m.username.toLowerCase().includes(klein))).slice(0, 6).map((m) => ({ name: `@${m.username}`, erklaert: "", ein: `@${m.username}` }));
+    if (darfAlle() && "alle".startsWith(klein)) treffer.push({ name: "@alle", erklaert: "benachrichtigt jedes Mitglied", ein: "@alle" });
+    if (!treffer.length || (treffer.length === 1 && treffer[0].ein.toLowerCase() === `@${klein}`)) return zu();
     von = at;
     stelle = 0;
     malen();
@@ -351,17 +368,9 @@ function vorschlaege(): void {
   feld.addEventListener("blur", () => setTimeout(zu, 150));
   // Vor dem Senden mit der Eingabetaste (messenger.js): Solange die Liste offen ist, wählt die Taste einen Namen
   feld.addEventListener("keydown", (e) => {
-    if (liste.hidden) {
-      const zeichen = (e.ctrlKey || e.metaKey) && !e.altKey ? ({ b: "*", i: "_" } as Record<string, string>)[e.key.toLowerCase()] : undefined;
-      if (zeichen && feld.selectionStart !== feld.selectionEnd) { // Strg+B fett, Strg+I kursiv
-        const [a, b] = [feld.selectionStart, feld.selectionEnd];
-        feld.setRangeText(`${zeichen}${feld.value.slice(a, b)}${zeichen}`, a, b, "select");
-        e.preventDefault();
-      }
-      return;
-    }
+    if (liste.hidden) return; // Formatierung und andere Tasten: src/chat-schreiben.ts
     if (e.key === "ArrowDown" || e.key === "ArrowUp") stelle = (stelle + (e.key === "ArrowDown" ? 1 : treffer.length - 1)) % treffer.length;
-    else if (e.key === "Enter" || e.key === "Tab") einsetzen(treffer[stelle].name);
+    else if (e.key === "Enter" || e.key === "Tab") einsetzen(treffer[stelle].ein);
     else if (e.key === "Escape") zu();
     else return;
     e.preventDefault();

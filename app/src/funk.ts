@@ -257,7 +257,15 @@ export function stueckeFuerEigene(liste: string[], fertig: (s: string) => boolea
 // Nur funkStoppen() und Sprüche mit „sofort“ (Probe-Knöpfe) brechen den laufenden ab. Der Spotter ruft dazwischen:
 // Der Renningenieur spricht währenddessen leiser im Hintergrund weiter (eigene Stimme und Windows-Stimme als Ton);
 // nur wenn es die Stimme nicht als Ton gibt, bricht der Satz ab und es geht mit dem nächsten weiter.
-export type SprechOptionen = { sprache?: string; stimmlage?: Stimmlage; sofort?: boolean };
+/** im Gespräch erlaubt = Antwort auf eine eigene Frage */
+export type SprechOptionen = { sprache?: string; stimmlage?: Stimmlage; sofort?: boolean; imGespraech?: boolean };
+/** Telefonat (Wunsch 30.12.: „dann schaltet er sich automatisch ab“): Der Renningenieur schweigt, auch Bremspunkt-Töne; der Spotter
+ *  nur auf Wunsch weiter. Eigene Fragen beantwortet er trotzdem. */
+let gespraech: { spotter: boolean } | null = null;
+export function gespraechSetzen(an: { spotter: boolean } | null): void {
+  gespraech = an;
+  if (an) funkStoppen();
+}
 type Auftrag = { saetze: string[]; sprache: string; e: FunkEinstellungen; opt: SprechOptionen; index: number; abgebrochen: boolean; fertig: () => void };
 const MAX_WARTEND = 3;
 const warteschlange: Auftrag[] = [];
@@ -291,7 +299,7 @@ export function funkStoppen(): void {
 /** Spruch vorlesen – mit Funk-Klang, wenn eingeschaltet. Läuft schon einer, kommt dieser danach dran. */
 export function sprechen(text: string, e: FunkEinstellungen, opt: SprechOptionen = {}): Promise<void> {
   const roh = amSatzende(text.replace(/\s+/g, " "), 2400);
-  if (!roh || !("speechSynthesis" in window)) return Promise.resolve();
+  if (!roh || !("speechSynthesis" in window) || (gespraech && !opt.imGespraech && !opt.sofort)) return Promise.resolve();
   // „Automatisch“: Stimme in der Sprache der Antwort (sonst Deutsch)
   const sprache = opt.sprache === "auto" ? (spracheVonText(roh) ?? "de") : opt.sprache || "de";
   if (opt.sofort) funkStoppen();
@@ -519,7 +527,7 @@ async function systemTonSprechen(a: Auftrag, erzeuger: SystemTon, stimme: { name
  *  Renningenieur auseinanderhält. Spricht der Renningenieur als Ton (App), läuft er leiser im Hintergrund weiter;
  *  nur die Browser-Stimme muss abbrechen (sie kann nicht zwei Sätze gleichzeitig). */
 export function spotterSprechen(text: string, e: FunkEinstellungen, sprache: string): void {
-  if (!e.spotter || !text || !("speechSynthesis" in window)) return;
+  if (!e.spotter || !text || !("speechSynthesis" in window) || (gespraech && !gespraech.spotter)) return;
   const code = sprache === "auto" ? "de" : sprache; // Spotter-Sätze kommen aus festen Vorlagen
   if (stimmeFehlt(code)) return; // keine fremde Stimme; der Hinweis kommt beim Funk
   const u = new SpeechSynthesisUtterance(text);
@@ -586,6 +594,7 @@ export function erfolgston(e: FunkEinstellungen): void {
 }
 /** Kurzer Piepton (Bremspunkt, „Fahr eine Runde mit mir“): direkt, ohne Funk-Filter, auch während jemand spricht */
 export function piepen(e: FunkEinstellungen): void {
+  if (gespraech) return;
   const c = audio();
   const t = c.currentTime + 0.005;
   const laut = 0.3 * Math.max(0.2, Math.min(1, e.lautstaerke));

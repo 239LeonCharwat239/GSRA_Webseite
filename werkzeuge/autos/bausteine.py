@@ -240,7 +240,8 @@ def rennteile(a, t):
         a.leitblech(von, bis, breit)
     schweller(a, *t["schweller"])
     kaefig(a, *t["kaefig"])
-    antennen(a, *t["antenne"])
+    if t.get("antenne"):
+        antennen(a, *t["antenne"])
     px, py, pz = t["spiegel"]
     spiegel(a, px, py, pz, t.get("spiegel_fuss", (0.84, py + 0.04, pz - 0.12)), t.get("spiegel_gross", (0.105, 0.064, 0.055)))
     wischer(a, t["wischer"])

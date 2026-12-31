@@ -156,6 +156,35 @@
         } catch (e) { /* nicht wichtig genug für eine Meldung */ }
     }
 
+    // Ausgewählte, noch nicht gesendete Dateien eines Entwurfs (src/chat-ablage.ts): überstehen so auch ein Neuladen.
+    // Höchstens 10 Dateien und zusammen 60 MB je Chat; beim Abmelden verschwindet alles mit dem Speicher.
+    const ENTWURF = "/__gsra_entwurf__/", ENTWURF_ZAHL = 10, ENTWURF_GROESSE = 60 * 1024 * 1024;
+    const entwurfKey = (ort, nr) => `${ENTWURF}${encodeURIComponent(ort)}/${nr}`;
+    function entwurfAblegen(ort, dateien) {
+        if (!hasDeviceCache()) return Promise.resolve();
+        return nacheinander(async () => {
+            if (!readIndex()) { await caches.delete(DEVICE_CACHE); writeIndex([]); } // sonst räumt „behalten“ die Dateien gleich wieder weg
+            const store = await caches.open(DEVICE_CACHE);
+            for (let nr = 0; nr < ENTWURF_ZAHL; nr++) await store.delete(entwurfKey(ort, nr));
+            if (dateien.length > ENTWURF_ZAHL || dateien.reduce((s, f) => s + f.size, 0) > ENTWURF_GROESSE) return; // bleibt bis zum Neuladen im Speicher
+            for (const [nr, f] of dateien.entries()) await store.put(entwurfKey(ort, nr), new Response(f, { headers: { "Content-Type": sichererTyp(f.type), "X-Name": encodeURIComponent(f.name).slice(0, 300) } }));
+        });
+    }
+    async function entwurfHolen(ort) {
+        const liste = [];
+        if (!hasDeviceCache()) return liste;
+        try {
+            const store = await caches.open(DEVICE_CACHE);
+            for (let nr = 0; nr < ENTWURF_ZAHL; nr++) {
+                const hit = await store.match(entwurfKey(ort, nr));
+                if (!hit) break;
+                const blob = await hit.blob();
+                liste.push(new File([blob], decodeURIComponent(hit.headers.get("X-Name") || "datei"), { type: hit.headers.get("Content-Type") || blob.type }));
+            }
+        } catch (e) { /* dann eben ohne */ }
+        return liste;
+    }
+
     async function clearDevice() {
         try { if (typeof caches !== "undefined") await caches.delete(DEVICE_CACHE); } catch (e) { /* egal */ }
         try { localStorage.removeItem(INDEX_KEY); } catch (e) { /* egal */ }
@@ -259,6 +288,6 @@
     // Speicherort neuer Anhänge: <Chat-ID>/<eigene Nutzer-ID>/[k_<Kanal-ID>_]<Datei>
     const uploadPath = (chatId, userId, fileName, kanal = null) => `${chatId}/${userId}/${kanal ? `k_${kanal}_` : ""}${fileName}`;
 
-    window.gsraChatMedia = { sign, url, signOne, oeffnen, behalten, regeln, uploadPath, pathOf, thumbOf, vorschauPfad: thumbPathOf, durationOf };
+    window.gsraChatMedia = { sign, url, signOne, oeffnen, behalten, regeln, uploadPath, pathOf, thumbOf, vorschauPfad: thumbPathOf, durationOf, entwurfAblegen, entwurfHolen };
     window.gsraChatMediaClear = clearDevice;
 })();

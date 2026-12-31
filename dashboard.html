@@ -50,7 +50,16 @@
                 <p class="hero-subtitle">Verwalte dein Profil, deine Inserate, deine Setups und deine GSRA-ID.</p>
             </section>
 
-            <div class="grid-2">
+            <!-- Reiter (src/dashboard-reiter.ts): jeder Bereich darunter trägt data-reiter -->
+            <div class="co-tabs dash-reiter" id="dashReiter" role="tablist" aria-label="Bereiche im Dashboard">
+                <button type="button" class="co-tab active" data-tab="profil" role="tab" aria-selected="true"><i class="fa-solid fa-user"></i> Profil</button>
+                <button type="button" class="co-tab" data-tab="karriere" role="tab" aria-selected="false"><i class="fa-solid fa-road"></i> Karriere</button>
+                <button type="button" class="co-tab" data-tab="meins" role="tab" aria-selected="false"><i class="fa-solid fa-tags"></i> Inserate und Setups</button>
+                <button type="button" class="co-tab" data-tab="abo" role="tab" aria-selected="false"><i class="fa-solid fa-crown"></i> Abo und Team</button>
+                <button type="button" class="co-tab" data-tab="sicherheit" role="tab" aria-selected="false"><i class="fa-solid fa-shield-halved"></i> Sicherheit</button>
+            </div>
+
+            <div class="grid-2" data-reiter="profil">
                 <!-- Profil Übersicht -->
                 <div class="card">
                     <h3><i class="fa-solid fa-user-gear text-blue"></i> Dein Profil</h3>
@@ -114,7 +123,7 @@
             </div>
 
             <!-- Karriere-Timeline (src/karriere.ts, SQL 044): eigene Stationen, Vorschau wie im Profil -->
-            <div class="card career-card" id="careerCard" hidden>
+            <div class="card career-card" id="careerCard" data-reiter="karriere" hidden>
                 <div class="dash-own-head">
                     <h3><i class="fa-solid fa-road text-yellow"></i> Meine Karriere</h3>
                     <span class="dash-own-note"><i class="fa-solid fa-eye"></i> Im Profil für Mitglieder sichtbar</span>
@@ -149,7 +158,7 @@
             </div>
 
             <!-- Eigene Inserate und Setups im Überblick -->
-            <div class="grid-2">
+            <div class="grid-2" data-reiter="meins">
                 <div class="card">
                     <div class="dash-own-head">
                         <h3><i class="fa-solid fa-tags text-yellow"></i> Meine Inserate <span class="dash-own-count" id="ownListingsCount"></span></h3>
@@ -167,7 +176,7 @@
             </div>
 
             <!-- Abo und Team: aktueller Stand, alle Stufen direkt buchbar (füllt abo.js) -->
-            <div class="card dash-abo-card">
+            <div class="card dash-abo-card" data-reiter="abo">
                 <div class="dash-own-head">
                     <h3><i class="fa-solid fa-crown text-yellow"></i> Abo &amp; Team</h3>
                     <a href="abo.html" class="dash-own-link">Alle Details <i class="fa-solid fa-arrow-right"></i></a>
@@ -178,7 +187,7 @@
             </div>
 
             <!-- Sicherheit: Zwei-Faktor-Anmeldung freiwillig für alle (Admins und Moderatoren: Pflicht) -->
-            <div class="card dash-danger-card dash-safe-card" id="mfaCard">
+            <div class="card dash-danger-card dash-safe-card" id="mfaCard" data-reiter="sicherheit">
                 <div>
                     <h3><i class="fa-solid fa-shield-halved"></i> Zwei-Faktor-Anmeldung <span class="dash-mfa-status" id="mfaStatus"></span></h3>
                     <p>Zusätzlich zum Passwort fragt die GSRA bei der Anmeldung einen 6-stelligen Code aus einer Authenticator-App deiner Wahl ab. Selbst wer dein Passwort kennt, gelangt so nicht in dein Konto.</p>
@@ -188,7 +197,7 @@
             </div>
 
             <!-- Sicherheit: auf allen Geräten abmelden (z. B. Handy verloren, an fremdem Rechner angemeldet) -->
-            <div class="card dash-danger-card dash-safe-card">
+            <div class="card dash-danger-card dash-safe-card" data-reiter="sicherheit">
                 <div>
                     <h3><i class="fa-solid fa-right-from-bracket"></i> Auf allen Geräten abmelden</h3>
                     <p>Meldet dich überall ab – auf dem Handy, am Laptop und in jedem anderen Browser. Sinnvoll, wenn ein Gerät verloren ging oder du dich an einem fremden Rechner angemeldet hast. Auf diesem Gerät gespeicherte Chat-Fotos werden dabei gelöscht.</p>
@@ -197,14 +206,14 @@
             </div>
 
             <!-- Sicherheit: bekannte Geräte (SQL 042) – bei einer Anmeldung mit einem anderen Gerät kommt eine E-Mail -->
-            <div class="card dash-device-card" id="knownDevicesCard" hidden>
+            <div class="card dash-device-card" id="knownDevicesCard" data-reiter="sicherheit" hidden>
                 <h3><i class="fa-solid fa-laptop-code"></i> Deine Geräte</h3>
                 <p>Diese Geräte kennt die GSRA von deinen Anmeldungen. Meldet sich jemand mit einem anderen Gerät bei deinem Konto an, erhältst du sofort eine E-Mail. Kommt dir ein Eintrag fremd vor, lege ein neues Passwort fest und melde dich überall ab.</p>
                 <ul id="knownDevices" class="dash-device-list"></ul>
             </div>
 
             <!-- Sicherheit: aktive Anmeldungen einzeln beenden (SQL 047, src/sitzungen.ts) -->
-            <div class="card dash-device-card dash-session-card" id="sessionsCard" hidden>
+            <div class="card dash-device-card dash-session-card" id="sessionsCard" data-reiter="sicherheit" hidden>
                 <h3><i class="fa-solid fa-user-shield"></i> Aktive Anmeldungen</h3>
                 <p>Hier bist du gerade angemeldet. Kommt dir eine Anmeldung fremd vor, beende sie und lege ein neues Passwort fest. Das Netz zeigen wir nur grob an.</p>
                 <ul id="sessionsList" class="dash-device-list dash-session-list"></ul>
@@ -212,7 +221,7 @@
             </div>
 
             <!-- Konto löschen: Passwort bestätigen, dann endgültig löschen -->
-            <div class="card dash-danger-card">
+            <div class="card dash-danger-card" data-reiter="sicherheit">
                 <div>
                     <h3><i class="fa-solid fa-user-xmark"></i> Konto löschen</h3>
                     <p>Dein Konto und deine Daten werden endgültig gelöscht: Profil, Chats und Nachrichten, Freundschaften, Inserate und Setups. Gruppen, die du gegründet hast, gehen an ein anderes Mitglied über.</p>
@@ -229,6 +238,7 @@
     <script src="captcha.js"></script>
     <script src="dashboard.js"></script>
     <script src="abo.js"></script>
+    <script type="module" src="src/dashboard-reiter.ts"></script>
     <script type="module" src="src/karriere.ts"></script>
     <script type="module" src="src/markt-bewertung.ts"></script>
     <script type="module" src="src/bilder.ts"></script>

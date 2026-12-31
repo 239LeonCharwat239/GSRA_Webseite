@@ -23,7 +23,7 @@ const reihe = (klasse: Klasse, eintraege: Record<string, string>): LackAuto[] =>
 
 export const LACK_AUTOS: LackAuto[] = [
   ...reihe("gt", {
-    acuransxevo22gt3: "Acura NSX GT3 EVO 22", amvantageevogt3: "Aston Martin Vantage GT3 EVO", audir8lmsevo2gt3: "Audi R8 LMS EVO II GT3", bmwm4gt3: "BMW M4 GT3",
+    acuransxevo22gt3: "Acura NSX GT3 EVO 22", amvantageevogt3: "Aston Martin Vantage GT3 EVO", audir8lmsevo2gt3: "Audi R8 LMS EVO II GT3", bmwm4gt3: "BMW M4 GT3 EVO",
     chevyvettez06rgt3: "Chevrolet Corvette Z06 GT3.R", ferrari296gt3: "Ferrari 296 GT3", fordmustanggt3: "Ford Mustang GT3", lamborghinievogt3: "Lamborghini Huracán GT3 EVO",
     lamborghinitemerariogt3: "Lamborghini Temerario GT3", mclaren720sgt3: "McLaren 720S GT3 EVO", mclarenmp4: "McLaren MP4-12C GT3", mercedesamgevogt3: "Mercedes-AMG GT3 EVO",
     porsche992rgt3: "Porsche 911 GT3 R (992)",
@@ -40,7 +40,7 @@ export const LACK_AUTOS: LackAuto[] = [
   ...reihe("formel", {
     mercedesw12: "Mercedes-AMG W12", mercedesw13: "Mercedes-AMG W13", dallarair18: "Dallara IR18 IndyCar", dallaradw12: "Dallara DW12 IndyCar", dallarail15: "Dallara IL-15 Indy NXT",
     dallarair01: "Dallara iR-01", dallaraf3: "Dallara F3", "superformulasf23 honda": "Super Formula SF23 Honda", "superformulasf23 toyota": "Super Formula SF23 Toyota",
-    superformulalights324: "Super Formula Lights", formularenault20: "Formula Renault 2.0", formularenault35: "Formula Renault 3.5", formulair04: "Formula iR-04", usf2000usf17: "USF 2000",
+    superformulalights324: "Super Formula Lights", formularenault20: "Formula Renault 2.0", formularenault35: "Formula Renault 3.5", formulair04: "FIA F4", usf2000usf17: "USF 2000",
     raygr22: "Ray FF1600", formulavee: "Formula Vee", "formulavee formulavee2": "Formula Vee (Ausführung 2)", "formulavee formulavee3": "Formula Vee (Ausführung 3)",
   }),
   ...reihe("tourenwagen", {

@@ -181,6 +181,7 @@ function startRecognition(rec) {
 
 function toggleVoicePause(rec) {
     if (!rec || rec.stopped) return;
+    probeBeenden(rec);
     if (rec.paused) {
         rec.paused = false;
         rec.segmentStart = performance.now();
@@ -204,6 +205,7 @@ function cleanupVoiceRecording(rec, keepUi = false) {
 }
 
 function removeVoiceRecorder(rec) {
+    probeBeenden(rec);
     rec.ui?.remove();
     rec.ui = null;
     chatForm?.classList.remove("recording");
@@ -225,6 +227,7 @@ function cancelVoiceRecordingFor(ort) {
 
 // Aufnahme beenden: Audiodatei, Dauer, Wellenform und Transkript
 async function finishVoiceRecording(rec) {
+    probeBeenden(rec);
     const duration = voiceElapsedMs(rec) / 1000;
     rec.stopped = true;
     clearInterval(rec.timer);
@@ -317,9 +320,11 @@ function showVoiceRecorder(rec) {
         <button type="button" class="voice-rec-btn voice-rec-delete" title="Aufnahme verwerfen"><i class="fa-solid fa-trash"></i></button>
         <div class="voice-rec-status"><span class="voice-rec-dot"></span><span class="voice-rec-time">0:00</span></div>
         <div class="voice-rec-wave">${"<span></span>".repeat(VOICE_LIVE_BARS)}</div>
+        <button type="button" class="voice-rec-btn voice-rec-listen" title="Aufnahme anhören" hidden><i class="fa-solid fa-play"></i></button>
         <button type="button" class="voice-rec-btn voice-rec-pause" title="Aufnahme pausieren"><i class="fa-solid fa-pause"></i></button>
         <button type="button" class="voice-rec-btn voice-rec-send" title="Sprachnachricht senden"><i class="fa-solid fa-paper-plane"></i></button>`;
     bar.querySelector(".voice-rec-delete").addEventListener("click", cancelVoiceRecording);
+    bar.querySelector(".voice-rec-listen").addEventListener("click", () => aufnahmeAnhoeren(rec));
     bar.querySelector(".voice-rec-pause").addEventListener("click", () => toggleVoicePause(rec));
     bar.querySelector(".voice-rec-send").addEventListener("click", sendVoiceRecording);
     rec.ui = bar;
@@ -329,9 +334,38 @@ function showVoiceRecorder(rec) {
     updateVoiceRecorder(rec);
 }
 
+// Pausierte Aufnahme anhören, bevor sie abgeschickt wird – weitersprechen geht danach trotzdem
+async function aufnahmeAnhoeren(rec) {
+    if (!rec.paused || rec.sending) return;
+    if (rec.probe && !rec.probe.paused) return rec.probe.pause();
+    if (!rec.probe) {
+        await new Promise((weiter) => {
+            const fertig = () => setTimeout(weiter);
+            rec.recorder.addEventListener("dataavailable", fertig, { once: true });
+            setTimeout(weiter, 400);
+            try { rec.recorder.requestData(); } catch (e) { fertig(); }
+        });
+        if (!rec.paused || rec.stopped) return;
+        rec.probe = new Audio(URL.createObjectURL(new Blob(rec.chunks, { type: (rec.recorder.mimeType || rec.chunks[0]?.type || "audio/webm").split(";")[0] })));
+        ["play", "pause", "ended"].forEach(art => rec.probe.addEventListener(art, () => updateVoiceRecorder(rec)));
+    }
+    voicePlayers.forEach(player => player.audio.pause());
+    rec.probe.play().catch(() => showToast("Die Aufnahme lässt sich in diesem Browser nicht anhören.", "info"));
+}
+function probeBeenden(rec) {
+    if (!rec?.probe) return;
+    rec.probe.pause();
+    URL.revokeObjectURL(rec.probe.src);
+    rec.probe = null;
+}
+
 function updateVoiceRecorder(rec) {
     const bar = rec.ui;
     if (!bar) return;
+    const anhoeren = bar.querySelector(".voice-rec-listen"), laeuft = Boolean(rec.probe && !rec.probe.paused && !rec.probe.ended);
+    anhoeren.hidden = !rec.paused;
+    anhoeren.title = laeuft ? "Anhalten" : "Aufnahme anhören";
+    anhoeren.innerHTML = `<i class="fa-solid ${laeuft ? "fa-stop" : "fa-play"}"></i>`;
     bar.classList.toggle("paused", rec.paused);
     bar.querySelector(".voice-rec-time").textContent = formatDuration(voiceElapsedMs(rec) / 1000);
 

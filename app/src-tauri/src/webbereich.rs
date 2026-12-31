@@ -15,7 +15,7 @@
 //! * Seiten nur aus einer festen Liste; der Stint-Planer bekommt Messwerte nur als geprüften Anker (base64url).
 
 use crate::anmeldung::{setup_anker, stint_anker, WEBSEITE};
-use crate::{lackablage, setupablage};
+use crate::{anruffenster, lackablage, setupablage};
 use std::sync::Mutex;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, State, Url, WebviewUrl};
@@ -134,8 +134,12 @@ fn vergleich_kennung(url: &Url) -> Option<String> {
         return None;
     }
     let k = url.query_pairs().find(|(n, _)| n == "vergleich")?.1.to_ascii_lowercase();
-    let form = k.len() == 36 && k.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() });
-    form.then_some(k)
+    ist_kennung(&k).then_some(k)
+}
+
+/// Form einer Kennung (UUID, klein geschrieben): Nur so etwas gelangt aus der App in eine Seite
+fn ist_kennung(k: &str) -> bool {
+    k.len() == 36 && k.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { matches!(c, '0'..='9' | 'a'..='f') })
 }
 
 /// Ordner für die Ablage der Setups (setupablage.rs) und Meldung an die Seite, wo die Datei liegt
@@ -185,6 +189,9 @@ struct AnrufStand {
     spricht: bool,
     zahl: u8,
     seit: f64,
+    /// Klingelton und Lautstärke (0 bis 1) aus den Einstellungen im Messenger
+    melodie: String,
+    laut: Option<f64>,
 }
 
 fn anruf_stand(titel: &str) -> Option<AnrufStand> {
@@ -199,7 +206,45 @@ fn anruf_stand(titel: &str) -> Option<AnrufStand> {
     for t in [&mut a.name, &mut a.von] {
         *t = t.chars().filter(|c| !c.is_control()).take(80).collect();
     }
+    a.melodie = a.melodie.chars().filter(char::is_ascii_lowercase).take(20).collect();
+    a.laut = a.laut.filter(|l| (0.0..=1.0).contains(l));
     Some(a)
+}
+
+/// Neue Nachricht im Messenger (30.12.), für den Hinweis unten rechts: gleicher Weg und gleiche Prüfung wie beim Anruf
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Nachricht {
+    /// Absender, bei Gruppen der Name der Gruppe
+    pub name: String,
+    /// Nur bei Gruppen: wer geschrieben hat
+    pub von: String,
+    pub text: String,
+    pub chat: String,
+    /// Lautstärke aus den Einstellungen im Messenger (0 bis 1), None = Standard
+    pub laut: Option<f64>,
+}
+
+impl Nachricht {
+    pub fn geprueft(mut self) -> Option<Self> {
+        for (t, hoechstens) in [(&mut self.name, 80), (&mut self.von, 80), (&mut self.text, 200)] {
+            *t = t.chars().map(|c| if c.is_control() { ' ' } else { c }).take(hoechstens).collect();
+        }
+        self.laut = self.laut.filter(|l| (0.0..=1.0).contains(l));
+        (ist_kennung(&self.chat) && !self.name.trim().is_empty()).then_some(self)
+    }
+}
+
+fn nachricht_stand(titel: &str) -> Option<Nachricht> {
+    let json = titel.strip_prefix("gsra-nachricht:").filter(|j| j.len() <= 2_000)?;
+    serde_json::from_str::<Nachricht>(json).ok()?.geprueft()
+}
+
+/// Hinweis angeklickt: diesen Chat im Messenger öffnen
+pub fn chat_oeffnen(app: &AppHandle, chat: &str) {
+    if let Some(w) = app.get_webview("web-messenger").filter(zeigt_gsra).filter(|_| ist_kennung(chat)) {
+        let _ = w.eval(format!("window.gsraMessenger && window.gsraMessenger.chatOeffnen('{chat}')"));
+    }
 }
 
 /// Knöpfe der Anrufleiste → feste Wörter für den Messenger (nichts anderes gelangt in die Seite)
@@ -311,6 +356,51 @@ struct Ort {
     host: String,
     gsra: bool,
     laedt: bool,
+    /// Keine Verbindung: Die Seite bleibt versteckt, die App zeigt ihre eigene Offline-Ansicht (offline-ansicht.ts)
+    fehler: bool,
+}
+
+/// Liegt es an der Verbindung? Abgebrochenes zählt nicht: Links in den Browser und Downloads enden in WebView2 genauso
+/// (OPERATION_CANCELED, CONNECTION_ABORTED). Zahlen aus COREWEBVIEW2_WEB_ERROR_STATUS.
+fn verbindungsfehler(status: i32) -> bool {
+    // Server nicht erreichbar, Zeit abgelaufen, getrennt (2×), keine Verbindung, Name nicht gefunden, unerwartet
+    matches!(status, 6 | 7 | 10 | 11 | 12 | 13 | 16)
+}
+
+/// Meldet, wenn eine Seite ohne Verbindung nicht laden konnte, und schaltet die Fehlerseite des Browsers ab (Wunsch 30.12.)
+#[cfg(windows)]
+fn fehler_hoeren(app: &AppHandle, w: &tauri::Webview, seite: &str) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS;
+    use webview2_com::NavigationCompletedEventHandler;
+    let (app, label, seite) = (app.clone(), w.label().to_string(), seite.to_string());
+    let _ = w.with_webview(move |pw| unsafe {
+        let Ok(kern) = pw.controller().CoreWebView2() else { return };
+        if let Ok(e) = kern.Settings() {
+            let _ = e.SetIsBuiltInErrorPageEnabled(false);
+        }
+        let hoeren = NavigationCompletedEventHandler::create(Box::new(move |_, daten| {
+            let Some(daten) = daten else { return Ok(()) };
+            let (mut gut, mut status) = (windows::core::BOOL::default(), COREWEBVIEW2_WEB_ERROR_STATUS::default());
+            daten.IsSuccess(&mut gut)?;
+            daten.WebErrorStatus(&mut status)?;
+            if !gut.as_bool() && verbindungsfehler(status.0) {
+                laden_gescheitert(&app, &label, &seite);
+            }
+            Ok(())
+        }));
+        let mut marke = 0i64;
+        let _ = kern.add_NavigationCompleted(&hoeren, &mut marke);
+    });
+}
+
+fn laden_gescheitert(app: &AppHandle, label: &str, seite: &str) {
+    if let Ok(mut g) = app.state::<Bereiche>().geladen.lock() {
+        g.remove(label);
+    }
+    if let Some(w) = app.get_webview(label) {
+        let _ = w.hide();
+    }
+    let _ = app.emit_to("main", "gsra://web", Ort { seite: seite.to_string(), host: String::new(), gsra: false, laedt: false, fehler: true });
 }
 
 fn web_ansichten(app: &AppHandle) -> Vec<tauri::Webview> {
@@ -331,8 +421,8 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
     let (farb_skript, hell) = bereiche.farben.lock().ok().and_then(|f| f.clone()).unwrap_or_default();
     let bauplan = WebviewBuilder::new(&label, WebviewUrl::External(url))
         // sagt den GSRA-Seiten, was diese App-Fassung kann („In iRacing laden“, „Pole testen“, Anrufe in der App, Lackierungen ins
-        // Spiel legen, in der App bezahlen); keine Rechte, keine Daten
-        .initialization_script("window.gsraAppKann = Object.freeze(['setups','probe','anruf','lack','zahlung']);")
+        // Spiel legen, in der App bezahlen, Hinweis auf neue Nachrichten); keine Rechte, keine Daten
+        .initialization_script("window.gsraAppKann = Object.freeze(['setups','probe','anruf','lack','zahlung','nachricht']);")
         // Farbwelt der App, noch bevor die Seite gezeichnet wird (kein blaues Aufblitzen)
         .initialization_script(farb_skript)
         .on_navigation(move |ziel_url| match ziel(ziel_url) {
@@ -384,12 +474,17 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
             if w.label() == "web-messenger" && zeigt_gsra(&w) {
                 if let Some(stand) = anruf_stand(&titel) {
                     let app = w.app_handle();
+                    // Kleines Fenster unten rechts, solange es klingelt und die App nicht vorne ist (Wunsch 30.12.)
+                    anruffenster::melden(app, (stand.art == "klingelt").then(|| serde_json::to_value(&stand).ok()).flatten());
                     if stand.art == "klingelt" {
                         if let Some(f) = app.get_window("main").filter(|f| !f.is_focused().unwrap_or(true)) {
                             let _ = f.request_user_attention(Some(tauri::UserAttentionType::Informational));
                         }
                     }
                     let _ = app.emit_to("main", "gsra://anruf", stand);
+                } else if let Some(n) = nachricht_stand(&titel) {
+                    // Ob sie gezeigt wird, entscheidet die Oberfläche: Einstellung, auf der Strecke, Messenger schon offen
+                    let _ = w.app_handle().emit_to("main", "gsra://nachricht", n);
                 }
             }
         })
@@ -401,6 +496,7 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
                 host: u.host_str().unwrap_or("").to_string(),
                 gsra: u.scheme() == "https" && u.host_str() == Some(gsra_host()),
                 laedt: !fertig,
+                fehler: false,
             };
             // Farben, die seit dem Anlegen dieses Bereichs geändert wurden
             if ort.gsra {
@@ -414,6 +510,7 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
             }
             // Neu geladen oder woanders hin: Ein Anruf auf der alten Seite ist damit zu Ende
             if !fertig && w.label() == "web-messenger" {
+                anruffenster::melden(&a_laden, None);
                 let _ = a_laden.emit_to("main", "gsra://anruf", AnrufStand { art: "aus".into(), ..Default::default() });
             }
             // nur an die App selbst, nie an eingebettete Seiten
@@ -430,6 +527,8 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
     let neu = fenster
         .add_child(bauplan, flaeche.position, flaeche.size)
         .map_err(|_| "Die Seite konnte nicht geöffnet werden.".to_string())?;
+    #[cfg(windows)]
+    fehler_hoeren(app, &neu, seite);
     // Versteckt, bis die erste Seite fertig ist – darunter zeigt die App ihre Ladeanimation
     let _ = neu.hide();
     Ok(())
@@ -833,12 +932,35 @@ mod tests {
     }
 
     #[test]
+    fn offline_nur_bei_fehlender_verbindung() {
+        for s in [6, 7, 10, 11, 12, 13, 16] {
+            assert!(verbindungsfehler(s), "{s}");
+        }
+        // unbekannt, Zertifikate, Download oder Link in den Browser, abgebrochen, Umleitung, Anmeldung
+        for s in [0, 1, 2, 3, 4, 5, 8, 9, 14, 15, 17, 18, -1] {
+            assert!(!verbindungsfehler(s), "{s}");
+        }
+        #[cfg(windows)]
+        {
+            use webview2_com::Microsoft::Web::WebView2::Win32 as w;
+            assert_eq!([w::COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE.0, w::COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT.0, w::COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET.0,
+                w::COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED.0, w::COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT.0, w::COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED.0,
+                w::COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR.0], [6, 7, 10, 11, 12, 13, 16]);
+            assert_eq!([w::COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED.0, w::COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED.0], [9, 14]);
+        }
+    }
+
+    #[test]
     fn anruf_stand_nur_geprueft() {
         let a = anruf_stand(r#"gsra-anruf:{"art":"klingelt","name":"Lena <img src=x onerror=alert(1)>","video":true,"zahl":2}"#).unwrap();
         assert!(a.art == "klingelt" && a.video && !a.stumm && a.name.starts_with("Lena <img"), "Text bleibt Text, die Leiste zeigt ihn mit textContent");
         assert_eq!(anruf_stand(r#"gsra-anruf:{"art":"aus"}"#), Some(AnrufStand { art: "aus".into(), ..Default::default() }));
         let lang = anruf_stand(&format!(r#"gsra-anruf:{{"art":"laeuft","name":"{}\n","seit":1798577978796}}"#, "ä".repeat(200))).unwrap();
         assert_eq!(lang.name.chars().count(), 80, "gekürzt, ohne Steuerzeichen");
+        let ton = |json: &str| anruf_stand(&format!("gsra-anruf:{json}")).map(|a| (a.melodie, a.laut));
+        assert_eq!(ton(r#"{"art":"klingelt","melodie":"ampel","laut":0.5}"#), Some(("ampel".into(), Some(0.5))));
+        assert_eq!(ton(r#"{"art":"klingelt","melodie":"../<b>x","laut":7}"#), Some(("bx".into(), None)));
+        assert_eq!(ton(r#"{"art":"klingelt","laut":null}"#), Some((String::new(), None)));
         for t in [
             "Messenger – GSRA",
             "gsra-anruf:",
@@ -852,6 +974,30 @@ mod tests {
             assert_eq!(anruf_stand(t), None, "{t}");
         }
         assert_eq!(anruf_stand(&format!(r#"gsra-anruf:{{"art":"aus","name":"{}"}}"#, "a".repeat(2_000))), None, "zu lang");
+    }
+
+    #[test]
+    fn nachricht_nur_geprueft() {
+        let chat = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0";
+        let titel = |json: String| nachricht_stand(&format!("gsra-nachricht:{json}"));
+        let n = titel(format!(r#"{{"nr":3,"name":"Endurance Team","von":"Lena","text":"<img src=x onerror=alert(1)>\nzweite Zeile","chat":"{chat}","laut":0.5}}"#)).unwrap();
+        assert_eq!((n.name.as_str(), n.von.as_str(), n.laut), ("Endurance Team", "Lena", Some(0.5)));
+        assert_eq!(n.text, "<img src=x onerror=alert(1)> zweite Zeile", "Text bleibt Text, ohne Steuerzeichen");
+        let lang = titel(format!(r#"{{"name":"{}","text":"{}","chat":"{chat}","laut":7}}"#, "ä".repeat(90), "x".repeat(900))).unwrap();
+        assert_eq!((lang.name.chars().count(), lang.text.len(), lang.laut), (80, 200, None));
+        for json in [
+            String::new(),
+            "[]".into(),
+            r#"{"name":"Lena","text":"Hi"}"#.into(),
+            format!(r#"{{"name":" ","text":"Hi","chat":"{chat}"}}"#),
+            format!(r#"{{"name":7,"text":"Hi","chat":"{chat}"}}"#),
+            r#"{"name":"Lena","text":"Hi","chat":"x'); alert(1); //0000-0000-000000000000"}"#.into(),
+            format!(r#"{{"name":"Lena","text":"{}","chat":"{chat}"}}"#, "a".repeat(2_000)),
+        ] {
+            assert_eq!(titel(json.clone()), None, "{json}");
+        }
+        assert_eq!(nachricht_stand(&format!(r#" gsra-nachricht:{{"name":"Lena","chat":"{chat}"}}"#)), None);
+        assert!(ist_kennung(chat) && !ist_kennung(&chat.to_uppercase()) && !ist_kennung(&chat.replace('-', "0")));
     }
 
     #[test]

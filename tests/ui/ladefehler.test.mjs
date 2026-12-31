@@ -1,3 +1,4 @@
+// Wie es ohne Internet in der App weitergeht, prüft tests/web/offline-pruefung.js. Hier gilt: normaler Browser.
 // Prüft die Ladewacht aus supabase-client.js ohne Browser: Lesen wird bei Ausfall einmal wiederholt, danach erscheint genau
 // ein Hinweis; Schreiben wird nie wiederholt. Start im Hauptordner: node tests/ui/ladefehler.test.mjs
 import assert from "node:assert/strict";
@@ -20,8 +21,9 @@ function seite(antworten, { spaeter = 0 } = {}) {
     if (a instanceof Error) throw a;
     return new Response(a === 204 ? null : "[]", { status: a });
   };
-  const wacht = new Function("window", "document", "location", "fetch", "setTimeout", "Date", quelle.slice(von, bis) + "; return gsraLadeWacht;")(
-    window, document, { reload() {} }, fetch, (f) => f(), { now: () => jetzt });
+  const gsraOffline = { an: false, lesend: () => false, ohneNetz: () => false };
+  const wacht = new Function("window", "document", "location", "fetch", "setTimeout", "Date", "gsraOffline", quelle.slice(von, bis) + "; return gsraLadeWacht;")(
+    window, document, { reload() {} }, fetch, (f) => f(), { now: () => jetzt }, gsraOffline);
   jetzt += spaeter;
   return { wacht, aufrufe, boxen, hoerer };
 }

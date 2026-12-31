@@ -5,7 +5,8 @@ import { existsSync, readFileSync } from "node:fs";
 
 // Gemeinsame Bausteine mit der Webseite (z. B. die Ladeanimation) liegen in ../src – nur genau diese Dateien
 // darf die Entwicklungs-Vorschau zusätzlich ausliefern, sonst nichts außerhalb des App-Ordners.
-const GEMEINSAM = ["../src/ladeanimation.ts", "../src/stint-messwerte.ts", "../src/hinweise.ts", "../src/lichtpunkt.ts"].map((d) => resolve(import.meta.dirname, d));
+const GEMEINSAM = ["../src/ladeanimation.ts", "../src/stint-messwerte.ts", "../src/hinweise.ts", "../src/lichtpunkt.ts",
+  "../src/klaenge.ts", "../src/klaenge-arbeiter.ts", "../src/klaenge-rechnen.ts"].map((d) => resolve(import.meta.dirname, d));
 
 // Nur Entwicklungs-Vorschau: Aufzeichnungen aus ../privat-testdaten (nie im Repository, nie im fertigen Programm)
 // unter /__privat/<datei>.gsra ausliefern – damit lassen sich echte Rennen am Laptop abspielen (?wiedergabe=…);
@@ -50,7 +51,8 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     target: "es2022",
     assetsInlineLimit: 0, // keine data:-Skripte, passt zur strengen CSP
-    // anzeigen.html = das durchsichtige Fenster über iRacing (anzeigen.rs) – nur in der App, nicht in der Web-Ansicht
-    rollupOptions: { input: ["index.html", ...(mode === "web" ? [] : ["anzeigen.html"])].map((d) => resolve(import.meta.dirname, d)) },
+    // anzeigen.html = das durchsichtige Fenster über iRacing (anzeigen.rs), anruf.html = das kleine Fenster bei einem Anruf
+    // (anruffenster.rs) – nur in der App, nicht in der Web-Ansicht
+    rollupOptions: { input: ["index.html", ...(mode === "web" ? [] : ["anzeigen.html", "anruf.html"])].map((d) => resolve(import.meta.dirname, d)) },
   },
 }));

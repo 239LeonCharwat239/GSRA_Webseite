@@ -4,9 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Liveries | GSRA</title>
-    <meta name="description" content="Liveries der GSRA: Lackierungen aus der Community mit einem Klick ins Spiel legen – oder einen Painter für dein eigenes Design finden.">
+    <meta name="description" content="Liveries der GSRA: Lackierungen in 3D ansehen, mit einem Klick ins Spiel legen – oder einen Painter für dein eigenes Design finden.">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="design.css">
+    <link rel="stylesheet" href="lack.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha256-7jvo3hkrl8sdc9HpXWuCux9rZYwPl8TvdX/DMZlu09M=" crossorigin="anonymous"></script>
     <script src="supabase-client.js"></script>
@@ -50,11 +51,6 @@
             <button type="button" class="co-tab" data-tab="painter" role="tab"><i class="fa-solid fa-brush"></i> Als Painter</button>
         </div>
 
-        <ol class="co-steps lk-steps" data-schritte="lackierungen" aria-label="So kommt eine Lackierung auf dein Auto">
-            <li><span class="co-step-num">1</span><i class="fa-solid fa-images"></i><div><strong>Aussuchen oder hochladen</strong><span>Lackierungen der Community oder deine eigene Datei.</span></div></li>
-            <li><span class="co-step-num">2</span><i class="fa-solid fa-gamepad"></i><div><strong>Ins Spiel legen</strong><span>Ein Klick in der GSRA-App, und sie liegt richtig in iRacing.</span></div></li>
-            <li><span class="co-step-num">3</span><i class="fa-solid fa-flag-checkered"></i><div><strong>Losfahren</strong><span>Gefällt sie dir nicht mehr, holst du deine alte mit einem Klick zurück.</span></div></li>
-        </ol>
         <ol class="co-steps" data-schritte="painter" aria-label="So bekommst du deine Livery" hidden>
             <li><span class="co-step-num">1</span><i class="fa-solid fa-magnifying-glass"></i><div><strong>Painter finden</strong><span>Nach Fahrzeugklasse, Simulation, Preis und Lieferzeit filtern.</span></div></li>
             <li><span class="co-step-num">2</span><i class="fa-solid fa-comments"></i><div><strong>Im Messenger anfragen</strong><span>Farben, Startnummer, Sponsoren und Wünsche besprechen.</span></div></li>
@@ -63,6 +59,9 @@
         </ol>
 
         <section class="co-panel" data-panel="lackierungen">
+            <!-- Bibliothek der GSRA mit 3D-Bühne (src/lack-gsra.ts) -->
+            <div id="lkGsra" class="lk-gsra"></div>
+            <div class="lk-titel"><h2>Aus der Community</h2><p>Von Mitgliedern gestaltet, für alle zum Fahren.</p></div>
             <div class="lk-leiste">
                 <div id="lkArt" class="lk-art" role="group" aria-label="Welche Lackierungen">
                     <button type="button" class="active" data-art="alle" aria-pressed="true">Alle</button>
@@ -75,6 +74,7 @@
                     <option value="beliebt">Beliebteste zuerst</option>
                 </select>
                 <input type="search" id="lkSuche" placeholder="Suche: Name, Auto …" aria-label="Lackierungen durchsuchen" maxlength="60" autocomplete="off">
+                <button type="button" id="lkLive" class="co-btn"><i class="fa-solid fa-tower-broadcast"></i> Live am Auto</button>
                 <button type="button" id="lkHochladen" class="co-primary-btn"><i class="fa-solid fa-cloud-arrow-up"></i> Hochladen</button>
             </div>
             <div id="lkListe" class="co-grid" aria-live="polite"><div class="co-empty" data-gsra-laden="Lackierungen werden geladen …">Lackierungen werden geladen …</div></div>

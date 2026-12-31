@@ -8,6 +8,16 @@
     const list = box?.querySelector('.home-events-list');
     if (!box || !list) return;
 
+    // Angemeldet (dasselbe Zeichen wie in auth-nav.js): „Kostenlos mitmachen“ passt dann nicht mehr
+    const start = document.getElementById('homeStart');
+    const mitglied = (ja) => {
+        if (!start) return;
+        start.href = ja ? 'dashboard.html' : 'login.html?registrieren=1';
+        start.querySelector('i').className = `fa-solid ${ja ? 'fa-gauge-high' : 'fa-user-plus'}`;
+        start.querySelector('span').textContent = ja ? 'Zum Dashboard' : 'Kostenlos mitmachen';
+    };
+    try { if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) mitglied(true); } catch (e) { /* ohne Speicher: wie für Gäste */ }
+
     const LIVE_HOURS = 6; // wie im Rennkalender: laufende Rennen bleiben bis 6 Stunden nach dem Start sichtbar
     const SHOWN = 3;
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]));
@@ -70,6 +80,7 @@
         if (!client) return;
         try {
             const { data: { session } } = await client.auth.getSession();
+            mitglied(Boolean(session));
             if (!session) return showGuest();
             const from = new Date(Date.now() - LIVE_HOURS * 3600000).toISOString();
             const { data, error } = await client.from('events')

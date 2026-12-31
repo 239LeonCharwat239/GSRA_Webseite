@@ -19,27 +19,18 @@
     // Die drei Stufen (Preise legt der Server fest – hier nur zur Anzeige)
     const PLAN_CARDS = [
         { plan: "paddock", icon: "fa-flag-checkered", for: "Für alle Fahrer der Community", price: "0 €", per: "kostenlos",
-          features: [["GSRA-App: Live-Telemetrie, Spotter und Ansagen"], ["Rundenvergleich auf der 3D-Strecke", "Runden aufzeichnen ohne Limit"],
-                     ["Drei Anzeigen über dem Spiel und in der VR-Brille", "Autos um dich herum, Delta, Pedale – mit GSRA-Logo"], ["Kurven als kurzes Video speichern"],
-                     ["KI-Renningenieur", "zum Kennenlernen"], ["Messenger, Gruppen und Foren"], ["Marktplatz: kaufen und verkaufen"], ["Setups herunterladen und teilen"],
-                     ["Coachings buchen", "10 % Servicegebühr"], ["Lackierungen mit einem Klick ins Spiel legen", "eigene hochladen, Painter finden"],
-                     ["Karriere-Timeline, Videos, Nachschlagewerk und Rennkalender"],
-                     ["Live-Coaching und Tipps je Kurve", "", true], ["Pro Setups", "", true], ["Stint-Planer", "", true],
-                     ["Coachings ohne Servicegebühr", "", true], ["Dein Name im Visibility-Header", "", true]] },
-        { plan: "pole", icon: "fa-stopwatch", ribbon: "Für Ehrgeizige", for: "Für ambitionierte Fahrer", price: "8,99 €", per: "pro Monat",
-          features: [["Alles aus Paddock"], ["Live-Coaching", "gesprochene Tipps, während du fährst"], ["Tipps je Kurve", "Bremspunkt, Tempo, Gas – und was du anders machst"],
-                     ["Unter- und Übersteuern erkennen", "mit den Schritten dagegen"], ["Haftung, Fahrwerk und Reifen auswerten", "du siehst, wo noch Zeit liegt"],
-                     ["Setup-Vorschläge und Setup-Tagebuch", "je eine kleine Änderung, mit Begründung"], ["Übungsplan und Streckenziele aus deinen eigenen Runden"],
-                     ["Voller Vergleich mit GSRA-Referenzrunden"], ["Alle 15 Anzeigen über dem Spiel", "mit der besten Runde als graue Vorlage, frei anzuordnen, ohne Logo"], ["Ganze Runden als Video in Full HD"],
-                     ["KI-Renningenieur ohne Abstriche", "bespricht deine Runden ausführlich und merkt sich, woran du arbeitest"],
-                     ["Pro Setups"], ["Stint-Planer", "mit Team, Live-Stand und Empfehlungen"],
-                     ["Coachings ohne Servicegebühr"], ["Visibility-Header", "dein Name schwebt für alle sichtbar durch die Kopfzeile"],
-                     ["Pole-Abzeichen im Profil"]] },
+          features: [["GSRA-App", "Live-Telemetrie, Spotter und Ansagen"], ["Rundenvergleich auf der 3D-Strecke", "aufzeichnen ohne Limit"],
+                     ["Drei Anzeigen über dem Spiel", "auch in der VR-Brille, mit GSRA-Logo"], ["Messenger mit Anrufen, Gruppen und Foren"],
+                     ["Setups, Lackierungen und Marktplatz"], ["KI-Renningenieur", "zum Kennenlernen"]] },
+        { plan: "pole", icon: "fa-stopwatch", ribbon: "Für Ehrgeizige", for: "Für alle, die schneller werden wollen", price: "8,99 €", per: "pro Monat",
+          features: [["Alles aus Paddock"], ["Tipps je Kurve und Live-Coaching", "was du anders machst, gesprochen beim Fahren"],
+                     ["KI-Renningenieur ohne Abstriche", "bespricht deine Runden und merkt sich, woran du arbeitest"],
+                     ["Haftung, Fahrwerk und Reifen auswerten", "mit Setup-Vorschlägen und Übungsplan"],
+                     ["Alle 15 Anzeigen", "frei anzuordnen, ohne Logo"], ["Pro Setups und Stint-Planer"], ["Coachings ohne Servicegebühr"]] },
         { plan: "alliance", icon: "fa-people-group", for: "Für Teams mit bis zu 7 Personen", price: "39,99 €", per: "pro Monat · ca. 5,71 € pro Person",
           save: "<strong>Über ein Drittel gespart:</strong> 7 × Pole kosten 62,93 € im Monat – mit Alliance spart ihr 22,94 €.",
-          features: [["Alle Pole-Vorteile für bis zu 7 Personen"], ["Jede Person nutzt ihr eigenes GSRA-Konto"],
-                     ["Runden mit Teamkollegen vergleichen", "jede Person gibt ihre Runden selbst frei"], ["Gemeinsame Stintpläne fürs ganze Team"], ["Visibility-Header für alle im Team"],
-                     ["Mitglieder per Freundesliste, GSRA-ID oder Einladungslink"], ["Alliance-Abzeichen im Profil"]] }
+          features: [["Alle Pole-Vorteile für bis zu 7 Personen", "jede mit eigenem GSRA-Konto"], ["Runden mit Teamkollegen vergleichen", "jede Person gibt ihre Runden selbst frei"],
+                     ["Gemeinsame Stintpläne fürs ganze Team"], ["Einladen per Freundesliste, GSRA-ID oder Link"]] }
     ];
 
     const formatDay = (value) => value ? new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";

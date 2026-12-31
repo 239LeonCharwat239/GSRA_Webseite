@@ -10,6 +10,7 @@
 // selbst: Der Renningenieur hat in der Probezeit einen eigenen kleinen Rahmen, Dateien und Pro Setups bleiben wie kostenlos.
 // Admins sehen alles (zum Prüfen), die Demo auch (zum Ausprobieren).
 import { angemeldeteId, sb, serverMeldung } from "./konto.ts";
+import { webAnsicht } from "./web-ansicht.ts";
 
 export type Stufe = "gast" | "paddock" | "pole" | "alliance";
 export type Zugang = { stufe: Stufe; admin: boolean; probeBis: number | null; probeTage: number };
@@ -140,10 +141,48 @@ function uebernehmen(neu: Zugang): void {
   if (JSON.stringify(vorher) !== JSON.stringify(neu)) melden();
 }
 
+// Ohne Internet starten (30.12.): Alles, was Pole auswertet, rechnet dieser PC. Wer sein Abo hat, soll es im Rennen auch ohne
+// Netz nutzen können – die zuletzt bestätigte Stufe gilt 14 Tage weiter, nur für dasselbe angemeldete Konto.
+const STAND = "gsra.zugang", OHNE_NETZ_MS = 14 * 86_400_000;
+/** Gemerkte Stufe prüfen (rein, für Tests) */
+export function zugangGemerkt(roh: string | null, konto: string | null, jetzt: number): Zugang | null {
+  try {
+    const s = JSON.parse(roh ?? "null") as { id?: unknown; am?: unknown; plan?: unknown; probe_bis?: unknown } | null;
+    if (!s || !konto || s.id !== konto || typeof s.am !== "number" || s.am > jetzt + 60_000 || jetzt - s.am > OHNE_NETZ_MS) return null;
+    const z = zugangLesen({ plan: s.plan, probe_bis: s.probe_bis });
+    return z.stufe === "gast" ? null : z;
+  } catch { return null; }
+}
+/** Konto der gespeicherten Anmeldung, ohne den Server zu fragen */
+const kontoAufDemPc = () => { try { return (JSON.parse(localStorage.getItem("gsra-app-auth") ?? "null") as { user?: { id?: string } } | null)?.user?.id ?? null; } catch { return null; } };
+function zugangMerken(z: Zugang): void {
+  const id = kontoAufDemPc();
+  try {
+    if (z.stufe === "gast" || !id) localStorage.removeItem(STAND);
+    else localStorage.setItem(STAND, JSON.stringify({ id, am: Date.now(), plan: z.stufe, probe_bis: z.probeBis ? new Date(z.probeBis).toISOString() : null }));
+  } catch { /* ohne Gerätespeicher: ohne Netz gilt Paddock */ }
+}
+function ohneNetz(): void {
+  if (zugang.stufe !== "gast" || webAnsicht) return;
+  let roh: string | null = null;
+  try { roh = localStorage.getItem(STAND); } catch { /* kein Gerätespeicher */ }
+  const z = zugangGemerkt(roh, kontoAufDemPc(), Date.now());
+  if (z) uebernehmen(z);
+}
+
 /** Stufe neu laden (nach Anmelden/Abmelden). Ohne Verbindung bleibt die letzte bekannte Stufe. */
 export async function aboLaden(): Promise<Stufe> {
+  if (!navigator.onLine) ohneNetz(); // gleich, nicht erst nach allen Versuchen
   const { data, error } = await sb().rpc("app_zugang");
-  if (!error) uebernehmen(zugangLesen(data));
+  if (!error) {
+    const neu = zugangLesen(data);
+    // Ohne aufgefrischte Anmeldung fragt der Zugang als Gast an: Das nimmt niemandem etwas weg, der hier angemeldet ist
+    if (neu.stufe === "gast" && kontoAufDemPc() && !(await angemeldeteId().catch(() => null))) ohneNetz();
+    else {
+      uebernehmen(neu);
+      if (!webAnsicht) zugangMerken(neu);
+    }
+  }
   else if (/could not find the function|schema cache/i.test(error.message)) {
     // Datenbank noch ohne SQL 076
     const id = await angemeldeteId().catch(() => null);
@@ -153,7 +192,7 @@ export async function aboLaden(): Promise<Stufe> {
       if (plan.error) return zugang.stufe; // gerade nicht erreichbar: nichts wegnehmen
       uebernehmen(zugangLesen({ plan: plan.data === "pole" || plan.data === "alliance" ? plan.data : "paddock", admin: (rolle.data as { role?: unknown } | null)?.role === "admin" }));
     }
-  }
+  } else ohneNetz();
   if (wunsch && zugang.stufe !== "gast") {
     wunsch = false;
     if (zugang.stufe === "paddock" && zugang.probeTage) probeAnbieten(nachStart);

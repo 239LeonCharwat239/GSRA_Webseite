@@ -46,6 +46,14 @@ await listen("gsra://anzeigen-vorlage", (e) => bild.vorlageSetzen(vorlagePruefen
 await listen<AnzeigeStand>("gsra://anzeigen-werte", (e) => { zuletzt = performance.now(); bild.standSetzen(e.payload); });
 await listen<Probe[]>("gsra://proben", (e) => { if (Array.isArray(e.payload)) bild.probenDa(e.payload, performance.now()); });
 await listen<{ name: string; text: string }>("gsra://anzeigen-funk", (e) => bild.funkSetzen(String(e.payload?.name ?? ""), String(e.payload?.text ?? ""), performance.now()));
+// Anruf (30.12.): Karte oben in der Mitte, auch in der Brille – geantwortet wird per Zuruf, das Fenster nimmt keine Klicks an
+await listen<{ titel: string; lage: string; hilfe: string } | null>("gsra://anzeigen-anruf", ({ payload: a }) => {
+  schirm.querySelector(".az-anruf")?.remove();
+  if (!a) return;
+  const karte = Object.assign(document.createElement("div"), { className: "az-anruf" });
+  for (const [art, text] of [["strong", a.titel], ["span", a.lage], ["small", a.hilfe]] as const) if (text) karte.append(Object.assign(document.createElement(art), { textContent: String(text).slice(0, 90) }));
+  schirm.append(karte);
+});
 await emitTo("main", "gsra://anzeigen-bereit", null);
 
 /** 30 Bilder je Sekunde genügen für die Pedalkurve – die Grafikkarte gehört iRacing */

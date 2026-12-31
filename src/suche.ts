@@ -1,5 +1,6 @@
 // GSRA – Globale Suche (SQL 040). Erste TypeScript-Datei der Webseite (Vite baut sie, siehe vite.config.ts).
 // Die Wissens-Texte (Nachschlagewerk, Hilfe) werden erst beim ersten Suchen nachgeladen – jede Seite bleibt schlank.
+import "./mitteilungen-start"; // Mitteilungen aufs Gerät: gehört auf jede Seite, so wie die Suche
 type WissenDaten = { HILFE: typeof import("./wissen-daten").HILFE; BEGRIFFE: typeof import("./wissen/begriffe").BEGRIFFE };
 let wissenDaten: Promise<WissenDaten> | null = null;
 const ladeWissen = () => (wissenDaten ??= Promise.all([import("./wissen-daten"), import("./wissen/begriffe")])
@@ -58,7 +59,7 @@ const RUBRIKEN: Array<{ key: keyof Ergebnis; titel: string; icon: string; alle?:
       href: `messenger.html?chat=${encodeURIComponent(n.chat_id)}&msg=${encodeURIComponent(n.id)}`, icon: "fa-comment",
       // Gruppe/Forum: „Max in „GT3 Talk““ · Direktchat: „Max“ bzw. „Du an Max“
       titel: n.chat_title ? `${n.mine ? "Du" : n.sender || "Jemand"} in „${n.chat_title}“`
-        : n.mine ? `Du an ${n.partner || "deinen Chatpartner"}` : n.sender || "Jemand",
+        : !n.mine ? n.sender || "Jemand" : n.partner && n.partner === n.sender ? "Notizen an mich" : `Du an ${n.partner || "deinen Chatpartner"}`,
       unter: `${n.snippet.length >= 150 ? "… " : ""}${n.snippet}${n.snippet.length >= 150 ? " …" : ""} · ${datum(n.created_at)}`, markieren: true,
     }),
   },

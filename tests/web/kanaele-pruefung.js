@@ -7,6 +7,9 @@
 window.kanaelePruefung = async function (nur) {
   const warte = (ms) => new Promise((r) => setTimeout(r, ms));
   const aus = {};
+  // Entwürfe früherer Durchläufe überstehen seit SQL 085 das Neuladen: vorher wegräumen
+  delete window.top.__schreib085;
+  Object.keys(localStorage).filter((k) => k.startsWith("gsra_merker_entwurf:")).forEach((k) => localStorage.removeItem(k));
   const bis = async (f, ms = 4000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await warte(40); } return false; };
   const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const GRUPPE = ID(103), ANKUENDIGUNG = ID(921), SETUPS = ID(922), RENNLEITUNG = ID(923), LENA = ID(2);
