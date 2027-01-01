@@ -433,7 +433,9 @@ function editorBauen({ huelle, entwurf: anfang, lager, bilder, ich, zurueck: zur
       else if (!voll()) { const unten = entwurf.ebenen.findIndex((e) => e.art !== "gsra" && e.art !== "farbe"), i = unten < 0 ? entwurf.ebenen.length : unten; setzen({ ...entwurf, ebenen: [...entwurf.ebenen.slice(0, i), { id: neueNummer(), name: "", an: true, fest: false, deck: 1, art: "muster", muster: a, werte: { ...WERTE } }, ...entwurf.ebenen.slice(i)] }); }
       tafelZeigen();
     };
-    return [gruppe("Farben", farben, paletten), gruppe("Muster", musterWahl(muster?.muster ?? null, waehle)), ...(muster ? [gruppe("Muster anpassen", ...musterRegler(muster))] : [])];
+    // Ein GSRA-Design deckt das ganze Auto ab: Ohne Muster wirken die Farben erst bei neuen Texten und Formen
+    const deckt = !muster && entwurf.ebenen.some((e) => e.art === "gsra" && e.an);
+    return [gruppe("Farben", farben, paletten, deckt ? el("p", "ws-hinweis", "Das GSRA-Design behält seine Farben. Wähl ein Muster, dann siehst du deine darauf.") : null), gruppe("Muster", musterWahl(muster?.muster ?? null, waehle)), ...(muster ? [gruppe("Muster anpassen", ...musterRegler(muster))] : [])];
   }
 
   const zielHinweis = () => (g.ziel() ? el("p", "ws-hinweis", "Kommt an die Stelle, die du angeklickt hast.") : null);

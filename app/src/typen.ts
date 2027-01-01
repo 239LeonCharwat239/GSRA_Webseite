@@ -122,6 +122,8 @@ export type Zustand = {
   aufzeichnungAn?: boolean | null; aufzeichnungLaeuft?: boolean | null;
   batterie?: number | null; p2p?: number | null; schaltDrehzahl?: number | null; blitzDrehzahl?: number | null;
   vornM?: number | null; hintenM?: number | null;
+  /** Bilder je Sekunde, die das Spiel gerade schafft (nur iRacing) */
+  bildrate?: number | null;
   /** alle Einstellungen im Auto, wie iRacing sie nennt: ["dcAntiRollFront", 3] */
   einstellungen?: Array<[string, number]>;
   /** Reifenwerte kommen laufend, nicht nur in der Box (alle Simulationen außer iRacing) */

@@ -57,7 +57,7 @@
 
 /* Autos um dich herum, Rangliste */
 .az-abstand, .az-rangliste, .az-zeiten, .az-sprit { flex-direction: column; }
-.az-autos { --zh: 1.875em; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; margin: 0 -0.35em; }
+.az-autos { --zh: 1.875em; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; margin: 0 -0.35em; }
 .az-autos.eng { --zh: 1.5625em; }
 .az-autos.weit { --zh: 2.3125em; }
 .az-autofeld { position: relative; height: calc(var(--n, 0) * var(--zh)); }
@@ -184,7 +184,9 @@
 
 /* Sprit */
 .az-sprit { gap: 0.32em; justify-content: center; }
-.az-sprit .az-kopfzeile { margin-bottom: 0; }
+/* Kopf immer ganz oben, der Inhalt darunter – auch wenn der Satz noch fehlt */
+.az-sprit .az-kopfzeile { margin-bottom: auto; }
+.az-sprit:not(:has(> .az-sprit-satz:not([hidden]))) { padding-bottom: 1.1em; }
 .az-sprit-oben { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 0.8em; white-space: nowrap; }
 .az-sprit-oben strong { font-size: 1.95em; font-weight: 700; line-height: 1.1; }
 .az-sprit-oben b { font-size: 1.1em; font-weight: 700; color: #d3d9e4; }
@@ -228,6 +230,8 @@
 .az-ampel { flex: 1; display: flex; justify-content: flex-end; gap: 0.42em; }
 .az-ampel i { width: 1.65em; height: 1.65em; border-radius: 50%; background: radial-gradient(circle at 50% 30%, #2a3040, #05070c 72%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), inset 0 0.2em 0.4em rgba(0, 0, 0, 0.8); }
 .az-ampel i.an { background: radial-gradient(circle at 40% 30%, #ffffff 0 8%, var(--az-schlecht) 46%); box-shadow: 0 0 1em var(--az-schlecht), inset 0 0 0 1px rgba(255, 255, 255, 0.35); }
+/* vor der ersten Runde steht hier ein ganzer Satz */
+.az-bremse.leer strong { flex: 1 1 auto; min-width: 0; font-size: 0.95em; text-align: center; white-space: normal; }
 .az-bremse.jetzt { --az-grund: var(--az-schlecht); }
 .az-bremse.jetzt strong { color: #0b0c10; text-shadow: none; }
 .az-bremse.jetzt .az-brems-schiene i { background: #0b0c10; }
@@ -259,6 +263,20 @@
 .az-bearbeiten .az:is(:hover, :focus-visible)::before { border: 2px solid var(--az-blau); }
 .az-bearbeiten .az.gewaehlt::before { border: 2px solid var(--az-akzent); box-shadow: inset 0 0 1.4em rgba(255, 255, 255, 0.12); }
 .az-bearbeiten .az:focus { outline: none; }
+/* Griffe zum Größerziehen (Wunsch 01.01.): an jeder Anzeige vier Ecken, auch auf kleinen noch zu treffen */
+.az-griff { display: none; }
+.az-bearbeiten .az-griff { position: absolute; z-index: 4; display: block; width: min(24px, 32%); height: min(24px, 42%); box-sizing: border-box; border: solid rgba(255, 255, 255, 0.85); border-width: 0; touch-action: none; }
+.az-bearbeiten .az-griff[data-ecke^="l"] { left: -1px; border-left-width: 4px; }
+.az-bearbeiten .az-griff[data-ecke^="r"] { right: -1px; border-right-width: 4px; }
+.az-bearbeiten .az-griff[data-ecke$="o"] { top: -1px; border-top-width: 4px; }
+.az-bearbeiten .az-griff[data-ecke$="u"] { bottom: -1px; border-bottom-width: 4px; }
+/* In der kleinen Vorschau der App feiner */
+.az-schirm:not(.ueber) .az-griff { transform: scale(0.72); transform-origin: var(--az-x, 0) var(--az-y, 0); }
+.az-griff[data-ecke^="r"] { --az-x: 100%; }
+.az-griff[data-ecke$="u"] { --az-y: 100%; }
+.az-griff:is([data-ecke="lo"], [data-ecke="ru"]) { cursor: nwse-resize; }
+.az-griff:is([data-ecke="ro"], [data-ecke="lu"]) { cursor: nesw-resize; }
+.az-bearbeiten .az:is(:hover, .gewaehlt) .az-griff, .az-bearbeiten .az-griff:hover { border-color: var(--az-akzent); }
 .az-bearbeiten .az-neben { background: rgba(255, 255, 255, 0.05); }
 
 /* ---------------------------------------------------------------- Einstellseite */

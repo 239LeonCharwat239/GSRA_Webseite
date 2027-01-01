@@ -1,7 +1,7 @@
 // Anzeigen mit der Maus an ihren Platz ziehen – dieselbe Bedienung in der Vorschau der App und direkt über dem Spiel (Wunsch 29.12.:
-// „direkt im Spiel verschieben … so einfach wie möglich“): ziehen, Mausrad = größer oder kleiner, Pfeiltasten für Feinheiten.
+// „direkt im Spiel verschieben … so einfach wie möglich“): ziehen, an einer Ecke ziehen = größer oder kleiner (Wunsch 01.01.; das Mausrad geht weiter), Pfeiltasten für Feinheiten.
 // Geändert wird hier nichts selbst; jede Bewegung geht als neue Lage an `aendern` (die App prüft und speichert).
-import { anzeigeInfo, ANZEIGEN, GROESSE, lageAus, platzAuf, type AnzeigeArt } from "./anzeigen.ts";
+import { anzeigeInfo, ANZEIGEN, ECKEN, GROESSE, groesseAus, lageAus, platzAuf, type AnzeigeArt, type Ecke, type Geltend } from "./anzeigen.ts";
 import type { AnzeigenBild } from "./anzeigen-bild.ts";
 
 export type Aenderung = { art: AnzeigeArt; x?: number; y?: number; g?: number; an?: boolean };
@@ -15,15 +15,19 @@ const artVon = (e: Event): AnzeigeArt | null => (e.target instanceof Element ? (
 export const stufe = (g: number, um: number): number => Math.round(Math.max(GROESSE.min, Math.min(GROESSE.max, g + um)) * 100) / 100;
 
 export function ziehenEinrichten(schirm: HTMLElement, bild: AnzeigenBild, u: ZiehUmgebung): void {
-  let zug: { art: AnzeigeArt; dx: number; dy: number; id: number } | null = null;
+  let zug: { art: AnzeigeArt; dx: number; dy: number; id: number; /** an dieser Ecke, gerechnet immer ab dem Stand beim Anfassen */ ecke: Ecke | null; von: Geltend } | null = null;
   schirm.addEventListener("pointerdown", (e) => {
     if (!u.darf() || e.button !== 0 || (e.target instanceof Element && e.target.closest("button"))) return;
     const art = artVon(e);
     u.waehlen(art);
     const g = art && bild.geltend(art);
     if (!art || !g) return;
-    const { b, h } = u.masse(), r = platzAuf(g, b, h), k = schirm.getBoundingClientRect();
-    zug = { art, id: e.pointerId, dx: e.clientX - k.left - (r.links + r.b / 2), dy: e.clientY - k.top - (r.oben + r.h / 2) };
+    const { b, h } = u.masse(), r = platzAuf(g, b, h), k = schirm.getBoundingClientRect(), x = e.clientX - k.left, y = e.clientY - k.top;
+    const roh = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-ecke]")?.dataset.ecke : undefined, ecke = ECKEN.find((q) => q === roh) ?? null;
+    // Abstand der Maus zum Punkt, der ihr folgt: die Mitte oder die Ecke selbst
+    const px = !ecke ? r.links + r.b / 2 : ecke[0] === "r" ? r.links + r.b : r.links, py = !ecke ? r.oben + r.h / 2 : ecke[1] === "u" ? r.oben + r.h : r.oben;
+    zug = { art, id: e.pointerId, ecke, von: { ...g }, dx: x - px, dy: y - py };
+    schirm.classList.toggle("az-zieht-ecke", ecke !== null);
     schirm.setPointerCapture(e.pointerId);
     bild.element(art)?.focus({ preventScroll: true });
     e.preventDefault();
@@ -31,10 +35,10 @@ export function ziehenEinrichten(schirm: HTMLElement, bild: AnzeigenBild, u: Zie
   schirm.addEventListener("pointermove", (e) => {
     const g = zug && e.pointerId === zug.id ? bild.geltend(zug.art) : null;
     if (!zug || !g) return;
-    const { b, h } = u.masse(), k = schirm.getBoundingClientRect();
-    u.aendern({ art: zug.art, ...lageAus(g, e.clientX - k.left - zug.dx, e.clientY - k.top - zug.dy, b, h) });
+    const { b, h } = u.masse(), k = schirm.getBoundingClientRect(), x = e.clientX - k.left - zug.dx, y = e.clientY - k.top - zug.dy;
+    u.aendern({ art: zug.art, ...(zug.ecke ? groesseAus(zug.von, zug.ecke, x, y, b, h) : lageAus(g, x, y, b, h)) });
   });
-  const loslassen = (e: PointerEvent) => { if (zug?.id === e.pointerId) zug = null; };
+  const loslassen = (e: PointerEvent) => { if (zug?.id !== e.pointerId) return; zug = null; schirm.classList.remove("az-zieht-ecke"); };
   schirm.addEventListener("pointerup", loslassen);
   schirm.addEventListener("pointercancel", loslassen);
   schirm.addEventListener("wheel", (e) => {
@@ -72,7 +76,7 @@ export class ZiehLeiste {
     const knopf = (text: string, name: string, f: () => void, klasse = "") => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.className = klasse; if (name) b.setAttribute("aria-label", name); b.addEventListener("click", f); return b; };
     this.leiste.className = "az-werkzeug";
     const satz = document.createElement("p");
-    satz.textContent = "Zieh jede Anzeige dorthin, wo du sie haben willst. Mit dem Mausrad wird sie größer oder kleiner.";
+    satz.textContent = "Zieh jede Anzeige dorthin, wo du sie haben willst. Zieh an einer Ecke, um sie größer oder kleiner zu machen.";
     this.mehr.className = "az-mehr";
     this.leiste.append(satz, this.mehr, knopf("Fertig", "", fertig, "haupt"));
     this.teil.className = "az-teilknoepfe";

@@ -19,6 +19,8 @@ function bildHolen(form: LenkradForm): HTMLImageElement | null {
   }
   return b?.complete && b.naturalWidth > 0 ? b : null;
 }
+/** Ist das Bild dieser Form schon geladen? */
+export const lenkradDa = (form: LenkradForm): boolean => bildHolen(form) !== null;
 /** In Hälften verkleinern: So bleiben Naht und Schriftzug auch klein sauber */
 function verkleinert(quelle: HTMLImageElement, px: number): HTMLCanvasElement {
   let von: HTMLImageElement | HTMLCanvasElement = quelle, gross = quelle.naturalWidth;

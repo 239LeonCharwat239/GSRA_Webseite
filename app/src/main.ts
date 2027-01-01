@@ -2969,6 +2969,8 @@ function anzeigenStarten() {
       if (anzeigeKarte.bild && offizielleKurven.length && anzeigeKarte.bild.kurven?.length !== offizielleKurven.length) anzeigeKarte.bild = { ...anzeigeKarte.bild, kurven: offizielleKurven.map((k) => [k.scheitel, String(k.nr)]) };
       return anzeigeKarte.bild;
     },
+    bildrate: () => (!demo.laeuft && !ausWiedergabe && status?.verbunden ? letztesFeld?.zustand?.bildrate ?? null : null),
+    sagen: (de, en) => chat?.melden(ansageSprache() === "de" ? de : en, "", true),
     poleKasten: () => poleKasten("Alle Anzeigen, dort, wo du sie haben willst, und jede nach deinem Geschmack: Rangliste, Streckenkarte, Box-Fenster, Bremspunkte, Lenkrad und mehr. Das GSRA-Logo kannst du dann ausblenden.", aboOeffnen, true),
   });
   beiSpruch((text) => anzeigen?.funk(name(), text));

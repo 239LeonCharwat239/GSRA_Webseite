@@ -1,16 +1,17 @@
 // Zeichnet die Anzeigen (anzeigen.ts, anzeigen-wahl.ts) – dieselben in der Vorschau der App und im durchsichtigen Fenster über iRacing.
 //  * Alle Texte per textContent: Fahrernamen kommen aus der Simulation und dürfen nichts ausführen.
-//  * Was sich nicht geändert hat, wird nicht neu geschrieben; nur Pedale, Lenkrad, Karte, Kräfte und Bremspunkt laufen je Bild mit.
+//  * Was sich nicht geändert hat, wird nicht neu geschrieben und nicht neu gemalt (01.01.: die Grafikkarte gehört dem Spiel). Je Bild
+//    laufen nur Pedalspur und Bremspunkt mit; Ring, Lenkrad und Lichter nur bei neuem Stand, die Karte zehnmal je Sekunde.
 //  * Farbe nie allein: Flagge, Sprit, Delta und Lizenz tragen immer auch ein Wort oder ein Zeichen.
 //  * Neues Aussehen seit 29.12.: links der Drehzahlring mit Gang und Schaltlichtern, rechts das Lenkrad als 3D-Modell, dazwischen die
 //    Pedale mit der besten Runde in Grau; Zeilen gleiten beim Platzwechsel; das GSRA-Logo gehört zur Anzeige (Kopfzeile, Hintergrund).
 import type { Probe } from "./typen.ts";
 import {
-  bremsWeg, kartenPunkt, lichterStand, platzAuf, spurZeiten, type AnzeigeArt, type AnzeigeStand, type AutoZeile, type BremsVorlage, type Geltend, type KartenBild,
+  bremsWeg, ECKEN, kartenPunkt, lichterStand, platzAuf, spurZeiten, type AnzeigeArt, type AnzeigeStand, type AutoZeile, type BremsVorlage, type Geltend, type KartenBild,
   type LenkradForm, type OptionWerte, type Stil,
 } from "./anzeigen.ts";
 import { stelleNach, wertBei, type PedalVorlage } from "./anzeigen-vorlage.ts";
-import { einschlagZeichnen, lenkradZeichnen } from "./lenkrad-bild.ts";
+import { einschlagZeichnen, lenkradDa, lenkradZeichnen } from "./lenkrad-bild.ts";
 import { messfarben, mitDeckkraft } from "./farbsehen.ts";
 import { bildFarben } from "./farbwelt.ts";
 import { tempoFaktor, tempoName, wegText } from "./einheiten.ts";
@@ -34,6 +35,9 @@ const zeigen = (e: HTMLElement, an: boolean) => { if (e.hidden === an) e.hidden 
 const eins = (x: number) => Math.max(0, Math.min(1, x));
 const wahr = (o: OptionWerte, id: string) => o[id] === true;
 
+/** Muss neu gemalt werden? Nur, wenn sich der Schlüssel seit dem letzten Mal geändert hat */
+const merker = (): ((schl: string) => boolean) => { let alt: string | null = null; return (schl) => schl !== alt && ((alt = schl), true); };
+const grad = (rad: number | null | undefined): string => (rad == null ? "" : ((rad * 180) / Math.PI).toFixed(0));
 /** Zeichenfläche in Bildpunkten des Bildschirms; null, solange sie keine Größe hat */
 function flaeche(c: HTMLCanvasElement): { g: CanvasRenderingContext2D; b: number; h: number } | null {
   const f = window.devicePixelRatio || 1, b = c.clientWidth, h = c.clientHeight;
@@ -73,9 +77,14 @@ const hexTeile = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2),
 const gemischt = (a: string, b: string, t: number): string => { const x = hexTeile(a), y = hexTeile(b); return `rgb(${x.map((w, i) => Math.round(w + (y[i] - w) * t)).join(",")})`; };
 /** Drehzahlring über drei Viertel des Kreises. Mit Schaltlichtern sind die letzten zehn Felder breiter und farbig: erst grün, dann gelb,
  *  dann rot, und wenn du schalten musst, blitzt der ganze Ring blau. `voll`: Drehzahl, bei der er voll ist. */
-function ringMalen(g: CanvasRenderingContext2D, m: number, drehzahl: number | null | undefined, voll: number, l: { anteil: number; blinkt: boolean } | null, jetzt: number): void {
-  const FELDER = 44, licht = l ? LICHT.length : 0, ruhig = FELDER - licht, je = (Math.PI * 1.5) / FELDER, start = Math.PI * 0.75, r = m * 0.945, blau = bildFarben().beruehrt;
-  const unten = eins((drehzahl ?? 0) / (l ? voll * 0.86 : voll)) * ruhig, oben = l ? Math.round(l.anteil * licht) : 0, blitz = l?.blinkt === true && jetzt % 160 < 90;
+const FELDER = 44;
+type RingStand = { licht: number; unten: number; oben: number; blitz: boolean };
+function ringStand(drehzahl: number | null | undefined, voll: number, l: { anteil: number; blinkt: boolean } | null, jetzt: number): RingStand {
+  const licht = l ? LICHT.length : 0;
+  return { licht, unten: Math.ceil(eins((drehzahl ?? 0) / (l ? voll * 0.86 : voll)) * (FELDER - licht)), oben: l ? Math.round(l.anteil * licht) : 0, blitz: l?.blinkt === true && jetzt % 160 < 90 };
+}
+function ringMalen(g: CanvasRenderingContext2D, m: number, { licht, unten, oben, blitz }: RingStand): void {
+  const ruhig = FELDER - licht, je = (Math.PI * 1.5) / FELDER, start = Math.PI * 0.75, r = m * 0.945, blau = bildFarben().beruehrt;
   for (let i = 0; i < FELDER; i++) {
     const k = i - ruhig, breit = m * (k >= 0 ? 0.15 : 0.085), an = blitz || (k >= 0 ? k < oben : i < unten), farbe = blitz ? BLITZ : k >= 0 ? lichtFarbe(k) : gemischt(blau, "#eef3ff", i / ruhig);
     g.lineWidth = breit;
@@ -171,11 +180,12 @@ export class AnzeigenBild {
   private brems: BremsVorlage | null = null;
   private vorlage: PedalVorlage | null = null;
   private karte: KartenBild | null = null;
-  private pfad: { b: number; k: KartenBild; d: number; p: Path2D } | null = null;
   /** Fahrdaten der letzten Sekunden mit der Uhrzeit ihrer Ankunft */
   private spur: SpurPunkt[] = [];
   private probe: { p: Probe; t: number } | null = null;
   private funk: { seit: number; name: string; text: string } | null = null;
+  /** zählt mit, wenn sich Anordnung, Größe oder Farben ändern: dann wird alles einmal neu gemalt */
+  private auflage = 0;
 
   constructor(private readonly schirm: HTMLElement) {
     schirm.classList.add("az-schirm");
@@ -193,6 +203,7 @@ export class AnzeigenBild {
   }
   anordnen(liste: readonly Geltend[], deckkraft: number, stil: Stil, logo = true): void {
     this.liste = [...liste];
+    this.auflage++;
     this.schirm.classList.toggle("az-ohne-logo", !logo);
     this.schirm.style.setProperty("--az-deck", String(deckkraft));
     const an = new Set(liste.map((g) => g.art));
@@ -202,6 +213,7 @@ export class AnzeigenBild {
       if (!t) {
         t = this.bauen(g.art);
         t.el.dataset.anzeige = g.art;
+        for (const ecke of ECKEN) { const e = neu("i", "az-griff"); e.dataset.ecke = ecke; e.setAttribute("aria-hidden", "true"); t.el.append(e); }
         this.teile.set(g.art, t);
         this.schirm.append(t.el);
       }
@@ -214,6 +226,7 @@ export class AnzeigenBild {
   }
   private plaetze(): void {
     if (!this.b || !this.h) return;
+    this.auflage++;
     for (const g of this.liste) {
       const t = this.teile.get(g.art), r = platzAuf(g, this.b, this.h);
       if (!t) continue;
@@ -344,6 +357,7 @@ export class AnzeigenBild {
     kopf.append(quelle, abs);
     mitte.append(kopf, c);
     el.append(schild(), mitte, tacho, lenk);
+    const ringNeu = merker(), radNeu = merker();
     let hoechste = 4000; // ohne genannte Schaltdrehzahl: die höchste, die dieses Auto bisher gezeigt hat
     return { el, stand: () => {
       const o = this.o("pedale"), v = this.vorlage;
@@ -355,21 +369,25 @@ export class AnzeigenBild {
     }, bild: (jetzt) => {
       const o = this.o("pedale"), p = this.frisch(jetzt), v = wahr(o, "vorlage") ? this.vorlage : null, farbe = messfarben(), a = p?.anteil ?? null;
       zeigen(abs, p?.absGreift === true);
-      const s = this.letzter?.schalt ?? null, ri = wahr(o, "gang") ? flaeche(ring) : null;
-      if (ri) {
+      const s = this.letzter?.schalt ?? null;
+      if (wahr(o, "gang")) {
         if (p?.drehzahl != null) hoechste = Math.max(hoechste, p.drehzahl);
         const l = wahr(o, "lichter") ? lichterStand(p?.drehzahl, s) : null;
-        ringMalen(ri.g, Math.min(ri.b, ri.h) / 2, p?.drehzahl, s?.bei ?? hoechste, l, jetzt);
+        const stand = ringStand(p?.drehzahl, s?.bei ?? hoechste, l, jetzt), ri = ringNeu(`${this.auflage}|${Object.values(stand).join()}`) ? flaeche(ring) : null;
+        if (ri) ringMalen(ri.g, Math.min(ri.b, ri.h) / 2, stand);
         schreiben(gang, gangName(p?.gang));
         schreiben(tempo, p?.tempo != null ? String(Math.round(p.tempo * tempoFaktor())) : "–");
         schreiben(einheit, tempoName());
         tacho.classList.toggle("schalt", l?.blinkt === true);
       }
-      const lr = wahr(o, "lenkrad") ? flaeche(rad) : null;
-      if (lr) {
-        const m = Math.min(lr.b, lr.h) / 2, w = p?.lenkung ?? 0;
-        lenkradZeichnen(lr.g, m, m, m * 0.8, w, this.form({}));
-        einschlagZeichnen(lr.g, m, m, m * 0.915, w, v?.l && a != null ? (wertBei(v.l, a) * Math.PI) / 1800 : null);
+      if (wahr(o, "lenkrad")) {
+        const w = p?.lenkung ?? 0, form = this.form({}), soll = v?.l && a != null ? (wertBei(v.l, a) * Math.PI) / 1800 : null;
+        const lr = radNeu(`${this.auflage}|${form}|${lenkradDa(form)}|${grad(w)}|${grad(soll)}`) ? flaeche(rad) : null;
+        if (lr) {
+          const m = Math.min(lr.b, lr.h) / 2;
+          lenkradZeichnen(lr.g, m, m, m * 0.8, w, form);
+          einschlagZeichnen(lr.g, m, m, m * 0.915, w, soll);
+        }
       }
       const f = flaeche(c);
       if (!f) return;
@@ -472,29 +490,32 @@ export class AnzeigenBild {
   }
 
   private lenkrad(el: HTMLElement): TeilBild {
-    const c = neu("canvas", "az-rad-gross"), grad = neu("strong", "", "gerade");
-    el.append(c, grad);
+    const c = neu("canvas", "az-rad-gross"), winkel = neu("strong", "", "gerade"), radNeu = merker();
+    el.append(c, winkel);
     return { el, bild: (jetzt) => {
-      const o = this.o("lenkrad"), p = this.frisch(jetzt), w = p?.lenkung ?? 0, f = flaeche(c), v = wahr(o, "vorlage") ? this.vorlage : null;
-      zeigen(grad, wahr(o, "winkel"));
-      schreiben(grad, p?.lenkung == null ? "–" : gradText(w));
+      const o = this.o("lenkrad"), p = this.frisch(jetzt), w = p?.lenkung ?? 0, v = wahr(o, "vorlage") ? this.vorlage : null, form = this.form(o), soll = v?.l && p?.anteil != null ? (wertBei(v.l, p.anteil) * Math.PI) / 1800 : null;
+      zeigen(winkel, wahr(o, "winkel"));
+      schreiben(winkel, p?.lenkung == null ? "–" : gradText(w));
+      const f = radNeu(`${this.auflage}|${form}|${lenkradDa(form)}|${grad(w)}|${grad(soll)}`) ? flaeche(c) : null;
       if (!f) return;
       const m = Math.min(f.b, f.h) / 2;
-      lenkradZeichnen(f.g, f.b / 2, f.h / 2, m * 0.82, w, this.form(o));
-      einschlagZeichnen(f.g, f.b / 2, f.h / 2, m * 0.935, w, v?.l && p?.anteil != null ? (wertBei(v.l, p.anteil) * Math.PI) / 1800 : null);
+      lenkradZeichnen(f.g, f.b / 2, f.h / 2, m * 0.82, w, form);
+      einschlagZeichnen(f.g, f.b / 2, f.h / 2, m * 0.935, w, soll);
     } };
   }
 
   private schalten(el: HTMLElement): TeilBild {
-    const gang = neu("strong", "", "–"), c = neu("canvas", "az-licht"), rpm = neu("span"), leer = neu("p", "az-leer", "Dieses Auto nennt keine Schaltdrehzahl");
+    const gang = neu("strong", "", "–"), c = neu("canvas", "az-licht"), rpm = neu("span"), leer = neu("p", "az-leer", "Dieses Auto nennt keine Schaltdrehzahl"), lichtNeu = merker();
     el.append(gang, c, leer, rpm);
     return { el, stand: (s) => { zeigen(leer, !s.schalt); zeigen(c, Boolean(s.schalt)); }, bild: (jetzt) => {
-      const o = this.o("schalten"), p = this.frisch(jetzt), s = this.letzter?.schalt ?? null, l = lichterStand(p?.drehzahl, s), f = flaeche(c);
+      const o = this.o("schalten"), p = this.frisch(jetzt), s = this.letzter?.schalt ?? null, l = lichterStand(p?.drehzahl, s);
       zeigen(gang, wahr(o, "gang"));
       zeigen(rpm, wahr(o, "drehzahl"));
       schreiben(gang, gangName(p?.gang));
       schreiben(rpm, p?.drehzahl != null ? (Math.round(p.drehzahl / 10) * 10).toLocaleString("de-DE") : "");
       el.classList.toggle("schalt", l?.blinkt === true);
+      const genau = o.form === "punkte" ? Math.round((l?.anteil ?? 0) * LICHT.length) : Math.round((p?.drehzahl ?? 0) / 40);
+      const f = lichtNeu(`${this.auflage}|${s?.bei}|${genau}|${l?.blinkt === true && jetzt % 160 < 90}|${l?.blinkt}`) ? flaeche(c) : null;
       if (!f) return;
       if (o.form === "punkte") { lichterMalen(f.g, f.b, f.h, l, jetzt); return; }
       const voll = s ? eins((p?.drehzahl ?? 0) / Math.max(s.blitz, s.bei)) : 0, v2 = f.g.createLinearGradient(0, 0, f.b, 0), m = messfarben();
@@ -504,7 +525,7 @@ export class AnzeigenBild {
       f.g.clip();
       f.g.fillStyle = "rgba(255,255,255,.1)";
       f.g.fillRect(0, 0, f.b, f.h);
-      f.g.fillStyle = l?.blinkt && jetzt % 160 < 80 ? BLITZ : v2;
+      f.g.fillStyle = l?.blinkt && jetzt % 160 < 90 ? BLITZ : v2;
       f.g.fillRect(0, 0, f.b * voll, f.h);
     } };
   }
@@ -632,22 +653,30 @@ export class AnzeigenBild {
     el.append(c, leer);
     let autos: AnzeigeStand["autos"] = [];
     // Autos laufen zwischen zwei Ständen weiter: gezeigte Stelle nähert sich der gemeldeten, sonst springen sie zehnmal je Sekunde
-    let gezeigt: number[] = [];
-    return { el, stand: (s) => { if (gezeigt.length !== s.autos.length) gezeigt = s.autos.map((a) => a.a); autos = s.autos; }, bild: () => {
-      const k = this.karte, o = this.o("karte");
+    let gezeigt: number[] = [], gemalt = -Infinity, gemaltMit = "", grund: HTMLCanvasElement | null = null, grundFuer = "";
+    return { el, stand: (s) => { if (gezeigt.length !== s.autos.length) gezeigt = s.autos.map((a) => a.a); autos = s.autos; }, bild: (jetzt) => {
+      const k = this.karte, o = this.o("karte"), stand = `${this.auflage}|${k?.kurven?.length ?? 0}|${k ? k.x.length + k.x[1] : 0}`;
       zeigen(leer, !k);
       zeigen(c, Boolean(k));
+      if (stand === gemaltMit && jetzt - gemalt < 95) return;
       const f = k ? flaeche(c) : null;
       if (!k || !f) return;
-      const { g, b } = f, rand = b * 0.08, w = b - 2 * rand, d = Number(o.drehen) || 0, dick = o.dicke === "fein" ? 0.7 : o.dicke === "dick" ? 1.5 : 1;
+      gemalt = jetzt;
+      gemaltMit = stand;
+      const { g: schirmG, b, h } = f, rand = b * 0.08, w = b - 2 * rand, d = Number(o.drehen) || 0, dick = o.dicke === "fein" ? 0.7 : o.dicke === "dick" ? 1.5 : 1;
       const dreh = (p: { x: number; y: number }): [number, number] => { const [x, y] = d === 90 ? [1 - p.y, p.x] : d === 180 ? [1 - p.x, 1 - p.y] : d === 270 ? [p.y, 1 - p.x] : [p.x, p.y]; return [rand + x * w, rand + y * w]; };
-      if (this.pfad?.k !== k || this.pfad.b !== b || this.pfad.d !== d) {
-        const p = new Path2D();
-        k.x.forEach((x, i) => { const [px, py] = dreh({ x, y: k.y[i] }); if (i) p.lineTo(px, py); else p.moveTo(px, py); });
-        p.closePath();
-        this.pfad = { b, k, d, p };
-      }
-      const pfad = this.pfad.p;
+      // Die Strecke selbst ändert sich nie: einmal malen, danach nur noch das fertige Bild hinlegen
+      if (!grund || grundFuer !== stand || grund.width !== c.width || grund.height !== c.height) {
+        grund = document.createElement("canvas");
+        grund.width = c.width;
+        grund.height = c.height;
+        grundFuer = stand;
+        const g = grund.getContext("2d");
+        if (!g) return;
+        g.scale(c.width / b, c.height / h);
+      const pfad = new Path2D();
+      k.x.forEach((x, i) => { const [px, py] = dreh({ x, y: k.y[i] }); if (i) pfad.lineTo(px, py); else pfad.moveTo(px, py); });
+      pfad.closePath();
       g.lineJoin = "round";
       for (const [breite, farbe] of [[0.074, "rgba(0,0,0,.2)"], [0.056, "rgba(0,0,0,.34)"], [0.04, "rgba(8,11,18,.95)"], [0.026, mitDeckkraft(bildFarben().beruehrt, 0.9)], [0.019, "#f3f6fc"]] as const) { g.strokeStyle = farbe; g.lineWidth = b * breite * dick; g.stroke(pfad); }
       // Start und Ziel: kurzer Querstrich in der Aktionsfarbe
@@ -666,11 +695,16 @@ export class AnzeigenBild {
         g.fillStyle = "rgba(214,220,232,.85)";
         g.fillText(name, x - (dx / e) * b * 0.06, y - (dy / e) * b * 0.06);
       }
+      }
+      const g = schirmG;
+      g.drawImage(grund, 0, 0, b, h);
+      g.textAlign = "center";
+      g.textBaseline = "middle";
       const welt = bildFarben(), mess = messfarben();
       const punkt = (a: AnzeigeStand["autos"][number], i: number) => {
         let u = a.a - gezeigt[i];
         u -= Math.round(u);
-        gezeigt[i] = Math.abs(u) > 0.02 ? a.a : gezeigt[i] + u * 0.25;
+        gezeigt[i] = Math.abs(u) > 0.02 ? a.a : gezeigt[i] + u * 0.6;
         const [x, y] = dreh(kartenPunkt(k, gezeigt[i])), art = String(o.zeigt), r = b * (art === "punkte" ? (a.ich ? 0.028 : 0.019) : a.ich ? 0.04 : 0.032);
         if (a.ich) { const hof = g.createRadialGradient(x, y, r * 0.6, x, y, r * 2.3); hof.addColorStop(0, mitDeckkraft(mess.du, 0.6)); hof.addColorStop(1, mitDeckkraft(mess.du, 0)); g.fillStyle = hof; g.beginPath(); g.arc(x, y, r * 2.3, 0, Math.PI * 2); g.fill(); }
         g.beginPath();
@@ -726,6 +760,7 @@ export class AnzeigenBild {
       const jetztBremsen = jetzt - seit < 450, nah = m != null && m <= ab;
       el.classList.toggle("ruht", !jetztBremsen && !nah);
       el.classList.toggle("jetzt", jetztBremsen);
+      el.classList.toggle("leer", !v && !jetztBremsen);
       const voll = jetztBremsen ? 5 : nah ? Math.min(5, 1 + Math.floor((1 - m / ab) * 5)) : 0;
       lichter.forEach((x, i) => klasse(x, i < voll ? "an" : ""));
       fuell.style.transform = `scaleX(${(jetztBremsen ? 1 : nah ? m / ab : 0).toFixed(3)})`;

@@ -5120,13 +5120,14 @@ test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sit
     assert.ok(m.folge.length / 3 < 95_000 && m.folge.length % 3 === 0, `${form}: ${m.folge.length / 3} Dreiecke`);
     assert.ok(m.haube > 0 && m.haube <= m.folge.length && m.haube % 3 === 0, `${form}: Teil fürs Cockpit`);
     const mats = new Set<number>(), max = [0, 0, 0, 0], v = m.masse?.vorn ?? VORDERRAD[typ], h = m.masse?.hinten ?? HINTERRAD[typ], halb = m.masse?.halb ?? HALBE_LAENGE[typ];
-    let hell = 0, unten = 9, imRad = 0, endlich = true, lichtOk = true;
+    const hell = new Float32Array(m.ecken.length / 10);
+    let unten = 9, imRad = 0, endlich = true, lichtOk = true;
     for (let i = 0; i < m.ecken.length; i += 10) {
       const x = m.ecken[i], y = m.ecken[i + 1], z = m.ecken[i + 2], stoff = m.ecken[i + 9], mat = Math.floor(stoff + 0.002), licht = 1 - (stoff - mat) / LICHT_ANTEIL;
       if (!Number.isFinite(x + y + z) || Math.abs(Math.hypot(m.ecken[i + 3], m.ecken[i + 4], m.ecken[i + 5]) - 1) > 1e-3) endlich = false;
       if (licht < -1e-3 || licht > 1.001) lichtOk = false;
       mats.add(mat);
-      hell += licht;
+      hell[i / 10] = licht;
       max[0] = Math.max(max[0], Math.abs(x)); max[1] = Math.max(max[1], y); max[2] = Math.max(max[2], -y); max[3] = Math.max(max[3], z);
       unten = Math.min(unten, z);
       // die Räder stehen frei: nichts vom Aufbau steckt im Reifen (beim Formelwagen reichen die Radträger in die Felge)
@@ -5145,8 +5146,15 @@ test("Automodelle aus Blender: alle Dateien sind heil, passen zu Rädern und Sit
     const laenge = /^nascar-truck/.test(form) ? 4.877 : /^(nascar-oreilly|arca-)/.test(form) ? 4.953 : /^nascar-gen4/.test(form) ? 5.156 : /late-model-stock|super-late-model/.test(form) ? 5.054 : 0;
     if (laenge) assert.ok(Math.abs(max[1] + max[2] - laenge) < 0.08 && max[2] > max[1] && Math.abs(max[2] - halb) < 0.3, `${form}: Länge ${max[1] + max[2]} statt ${laenge}`);
     else assert.ok(Math.abs(max[1] - halb) < (typ === "formel" ? 0.2 : raederFrei(form) || imKaefig(form) ? 0.26 : 0.12) && Math.abs(max[2] - halb) < 0.25 && Math.abs(max[1] + max[2] - 2 * halb) < 0.25, `${form}: Länge ${max}`);
-    const mittel = hell / (m.ecken.length / 10);
-    assert.ok(mittel > 0.3 && mittel < 0.95, `${form}: Himmelslicht im Mittel ${mittel}`);
+    // nach Fläche gewichtet: sonst zählen die vielen kleinen, verdeckten Ecken im Inneren mehr als die großen Bleche, die man sieht
+    let flaeche = 0, summe = 0;
+    for (let i = 0; i < m.folge.length; i += 3) {
+      const [a, b, c] = [m.folge[i], m.folge[i + 1], m.folge[i + 2]], u = [0, 1, 2].map((k) => m.ecken[b * 10 + k] - m.ecken[a * 10 + k]), w = [0, 1, 2].map((k) => m.ecken[c * 10 + k] - m.ecken[a * 10 + k]);
+      const f = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]);
+      flaeche += f; summe += (f * (hell[a] + hell[b] + hell[c])) / 3;
+    }
+    const mittel = summe / flaeche;
+    assert.ok(mittel > 0.35 && mittel < 0.95, `${form}: Himmelslicht im Mittel ${mittel}`);
     // aus dem Cockpit gesehen steht nichts vor den Augen (die Haube bleibt unter der Blickrichtung)
     const auge = m.masse?.auge ?? COCKPIT[typ];
     let imBlick = 0;
@@ -6609,6 +6617,53 @@ test("Anzeigen: Gespeichertes wird geprüft, ohne Pole gelten nur die kostenlose
   }
 });
 
+test("Anzeigen: an der Ecke größer ziehen – die andere Ecke bleibt stehen, nichts ragt aus dem Bild", async () => {
+  const { ANZEIGEN, ECKEN, GROESSE, groesseAus, platzAuf, teilStandard } = await import("../src/anzeigen.ts");
+  const nah = (a: number, b: number, text: string) => assert.ok(Math.abs(a - b) < 1.5, `${text}: ${a} statt ${b}`);
+  for (const [b, h] of [[1920, 1080], [2560, 1440], [5760, 1080], [700, 394]] as const) for (const { art } of ANZEIGEN) for (const ecke of ECKEN) {
+    const t = { art, ...teilStandard(art), x: teilStandard(art).x || 0, y: 0.5 }, v = platzAuf(t, b, h), rechts = ecke[0] === "r", unten = ecke[1] === "u", wo = `${art} ${ecke} ${b}`;
+    const px = rechts ? v.links + v.b : v.links, py = unten ? v.oben + v.h : v.oben;
+    // nur angefasst, nicht bewegt: nichts ändert sich
+    const ruhig = groesseAus(t, ecke, px, py, b, h);
+    assert.equal(ruhig.g, 1, wo);
+    nah(platzAuf({ ...t, ...ruhig }, b, h).links, v.links, `${wo} ruhig`);
+    for (const mal of [0.7, 1.3, 9, -3]) {
+      const ax = t.x === 0 ? b / 2 : rechts ? v.links : v.links + v.b, ay = unten ? v.oben : v.oben + v.h;
+      const n = groesseAus(t, ecke, ax + (px - ax) * mal, ay + (py - ay) * mal, b, h), r = platzAuf({ ...t, ...n }, b, h);
+      assert.ok(n.g >= GROESSE.min && n.g <= GROESSE.max, `${wo} ${mal} Grenze ${n.g}`);
+      assert.ok(r.links >= -0.5 && r.oben >= -0.5 && r.links + r.b <= b + 0.5 && r.oben + r.h <= h + 0.5, `${wo} ${mal} im Bild`);
+      if (mal === 0.7) assert.ok(Math.abs(n.g - 0.7) < 0.011, `${wo} ${n.g}`);
+      nah(unten ? r.oben : r.oben + r.h, ay, `${wo} ${mal} steht oben/unten`);
+      if (t.x === 0) assert.equal(n.x, 0, "bleibt mittig"); else nah(rechts ? r.links : r.links + r.b, ax, `${wo} ${mal} steht links/rechts`);
+    }
+  }
+});
+
+test("Anzeigen: Bremst es? Sparen erst nach acht Sekunden unter 50 Bildern, die Messung vergleicht ohne und mit", async () => {
+  const { LeistungsMessung, leistungText, MESSUNG, mitte, SparWaechter } = await import("../src/anzeigen-last.ts");
+  assert.deepEqual([mitte([]), mitte([3, 1, 2]), mitte([1, 2, 3, 4])], [null, 2, 2.5]);
+  const s = new SparWaechter();
+  const lauf = (von: number, bis: number, f: number | null) => { let n = 0; for (let t = von; t <= bis; t += 100) if (s.messen(t, f)) n++; return n; };
+  assert.deepEqual([lauf(0, 7000, 30), s.sparsam], [0, false], "kurzer Einbruch zählt nicht");
+  assert.equal(lauf(7100, 7200, 120), 0);
+  assert.deepEqual([lauf(8000, 17_000, 30), s.sparsam], [1, true]);
+  assert.deepEqual([lauf(17_100, 90_000, 58), s.sparsam], [0, true], "dazwischen bleibt es, wie es ist");
+  assert.deepEqual([lauf(90_100, 121_000, 90), s.sparsam], [1, false]);
+  assert.equal(lauf(121_100, 200_000, null), 0, "ohne Angabe ändert sich nichts");
+  const m = new LeistungsMessung(1000), je = MESSUNG.warten + MESSUNG.messen;
+  for (let t = 1000; t < 1000 + 2 * je; t += 100) {
+    const p = m.phase(t), seit = (t - 1000) % je;
+    m.messen(t, seit < MESSUNG.warten ? 5 : p === "ohne" ? 120 : 100); // gleich nach dem Umschalten ruckelt es, das zählt nicht
+  }
+  assert.equal(m.phase(1000 + 2 * je), "fertig");
+  assert.deepEqual(m.ergebnis(), { ohne: 120, mit: 100 });
+  assert.equal(new LeistungsMessung(0).ergebnis(), null);
+  assert.match(leistungText({ ohne: 120, mit: 100 }), /^Ohne Anzeigen 120, mit Anzeigen 100 Bilder.*spürbar/);
+  assert.match(leistungText({ ohne: 120, mit: 119 }), /bremsen dein Spiel nicht/);
+  assert.match(leistungText({ ohne: 30, mit: 30 }), /An den Anzeigen liegt es also nicht/);
+  assert.match(leistungText(null), /zu wenige Werte/);
+});
+
 test("Anzeigen: graue Vorlage der besten Runde – passt zur Stelle, schaut voraus, nie aus lückenhaften Runden", async () => {
   const V = await import("../src/anzeigen-vorlage.ts"), n = 900;
   const punkte = Array.from({ length: n + 1 }, (_, i) => ({ a: i / n, t: (i / n) * 90, v: 50, g: i / n < 0.5 ? 1 : 0, b: i / n >= 0.5 && i / n < 0.55 ? 0.8 : 0, l: -0.5, gang: 4 })) as unknown as Parameters<typeof V.vorlageBauen>[0];
@@ -6772,7 +6827,7 @@ test("Anzeigen: Das Fenster über dem Spiel darf nur zuhören, und Namen werden 
   assert.ok(/letzterStand < 95 \|\| nichtsZuZeigen\(\)/.test(lies("../src/anzeigen-seite.ts")));
   // Befehle, Ereignisse und Kästen heißen auf beiden Seiten gleich
   const rust = lies("../src-tauri/src/anzeigen.rs") + lies("../src-tauri/src/vr.rs"), haupt = lies("../src-tauri/src/main.rs"), seite = lies("../src/anzeigen-seite.ts"), html = lies("../index.html");
-  for (const b of ["anzeigen_setzen", "anzeigen_ausprobieren", "anzeigen_bearbeiten", "anzeigen_stand", "anzeigen_vr", "anzeigen_vr_mitte"]) assert.ok(rust.includes(`fn ${b}(`) && new RegExp(`(anzeigen|vr)::${b},`).test(haupt) && seite.includes(`"${b}"`), b);
+  for (const b of ["anzeigen_setzen", "anzeigen_ausprobieren", "anzeigen_bearbeiten", "anzeigen_stand", "anzeigen_neu", "anzeigen_vr", "anzeigen_vr_mitte"]) assert.ok(rust.includes(`fn ${b}(`) && new RegExp(`(anzeigen|vr)::${b},`).test(haupt) && seite.includes(`"${b}"`), b);
   for (const e of ["stand", "taste"]) assert.ok(rust.includes(`gsra://anzeigen-${e}`) && seite.includes(`gsra://anzeigen-${e}`), e);
   // Jeder Zustand der Brille hat einen Satz
   for (const [, z] of lies("../src-tauri/src/vr.rs").matchAll(/pub const [A-Z]+: &str = "(\w+)"/g)) assert.ok(new RegExp(`\\n  ${z}: "`).test(seite), z);

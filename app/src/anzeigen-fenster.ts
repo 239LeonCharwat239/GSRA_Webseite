@@ -14,7 +14,7 @@ const ALT_MS = 3000;
 
 const schirm = document.getElementById("schirm")!;
 const bild = new AnzeigenBild(schirm);
-let zuletzt = -Infinity, bereit = false, bearbeiten = false;
+let zuletzt = -Infinity, bereit = false, bearbeiten = false, sparsam = false;
 const masse = () => { const m = { b: window.innerWidth, h: window.innerHeight }; bild.groesse(m.b, m.h); return m; };
 window.addEventListener("resize", masse);
 masse();
@@ -37,6 +37,7 @@ await listen<Aufbau & { farben?: unknown; sehen?: unknown; bearbeiten?: unknown;
   bild.bremseSetzen(a.bremse);
   bild.karteSetzen(a.karte);
   bearbeiten = a.bearbeiten === true;
+  sparsam = a.sparsam === true;
   document.documentElement.classList.toggle("bearbeiten", bearbeiten);
   schirm.classList.toggle("az-bearbeiten", bearbeiten);
   leiste.zeigen(bearbeiten, a.vr === true);
@@ -56,15 +57,17 @@ await listen<{ titel: string; lage: string; hilfe: string } | null>("gsra://anze
 });
 await emitTo("main", "gsra://anzeigen-bereit", null);
 
-/** 30 Bilder je Sekunde genügen für die Pedalkurve – die Grafikkarte gehört iRacing */
-const TAKT_MS = 30;
-let gezeichnet = -Infinity;
+/** Lebenszeichen: Bleibt es aus (Grafiktreiber neu gestartet, Fenster abgestürzt), öffnet die App ein frisches Fenster */
+window.setInterval(() => void emitTo("main", "gsra://anzeigen-lebt", null).catch(() => undefined), 2000);
+
+/** 30 Bilder je Sekunde genügen für die Pedalkurve, mit wenig Luft im Spiel 12 – die Grafikkarte gehört dem Spiel. Gewartet wird mit
+ *  einem Zeitgeber: Ein mitlaufender Bildtakt weckte die Grafik bei 240 Hz sonst 240-mal je Sekunde. */
+const TAKT_MS = 33, SPAR_MS = 83, RUHE_MS = 250;
 const lauf = (jetzt: number) => {
-  requestAnimationFrame(lauf);
-  if (jetzt - gezeichnet < TAKT_MS) return;
-  gezeichnet = jetzt;
   const frisch = bereit && (bearbeiten || jetzt - zuletzt < ALT_MS);
   if (schirm.hidden === frisch) schirm.hidden = !frisch;
   if (frisch) bild.zeichnen(jetzt);
+  const takt = !frisch ? RUHE_MS : sparsam && !bearbeiten ? SPAR_MS : TAKT_MS;
+  window.setTimeout(() => requestAnimationFrame(lauf), takt - 12);
 };
 requestAnimationFrame(lauf);

@@ -7,7 +7,8 @@
 //! * Es greift nicht in iRacing ein: kein Einblenden in den Prozess, kein Lesen seines Bildes – nur Lage und Größe des Fensters.
 //! * Verschieben direkt im Spiel (Wunsch 29.12.): Auf Knopf, Zuruf oder Strg+Umschalt+G nimmt es Klicks an, bis „Fertig“ kommt.
 //! * In der VR-Brille zeigt vr.rs genau dieses Fenster.
-//! * Exklusives Vollbild lässt Windows nichts darüber zu; das wird erkannt und in der App erklärt (anzeigen-seite.ts).
+//! * Exklusives Vollbild lässt Windows nichts darüber zu; das wird erkannt, angesagt und in der App erklärt (anzeigen-seite.ts).
+//! * Liegt es richtig, fasst die App es nicht mehr an (Fund 01.01.): Jedes erneute Auflegen kann ein Spiel im Vollbild ausbremsen.
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -99,6 +100,8 @@ pub struct Stand {
     pub hoehe: i32,
     /// Verschieben ist an
     pub bearbeiten: bool,
+    /// Ein anderes Fenster liegt vor dem Spiel: die Anzeigen warten
+    pub verdeckt: bool,
     /// Brille: siehe vr.rs („aus“, „wartet“, „laeuft“ …)
     pub vr: &'static str,
 }
@@ -172,6 +175,14 @@ pub fn anzeigen_ausprobieren(app: AppHandle, s: State<'_, Anzeigen>, sekunden: u
     starten(app);
 }
 
+/// Das Fenster antwortet nicht mehr (z. B. nach einem Neustart des Grafiktreibers): schließen, die Schleife öffnet ein frisches
+#[tauri::command]
+pub fn anzeigen_neu(app: AppHandle) {
+    if let Some(f) = app.get_webview_window(FENSTER) {
+        let _ = f.destroy();
+    }
+}
+
 #[tauri::command]
 pub fn anzeigen_stand(s: State<'_, Anzeigen>) -> Stand {
     s.stand.lock().map(|x| x.clone()).unwrap_or_default()
@@ -204,8 +215,8 @@ mod fenster {
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-        SetWindowPos, ShowWindowAsync, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+        EnumWindows, GetClassNameW, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+        GWL_EXSTYLE, SetWindowPos, WS_EX_TRANSPARENT, ShowWindowAsync, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
     };
 
     /// Simulation, über die sich die Anzeigen legen (nur die mit Live-Werten)
@@ -218,6 +229,8 @@ mod fenster {
     struct Suche {
         pids: Vec<u32>,
         gefunden: Vec<Rechteck>,
+        /// unser Fenster liegt vor dem ersten Fenster des Spiels (Windows nennt die Fenster von vorn nach hinten)
+        unser_vorn: bool,
     }
     fn pid(h: HWND) -> u32 {
         let mut p = 0u32;
@@ -242,27 +255,34 @@ mod fenster {
     }
     unsafe extern "system" fn jedes(h: HWND, l: LPARAM) -> BOOL {
         let s = unsafe { &mut *(l.0 as *mut Suche) };
-        if unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() } && s.pids.contains(&pid(h)) {
+        if h.0 as isize == UNSER.load(Ordering::Relaxed) {
+            s.unser_vorn = s.gefunden.is_empty();
+        } else if unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() } && s.pids.contains(&pid(h)) {
             if let Some(r) = inhalt(h) {
                 s.gefunden.push(r);
             }
         }
         BOOL(1)
     }
-    fn spiel_suchen(pids: &[u32]) -> Option<Rechteck> {
+    /// Bild des Spiels, und ob unser Fenster davor liegt
+    fn spiel_suchen(pids: &[u32]) -> (Option<Rechteck>, bool) {
         if pids.is_empty() {
-            return None;
+            return (None, false);
         }
-        let mut s = Suche { pids: pids.to_vec(), gefunden: Vec::new() };
+        let mut s = Suche { pids: pids.to_vec(), gefunden: Vec::new(), unser_vorn: false };
         unsafe {
             let _ = EnumWindows(Some(jedes), LPARAM(&mut s as *mut Suche as isize));
         }
-        spielfenster(&s.gefunden)
+        (spielfenster(&s.gefunden), s.unser_vorn)
     }
     /// Fenster, das gerade vorne liegt – None, wenn es die Simulation selbst, der Schreibtisch oder die Taskleiste ist
     fn davor(pids: &[u32]) -> Option<Rechteck> {
         let h = unsafe { GetForegroundWindow() };
         if h.is_invalid() || h.0 as isize == UNSER.load(Ordering::Relaxed) || pids.contains(&pid(h)) {
+            return None;
+        }
+        // Durchklickbare Fenster anderer Programme (Einblendungen wie unsere) verdecken nichts
+        if unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32 & WS_EX_TRANSPARENT.0 != 0 {
             return None;
         }
         let mut name = [0u16; 64];
@@ -332,19 +352,20 @@ mod fenster {
                 pids = crate::simulation::pids(&spiele());
                 gesucht = Some(Instant::now());
             }
-            let mut spiel = spiel_suchen(&pids);
+            let (mut spiel, vorn) = spiel_suchen(&pids);
             if brille {
                 // Mit Brille zählt, dass das Spiel läuft: Sein Fenster am Bildschirm darf klein, verdeckt oder minimiert sein
                 let ort = spiel.or_else(|| (!pids.is_empty()).then(hauptbildschirm));
                 spiel = ort.map(|r| Rechteck { rechts: r.links + BRILLE.0, unten: r.oben + BRILLE.1, ..r });
             }
             let vollbild = !brille && spiel.is_some() && exklusiv();
-            let mut sichtbar = false;
+            let (mut sichtbar, mut verdeckt) = (false, false);
             match entscheiden(an, probe, spiel, if brille { None } else { davor(&pids) }, hauptbildschirm()) {
                 Tun::Zeigen(r) => {
                     if let Ok(h) = oeffnen(app) {
-                        let passt = OFFEN.load(Ordering::Relaxed) && aussen(h) == Some(r);
-                        if !passt || nach_vorn.elapsed() >= Duration::from_secs(2) {
+                        let passt = OFFEN.load(Ordering::Relaxed) && aussen(h) == Some(r) && unsafe { IsWindowVisible(h).as_bool() };
+                        // Nur nachlegen, wenn wirklich etwas nicht stimmt; im exklusiven Vollbild nie (dort stört es nur das Spiel)
+                        if !passt || (!vorn && !vollbild && nach_vorn.elapsed() >= Duration::from_secs(2)) {
                             legen(h, &r);
                             nach_vorn = Instant::now();
                         }
@@ -352,6 +373,7 @@ mod fenster {
                     }
                 }
                 Tun::Verbergen => {
+                    verdeckt = true;
                     let h = HWND(UNSER.load(Ordering::Relaxed) as *mut _);
                     if app.get_webview_window(FENSTER).is_some() && unsafe { IsWindow(Some(h)).as_bool() } {
                         unsafe {
@@ -367,7 +389,7 @@ mod fenster {
                 }
             }
             OFFEN.store(sichtbar, Ordering::Relaxed);
-            let neu = Stand { spiel: spiel.is_some(), vollbild, offen: sichtbar, breite: spiel.map_or(0, |r| r.breite()), hoehe: spiel.map_or(0, |r| r.hoehe()), bearbeiten, vr: app.state::<crate::vr::Vr>().stand() };
+            let neu = Stand { spiel: spiel.is_some(), vollbild, offen: sichtbar, breite: spiel.map_or(0, |r| r.breite()), hoehe: spiel.map_or(0, |r| r.hoehe()), bearbeiten, verdeckt, vr: app.state::<crate::vr::Vr>().stand() };
             if let Ok(mut alt) = s.stand.lock() {
                 if *alt != neu {
                     *alt = neu.clone();
@@ -390,8 +412,8 @@ mod fenster {
         #[test]
         fn echte_abfragen_stuerzen_nicht_ab() {
             assert!(hauptbildschirm().breite() >= 0);
-            assert_eq!(spiel_suchen(&[]), None);
-            assert_eq!(spiel_suchen(&[u32::MAX]), None);
+            assert_eq!(spiel_suchen(&[]), (None, false));
+            assert_eq!(spiel_suchen(&[u32::MAX]).0, None);
             let _ = (davor(&[]), exklusiv());
         }
     }
@@ -442,7 +464,7 @@ mod tests {
 
     #[test]
     fn stand_heisst_wie_in_der_oberflaeche() {
-        let t = serde_json::to_string(&Stand { spiel: true, vollbild: false, offen: true, breite: 1920, hoehe: 1080, bearbeiten: false, vr: "laeuft" }).unwrap();
-        assert_eq!(t, r#"{"spiel":true,"vollbild":false,"offen":true,"breite":1920,"hoehe":1080,"bearbeiten":false,"vr":"laeuft"}"#);
+        let t = serde_json::to_string(&Stand { spiel: true, vollbild: false, offen: true, breite: 1920, hoehe: 1080, bearbeiten: false, verdeckt: true, vr: "laeuft" }).unwrap();
+        assert_eq!(t, r#"{"spiel":true,"vollbild":false,"offen":true,"breite":1920,"hoehe":1080,"bearbeiten":false,"verdeckt":true,"vr":"laeuft"}"#);
     }
 }

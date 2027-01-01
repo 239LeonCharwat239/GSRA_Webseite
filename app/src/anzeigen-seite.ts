@@ -14,6 +14,7 @@ import type { PedalVorlage } from "./anzeigen-vorlage.ts";
 import { AnzeigenBild, anzeigenFarben } from "./anzeigen-bild.ts";
 import { ziehenEinrichten, type Aenderung } from "./anzeigen-ziehen.ts";
 import { BEISPIEL_FUNK, beispielBremse, beispielKarte, beispielProbe, beispielStand, beispielVorlage } from "./anzeigen-beispiel.ts";
+import { LeistungsMessung, leistungText, MESSUNG, SparWaechter } from "./anzeigen-last.ts";
 import { farben } from "./farbwelt.ts";
 import { sehen } from "./farbsehen.ts";
 import { simName } from "./simulationen.ts";
@@ -23,7 +24,7 @@ const SCHLUESSEL = "gsra_anzeigen";
 const PROBE_S = 12;
 
 /** Antwort von anzeigen.rs */
-export type FensterStand = { spiel: boolean; vollbild: boolean; offen: boolean; breite: number; hoehe: number; bearbeiten?: boolean; vr?: string };
+export type FensterStand = { spiel: boolean; vollbild: boolean; offen: boolean; breite: number; hoehe: number; bearbeiten?: boolean; /** ein anderes Fenster liegt vor dem Spiel */ verdeckt?: boolean; vr?: string };
 /** Was unter „In der VR-Brille“ steht, je Zustand aus vr.rs */
 export const VR_TEXT: Readonly<Record<string, string>> = {
   aus: "Ausgeschaltet. Am Bildschirm siehst du die Anzeigen weiter.",
@@ -55,6 +56,10 @@ export type AnzeigenUmgebung = {
   karte: () => KartenBild | null;
   poleKasten: () => HTMLElement;
   hinweis: (text: string, art?: "ok" | "fehler") => void;
+  /** Bilder je Sekunde, die das Spiel gerade schafft; null, wenn es sie nicht nennt */
+  bildrate: () => number | null;
+  /** Der Renningenieur sagt es an: Wer fährt, sieht einen Hinweis in der App nicht */
+  sagen: (deutsch: string, englisch: string) => void;
 };
 export type Anzeigen = {
   zeigen: () => void; proben: (liste: readonly Probe[]) => void; funk: (name: string, text: string) => void; auffrischen: () => void;
@@ -72,7 +77,7 @@ const ZAHNRAD = "M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4";
 export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anzeigen {
   const hol = <T extends HTMLElement>(id: string): T => seite.querySelector<T>(`#${id}`)!;
   const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text = ""): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); if (klasse) e.className = klasse; if (text) e.textContent = text; return e; };
-  const schirm = hol("azSchirm"), an = hol<HTMLInputElement>("azAn"), liste = hol("azListe"), info = hol("azInfo"), probeKnopf = hol<HTMLButtonElement>("azProbe"), schiebKnopf = hol<HTMLButtonElement>("azSchieben");
+  const schirm = hol("azSchirm"), an = hol<HTMLInputElement>("azAn"), liste = hol("azListe"), info = hol("azInfo"), probeKnopf = hol<HTMLButtonElement>("azProbe"), schiebKnopf = hol<HTMLButtonElement>("azSchieben"), lastKnopf = hol<HTMLButtonElement>("azLast");
   const fertige = hol("azFertige"), jeFeld = hol("azJeFeld"), je = hol<HTMLInputElement>("azJe"), saetze = hol("azSaetze"), stilFeld = hol("azStil"), deck = hol<HTMLInputElement>("azDeckkraft"), logo = hol<HTMLInputElement>("azLogo"), zurueck = hol<HTMLButtonElement>("azZurueck");
   const tipp = hol("azTipp"), kasten = hol("azPole");
   const vrAn = hol<HTMLInputElement>("azVr"), vrInfo = hol("azVrInfo"), vrMitte = hol<HTMLButtonElement>("azVrMitte"), vrRegler = hol("azVrRegler");
@@ -87,6 +92,8 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
   let letzterStand = 0, letzterAufbau = 0, kennung = "";
   let vorlageGeschickt: PedalVorlage | null | undefined;
   let laufend = 0;
+  const spar = new SparWaechter();
+  let messung: LeistungsMessung | null = null, lastText = "", lebt = 0, erneuert = -Infinity;
 
   const merken = () => { try { localStorage.setItem(SCHLUESSEL, JSON.stringify(wahl)); } catch { /* Speicher gesperrt: gilt bis zum Neustart */ } };
   const teile = (): Teile => wahl.saetze[satz];
@@ -150,7 +157,7 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
       const e = bild.element(art);
       if (!e) continue;
       e.classList.toggle("gewaehlt", pole && art === gewaehlt);
-      if (pole) { e.tabIndex = 0; e.setAttribute("role", "group"); e.setAttribute("aria-label", `${anzeigeInfo(art).name}, mit den Pfeiltasten verschieben, mit Plus und Minus größer und kleiner`); } else e.removeAttribute("tabindex");
+      if (pole) { e.tabIndex = 0; e.setAttribute("role", "group"); e.setAttribute("aria-label", `${anzeigeInfo(art).name}, mit den Pfeiltasten verschieben, mit Plus und Minus oder an einer Ecke größer und kleiner`); } else e.removeAttribute("tabindex");
     }
   }
 
@@ -190,7 +197,7 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
     for (const b of stilFeld.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.stil === wahl.stil));
     fertige.hidden = !pole;
     for (const b of fertige.querySelectorAll<HTMLElement>("button")) { const f = FERTIGE.find((x) => x.id === b.dataset.fertig); b.setAttribute("aria-pressed", String(Boolean(f && passt(f, teile())))); }
-    tipp.textContent = `${beispiel() ? "Beispielwerte. " : ""}${pole ? "Zieh eine Anzeige an ihren Platz, das Mausrad macht sie größer oder kleiner." : "Die drei Anzeigen liegen an festen Plätzen."}`;
+    tipp.textContent = `${beispiel() ? "Beispielwerte. " : ""}${pole ? "Zieh eine Anzeige an ihren Platz. An den Ecken ziehst du sie größer oder kleiner." : "Die drei Anzeigen liegen an festen Plätzen."}`;
   }
   /** Fertige Anordnungen mit kleinem Bild davon */
   function fertigeBauen(): void {
@@ -308,10 +315,14 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
     schiebKnopf.hidden = !u.istApp || !u.pole();
     schiebKnopf.textContent = verschieben ? "Fertig mit Verschieben" : "Im Spiel verschieben";
     schiebKnopf.title = "Im Spiel auch mit Strg+Umschalt+G oder per Stimme: „Anzeigen verschieben“";
+    lastKnopf.hidden = !u.istApp || !wahl.an || u.bildrate() == null;
+    lastKnopf.disabled = messung !== null;
     info.classList.toggle("fehler", wahl.an && fenster.vollbild);
-    info.textContent = !u.istApp ? "Die Anzeigen laufen in der GSRA-App am PC. Hier siehst du, wie sie aussehen."
+    info.textContent = messung ? `Ich messe ${2 * (MESSUNG.warten + MESSUNG.messen) / 1000} Sekunden lang, erst ohne, dann mit Anzeigen. Lass das Bild im Spiel dabei möglichst gleich, am besten in der Box.` : !u.istApp ? "Die Anzeigen laufen in der GSRA-App am PC. Hier siehst du, wie sie aussehen."
       : fenster.vollbild && wahl.an ? `${simName()} läuft im exklusiven Vollbild, darüber kann Windows nichts anzeigen. Stell im Spiel unter Optionen, Grafik auf „Randloses Fenster“, dann klappt es.`
       : !wahl.an ? "Ausgeschaltet. Einmal einschalten genügt, danach erscheinen sie von selbst, sobald deine Simulation läuft."
+      : lastText ? lastText
+      : fenster.verdeckt ? `Eingeschaltet. Vor ${simName()} liegt gerade ein anderes Fenster, darum warten sie. Klick ins Spiel, dann sind sie da.`
       : fenster.offen && fenster.spiel ? `Läuft gerade über ${simName()}. Sag „Karte ausblenden“ oder „Anzeigen aus“, wenn du etwas nicht sehen willst.`
       : "Eingeschaltet. Sie erscheinen, sobald deine Simulation läuft.";
     vrZeigen();
@@ -355,6 +366,7 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
 
   function einschalten(ein: boolean): void {
     wahl.an = ein;
+    lastText = "";
     merken();
     infoZeigen();
     void befehl("anzeigen_setzen", { an: ein });
@@ -367,6 +379,33 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
     window.setTimeout(() => { probeKnopf.disabled = false; }, PROBE_S * 1000);
     void befehl("anzeigen_ausprobieren", { sekunden: PROBE_S }).then((ok) => { if (ok) { u.hinweis(`Die Anzeigen liegen jetzt ${PROBE_S} Sekunden über deinem Bildschirm.`, "ok"); probeTakt(); } else probeKnopf.disabled = false; });
   });
+  /** „Leistung prüfen“: dasselbe wie aus- und wieder einschalten, nur gemessen */
+  lastKnopf.addEventListener("click", () => {
+    if (messung || !wahl.an) return;
+    const m = (messung = new LeistungsMessung(performance.now()));
+    let an = false;
+    infoZeigen();
+    void befehl("anzeigen_setzen", { an: false });
+    const schritt = () => {
+      const jetzt = performance.now(), p = m.phase(jetzt);
+      m.messen(jetzt, u.bildrate());
+      if (p !== "ohne" && !an) { an = true; void befehl("anzeigen_setzen", { an: wahl.an }); }
+      if (p !== "fertig") { window.setTimeout(schritt, 200); return; }
+      messung = null;
+      lastText = leistungText(m.ergebnis());
+      infoZeigen();
+      u.hinweis(lastText, "ok");
+    };
+    schritt();
+  });
+  /** Wird es im Spiel eng, zeichnen die Anzeigen seltener; antwortet ihr Fenster nicht mehr, kommt ein frisches */
+  function aufpassen(jetzt: number): void {
+    if (fenster.offen && !beispiel() && spar.messen(jetzt, u.bildrate())) aufbauSenden(true);
+    if (lastKnopf.hidden && wahl.an && u.bildrate() != null) infoZeigen(); // ab jetzt lässt sich messen
+    if (!fenster.offen || jetzt - lebt < 12_000 || jetzt - erneuert < 30_000) return;
+    erneuert = lebt = jetzt;
+    void befehl("anzeigen_neu", {});
+  }
   /** Direkt über dem Spiel verschieben: Das Fenster nimmt Klicks an, bis „Fertig“ kommt */
   function schieben(ein: boolean): void {
     if (ein === verschieben || (ein && !u.pole())) return;
@@ -426,7 +465,7 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
     // Die Vorlage ist groß und ändert sich selten: eigene Nachricht, nur wenn es eine andere ist
     const v = (will("pedale") || will("lenkrad")) && !leer ? vorlageJetzt(wahl.saetze[liveSatz()]) : null;
     if (v !== vorlageGeschickt) { vorlageGeschickt = v; senden("gsra://anzeigen-vorlage", v); }
-    const inhalt = { ...a, farben: farben(), sehen: sehen(), bearbeiten: verschieben, vr: fenster.vr === "laeuft" }, neuer = JSON.stringify(inhalt);
+    const inhalt = { ...a, farben: farben(), sehen: sehen(), bearbeiten: verschieben, sparsam: spar.sparsam, vr: fenster.vr === "laeuft" }, neuer = JSON.stringify(inhalt);
     if (!sofort && neuer === kennung) return;
     kennung = neuer;
     letzterAufbau = performance.now();
@@ -462,10 +501,13 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
     const uebernehmenStand = (s: FensterStand) => {
       const war = fenster;
       fenster = s;
+      if (!s.spiel && !messung) lastText = "";
       infoZeigen();
-      if (s.offen && !war.offen) { vorlageGeschickt = undefined; aufbauSenden(true); }
+      if (s.offen && !war.offen) { lebt = performance.now(); vorlageGeschickt = undefined; aufbauSenden(true); }
       if (s.vollbild && !war.vollbild && wahl.an) u.hinweis(`Deine Anzeigen kommen nicht über das exklusive Vollbild. Stell ${simName()} auf „Randloses Fenster“.`, "fehler");
+      if (s.vollbild && !war.vollbild && wahl.an) u.sagen("Deine Anzeigen sind an, aber über dem Vollbild kann Windows sie nicht zeigen. Stell das Spiel in den Grafik-Optionen auf randloses Fenster.", "Your overlays are on, but Windows can't show them over exclusive fullscreen. Set the game to borderless window in the graphics options.");
     };
+    await listen("gsra://anzeigen-lebt", () => { lebt = performance.now(); });
     await listen<FensterStand>("gsra://anzeigen-stand", (e) => uebernehmenStand(e.payload));
     // Das Fenster ist geladen und hört zu: Aufbau und ersten Stand schicken
     await listen("gsra://anzeigen-bereit", () => { fenster.offen = true; vorlageGeschickt = undefined; aufbauSenden(true); letzterStand = 0; standSenden(performance.now()); if (beispiel() && !nichtsZuZeigen()) senden("gsra://anzeigen-funk", { name: "Renningenieur", text: BEISPIEL_FUNK }); });
@@ -534,6 +576,7 @@ export function anzeigenEinrichten(seite: HTMLElement, u: AnzeigenUmgebung): Anz
     proben: (l) => {
       const jetzt = performance.now();
       if (laufend) bild.probenDa(l, jetzt);
+      aufpassen(jetzt);
       if (!fenster.offen) return;
       if (!u.echt()) senden("gsra://proben", l);
       standSenden(jetzt);

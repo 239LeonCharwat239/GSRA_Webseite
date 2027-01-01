@@ -312,7 +312,7 @@ const FELD_NAMEN: [&str; 23] = [
 /// Zustand des eigenen Autos (21.12., „alle Daten rausziehen“) – viermal je Sekunde mit dem Feld. Reifen: Rest und
 /// Temperatur je Reifen aus drei Messstellen; iRacing aktualisiert sie nur in der Box.
 const MAX_EINSTELLUNGEN: usize = 40;
-const ZUSTAND_NAMEN: [&str; 66] = [
+const ZUSTAND_NAMEN: [&str; 67] = [
     "dcBrakeBias",
     "dcTractionControl",
     "dcABS",
@@ -388,6 +388,8 @@ const ZUSTAND_NAMEN: [&str; 66] = [
     // Meter bis zum nächsten Auto vor und hinter dir
     "CarDistAhead",
     "CarDistBehind",
+    // Bilder je Sekunde, die das Spiel gerade schafft (01.01.: bremsen die Anzeigen?)
+    "FrameRate",
 ];
 
 /// Zustand des eigenen Autos; fehlende Werte bleiben leer (nicht jedes Auto hat z. B. ABS)
@@ -448,6 +450,9 @@ pub struct Zustand {
     /// Meter bis zum nächsten Auto davor und dahinter
     pub vorn_m: Option<f64>,
     pub hinten_m: Option<f64>,
+    /// Bilder je Sekunde des Spiels
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bildrate: Option<f64>,
     /// alle Einstellungen im Auto, wie iRacing sie nennt (z. B. „dcAntiRollFront“ → 3)
     pub einstellungen: Vec<(String, f64)>,
     /// Reifenwerte gelten jetzt (andere Simulationen); fehlt bei iRacing: dort ist es der Stand vom letzten Halt in der Box
@@ -690,6 +695,7 @@ impl Karte {
             blitz_drehzahl: z(63, 500.0, 30_000.0),
             vorn_m: z(64, 0.1, 50_000.0),
             hinten_m: z(65, 0.1, 50_000.0),
+            bildrate: z(66, 1.0, 1000.0),
             einstellungen: self
                 .einstellungen
                 .iter()

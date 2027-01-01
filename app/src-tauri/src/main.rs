@@ -72,6 +72,7 @@ fn main() {
             anzeigen::anzeigen_ausprobieren,
             anzeigen::anzeigen_bearbeiten,
             anzeigen::anzeigen_stand,
+            anzeigen::anzeigen_neu,
             vr::anzeigen_vr,
             vr::anzeigen_vr_mitte,
             aufzeichnung::aufzeichnung_speichern,

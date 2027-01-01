@@ -330,4 +330,4 @@ export function kartenPunkt(k: KartenBild, anteil: number): { x: number; y: numb
 export type StandWunsch = { zeilen: number; spitze: number; zumVordermann: boolean };
 
 // ---------------------------------------------------------------- Aufbau, den das Fenster über dem Spiel bekommt
-export type Aufbau = { teile: Geltend[]; deckkraft: number; stil: Stil; logo: boolean; bremse: BremsVorlage | null; karte: KartenBild | null };
+export type Aufbau = { teile: Geltend[]; deckkraft: number; stil: Stil; logo: boolean; bremse: BremsVorlage | null; karte: KartenBild | null; /** seltener zeichnen, das Spiel braucht die Grafikkarte */ sparsam?: boolean };

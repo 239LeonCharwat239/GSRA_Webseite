@@ -326,12 +326,72 @@ fn farben_skript(f: &Farben) -> Option<String> {
     ))
 }
 
+/// Solange gefahren wird, gehört der PC dem Spiel (Fund 01.01.: „30 Bilder je Sekunde, auch nachdem ich die Anzeigen ausgestellt
+/// habe“): Jede einmal geöffnete Seite lief versteckt weiter und hielt Speicher der Grafikkarte fest. Jetzt schlafen versteckte
+/// Seiten, bis man sie wieder öffnet – ihr Inhalt bleibt, wie er war. Der Messenger bleibt wach, sonst kämen keine Anrufe an.
+static RUHE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Die Simulation hat begonnen (an) oder aufgehört
+pub fn ruhen(app: &AppHandle, an: bool) {
+    RUHE.store(an, std::sync::atomic::Ordering::Relaxed);
+    if !an {
+        return;
+    }
+    let aktiv = app.state::<Bereiche>().aktiv.lock().map(|a| a.clone()).unwrap_or(None);
+    for w in web_ansichten(app).into_iter().filter(|w| Some(w.label()) != aktiv.as_deref()) {
+        schlafen(&w);
+    }
+}
+/// Eine versteckte Seite anhalten; eine sichtbare lehnt Windows von selbst ab
+fn schlafen(w: &tauri::Webview) {
+    if !RUHE.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW};
+        use webview2_com::TrySuspendCompletedHandler;
+        use windows::core::Interface;
+        let messenger = w.label() == "web-messenger";
+        let _ = w.with_webview(move |pw| unsafe {
+            let Ok(kern) = pw.controller().CoreWebView2() else { return };
+            if let Ok(k) = kern.cast::<ICoreWebView2_19>() {
+                let _ = k.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+            }
+            if messenger {
+                return;
+            }
+            if let Ok(k) = kern.cast::<ICoreWebView2_3>() {
+                let _ = k.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+            }
+        });
+    }
+}
+/// Wieder aufwecken: vor dem Zeigen und vor jedem Auftrag an die Seite (eine schlafende Seite bekäme eine Abmeldung nicht mit)
+fn wecken(w: &tauri::Webview) {
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
+        use windows::core::Interface;
+        let _ = w.with_webview(move |pw| unsafe {
+            let Ok(kern) = pw.controller().CoreWebView2() else { return };
+            if let Ok(k) = kern.cast::<ICoreWebView2_3>() {
+                let _ = k.Resume();
+            }
+            if let Ok(k) = kern.cast::<ICoreWebView2_19>() {
+                let _ = k.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+            }
+        });
+    }
+}
+
 /// Die App meldet ihre Farben: gilt sofort in allen offenen Bereichen und für jede Seite, die danach geladen wird
 #[tauri::command]
 pub async fn bereiche_farben(app: AppHandle, bereiche: State<'_, Bereiche>, farben: Farben) -> Result<(), String> {
     let skript = farben_skript(&farben).ok_or_else(|| "Ungültige Farben.".to_string())?;
     *bereiche.farben.lock().map_err(|_| "Interner Fehler.".to_string())? = Some((skript.clone(), farben.modus == "hell"));
     for w in web_ansichten(&app).into_iter().filter(zeigt_gsra) {
+        wecken(&w);
         let _ = w.eval(&skript);
     }
     Ok(())
@@ -552,11 +612,13 @@ pub async fn bereich_zeigen(
     for w in web_ansichten(&app) {
         if w.label() != label {
             let _ = w.hide();
+            schlafen(&w);
         }
     }
     *bereiche.aktiv.lock().map_err(|_| "Interner Fehler.".to_string())? = Some(label.clone());
     let mut schon_da = None;
     if let Some(w) = app.get_webview(&label) {
+        wecken(&w);
         if bereiche.geladen.lock().map(|g| g.contains(&label)).unwrap_or(false) {
             schon_da = w.url().ok().map(|u| ort(&seite, &u, false));
         }
@@ -703,6 +765,7 @@ pub async fn bereich_verbergen(app: AppHandle, bereiche: State<'_, Bereiche>) ->
     }
     for w in web_ansichten(&app) {
         let _ = w.hide();
+        schlafen(&w);
     }
     Ok(())
 }
@@ -734,6 +797,8 @@ pub async fn bereiche_anmelden(app: AppHandle, bereiche: State<'_, Bereiche>, sc
     // zuerst der sichtbare Bereich
     gsra.sort_by_key(|w| if Some(w.label().to_string()) == aktiv { 0 } else { 1 });
     let ziel = gsra.remove(0);
+    wecken(&ziel);
+    gsra.iter().for_each(wecken);
     let aufruf = format!("window.gsraAppAnmeldung && window.gsraAppAnmeldung(\"{schluessel}\")");
     ziel.eval(&aufruf).map_err(|_| "Die Anmeldung konnte nicht übergeben werden.".to_string())?;
     let andere: Vec<String> = gsra.iter().map(|w| w.label().to_string()).collect();
@@ -757,6 +822,7 @@ pub async fn bereiche_anmelden(app: AppHandle, bereiche: State<'_, Bereiche>, sc
 #[tauri::command]
 pub async fn bereiche_abmelden(app: AppHandle) -> Result<(), String> {
     for w in web_ansichten(&app).into_iter().filter(zeigt_gsra) {
+        wecken(&w);
         let _ = w.eval("window.gsraAppAbmeldung && window.gsraAppAbmeldung()");
     }
     Ok(())

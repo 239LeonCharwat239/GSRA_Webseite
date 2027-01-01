@@ -101,6 +101,9 @@ fn melden(app: &AppHandle, neu: Status) {
         Err(p) => p.into_inner(),
     };
     if *alt != neu {
+        if alt.verbunden != neu.verbunden {
+            crate::webbereich::ruhen(app, neu.verbunden);
+        }
         *alt = neu.clone();
         let _ = app.emit_to("main", "gsra://status", neu);
     }

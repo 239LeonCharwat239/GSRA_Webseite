@@ -235,6 +235,22 @@ export function platzAuf(g: Geltend, breite: number, hoehe: number): Rechteck {
   const rein = (x: number, max: number) => Math.max(0, Math.min(Math.max(0, max), x));
   return { links: rein(breite / 2 + (g.x * mitte) / 2 - b / 2, breite - b), oben: rein(g.y * hoehe - h / 2, hoehe - h), b, h, e };
 }
+/** Ecke, an der gezogen wird: links/rechts und oben/unten */
+export type Ecke = "lo" | "ro" | "lu" | "ru";
+export const ECKEN: readonly Ecke[] = ["lo", "ro", "lu", "ru"];
+/** An einer Ecke ziehen (Wunsch 01.01.): Die gegenüberliegende Ecke bleibt stehen, die gezogene folgt der Maus. Was genau in der
+ *  Bildmitte liegt, wächst nach beiden Seiten und bleibt mittig. Größer als das Bild wird nichts. */
+export function groesseAus(t: Geltend, ecke: Ecke, x: number, y: number, breite: number, hoehe: number): { x: number; y: number; g: number } {
+  const r = platzAuf(t, breite, hoehe), sx = ecke[0] === "r" ? 1 : -1, sy = ecke[1] === "u" ? 1 : -1, mittig = t.x === 0;
+  const ax = mittig ? breite / 2 : sx > 0 ? r.links : r.links + r.b, ay = sy > 0 ? r.oben : r.oben + r.h, weite = mittig ? r.b / 2 : r.b;
+  // Maus auf die Diagonale gelegt: Breite und Höhe wachsen gemeinsam
+  const dx = sx * weite, dy = sy * r.h, mal = ((x - ax) * dx + (y - ay) * dy) / Math.max(1, dx * dx + dy * dy);
+  const platzX = mittig || sx > 0 ? breite - ax : ax, platzY = sy > 0 ? hoehe - ay : ay;
+  const hoechst = Math.min(GROESSE.max, Math.max(GROESSE.min, t.g * Math.min(platzX / Math.max(1, weite), platzY / Math.max(1, r.h))));
+  const g = Math.max(GROESSE.min, Math.floor(Math.min(hoechst, t.g * mal) * 100 + 1e-6) / 100), f = g / t.g; // abgerundet, sonst ragt es hinaus
+  const mx = mittig ? 0 : ((ax + (dx * f) / 2 - breite / 2) * 2) / mitteBreite(breite, hoehe);
+  return { g, x: Math.max(-X_MAX, Math.min(X_MAX, mx)), y: Math.max(0, Math.min(1, (ay + (dy * f) / 2) / hoehe)) };
+}
 /** Beim Ziehen: Bildpunkte (Mitte der Anzeige) → gespeicherte Lage; nahe der Bildmitte rastet sie ein */
 export function lageAus(t: Geltend, mitteX: number, mitteY: number, breite: number, hoehe: number): { x: number; y: number } {
   const mitte = mitteBreite(breite, hoehe), roh = ((mitteX - breite / 2) * 2) / mitte;

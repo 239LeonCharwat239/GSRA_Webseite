@@ -386,7 +386,7 @@ export const HILFE: HilfeArtikel[] = [
       "Mit Pole wählst du in den Einstellungen der Pedal-Anzeige, gegen wen du fährst: die schnellste Runde, die nächste, die nur etwas schneller ist als deine, oder deine eigene Bestzeit. Ohne Abo ist es deine eigene Bestzeit. Gibt es für Auto und Strecke noch keine passende Runde, bleibt die Vorlage leer."],
     links: [{ label: "Zur App", href: "app.html" }] },
   { id: "anzeigen-verschieben", thema: "app", frage: "Wie verschiebe ich Anzeigen direkt im Spiel oder blende sie per Stimme aus?",
-    antwort: ["Drück im Spiel Strg+Umschalt+G oder sag deinem Renningenieur „Anzeigen verschieben“. Dann ziehst du jede Anzeige mit der Maus an ihren Platz, das Mausrad macht sie größer oder kleiner. Mit „Fertig“ ist alles gespeichert. Dasselbe geht in Ruhe in der App im Bereich „Anzeigen“. Verschieben gehört zu Pole.",
+    antwort: ["Drück im Spiel Strg+Umschalt+G oder sag deinem Renningenieur „Anzeigen verschieben“. Dann ziehst du jede Anzeige mit der Maus an ihren Platz, und an den vier Ecken machst du sie größer oder kleiner. Das Mausrad geht dafür auch. Mit „Fertig“ ist alles gespeichert. Dasselbe geht in Ruhe in der App im Bereich „Anzeigen“. Verschieben gehört zu Pole.",
       "Per Stimme genügt ein kurzer Satz: „Karte ausblenden“, „Zeig mir die Rangliste“, „Mach das Delta größer“ oder „Anzeigen aus“. Mit „Anzeigen an“ sind alle wieder da."],
     links: [{ label: "Zur App", href: "app.html" }] },
   { id: "anzeigen-vr", thema: "app", frage: "Sehe ich die Anzeigen auch in der VR-Brille?",
