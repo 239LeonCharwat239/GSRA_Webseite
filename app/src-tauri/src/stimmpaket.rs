@@ -29,7 +29,7 @@ const PAKETE: &[(Datei, &str)] = &[
     (("m-warm-2.stimme", 30_759_297, "41218bd845a8d5c9f1002393a21dfbcbef1246d7f4d3a9b023e4d2dc1d3014f8", RELEASE), "Warm (Mann)"),
     (("m-trocken-1.stimme", 29_423_581, "2754c0c851b9e4d19f38d36475a0253327c1d6b579170a32843b306e03f972cc", RELEASE), "Trocken (Mann)"),
 ];
-const RELEASE: &str = "https://github.com/239LeonCharwat239/GSRA_Webseite/releases/download/stimmen-paket-3";
+const RELEASE: &str = "https://gsra-webseite.vercel.app/download/stimmen-paket-3";
 const ENDUNG: &str = ".stimme";
 const EREIGNIS: &str = "gsra://stimmpaket-laden";
 const VORLAGE: &str = "@vorlage";
@@ -217,7 +217,7 @@ mod tests {
         for (d, titel) in PAKETE {
             assert!(d.1 > 1_000_000 && d.1 < 40_000_000, "{}", d.0);
             assert!(d.2.len() == 64 && d.2.chars().all(|c| c.is_ascii_hexdigit()));
-            assert!(d.3.starts_with("https://github.com/239LeonCharwat239/GSRA_Webseite/releases/download/stimmen-paket-"), "festes Release");
+            assert!(d.3.starts_with("https://gsra-webseite.vercel.app/download/stimmen-paket-"), "festes Release");
             // der Name wird zum Ordner – nur Kleinbuchstaben, Ziffern und Bindestriche
             assert!(d.0.ends_with(ENDUNG) && name(d).chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
             assert!(!titel.is_empty());

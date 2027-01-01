@@ -5,8 +5,9 @@
 // oder beim Schließen über die eigene Fensterleiste – nie mitten in einer Sitzung. Die Signatur prüft das Update-Modul
 // (Rust) gegen den öffentlichen Schlüssel in tauri.conf.json; ein Update ohne gültige Signatur wird verworfen.
 // Fund 27.11.: Die erste Fassung verschluckte Fehler – jetzt zeigt das Konto-Menü Version, letzte Prüfung und den
-// genauen Fehler, und „Nach Updates suchen“ prüft sofort.
+// Fehler in Klartext (nie die Adresse, klartext.ts), und „Nach Updates suchen“ prüft sofort.
 import type { Update } from "@tauri-apps/plugin-updater";
+import { updateFehler } from "./klartext.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
   const e = document.getElementById(id);
@@ -21,12 +22,6 @@ export type Aktualisierung = {
   /** Vor dem Schließen: Liegt ein Update bereit, wird es jetzt installiert (die App schließt sich dabei selbst) */
   vorDemSchliessen: () => Promise<boolean>;
 };
-
-/** Fehlermeldung des Update-Moduls lesbar machen (kommt als Text oder Error) */
-export function fehlerText(e: unknown): string {
-  const t = typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
-  return (t || "unbekannter Fehler").replace(/\s+/g, " ").slice(0, 300);
-}
 
 /** @param ruhig true = gerade keine Sitzung, keine Demo, kein Funk – dann darf sich die App sofort neu starten */
 export async function aktualisierungEinrichten(istApp: boolean, hinweis: (t: string, art?: "ok" | "fehler") => void,
@@ -56,7 +51,7 @@ export async function aktualisierungEinrichten(istApp: boolean, hinweis: (t: str
     } catch (e) {
       knopf.disabled = false;
       knopf.textContent = "Jetzt neu starten";
-      hinweis(`Das Update ließ sich nicht installieren: ${fehlerText(e)}`, "fehler");
+      hinweis(`Das Update ließ sich nicht installieren: ${updateFehler(e)}`, "fehler");
       return false;
     }
   };
@@ -105,8 +100,8 @@ export async function aktualisierungEinrichten(istApp: boolean, hinweis: (t: str
       }
     } catch (e) {
       $("updHinweis").hidden = !bereit;
-      stand.textContent = `Version ${version} · Update-Prüfung fehlgeschlagen (${zeit()}): ${fehlerText(e)}`;
-      if (vonHand) hinweis(`Update-Prüfung fehlgeschlagen: ${fehlerText(e)}`, "fehler");
+      stand.textContent = `Version ${version} · Update-Prüfung fehlgeschlagen (${zeit()}): ${updateFehler(e)}`;
+      if (vonHand) hinweis(`Update-Prüfung fehlgeschlagen: ${updateFehler(e)}`, "fehler");
     } finally {
       sucht = false;
       knopf.disabled = false;

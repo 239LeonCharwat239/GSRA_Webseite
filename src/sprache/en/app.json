@@ -3158,4 +3158,8 @@
 "Beispielwerte. Zieh eine Anzeige an ihren Platz. An den Ecken ziehst du sie größer oder kleiner.":"Example values. Drag an overlay into place. Drag its corners to make it larger or smaller.",
 "du":"you",
 "die App schaltet die Aufzeichnung in iRacing ein":"the app turns on recording in iRacing",
-"ein.":"section."}
+"ein.":"section.",
+"Die geladene Datei war beschädigt oder nicht echt und wurde verworfen.":"The downloaded file was damaged or not genuine and has been discarded.",
+"Keine Verbindung. Bitte prüfe dein Internet, die App versucht es später noch einmal.":"No connection. Please check your internet; the app will try again later.",
+"Der Update-Dienst antwortet gerade nicht. Die App versucht es später noch einmal.":"The update service isn’t responding right now. The app will try again later.",
+"Unbekannter Fehler.":"Unknown error."}

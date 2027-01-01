@@ -1,6 +1,7 @@
 // Dialog „Runde als Video“ (Wunsch 24.12.): Ausschnitt, Kamera, Format und Schärfe wählen, Vorschau ansehen, rechnen lassen,
 // speichern. Das Video entsteht ganz auf dem PC; hochgeladen wird hier nichts. Regeln der Stufen: video-plan.ts.
 
+import { ohnePfade } from "./klartext.ts";
 import type { Kamera3d } from "./szene3d.ts";
 import { videoAbspann, videoEinblenden, videoFlaechen, type Flaeche, type VideoKopf, type VideoStand } from "./video-bild.ts";
 import {
@@ -132,7 +133,7 @@ export function videoEinrichten(h: VideoHelfer) {
         stand.textContent = ok ? "" : film ? "" : "Dieses Gerät kann die 3D-Grafik nicht zeigen, deshalb geht hier kein Video.";
         start.disabled = !film;
       } catch (e) {
-        stand.textContent = `Die Vorschau ging nicht: ${e instanceof Error ? e.message : String(e)}`;
+        stand.textContent = `Die Vorschau ging nicht: ${ohnePfade(e instanceof Error ? e.message : String(e))}`;
       } finally {
         film?.ende();
       }
@@ -199,7 +200,7 @@ export function videoEinrichten(h: VideoHelfer) {
       }
     } catch (e) {
       console.warn("Video:", e);
-      stand.textContent = `Das Video ließ sich nicht erstellen: ${e instanceof Error ? e.message : String(e)}`;
+      stand.textContent = `Das Video ließ sich nicht erstellen: ${ohnePfade(e instanceof Error ? e.message : String(e))}`;
     } finally {
       film?.ende();
       laeuft = null;

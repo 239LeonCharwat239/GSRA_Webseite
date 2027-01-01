@@ -2,6 +2,7 @@
 // Alle Texte per textContent.
 
 import { abmelden, beiAnmeldeAenderung, codeBestaetigen, einloesen, KontoOffline, kontoLaden, pruefsumme, zufall, type Konto } from "./konto.ts";
+import { ohnePfade } from "./klartext.ts";
 import { anmeldeZiel, webAnsicht } from "./web-ansicht.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
@@ -13,7 +14,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
 let hinweisTimer: ReturnType<typeof setTimeout> | null = null;
 export function hinweis(text: string, art: "info" | "fehler" | "ok" = "info") {
   const h = $("hinweis");
-  h.textContent = text;
+  h.textContent = ohnePfade(text);
   h.className = `toast sichtbar ${art}`;
   if (hinweisTimer) clearTimeout(hinweisTimer);
   hinweisTimer = setTimeout(() => (h.className = "toast"), art === "fehler" ? 9000 : 6000);

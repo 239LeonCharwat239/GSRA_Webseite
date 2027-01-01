@@ -2,6 +2,7 @@
 // WhatsApp, GSRA-Messenger …), als PNG speichern oder – wo das Gerät es kann – über das Teilen-Menü des Systems senden.
 // Das Bild entsteht nur auf dem Gerät; hochgeladen wird hier nichts.
 
+import { ohnePfade } from "./klartext.ts";
 import { bildName, teilenBildErstellen, type TeilenBilder, type TeilenDaten } from "./teilen-bild.ts";
 
 type Holen = () => { daten: TeilenDaten; bilder: TeilenBilder } | null;
@@ -46,7 +47,7 @@ export function teilenEinrichten(holen: Holen, melden: Melden) {
       const datei = new File([blob], bild.name, { type: "image/png" });
       $("teilenSystem").hidden = !(typeof navigator.canShare === "function" && navigator.canShare({ files: [datei] }));
     } catch (e) {
-      stand.textContent = `Das Bild ließ sich nicht erstellen: ${e instanceof Error ? e.message : String(e)}`;
+      stand.textContent = `Das Bild ließ sich nicht erstellen: ${ohnePfade(e instanceof Error ? e.message : String(e))}`;
     }
   });
 

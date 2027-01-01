@@ -37,7 +37,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(schutz())
         .plugin(tauri_plugin_opener::init())
-        // Updates nur von GitHub-Releases und nur mit gültiger Signatur (öffentlicher Schlüssel in tauri.conf.json)
+        // Updates nur über die eigene Adresse (api/download.ts der Webseite) und nur mit gültiger Signatur (öffentlicher Schlüssel in tauri.conf.json)
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Globale Sprechtaste: drücken = Mikrofon an, loslassen = erkennen (Tasten nur aus sprache::TASTEN)
         .plugin(

@@ -6,6 +6,9 @@
   "redirects": [
     { "source": "/telemetrie", "destination": "/telemetrie/", "permanent": false }
   ],
+  "rewrites": [
+    { "source": "/download/(.*)", "destination": "/api/download?datei=$1" }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",

@@ -43,6 +43,8 @@ jobs:
             fi
           }
           pruefe "Webseite" "$site/"
+          pruefe "App-Download" "$site/download/GSRA-Setup.exe"
+          pruefe "Update-Suche der App" "$site/download/latest.json"
           pruefe "Coaching-Seite" "$site/coaching.html"
           pruefe "Anmeldedienst" -H "apikey: $key" "$api/auth/v1/health"
           pruefe "Datenbank (Marktplatz lesen)" -H "apikey: $key" -H "Authorization: Bearer $key" "$api/rest/v1/marketplace?select=id&limit=1"
