@@ -49,7 +49,7 @@ import { SetupBuch, setupFuerKi, setupKachelnFuellen, setupSatz, tagebuchFuerKi,
 import type { SetupRunde } from "./setup-tagebuch.ts";
 import { reifenAnsage, reifenMeldung, reifenWechsel, stintAuswerten, stintFuerKi, stintKopf } from "./reifen-stint.ts";
 import { schwimmwinkel } from "./fahrzeug-bewegung.ts";
-import { aufnahmeAbspielen, beiFehlenderStimme, beiSpruch, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, gespraechSetzen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
+import { aufnahmeAbspielen, beiFehlenderStimme, beiSpruch, funkBeschaeftigt, funkLaden, funkSpeichern, funkStoppen, gespraechSetzen, erfolgston, ganzAufgenommen, KLAENGE, piepen, signalton, signaleVorbereiten, sprechen, spotterSprechen, stimmenFuer, systemTonSetzen } from "./funk.ts";
 import { absicht, ansage, mitPunkt, nichtVerstanden, nochDran, zahlIn } from "./ansagen.ts";
 import { spracheName, spracheVonText } from "./sprachen.ts";
 import { gedaechtnisVerdichten, kiFragen, kiVerfuegbar, merkenSpeichern, persoenlichkeitLaden, type Persoenlichkeit } from "./ki.ts";
@@ -6820,6 +6820,7 @@ const sprechtaste = sprechtasteEinrichten(istApp, (text) => {
   if (art === "an") funkStoppen();
   if (signaltoeneAn()) signalton(art, funkE);
 }).catch(() => null);
+setTimeout(signaleVorbereiten, 9000); // in Ruhe nach dem Start, dann kommt das erste Signal sofort
 void sprechtaste.then((s) => {
   if (!s) return;
   sprechSteuerung = s;

@@ -1,23 +1,23 @@
 // Klänge der GSRA: der Rechenteil. Liefert jeden Klang als zwei Listen von Zahlen, links und rechts, und kennt keinen Browser.
-//  * Aufbau: mehrere Stimmen (Holz, Glas, Glocke, Saite, warme Fläche, Bass), dazu der Hall eines gerechneten Raums.
+//  * Aufbau: wenige, tiefe Stimmen (Puls, Druck, Fläche, Luft, Rasten), dazu der Hall eines gerechneten Raums.
 //  * tests/ui/klaenge.test.mjs misst Lautheit, Spitzen, Tonhöhen, Stereo und Klickfreiheit nach.
 //  * Abgespielt wird in klaenge.ts, gerechnet im Hintergrund (klaenge-arbeiter.ts).
 
 export type KlangName = "frei" | "verbunden" | "aufgelegt" | "abgelehnt" | "keine-antwort" | "kommt" | "geht" | "raum-rein" | "raum-raus" | "stumm" | "laut"
-  | "kamera" | "schirm" | "hand" | "reaktion" | "nachricht" | "anklopfen" | "test";
+  | "kamera" | "schirm" | "hand" | "reaktion" | "nachricht" | "anklopfen" | "erfolg" | "funk-an" | "funk-aus" | "test";
 export interface Klingelton { id: string; name: string; art: string }
 export interface Puffer { links: Float32Array; rechts: Float32Array; rate: number; /** Nach so vielen Sekunden beginnt er von vorn (Klingeln, Freizeichen); 0 = einmalig */ takt: number }
 
 /** Wählbare Klingeltöne; jeder hat eine eigene Fassung für Gruppenanrufe */
 export const KLINGELTOENE: readonly Klingelton[] = [
-  { id: "formation", name: "Formationsrunde", art: "warm und ruhig" },
+  { id: "formation", name: "Formationsrunde", art: "ruhig und tief" },
   { id: "ampel", name: "Startampel", art: "fünf Lichter, dann geht es los" },
-  { id: "boxenfunk", name: "Boxenfunk", art: "kurz und gezupft" },
+  { id: "boxenfunk", name: "Boxenfunk", art: "kurz und bestimmt" },
   { id: "ueberholspur", name: "Überholspur", art: "schnell und treibend" },
-  { id: "nacht", name: "Nachtrennen", art: "leise Glocken, viel Raum" },
-  { id: "ziel", name: "Zielflagge", art: "hell und feierlich" },
+  { id: "nacht", name: "Nachtrennen", art: "dunkel, viel Raum" },
+  { id: "ziel", name: "Zielflagge", art: "breit und kraftvoll" },
 ];
-export const KLAENGE: readonly KlangName[] = ["frei", "verbunden", "aufgelegt", "abgelehnt", "keine-antwort", "kommt", "geht", "raum-rein", "raum-raus", "stumm", "laut", "kamera", "schirm", "hand", "reaktion", "nachricht", "anklopfen", "test"];
+export const KLAENGE: readonly KlangName[] = ["frei", "verbunden", "aufgelegt", "abgelehnt", "keine-antwort", "kommt", "geht", "raum-rein", "raum-raus", "stumm", "laut", "kamera", "schirm", "hand", "reaktion", "nachricht", "anklopfen", "erfolg", "funk-an", "funk-aus", "test"];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Stimmen
@@ -58,131 +58,91 @@ const seiten = (pan: number): [number, number] => { const w = (Math.max(-1, Math
 /** Weicher Anfang ohne Knacken */
 const anfang = (t: number, dauer: number) => (t >= dauer ? 1 : 0.5 - 0.5 * Math.cos((Math.PI * t) / dauer));
 
-interface Wie { laut?: number; pan?: number; hall?: number; kurz?: number }
-
-/** Obertöne, die jeder für sich ausklingen – der Grundbaustein für Marimba und Glocke */
-function obertoene(p: Pult, start: number, hz: number, teile: readonly (readonly [mal: number, staerke: number, ausklang: number])[], an: number, o: Wie): void {
-  const { rate } = p, kurz = (o.kurz ?? 1) * Math.min(1.5, Math.sqrt(440 / hz)), v = p.platz(start, Math.max(...teile.map((t) => t[2])) * kurz * 7);
-  for (const [mal, staerke, ausklang] of teile) {
-    const f = hz * mal;
-    if (f > rate * 0.42) continue;
-    const tau = ausklang * kurz, n = Math.min(v.length, Math.ceil(tau * 7 * rate)), schritt = (ZWEIPI * f) / rate, fall = Math.exp(-1 / (tau * rate)), c = Math.cos(schritt) * fall, s = Math.sin(schritt) * fall;
-    let x = staerke * (o.laut ?? 1) * Math.min(1, (6500 / f) ** 2), y = 0; // ganz oben sanfter: klingt nach Holz statt nach Klick
-    for (let i = 0; i < n; i++) { v[i] += y; const nx = x * c - y * s; y = x * s + y * c; x = nx; }
-  }
-  weichAn(v, an * rate);
-  p.lege(start, v, o.pan ?? 0, o.hall ?? 0.3);
-}
+interface Wie { laut?: number; pan?: number; hall?: number; kurz?: number; /** Wie weit das Filter öffnet, in Hertz */ hell?: number }
 const weichAn = (v: Float64Array, proben: number) => { const n = Math.min(v.length, Math.ceil(proben)); for (let i = 0; i < n; i++) v[i] *= anfang(i, proben); };
-/** Holz mit weichem Schlägel: runder Grundton, kurzer zweiter Ton zwei Oktaven höher */
-function marimba(p: Pult, start: number, note: number, o: Wie = {}): void {
-  obertoene(p, start, hertz(note), [[1, 1, 0.34], [2, 0.07, 0.2], [3.98, 0.24, 0.085], [9.6, 0.05, 0.028]], 0.0035, o);
-  anschlag(p, start, 1500, 0.05 * (o.laut ?? 1), o.pan ?? 0);
-}
-/** Das ganz kurze „Tock“ des Schlägels, stark geglättet */
-function anschlag(p: Pult, start: number, hz: number, laut: number, pan: number): void {
-  const { rate } = p, z = p.neuerZufall(), v = p.platz(start, 0.03), a = 1 - Math.exp((-ZWEIPI * hz) / rate);
-  let x = 0, y = 0;
-  for (let i = 0; i < v.length; i++) { x += a * (z() - x); y += a * (x - y); v[i] = y * laut * 5 * Math.exp(-i / rate / 0.006); }
-  weichAn(v, 0.003 * rate);
-  p.lege(start, v, pan, 0.2);
-}
-/** Glas: weiche elektrische Glocke (Frequenzmodulation), zwei leicht verstimmte Hälften links und rechts */
-function glas(p: Pult, start: number, note: number, o: Wie = {}): void {
-  const { rate } = p, hz = hertz(note), laut = (o.laut ?? 1) * 0.62 * 0.72, tau = 0.62 * (o.kurz ?? 1) * Math.min(1.5, Math.sqrt(440 / hz)), biegung = (0.95 * Math.min(1, (680 / hz) ** 0.95)) / ZWEIPI;
-  const f0 = Math.exp(-1 / (tau * rate)), f1 = Math.exp(-1 / (0.11 * rate)), f2 = Math.exp(-1 / (0.5 * rate)), f3 = Math.exp(-1 / (0.3 * rate));
-  for (const [cent, seite] of [[-2.6, -0.42], [2.6, 0.42]] as const) {
-    const w = (hz * 2 ** (cent / 1200)) / rate, v = p.platz(start, tau * 6.5);
-    let ph = 0, h = laut, b1 = biegung, b2 = 0.22 / ZWEIPI, b3 = 0.12;
-    for (let i = 0; i < v.length; i++) {
-      v[i] = h * (sinus(ph + b1 * sinus(ph * 4) + b2 * sinus(ph)) + b3 * sinus(ph * 2));
-      ph += w; h *= f0; b1 *= f1; b2 *= f2; b3 *= f3;
+/** Wie stark ein sanftes Tiefpassfilter bei der Frequenz f noch durchlässt */
+const filter = (f: number, grenze: number) => 1 / (1 + (f / grenze) ** 3);
+
+/** Puls, die Hauptstimme: zwei leicht verstimmte Sägezähne mit tiefem Fundament. Die hohen Anteile klingen zuerst aus,
+ *  wie bei einem Filter, das sich schließt: fest im Anschlag, danach dunkel und ruhig */
+function puls(p: Pult, start: number, note: number, o: Wie = {}): void {
+  const { rate } = p, hz = hertz(note), tau = 0.26 * (o.kurz ?? 1) * Math.min(1.35, Math.sqrt(220 / hz)), hell = o.hell ?? 1700, laut = (o.laut ?? 1) * 0.42;
+  const schicht = (f0: number, staerke: number, seite: number, hoechste: number, phase: number) => {
+    const v = p.platz(start, tau * 7);
+    for (let m = 1; m <= hoechste && f0 * m < 6800; m++) {
+      const g = (staerke / m ** 1.05) * filter(f0 * m, hell), t = tau / (1 + (m - 1) * 0.42), n = Math.min(v.length, Math.ceil(t * 7 * rate));
+      if (g < 2e-4) break;
+      const w = (ZWEIPI * f0 * m) / rate, fall = Math.exp(-1 / (t * rate)), c = Math.cos(w) * fall, s = Math.sin(w) * fall;
+      let x = Math.cos(phase * m) * g, y = Math.sin(phase * m) * g;
+      for (let i = 0; i < n; i++) { v[i] += y; const nx = x * c - y * s; y = x * s + y * c; x = nx; }
     }
     weichAn(v, 0.005 * rate);
-    p.lege(start, v, (o.pan ?? 0) + seite, o.hall ?? 0.42);
-  }
+    p.lege(start, v, Math.max(-1, Math.min(1, (o.pan ?? 0) + seite)), o.hall ?? 0.26);
+  };
+  schicht(hz * 2 ** (-2.5 / 1200), laut * 1.15, -0.4, 24, 0.4); // ungleich stark: So löscht sich auf einem einzelnen Lautsprecher nichts aus
+  schicht(hz * 2 ** (2.5 / 1200), laut * 0.85, 0.4, 24, 0.7);
+  if (note >= 50) schicht(hz / 2, laut * 0.55, 0, 2, 0);
 }
-/** Glocke: lange, leicht schwebende Obertöne */
-function glocke(p: Pult, start: number, note: number, o: Wie = {}): void {
-  const hz = hertz(note), l = (o.laut ?? 1) * 0.5, pan = o.pan ?? 0;
-  for (const [cent, seite] of [[-1.8, -0.5], [1.8, 0.5]] as const) obertoene(p, start, hz * 2 ** (cent / 1200), [[0.5, 0.1, 0.9], [1, 0.8, 1.05], [2, 0.3, 0.62], [3, 0.12, 0.34], [4.21, 0.07, 0.2], [5.43, 0.035, 0.12]], 0.006, { ...o, laut: l, pan: pan + seite, hall: o.hall ?? 0.5 });
+/** Derselbe Puls mit zwei leiser und dunkler werdenden Echos im Takt, abwechselnd links und rechts */
+function pulsEcho(p: Pult, start: number, note: number, abstand: number, o: Wie = {}): void {
+  puls(p, start, note, o);
+  for (const [k, staerke] of [[1, 0.34], [2, 0.14]] as const) puls(p, start + abstand * k, note, { ...o, laut: (o.laut ?? 1) * staerke, hell: (o.hell ?? 1700) * 0.72 ** k, pan: k % 2 ? 0.5 : -0.5, hall: 0.5 });
 }
-/** Fläche: warmer, breiter Klangteppich unter der Melodie */
-function flaeche(p: Pult, start: number, dauer: number, noten: readonly number[], laut: number, an = 0.35, ab = 0.8): void {
+/** Druck: ein tiefer Schlag, der in den Grundton fällt. Leicht gesättigt, damit ihn auch kleine Lautsprecher zeigen */
+function druck(p: Pult, start: number, laut: number, note = 26, lang = 0.2): void {
+  const { rate } = p, ziel = hertz(note), v = p.platz(start, lang * 6);
+  let ph = 0;
+  for (let i = 0; i < v.length; i++) { const t = i / rate; ph += (ziel * (1 + 1.9 * Math.exp(-t / 0.026))) / rate; v[i] = Math.tanh(1.7 * sinus(ph) * Math.exp(-t / lang)) * 0.62 * laut; }
+  weichAn(v, 0.004 * rate);
+  p.lege(start, v, 0, 0.06);
+}
+/** Rasten: das kurze, trockene Geräusch eines guten Schalters */
+function rasten(p: Pult, start: number, laut: number, hz = 1500, pan = 0): void {
+  const { rate } = p, z = p.neuerZufall(), v = p.platz(start, 0.05), f = 2 * Math.sin((Math.PI * hz) / rate);
+  let tief = 0, band = 0, x = 0, y = 0;
+  for (let i = 0; i < v.length; i++) { band += f * (z() - tief - 0.7 * band); tief += f * band; x += 0.35 * (band - x); y += 0.35 * (x - y); v[i] = y * laut * 1.5 * Math.exp(-i / rate / 0.007); }
+  weichAn(v, 0.0025 * rate);
+  p.lege(start, v, pan, 0.12);
+}
+/** Fläche: breiter, dunkler Klang unter allem. „hell“ sagt, wie weit er sich öffnet */
+function flaeche(p: Pult, start: number, dauer: number, noten: readonly number[], laut: number, an = 0.35, ab = 0.8, hell = 900): void {
   const { rate } = p;
-  for (const [k, cent] of [-7, 0, 7].entries()) {
+  for (const [k, cent] of [-9, 0, 9].entries()) {
     const v = p.platz(start, dauer + ab), n = v.length, langsam = (0.17 + 0.05 * k) / rate;
     for (const [j, note] of noten.entries()) {
       const hz = hertz(note) * 2 ** (cent / 1200), phase = j * 1.7 + k * 2.3;
-      for (let m = 1; m <= 4 && hz * m < 3400; m++) {
-        const schritt = (ZWEIPI * hz * m) / rate, c = Math.cos(schritt), s = Math.sin(schritt), g = (laut * 0.3) / m ** 1.9 / Math.sqrt(noten.length);
+      for (let m = 1; m <= 12 && hz * m < 5200; m++) {
+        const g = ((laut * 0.3) / m ** 1.1 / Math.sqrt(noten.length)) * filter(hz * m, hell);
+        if (g < 2e-4) break;
+        const schritt = (ZWEIPI * hz * m) / rate, c = Math.cos(schritt), s = Math.sin(schritt);
         let x = Math.cos(phase * m) * g, y = Math.sin(phase * m) * g;
         for (let i = 0; i < n; i++) { v[i] += y; const nx = x * c - y * s; y = x * s + y * c; x = nx; }
       }
     }
     const leiser = dauer * rate;
-    for (let i = 0; i < n; i++) v[i] *= (1 + 0.18 * sinus(langsam * i + k * 0.16)) * (i > leiser ? 0.5 + 0.5 * Math.cos((Math.PI * (i - leiser)) / (ab * rate)) : 1);
+    for (let i = 0; i < n; i++) v[i] *= (1 + 0.12 * sinus(langsam * i + k * 0.16)) * (i > leiser ? 0.5 + 0.5 * Math.cos((Math.PI * (i - leiser)) / (ab * rate)) : 1);
     weichAn(v, an * rate);
     p.lege(start, v, (k - 1) * 0.85, 0.35);
   }
 }
-/** Bass: rund, mit etwas Oberton, damit ihn auch kleine Lautsprecher zeigen */
-const bass = (p: Pult, start: number, note: number, laut = 0.5, kurz = 1) => obertoene(p, start, hertz(note), [[1, 0.8, 0.5], [2, 0.3, 0.32], [3, 0.1, 0.16]], 0.012, { laut, hall: 0.06, kurz: kurz * 0.7 });
-/** Gezupfte Saite: Ihre Schwingung läuft im Kreis und wird dabei weicher */
-function zupf(p: Pult, start: number, note: number, o: Wie = {}): void {
-  const { rate } = p, hz = hertz(note), z = p.neuerZufall();
-  const tau = 0.42 * (o.kurz ?? 1) * Math.min(1.6, Math.sqrt(520 / hz)), v = p.platz(start, tau * 7);
-  // Die Glättung im Kreis (halb/halb mit dem Nachbarn) dauert selbst eine halbe Probe, der Rest macht die Tonhöhe genau
-  const lang = rate / hz - 0.5, ganz = Math.floor(lang - 0.2), bruch = lang - ganz, all = (1 - bruch) / (1 + bruch), ring = new Float64Array(ganz), zurueck = Math.exp(-1 / (tau * hz));
-  // Anfang: die Form einer Saite, die auf gut einem Viertel gezupft wird, und eine Spur Rauschen vom Finger
-  for (let m = 1; m <= 14 && hz * m < 6500; m++) for (let i = 0; i < ganz; i++) ring[i] += (Math.sin(m * Math.PI * 0.27) / m ** 1.3) * Math.sin((ZWEIPI * m * i) / ganz);
-  let glatt = 0, mittel = 0;
-  for (let i = 0; i < ganz; i++) { glatt += 0.25 * (z() - glatt); ring[i] += glatt * 0.16 * Math.sin((Math.PI * i) / ganz); mittel += ring[i] / ganz; }
-  let kraft = 1e-12;
-  for (let i = 0; i < ganz; i++) { ring[i] -= mittel; kraft += ring[i] ** 2 / ganz; }
-  const g = ((o.laut ?? 1) * 0.5) / Math.sqrt(kraft);
-  let platz = 0, letzter = ring[ganz - 1], ax = 0, ay = 0;
-  for (let i = 0; i < v.length; i++) {
-    const wert = ring[platz], m = 0.5 * (wert + letzter) * zurueck;
-    letzter = wert;
-    ay = all * (m - ay) + ax; ax = m; // Allpass: Bruchteile einer Probe
-    ring[platz] = ay;
-    if (++platz === ganz) platz = 0;
-    v[i] = wert * g;
-  }
-  weichAn(v, 0.006 * rate);
-  p.lege(start, v, o.pan ?? 0, o.hall ?? 0.32);
-}
-/** Hauch: gefärbtes Rauschen, das nach oben oder unten zieht */
-function hauch(p: Pult, start: number, dauer: number, von: number, bis: number, laut: number): void {
+/** Bass: gerade und fest, mit genug Oberton für Handy und Laptop */
+const bass = (p: Pult, start: number, note: number, laut = 0.5, kurz = 1) => puls(p, start, note, { laut: laut * 1.5, kurz: kurz * 0.9, hell: 420, hall: 0.05 });
+/** Luft: gefärbtes Rauschen, das nach oben oder unten zieht, wie ein Auto, das vorbeizieht */
+function luft(p: Pult, start: number, dauer: number, von: number, bis: number, laut: number, hoehepunkt = 0.8): void {
   for (const seite of [-0.8, 0.8]) {
     const z = p.neuerZufall(), v = p.platz(start, dauer), n = v.length;
     let tief = 0, band = 0, x = 0, y = 0; // x und y nehmen das Zischen ganz oben heraus
     for (let i = 0; i < n; i++) {
-      const t = i / n, f = 2 * Math.sin((Math.PI * von * (bis / von) ** t) / p.rate), hoch = z() - tief - 0.55 * band;
+      const t = i / n, f = 2 * Math.sin((Math.PI * von * (bis / von) ** t) / p.rate), hoch = z() - tief - 0.75 * band;
       band += f * hoch; tief += f * band;
-      x += 0.36 * (band - x); y += 0.36 * (x - y);
-      v[i] = y * laut * 1.15 * Math.sin(Math.PI * t ** 0.8) ** 2;
+      x += 0.3 * (band - x); y += 0.3 * (x - y);
+      v[i] = y * laut * Math.sin(Math.PI * t ** hoehepunkt) ** 2;
     }
     p.lege(start, v, seite, 0.4);
   }
 }
-/** Tupfer: kurzer Ton, der nach oben oder unten gleitet (Seifenblase, weicher Druck) */
-function tupfer(p: Pult, start: number, von: number, bis: number, dauer: number, laut: number, pan = 0): void {
-  const { rate } = p, v = p.platz(start, dauer * 4);
-  let ph = 0;
-  for (let i = 0; i < v.length; i++) { const t = i / rate; ph += (bis + (von - bis) * Math.exp(-t / (dauer * 0.45))) / rate; v[i] = sinus(ph) * laut * Math.exp(-t / (dauer * 0.55)); }
-  weichAn(v, 0.004 * rate);
-  p.lege(start, v, pan, 0.22);
-}
-/** Besen: ganz leiser Takt für die Gruppe */
-function besen(p: Pult, start: number, laut: number, pan: number): void {
-  const z = p.neuerZufall(), v = p.platz(start, 0.1), f = 2 * Math.sin((Math.PI * 3600) / p.rate);
-  let tief = 0, band = 0, x = 0;
-  for (let i = 0; i < v.length; i++) { band += f * (z() - tief - 0.8 * band); tief += f * band; x += 0.4 * (band - x); v[i] = x * laut * 1.2 * Math.exp(-i / p.rate / 0.022); }
-  weichAn(v, 0.012 * p.rate);
-  p.lege(start, v, pan, 0.15);
-}
+/** Zischeln: ganz leiser, dunkler Takt */
+function takt(p: Pult, start: number, laut: number, pan: number): void { rasten(p, start, laut, 2600, pan); }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Hall, Lautheit
@@ -287,6 +247,9 @@ function fertig(p: Pult, lufs: number, takt = 0): Puffer {
     let x1 = 0, y1 = 0;
     for (let i = 0; i < n; i++) { y1 = a * (y1 + von[i] - x1); x1 = von[i]; nach[i] = y1 * (i > n - aus ? 0.5 + 0.5 * Math.cos((Math.PI * (i - n + aus)) / (aus - 1)) : 1); }
   }
+  // Ragt ein Anschlag weit heraus, wird nur seine Spitze weich gerundet; sonst müsste der ganze Klang leiser werden
+  const grob = Math.max(1e-9, ...[links, rechts].map((d) => d.reduce((m, x) => Math.max(m, Math.abs(x)), 0))), soll = 10 ** ((lufs - lautheit([links, rechts], p.rate)) / 20) * grob;
+  if (soll > SPITZE * 0.8) { const s = (SPITZE * 0.8 * grob) / soll, k = s * 0.5; for (const d of [links, rechts]) for (let i = 0; i < n; i++) { const x = Math.abs(d[i]); if (x > k) d[i] = Math.sign(d[i]) * (k + (s - k) * Math.tanh((x - k) / (s - k))); } }
   // Beim Klingeln überlappt das Ausklingen den nächsten Durchgang: Gemessen wird, was wirklich zu hören ist
   const hoerbar = takt ? schleife({ links, rechts, rate: p.rate, takt }) : { links, rechts };
   let spitze = 1e-9;
@@ -307,118 +270,124 @@ export function schleife(p: Puffer): Puffer {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Melodien. Zahlen sind Noten (69 = a, 440 Hz); Zeiten in Achteln
+// Klingeltöne. Zahlen sind Noten (69 = a, 440 Hz); Zeiten in Achteln. Alles liegt bewusst tief und offen (Quinten, Nonen,
+// Moll): Das klingt nach Cockpit und Studio. Hohe Glöckchen und Dur-Dreiklänge klingen nach Spielzeug und bleiben draußen.
 // ---------------------------------------------------------------------------------------------------------------------
 type Akkord = { ab: number; lang: number; bass: number; noten: readonly number[] };
 interface Stueck { bpm: number; achtel: number; akkorde: readonly Akkord[]; spielen: (p: Pult, z: (achtel: number) => number) => void }
-const teppich = (p: Pult, z: (a: number) => number, s: Pick<Stueck, "akkorde">, laut: number, tief = 0.42) => { for (const a of s.akkorde) { flaeche(p, z(a.ab), z(a.ab + a.lang) - z(a.ab) - 0.1, a.noten, laut); bass(p, z(a.ab), a.bass, tief); } };
+const teppich = (p: Pult, z: (a: number) => number, s: Pick<Stueck, "akkorde">, laut: number, hell = 800) => { for (const a of s.akkorde) flaeche(p, z(a.ab), z(a.ab + a.lang) - z(a.ab) - 0.1, a.noten, laut, 0.25, 0.8, hell); };
 
 const STUECKE: Record<string, Stueck> = {
-  formation: { bpm: 96, achtel: 16, akkorde: [{ ab: 0, lang: 8, bass: 38, noten: [57, 61, 66] }, { ab: 8, lang: 8, bass: 43, noten: [59, 62, 66] }],
+  formation: { bpm: 92, achtel: 16, akkorde: [{ ab: 0, lang: 8, bass: 38, noten: [53, 57, 64] }, { ab: 8, lang: 8, bass: 34, noten: [53, 57, 62] }],
     spielen(p, z) {
-      teppich(p, z, this, 0.3);
-      for (const [a, note, laut, pan] of [[0, 74, 0.9, -0.2], [1, 81, 0.8, 0.15], [2, 88, 0.62, 0.35], [3, 85, 0.85, 0.1], [5, 81, 0.7, -0.15], [6, 78, 0.75, -0.3], [8, 74, 0.85, -0.2], [9, 83, 0.8, 0.15], [10, 90, 0.58, 0.35], [11, 86, 0.85, 0.1], [13, 81, 0.7, -0.15], [14, 76, 0.7, -0.3]] as const) {
-        glas(p, z(a), note, { laut: laut * 0.6, pan });
-        marimba(p, z(a), note, { laut: laut * 0.55, pan });
+      teppich(p, z, this, 0.34);
+      for (const a of this.akkorde) { druck(p, z(a.ab), 0.7, a.bass - 12, 0.3); bass(p, z(a.ab), a.bass, 0.4, 2); bass(p, z(a.ab + 5), a.bass, 0.26, 1); }
+      for (const [a, note, laut, pan] of [[0, 62, 1, -0.15], [1.5, 69, 0.85, 0.2], [3, 64, 0.8, -0.2], [5, 69, 0.6, 0.25], [8, 62, 1, -0.15], [9.5, 69, 0.85, 0.2], [11, 65, 0.8, -0.2], [13, 60, 0.6, 0.1]] as const) pulsEcho(p, z(a), note, z(1.5), { laut: laut * 0.8, pan, hell: 1500 });
+    } },
+  ampel: { bpm: 140, achtel: 21, akkorde: [{ ab: 0, lang: 10, bass: 38, noten: [50, 57] }, { ab: 12, lang: 7, bass: 38, noten: [50, 57, 62, 64] }],
+    spielen(p, z) {
+      for (let i = 0; i < 5; i++) { // fünf Lichter: derselbe Ton, jedes Mal offener und fester
+        const pan = -0.4 + i * 0.2;
+        puls(p, z(i * 2), 50, { laut: 0.62 + i * 0.05, pan, hell: 700 + i * 420, kurz: 0.8 });
+        puls(p, z(i * 2), 57, { laut: 0.3 + i * 0.05, pan, hell: 700 + i * 420, kurz: 0.7 });
+        rasten(p, z(i * 2), 0.3, 1300, pan);
+        druck(p, z(i * 2), 0.34, 26, 0.12);
       }
-      for (const [a, note] of [[4, 69], [7, 69], [12, 71], [15, 69]] as const) marimba(p, z(a), note, { laut: 0.24, pan: 0.45 });
+      luft(p, z(9.4), z(2.6), 260, 1900, 0.34, 1.9);
+      druck(p, z(12), 1, 26, 0.42); // Lichter aus
+      flaeche(p, z(12), z(5), [50, 57, 62, 64], 0.5, 0.02, 1.1, 1500);
+      for (const note of [50, 57, 62, 69]) puls(p, z(12), note, { laut: 0.5, hell: 2600, kurz: 1.9, pan: (note - 59) / 20 });
+      for (const [a, note] of [[14, 62], [15, 69], [16.5, 64], [18, 69]] as const) pulsEcho(p, z(a), note, z(1.5), { laut: 0.42, hell: 1900, pan: (note - 65) / 12 });
     } },
-  ampel: { bpm: 140, achtel: 21, akkorde: [{ ab: 0, lang: 10, bass: 38, noten: [57, 62] }, { ab: 12, lang: 8, bass: 38, noten: [57, 61, 64, 66] }],
+  boxenfunk: { bpm: 104, achtel: 16, akkorde: [{ ab: 0, lang: 8, bass: 40, noten: [55, 59, 66] }, { ab: 8, lang: 8, bass: 36, noten: [55, 59, 64] }],
     spielen(p, z) {
-      [62, 69, 76, 83, 90].forEach((note, i) => { glas(p, z(i * 2), note, { laut: 0.72 - i * 0.05, pan: -0.5 + i * 0.25, kurz: 1.1 }); marimba(p, z(i * 2), note, { laut: 0.5, pan: -0.5 + i * 0.25 }); bass(p, z(i * 2), 38, 0.24, 0.5); });
-      hauch(p, z(10), z(2.2), 420, 2600, 0.2);
-      flaeche(p, z(12), z(5), [57, 61, 64, 66], 0.42, 0.06, 1);
-      bass(p, z(12), 38, 0.62);
-      [74, 78, 81, 85, 88, 93].forEach((note, i) => { glas(p, z(12) + i * 0.052, note, { laut: 0.52, pan: -0.5 + i * 0.2, kurz: 1.3 }); glocke(p, z(12) + i * 0.052, note, { laut: 0.24, pan: 0.5 - i * 0.2 }); });
-      for (const [a, note] of [[15, 81], [16, 85], [17.5, 88]] as const) marimba(p, z(a), note, { laut: 0.4, pan: 0.2 });
-    } },
-  boxenfunk: { bpm: 112, achtel: 16, akkorde: [{ ab: 0, lang: 8, bass: 40, noten: [59, 63, 68] }, { ab: 8, lang: 8, bass: 37, noten: [59, 64, 68] }],
-    spielen(p, z) {
-      teppich(p, z, this, 0.2, 0.4);
-      for (const [a, note, laut, pan] of [[0, 76, 1, -0.35], [1, 83, 0.95, 0.35], [2, 80, 0.5, 0], [4, 76, 0.95, -0.35], [5, 83, 0.9, 0.35], [6, 90, 0.7, 0.1], [8, 76, 1, -0.35], [9, 85, 0.95, 0.35], [10, 80, 0.5, 0], [12, 87, 0.8, 0.3], [13, 83, 0.8, -0.1]] as const) {
-        zupf(p, z(a), note, { laut: laut * 0.62, pan });
-        marimba(p, z(a), note, { laut: laut * 0.32, pan: -pan });
+      teppich(p, z, this, 0.2, 700);
+      for (const ab of [0, 8]) {
+        rasten(p, z(ab), 0.5, 1200, 0.1); // Sprechtaste
+        for (const [a, note, laut, pan] of [[0, 64, 1, -0.3], [0.5, 64, 0.62, -0.3], [1.5, 71, 1, 0.3], [3, 66, 0.75, 0], [4, 64, 0.9, -0.3], [4.5, 64, 0.55, -0.3], [5.5, ab ? 67 : 71, 0.9, 0.3]] as const) puls(p, z(ab + a), note, { laut: laut * 0.72, pan, hell: 2100, kurz: 0.55 });
+        for (const [a, laut] of [[0, 0.5], [3, 0.36], [5.5, 0.3]] as const) bass(p, z(ab + a), ab ? 36 : 40, laut, 0.7);
       }
-      for (const a of [3, 7, 11, 15]) zupf(p, z(a), a < 8 ? 64 : 61, { laut: 0.3, pan: 0.2, kurz: 0.6 });
+      for (let a = 1; a < 16; a += 2) takt(p, z(a), 0.16, a % 4 === 1 ? 0.4 : -0.4);
     } },
-  ueberholspur: { bpm: 124, achtel: 16, akkorde: [{ ab: 0, lang: 8, bass: 42, noten: [57, 61, 64] }, { ab: 8, lang: 8, bass: 38, noten: [57, 61, 66] }],
+  ueberholspur: { bpm: 122, achtel: 16, akkorde: [{ ab: 0, lang: 8, bass: 42, noten: [54, 57, 61] }, { ab: 8, lang: 8, bass: 38, noten: [54, 57, 62] }],
     spielen(p, z) {
-      for (const a of this.akkorde) flaeche(p, z(a.ab), z(7), a.noten, 0.26, 0.1);
-      const lauf = [[73, 76, 80, 85, 81, 80, 76, 80], [73, 78, 81, 85, 88, 85, 81, 78]];
-      for (let i = 0; i < 32; i++) {
-        const betont = i % 16 === 0 || i % 16 === 6 || i % 16 === 12 || i % 16 === 3, note = lauf[i < 16 ? 0 : 1][i % 8];
-        glas(p, z(i / 2), note, { laut: betont ? 0.6 : 0.32, pan: Math.sin(i * 0.8) * 0.6, kurz: 0.42, hall: 0.36 });
-        if (betont) marimba(p, z(i / 2), note, { laut: 0.55, pan: 0 });
+      teppich(p, z, this, 0.26, 900);
+      const lauf = [[54, 61, 66, 61, 69, 66, 61, 66], [50, 57, 66, 57, 69, 66, 62, 66]];
+      for (let i = 0; i < 32; i++) { // läuft durch wie ein Motor, das Filter öffnet sich dabei
+        const betont = [0, 3, 6, 11, 14].includes(i % 16);
+        puls(p, z(i / 2), lauf[i < 16 ? 0 : 1][i % 8], { laut: betont ? 0.66 : 0.34, pan: Math.sin(i * 0.8) * 0.5, kurz: 0.42, hell: 800 + (i % 16) * 110, hall: 0.22 });
       }
-      for (let a = 0; a < 16; a++) { bass(p, z(a), a < 8 ? 42 : 38, a % 2 ? 0.26 : 0.46, 0.34); besen(p, z(a + 0.5), 0.09, a % 2 ? 0.5 : -0.5); }
-      for (const [a, note] of [[0, 85], [3, 88], [6, 92], [8, 90], [11, 88], [14, 85]] as const) glocke(p, z(a), note, { laut: 0.26, kurz: 0.6 });
+      for (let a = 0; a < 16; a += 2) { druck(p, z(a), 0.62, a < 8 ? 30 : 26, 0.13); takt(p, z(a + 1), 0.22, a % 4 ? 0.35 : -0.35); bass(p, z(a + 1), a < 8 ? 42 : 38, 0.34, 0.4); }
     } },
-  nacht: { bpm: 74, achtel: 16, akkorde: [{ ab: 0, lang: 8, bass: 35, noten: [54, 59, 62, 69] }, { ab: 8, lang: 8, bass: 43, noten: [55, 59, 62, 66] }],
+  nacht: { bpm: 70, achtel: 16, akkorde: [{ ab: 0, lang: 8, bass: 35, noten: [54, 57, 61, 62] }, { ab: 8, lang: 8, bass: 31, noten: [54, 57, 59, 62] }],
     spielen(p, z) {
-      teppich(p, z, this, 0.44, 0.36);
-      for (const [a, note, laut, pan] of [[0, 78, 0.9, -0.3], [1.5, 85, 0.75, 0.3], [3, 83, 0.85, 0], [5, 88, 0.5, 0.45], [8, 78, 0.85, 0.3], [9.5, 86, 0.75, -0.3], [11, 85, 0.85, 0], [13, 81, 0.6, -0.45]] as const) glocke(p, z(a), note, { laut: laut * 0.95, pan });
-      for (const [a, note] of [[4, 90], [7, 93], [12, 90], [15, 88]] as const) glas(p, z(a), note, { laut: 0.14, pan: a % 8 > 5 ? 0.6 : -0.6, hall: 0.7 });
+      teppich(p, z, this, 0.6, 620);
+      for (const a of this.akkorde) bass(p, z(a.ab), a.bass, 0.42, 2.6);
+      for (const [a, note, laut, pan] of [[0, 66, 0.9, -0.25], [3, 61, 0.7, 0.3], [5, 69, 0.55, 0], [8, 66, 0.9, 0.25], [11, 62, 0.7, -0.3], [13, 57, 0.55, 0]] as const) pulsEcho(p, z(a), note, z(1), { laut: laut * 0.72, pan, hell: 1000, kurz: 1.7, hall: 0.6 });
     } },
-  ziel: { bpm: 108, achtel: 16, akkorde: [{ ab: 0, lang: 4, bass: 43, noten: [59, 62, 67] }, { ab: 4, lang: 4, bass: 48, noten: [60, 62, 67] }, { ab: 8, lang: 4, bass: 40, noten: [59, 62, 67] }, { ab: 12, lang: 4, bass: 38, noten: [57, 62, 67] }],
+  ziel: { bpm: 100, achtel: 16, akkorde: [{ ab: 0, lang: 4, bass: 33, noten: [52, 57, 60, 64] }, { ab: 4, lang: 4, bass: 41, noten: [53, 57, 60, 64] }, { ab: 8, lang: 4, bass: 36, noten: [52, 55, 60, 64] }, { ab: 12, lang: 4, bass: 43, noten: [50, 55, 59, 62] }],
     spielen(p, z) {
-      teppich(p, z, this, 0.36, 0.5);
-      for (const [a, note, laut] of [[0, 74, 0.8], [1, 79, 0.85], [2, 83, 0.9], [3, 86, 0.95], [4, 88, 1], [6, 86, 0.75], [8, 83, 0.85], [9, 86, 0.85], [10, 91, 1], [12, 88, 0.8], [13, 86, 0.85], [14, 81, 0.7]] as const) {
-        marimba(p, z(a), note, { laut: laut * 0.6, pan: (note - 82) / 22 });
-        glocke(p, z(a), note, { laut: laut * 0.5, pan: (82 - note) / 22, kurz: 0.7 });
-        glas(p, z(a), note - 12, { laut: laut * 0.22, kurz: 0.6 });
+      teppich(p, z, this, 0.44, 1300);
+      for (const a of this.akkorde) {
+        druck(p, z(a.ab), 0.8, a.bass < 36 ? a.bass : a.bass - 12, 0.24);
+        for (const [n, laut] of [[0, 1], [1.5, 0.62], [3, 0.5]] as const) { a.noten.forEach((note, i) => puls(p, z(a.ab + n), note, { laut: laut * 0.42, pan: -0.5 + i * 0.33, hell: 1900, kurz: 1.1 })); bass(p, z(a.ab + n), a.bass, laut * 0.44, 0.9); }
       }
-      for (const a of [0, 4, 8, 12]) besen(p, z(a), 0.1, 0);
+      for (const [a, note] of [[2, 69], [6, 72], [10, 71], [14, 67]] as const) pulsEcho(p, z(a), note, z(1), { laut: 0.5, hell: 1700 });
     } },
 };
 
-/** Gruppenanruf: dieselben Akkorde, aber mehrere Stimmen gleichzeitig – links ruft das Holz im Dreiklang, rechts antwortet Glas eine
- *  Oktave höher, darunter laufen Bass und Besen. So hört man sofort: Hier ruft eine ganze Gruppe */
+/** Gruppenanruf: dieselben Akkorde, aber mehrstimmig im Wechsel – links ruft der volle Akkord, rechts antwortet er eine Oktave
+ *  höher, darunter schiebt der Bass. So hört man sofort: Hier ruft eine ganze Gruppe */
 function gruppenSatz(p: Pult, s: Stueck, sechzehntel: number): void {
   s.akkorde.slice(0, 2).forEach((a, k) => {
-    const z = (n: number) => (k * 16 + n) * sechzehntel, hoch = a.noten.slice(-3).map((n) => n + 12), oben = hoch.length < 3 ? [...hoch, hoch[0] + 12] : hoch;
-    flaeche(p, z(0), 14 * sechzehntel, a.noten, 0.24, 0.12);
-    for (const [n, laut] of [[0, 0.62], [3, 0.5], [6, 0.58]] as const) oben.forEach((note, i) => marimba(p, z(n) + i * 0.006, note, { laut: laut * 0.72, pan: -0.42 + i * 0.12, kurz: 0.75 }));
-    for (const [n, laut] of [[8, 0.6], [11, 0.5]] as const) oben.forEach((note, i) => glas(p, z(n) + i * 0.006, note + 12, { laut: laut * 0.95, pan: 0.62 - i * 0.12, kurz: 0.75 }));
-    zupf(p, z(14), oben[1] + 12, { laut: 0.5, pan: 0.45 });
-    for (const [n, laut] of [[0, 0.6], [6, 0.42], [8, 0.5], [14, 0.34]] as const) bass(p, z(n), a.bass, laut, 0.45);
-    for (let n = 2; n < 16; n += 4) besen(p, z(n), 0.16, n % 8 === 2 ? -0.4 : 0.4);
+    const z = (n: number) => (k * 16 + n) * sechzehntel, tief = a.noten.slice(-3).map((n) => (n < 53 ? n + 12 : n)), voll = tief.length < 3 ? [...tief, tief[0] + 12] : tief;
+    flaeche(p, z(0), 14 * sechzehntel, a.noten, 0.26, 0.12, 0.8, 900);
+    for (const [n, laut] of [[0, 1], [3, 0.72], [6, 0.86]] as const) voll.forEach((note, i) => puls(p, z(n), note, { laut: laut * 0.56, pan: -0.4 + i * 0.14, kurz: 0.62, hell: 1700 }));
+    for (const [n, laut] of [[9, 0.8], [12, 0.62]] as const) voll.forEach((note, i) => puls(p, z(n), note + 12, { laut: laut * 0.46, pan: 0.55 - i * 0.14, kurz: 0.62, hell: 2100 }));
+    for (const [n, laut] of [[0, 0.5], [6, 0.34], [9, 0.4], [14, 0.28]] as const) bass(p, z(n), a.bass, laut, 0.6);
+    druck(p, z(0), 0.36, a.bass < 36 ? a.bass : a.bass - 12, 0.16); druck(p, z(8), 0.22, a.bass < 36 ? a.bass : a.bass - 12, 0.12);
+    for (let n = 2; n < 16; n += 4) takt(p, z(n), 0.24, n % 8 === 2 ? -0.4 : 0.4);
   });
 }
 /** Einen Klingelton rechnen; „gruppe“ ist die Fassung für Gruppenanrufe */
 export function klingeltonRechnen(melodie: string, gruppe: boolean, rate: number): Puffer {
   const s = STUECKE[melodie] ?? STUECKE.formation;
   if (gruppe) {
-    const sechzehntel = 60 / Math.max(104, Math.min(126, s.bpm * 1.12)) / 4, takt = sechzehntel * 36, p = new Pult(takt + 1.6, rate);
+    const sechzehntel = 60 / Math.max(100, Math.min(122, s.bpm * 1.1)) / 4, lang = sechzehntel * 36, p = new Pult(lang + 1.6, rate);
     gruppenSatz(p, s, sechzehntel);
-    verhallen(p, 1.1, 0.75);
-    return fertig(p, -17, takt);
+    verhallen(p, 0.9, 0.5);
+    return fertig(p, -17, lang);
   }
-  const achtel = 30 / s.bpm, takt = achtel * (s.achtel + (s.achtel === 16 ? 2 : 0)), p = new Pult(takt + 2.2, rate);
+  const achtel = 30 / s.bpm, lang = achtel * (s.achtel + (s.achtel === 16 ? 2 : 0)), p = new Pult(lang + 2.2, rate);
   s.spielen(p, (a) => a * achtel);
-  verhallen(p, melodie === "nacht" ? 2.4 : 1.6, 0.85);
-  return fertig(p, -17, takt);
+  verhallen(p, melodie === "nacht" ? 2.2 : 1.3, 0.6);
+  return fertig(p, -17, lang);
 }
 
-/** Die kurzen Klänge: Länge in Sekunden, Lautheit, Hall und was gespielt wird */
+/** Die kurzen Klänge: Länge in Sekunden, Lautheit, Hall und was gespielt wird. Gemeinsames Zeichen ist die Quinte d–a mit der
+ *  offenen Sekunde e dazu: nach oben heißt „da“, nach unten heißt „weg“ */
 const KURZ: Record<KlangName, { lang: number; lufs: number; raum: number; menge: number; takt?: number; spielen: (p: Pult) => void }> = {
-  frei: { lang: 4.2, lufs: -27, raum: 1.6, menge: 0.9, takt: 4, spielen(p) { flaeche(p, 0, 0.9, [57, 62, 66], 0.17, 0.25, 0.9); glas(p, 0, 69, { laut: 0.7, pan: -0.25 }); glas(p, 0.32, 76, { laut: 0.62, pan: 0.25 }); glas(p, 0.8, 74, { laut: 0.45 }); } },
-  verbunden: { lang: 1.9, lufs: -22, raum: 1.1, menge: 0.8, spielen(p) { [69, 74, 78, 81].forEach((n, i) => { glas(p, i * 0.075, n, { laut: 0.55 + i * 0.08, pan: -0.45 + i * 0.3 }); marimba(p, i * 0.075, n, { laut: 0.4, pan: -0.45 + i * 0.3 }); }); flaeche(p, 0.05, 0.45, [57, 62, 66], 0.35, 0.12, 0.6); bass(p, 0.22, 50, 0.4); } },
-  aufgelegt: { lang: 1.5, lufs: -23, raum: 0.9, menge: 0.7, spielen(p) { [[78, 0.7], [74, 0.62], [69, 0.6]].forEach(([n, l], i) => { glas(p, i * 0.11, n, { laut: l * 0.8, pan: 0.35 - i * 0.35, kurz: 0.7 }); marimba(p, i * 0.11, n - 12, { laut: l * 0.5 }); }); tupfer(p, 0.22, 190, 88, 0.12, 0.5); } },
-  abgelehnt: { lang: 1.6, lufs: -23, raum: 0.9, menge: 0.65, spielen(p) { marimba(p, 0, 74, { laut: 0.8, pan: -0.2 }); marimba(p, 0.17, 71, { laut: 0.8, pan: 0.1 }); marimba(p, 0.36, 66, { laut: 0.8, pan: 0 }); flaeche(p, 0, 0.5, [54, 59, 62], 0.3, 0.1, 0.6); } },
-  "keine-antwort": { lang: 1.9, lufs: -23, raum: 1.2, menge: 0.75, spielen(p) { for (const [t, n, l] of [[0, 76, 0.8], [0.2, 76, 0.55], [0.46, 69, 0.75]] as const) glas(p, t, n, { laut: l, pan: t ? 0.15 : -0.15 }); flaeche(p, 0.4, 0.4, [57, 62, 64], 0.3, 0.15, 0.7); } },
-  kommt: { lang: 1.3, lufs: -24, raum: 0.8, menge: 0.65, spielen(p) { zupf(p, 0, 76, { laut: 0.7, pan: -0.3 }); zupf(p, 0.1, 81, { laut: 0.8, pan: 0.3 }); glas(p, 0.1, 88, { laut: 0.16, hall: 0.6 }); } },
-  geht: { lang: 1.3, lufs: -25, raum: 0.8, menge: 0.65, spielen(p) { zupf(p, 0, 81, { laut: 0.75, pan: 0.3 }); zupf(p, 0.1, 74, { laut: 0.7, pan: -0.3 }); } },
-  "raum-rein": { lang: 1.9, lufs: -22, raum: 1.3, menge: 0.8, spielen(p) { hauch(p, 0, 0.5, 380, 1900, 0.32); [62, 69, 76, 81].forEach((n, i) => glas(p, 0.1 + i * 0.07, n, { laut: 0.6, pan: -0.6 + i * 0.4 })); bass(p, 0.1, 50, 0.42); } },
-  "raum-raus": { lang: 1.7, lufs: -23, raum: 1.1, menge: 0.75, spielen(p) { hauch(p, 0, 0.5, 1700, 340, 0.3); [81, 76, 69, 62].forEach((n, i) => glas(p, i * 0.07, n, { laut: 0.55 - i * 0.03, pan: 0.6 - i * 0.4, kurz: 0.75 })); } },
-  stumm: { lang: 0.5, lufs: -28, raum: 0.4, menge: 0.35, spielen(p) { marimba(p, 0, 69, { laut: 0.8, kurz: 0.28, pan: 0.1 }); marimba(p, 0.075, 62, { laut: 0.85, kurz: 0.34, pan: -0.1 }); } },
-  laut: { lang: 0.6, lufs: -28, raum: 0.4, menge: 0.35, spielen(p) { marimba(p, 0, 62, { laut: 0.75, kurz: 0.3, pan: -0.1 }); marimba(p, 0.075, 74, { laut: 0.8, kurz: 0.4, pan: 0.1 }); } },
-  kamera: { lang: 1, lufs: -25, raum: 0.6, menge: 0.55, spielen(p) { tupfer(p, 0, 1500, 900, 0.022, 0.3, -0.2); tupfer(p, 0.06, 1900, 1100, 0.022, 0.3, 0.2); glas(p, 0.075, 78, { laut: 0.55, pan: -0.3, kurz: 0.55 }); glas(p, 0.09, 85, { laut: 0.5, pan: 0.3, kurz: 0.55 }); } },
-  schirm: { lang: 1.6, lufs: -24, raum: 1, menge: 0.7, spielen(p) { hauch(p, 0, 0.42, 300, 2300, 0.34); [69, 74, 81].forEach((n, i) => glas(p, 0.2 + i * 0.045, n, { laut: 0.6, pan: -0.5 + i * 0.5, kurz: 0.8 })); } },
-  hand: { lang: 1.8, lufs: -24, raum: 1.2, menge: 0.7, spielen(p) { glocke(p, 0, 78, { laut: 0.8, pan: -0.2, kurz: 0.6 }); glocke(p, 0.14, 83, { laut: 0.85, pan: 0.2, kurz: 0.7 }); } },
-  reaktion: { lang: 0.7, lufs: -26, raum: 0.5, menge: 0.45, spielen(p) { tupfer(p, 0, 380, 880, 0.055, 0.8); zupf(p, 0.07, 93, { laut: 0.24, pan: 0.3, kurz: 0.5 }); } },
-  nachricht: { lang: 0.9, lufs: -25, raum: 0.6, menge: 0.5, spielen(p) { marimba(p, 0, 81, { laut: 0.75, pan: -0.15, kurz: 0.7 }); marimba(p, 0.085, 86, { laut: 0.85, pan: 0.15, kurz: 0.8 }); glas(p, 0.085, 86, { laut: 0.2, kurz: 0.5 }); } },
-  anklopfen: { lang: 1.5, lufs: -28, raum: 0.7, menge: 0.5, spielen(p) { for (const [t, n] of [[0, 76], [0.13, 76], [0.5, 81], [0.63, 81]] as const) marimba(p, t, n, { laut: 0.8, kurz: 0.5, pan: t < 0.4 ? -0.2 : 0.2 }); } },
-  test: { lang: 3, lufs: -20, raum: 1.2, menge: 0.7, spielen(p) { for (const [t, n, pan] of [[0, 69, -0.95], [0.45, 76, 0.95]] as const) { glas(p, t, n, { laut: 0.7, pan, hall: 0.2 }); marimba(p, t, n, { laut: 0.6, pan }); } [74, 78, 81, 88].forEach((n, i) => glas(p, 0.95 + i * 0.06, n, { laut: 0.6, pan: -0.4 + i * 0.27 })); bass(p, 0.95, 50, 0.45); } },
+  frei: { lang: 4.2, lufs: -27, raum: 1.2, menge: 0.6, takt: 4, spielen(p) { flaeche(p, 0, 0.9, [50, 57, 64], 0.26, 0.12, 0.8, 800); puls(p, 0, 57, { laut: 0.72, pan: -0.2, hell: 1100, kurz: 0.75 }); puls(p, 0.42, 62, { laut: 0.8, pan: 0.2, hell: 1100, kurz: 1.3 }); } },
+  verbunden: { lang: 1.9, lufs: -22, raum: 0.9, menge: 0.55, spielen(p) { puls(p, 0, 57, { laut: 0.7, pan: -0.25, hell: 1500, kurz: 0.8 }); for (const n of [50, 57, 62, 69]) puls(p, 0.13, n, { laut: 0.5, pan: (n - 59) / 22, hell: 2100, kurz: 1.5 }); flaeche(p, 0.1, 0.35, [50, 57, 64], 0.45, 0.05, 0.75, 1100); druck(p, 0.13, 0.6, 26, 0.2); } },
+  aufgelegt: { lang: 1.5, lufs: -23, raum: 0.7, menge: 0.45, spielen(p) { puls(p, 0, 62, { laut: 0.85, pan: 0.15, hell: 1400, kurz: 0.7 }); puls(p, 0.14, 50, { laut: 0.9, pan: -0.1, hell: 800, kurz: 1.2 }); druck(p, 0.14, 0.62, 26, 0.16); } },
+  abgelehnt: { lang: 1.5, lufs: -23, raum: 0.7, menge: 0.45, spielen(p) { for (const [t, l] of [[0, 0.9], [0.15, 0.95]] as const) { puls(p, t, 50, { laut: l, hell: 900, kurz: 0.55, pan: t ? 0.1 : -0.1 }); puls(p, t, 53, { laut: l * 0.55, hell: 900, kurz: 0.55 }); } druck(p, 0.15, 0.5, 26, 0.14); } },
+  "keine-antwort": { lang: 1.9, lufs: -23, raum: 1, menge: 0.55, spielen(p) { for (const [t, n, l] of [[0, 62, 0.8], [0.22, 62, 0.5], [0.5, 57, 0.8]] as const) puls(p, t, n, { laut: l, pan: t ? 0.12 : -0.12, hell: 1200, kurz: 1 }); flaeche(p, 0.45, 0.35, [45, 52, 57], 0.4, 0.1, 0.7, 700); } },
+  kommt: { lang: 1.2, lufs: -24, raum: 0.6, menge: 0.42, spielen(p) { puls(p, 0, 62, { laut: 0.7, pan: -0.25, hell: 1500, kurz: 0.6 }); puls(p, 0.11, 69, { laut: 0.8, pan: 0.2, hell: 1900, kurz: 0.9 }); } },
+  geht: { lang: 1.2, lufs: -25, raum: 0.6, menge: 0.42, spielen(p) { puls(p, 0, 69, { laut: 0.75, pan: 0.2, hell: 1500, kurz: 0.6 }); puls(p, 0.11, 62, { laut: 0.8, pan: -0.25, hell: 1000, kurz: 0.9 }); } },
+  "raum-rein": { lang: 1.9, lufs: -22, raum: 1.1, menge: 0.6, spielen(p) { luft(p, 0, 0.42, 240, 1300, 0.36, 1.6); for (const n of [50, 57, 64]) puls(p, 0.26, n, { laut: 0.6, pan: (n - 57) / 14, hell: 1700, kurz: 1.5 }); druck(p, 0.26, 0.7, 26, 0.22); } },
+  "raum-raus": { lang: 1.7, lufs: -23, raum: 0.9, menge: 0.5, spielen(p) { for (const n of [50, 57, 62]) puls(p, 0, n, { laut: 0.6, pan: (57 - n) / 14, hell: 1100, kurz: 0.9 }); luft(p, 0.02, 0.55, 1200, 220, 0.34, 0.6); } },
+  stumm: { lang: 0.5, lufs: -28, raum: 0.3, menge: 0.2, spielen(p) { rasten(p, 0, 0.5, 1100, 0.1); puls(p, 0, 64, { laut: 0.6, kurz: 0.2, hell: 900, pan: 0.1 }); puls(p, 0.085, 57, { laut: 0.8, kurz: 0.3, hell: 700, pan: -0.1 }); } },
+  laut: { lang: 0.55, lufs: -28, raum: 0.3, menge: 0.2, spielen(p) { rasten(p, 0, 0.5, 1500, -0.1); puls(p, 0, 57, { laut: 0.65, kurz: 0.22, hell: 900, pan: -0.1 }); puls(p, 0.085, 64, { laut: 0.8, kurz: 0.34, hell: 1400, pan: 0.1 }); } },
+  kamera: { lang: 0.9, lufs: -25, raum: 0.5, menge: 0.35, spielen(p) { rasten(p, 0, 0.9, 1700, -0.15); rasten(p, 0.055, 0.7, 1200, 0.15); puls(p, 0.05, 62, { laut: 0.55, pan: -0.15, kurz: 0.55, hell: 1500 }); puls(p, 0.05, 69, { laut: 0.36, pan: 0.2, kurz: 0.55, hell: 1500 }); } },
+  schirm: { lang: 1.5, lufs: -24, raum: 0.8, menge: 0.5, spielen(p) { luft(p, 0, 0.36, 260, 1500, 0.34, 1.5); for (const n of [57, 64, 69]) puls(p, 0.22, n, { laut: 0.52, pan: (n - 63) / 14, kurz: 1, hell: 1900 }); } },
+  hand: { lang: 1.7, lufs: -24, raum: 0.9, menge: 0.5, spielen(p) { puls(p, 0, 64, { laut: 0.7, pan: -0.15, kurz: 0.8, hell: 1600 }); puls(p, 0.15, 71, { laut: 0.75, pan: 0.15, kurz: 1.5, hell: 1500 }); flaeche(p, 0.12, 0.25, [52, 59], 0.3, 0.05, 0.6, 800); } },
+  reaktion: { lang: 0.6, lufs: -26, raum: 0.4, menge: 0.3, spielen(p) { puls(p, 0, 69, { laut: 0.8, kurz: 0.28, hell: 1150, pan: -0.1 }); puls(p, 0.06, 74, { laut: 0.5, kurz: 0.3, hell: 1150, pan: 0.15 }); } },
+  nachricht: { lang: 0.9, lufs: -25, raum: 0.5, menge: 0.35, spielen(p) { puls(p, 0, 69, { laut: 0.7, pan: -0.12, kurz: 0.4, hell: 1200 }); puls(p, 0.095, 74, { laut: 0.72, pan: 0.12, kurz: 0.75, hell: 1100 }); puls(p, 0.095, 62, { laut: 0.3, kurz: 0.7, hell: 900 }); } },
+  anklopfen: { lang: 1.4, lufs: -28, raum: 0.5, menge: 0.32, spielen(p) { for (const [t, n] of [[0, 62], [0.14, 62], [0.55, 69], [0.69, 69]] as const) puls(p, t, n, { laut: 0.8, kurz: 0.4, hell: 1400, pan: t < 0.4 ? -0.15 : 0.15 }); } },
+  erfolg: { lang: 2, lufs: -22, raum: 1, menge: 0.55, spielen(p) { puls(p, 0, 57, { laut: 0.6, hell: 1500, kurz: 0.5, pan: -0.3 }); puls(p, 0.1, 62, { laut: 0.65, hell: 1700, kurz: 0.5, pan: 0.3 }); for (const n of [50, 57, 64, 69]) puls(p, 0.22, n, { laut: 0.5, pan: (n - 60) / 20, hell: 2500, kurz: 1.9 }); flaeche(p, 0.2, 0.4, [50, 57, 64], 0.4, 0.05, 0.8, 1400); druck(p, 0.22, 0.75, 26, 0.26); } },
+  "funk-an": { lang: 0.4, lufs: -25, raum: 0.3, menge: 0.15, spielen(p) { rasten(p, 0, 0.15, 900); puls(p, 0.01, 69, { laut: 0.7, kurz: 0.2, hell: 950, pan: -0.06 }); puls(p, 0.075, 74, { laut: 0.7, kurz: 0.26, hell: 900, pan: 0.06 }); } },
+  "funk-aus": { lang: 0.4, lufs: -26, raum: 0.3, menge: 0.15, spielen(p) { rasten(p, 0, 0.7, 1100); puls(p, 0.01, 69, { laut: 0.75, kurz: 0.3, hell: 1300, pan: 0.05 }); } },
+  test: { lang: 3, lufs: -20, raum: 0.9, menge: 0.5, spielen(p) { for (const [t, n, pan] of [[0, 57, -0.95], [0.45, 64, 0.95]] as const) { puls(p, t, n, { laut: 0.9, pan, hall: 0.12, hell: 1700 }); rasten(p, t, 0.4, 1400, pan); } for (const n of [50, 57, 62, 69]) puls(p, 0.95, n, { laut: 0.55, pan: (n - 59) / 20, hell: 2100, kurz: 1.8 }); druck(p, 0.95, 0.7, 26, 0.24); } },
 };
 /** Einen kurzen Klang rechnen */
 export function rechnen(name: KlangName, rate: number): Puffer {

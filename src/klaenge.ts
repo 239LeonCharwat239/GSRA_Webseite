@@ -129,9 +129,10 @@ export function vorhoeren(o: KlingelWahl = {}, danach?: () => void): void {
 }
 export function vorhoerenStoppen(): void { probeNr++; ausblenden(probe); probe = null; }
 /** Schon in Ruhe rechnen, damit beim ersten Gebrauch nichts wartet: die kurzen Klänge, auf Wunsch auch einen Klingelton */
-export function klaengeVorbereiten(o: { kurze?: boolean; melodie?: string; gruppe?: boolean } = {}): void {
+export function klaengeVorbereiten(o: { kurze?: boolean; /** nur diese */ nur?: readonly KlangName[]; melodie?: string; gruppe?: boolean } = {}): void {
+  if (o.nur) { for (const n of o.nur) void puffer(n); return; }
   if (o.melodie !== undefined) void puffer(`ruf/${melodieVon(o.melodie)}/${o.gruppe ? 1 : 0}`);
-  if (o.kurze !== false) for (const n of KLAENGE) if (n !== "test" && n !== "frei") void puffer(n);
+  if (o.kurze !== false) for (const n of KLAENGE) if (!["test", "frei", "erfolg", "funk-an", "funk-aus"].includes(n)) void puffer(n);
 }
 /** Nur für Prüfungen: Was läuft gerade? */
 export const _laeuft = () => ({ klingelt: Boolean(klingelt), tutet: Boolean(tutet), probe: Boolean(probe), zustand: werk?.state ?? "aus", gerechnet: [...gerechnet.keys()], arbeiter: !arbeiterAus });

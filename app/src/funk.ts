@@ -7,6 +7,7 @@
 //    Die Datei wird nur gelesen, nicht gespeichert.
 // Hinweis: Spricht der Browser selbst (nur in der Vorschau), gibt es den Ton nicht als Daten – dort nur Klick und Rauschen.
 
+import { klaengeVorbereiten, klang } from "../../src/klaenge.ts";
 import { LAENDERCODE, spracheVonText } from "./sprachen.ts";
 import { amSatzende } from "./kuerzen.ts";
 import { zahlenAusschreiben, zumSprechen } from "./ansagen.ts";
@@ -574,49 +575,20 @@ export function spotterSprechen(text: string, e: FunkEinstellungen, sprache: str
 /** Signalton der Sprechtaste (Wunsch 29.11.): „an“ = Mikrofon hört zu (Taste gedrückt, angetippt oder Signalwort
  *  gehört) – zwei kurze steigende Töne; „aus“ = Frage aufgenommen, wird verstanden – ein tiefer, weicher Ton.
  *  Leise und kurz, damit er im Rennen nicht stört, aber im Kopfhörer klar zu hören ist. */
-export function signalton(art: "an" | "aus", e: FunkEinstellungen): void {
-  const c = audio();
-  const laut = 0.16 * Math.max(0.25, Math.min(1, e.lautstaerke));
-  const toene = art === "an" ? [[880, 0], [1320, 0.07]] : [[660, 0]];
-  for (const [frequenz, versatz] of toene) {
-    const t = c.currentTime + 0.005 + versatz;
-    const ton = new OscillatorNode(c, { type: "sine", frequency: frequenz });
-    const g = new GainNode(c, { gain: 0 });
-    ton.connect(g).connect(c.destination);
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(laut, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0008, t + (art === "an" ? 0.07 : 0.12));
-    ton.start(t);
-    ton.stop(t + 0.14);
-  }
-}
-/** Neuer Erfolg (Wunsch 23.12.: „kleiner Dopaminschub“): drei helle, weiche Töne nach oben, der letzte klingt aus */
-export function erfolgston(e: FunkEinstellungen): void {
-  const c = audio();
-  const laut = 0.13 * Math.max(0.2, Math.min(1, e.lautstaerke));
-  for (const [i, frequenz] of [784, 988, 1319].entries()) {
-    const t = c.currentTime + 0.01 + i * 0.09, ende = t + (i === 2 ? 0.7 : 0.22);
-    for (const [vielfach, anteil] of [[1, 1], [2, 0.22]] as const) {
-      const ton = new OscillatorNode(c, { type: "sine", frequency: frequenz * vielfach });
-      const g = new GainNode(c, { gain: 0 });
-      ton.connect(g).connect(c.destination);
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(laut * anteil, t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0006, ende);
-      ton.start(t);
-      ton.stop(ende + 0.02);
-    }
-  }
-}
+export function signalton(art: "an" | "aus", e: FunkEinstellungen): void { klang(art === "an" ? "funk-an" : "funk-aus", { laut: Math.max(0.3, Math.min(1, e.lautstaerke)) }); }
+/** Neuer Erfolg (Wunsch 23.12.: „kleiner Dopaminschub“): zwei kurze Stufen nach oben, dann ein voller, tiefer Akkord */
+export function erfolgston(e: FunkEinstellungen): void { klang("erfolg", { laut: Math.max(0.25, Math.min(1, e.lautstaerke)) }); }
+/** Die kurzen Signale schon in Ruhe rechnen, damit das erste sofort kommt */
+export const signaleVorbereiten = (): void => klaengeVorbereiten({ nur: ["funk-an", "funk-aus", "erfolg"] });
 /** Kurzer Piepton (Bremspunkt, „Fahr eine Runde mit mir“): direkt, ohne Funk-Filter, auch während jemand spricht */
 export function piepen(e: FunkEinstellungen): void {
   if (gespraech) return;
   const c = audio();
   const t = c.currentTime + 0.005;
   const laut = 0.3 * Math.max(0.2, Math.min(1, e.lautstaerke));
-  const ton = new OscillatorNode(c, { type: "sine", frequency: 1320 });
+  const ton = new OscillatorNode(c, { type: "triangle", frequency: 880 }); // mittlere Lage: durch den Motor gut zu hören, ohne zu stechen
   const g = new GainNode(c, { gain: 0 });
-  ton.connect(g).connect(c.destination);
+  ton.connect(new BiquadFilterNode(c, { type: "lowpass", frequency: 3200 })).connect(g).connect(c.destination);
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(laut, t + 0.006);
   g.gain.setValueAtTime(laut, t + 0.09);
