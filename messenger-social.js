@@ -10,6 +10,10 @@ const REPORT_REASONS = [
     { value: "Betrug oder Abzocke", icon: "fa-mask" },
     { value: "Hassrede oder Diskriminierung", icon: "fa-hand" },
     { value: "Unangemessene Inhalte", icon: "fa-eye-slash" },
+    { value: "Falsche Identität", icon: "fa-user-secret" },
+    { value: "Bedrohung oder Gefahr", icon: "fa-triangle-exclamation", dringend: true },
+    { value: "Minderjährige in Gefahr", icon: "fa-child", dringend: true },
+    { value: "Straftat oder verbotene Inhalte", icon: "fa-gavel", dringend: true },
     { value: "Sonstiges", icon: "fa-ellipsis" }
 ];
 
@@ -638,6 +642,7 @@ function openReportDialog(userId, context = {}) {
             </div>
             <textarea class="gsra-dialog-input" rows="3" maxlength="1000" placeholder="Was ist passiert? (optional)"></textarea>
             <p class="gsra-report-tip"><i class="fa-solid fa-lightbulb"></i> Tipp: Beschreibe kurz, was passiert ist. Das hilft den Admins bei der Prüfung enorm und erhöht die Chance, dass ein Verstoß geahndet wird.</p>
+            <p class="gsra-report-notfall" hidden><i class="fa-solid fa-phone"></i> Diese Meldung prüfen wir zuerst. Ist gerade jemand in Gefahr, ruf bitte sofort die 112 oder die 110 an.</p>
             <p class="gsra-report-hint"><i class="fa-solid fa-shield-halved"></i> <span></span></p>
             <div class="gsra-dialog-actions">
                 <button type="button" class="gsra-dialog-btn secondary">Abbrechen</button>
@@ -645,7 +650,7 @@ function openReportDialog(userId, context = {}) {
             </div>
         </div>`;
     overlay.querySelector(".gsra-dialog-title").textContent = `${name} melden`;
-    overlay.querySelector(".gsra-report-hint span").textContent = `Nach dem Absenden ist ${name} für dich blockiert: Du bekommst keine Nachrichten mehr, euer Chat wird ausgeblendet.`;
+    overlay.querySelector(".gsra-report-hint span").textContent = `Nach dem Absenden ist ${name} für dich blockiert. Das Ergebnis findest du im Messenger-Menü unter „Meldungen und Entscheidungen“.`;
 
     let reason = null;
     const reasonsBox = overlay.querySelector(".gsra-report-reasons");
@@ -657,6 +662,7 @@ function openReportDialog(userId, context = {}) {
         btn.querySelector("span").textContent = r.value;
         btn.addEventListener("click", () => {
             reason = r.value;
+            overlay.querySelector(".gsra-report-notfall").hidden = !r.dringend;
             reasonsBox.querySelectorAll(".gsra-report-reason").forEach(b => b.classList.toggle("selected", b === btn));
             reasonsBox.classList.remove("invalid");
         });
@@ -878,10 +884,14 @@ function renderWarningBar() {
                 <div class="wa-warning-text"></div>
                 <div class="wa-warning-meta"></div>
             </div>
+            <button type="button" class="wa-warning-mehr" hidden>Einspruch</button>
             <button type="button" class="wa-warning-ack"><i class="fa-solid fa-check"></i> Gelesen und verstanden</button>`;
         card.querySelector(".wa-warning-text").textContent = warning.text;
         const date = new Date(warning.created_at).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
         card.querySelector(".wa-warning-meta").textContent = `Vom ${date}${openWarnings.length > 1 ? ` · ${openWarnings.length - 1} weitere offen` : ""} · Bitte bestätige, dass du sie gelesen hast.`;
+        const einspruch = card.querySelector(".wa-warning-mehr");
+        einspruch.hidden = !window.gsraMeldungen || !warning.report_id;
+        einspruch.addEventListener("click", () => window.gsraMeldungen.oeffnen());
         card.querySelector(".wa-warning-ack").addEventListener("click", () => acknowledgeWarning(warning.id));
         slot.appendChild(card);
     });

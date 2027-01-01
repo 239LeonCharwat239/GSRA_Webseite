@@ -2370,7 +2370,7 @@ async function refreshGroupMembers(chat) {
     const verlaufNeu = Boolean(window.gsraKanaele?.uebernehmen(chat.id, stand));
     gruppenEingabeZeigen(chat);
     rollenFarbenZeigen();
-    if (chatSubtitleText) chatSubtitleText.innerText = members.map(m => (m.user_id === currentUser.id ? "Du" : m.username)).join(", ");
+    if (chatSubtitleText) chatSubtitleText.innerText = members.map(m => (m.user_id === currentUser.id ? "Du" : anzeigeName(m.user_id))).join(", ");
     if (chatInfoPanel && chatInfoPanel.classList.contains("open")) renderChatInfo();
     if (typeof updateReadTicks === "function") updateReadTicks(); // Häkchen in Gruppen hängen von allen Mitgliedern ab
     const inListe = allChatsCache.find(c => c.id === chat.id), erwaehnt = Boolean(window.gsraKanaele?.erwaehnungOffen(chat.id));
@@ -2378,15 +2378,20 @@ async function refreshGroupMembers(chat) {
     if (verlaufNeu) await loadChatMessages(chat.id);
 }
 
+// Name in der geöffneten Gruppe: Spitzname (SQL 091), sonst der echte
+function anzeigeName(id) {
+    return (window.gsraGruppen?.gueltig(activeChatId) && window.gsraGruppen.spitzname(id)) || userNamesCache[id] || (id === currentUser?.id ? currentUsername : "") || "Fahrer";
+}
 // Namen über den Nachrichten in der Farbe der höchsten Rolle
 // Farbe über eine Variable: design.css dunkelt sie im hellen Modus so weit ab, dass der Name lesbar bleibt
 function rollenFarbe(name, farbe) {
     if (farbe) name.style.setProperty("--rolle", farbe); else name.style.removeProperty("--rolle");
 }
 function rollenFarbenZeigen() {
-    document.querySelectorAll(".msg-author[data-sender]").forEach(name => {
+    /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".msg-author[data-sender]")).forEach(name => {
         const farbe = window.gsraGruppen?.gueltig(activeChatId) ? window.gsraGruppen.farbeVon(name.dataset.sender) : "";
         rollenFarbe(name, farbe);
+        name.innerText = anzeigeName(name.dataset.sender);
     });
 }
 
@@ -2541,6 +2546,7 @@ function renderChatInfo() {
             general.appendChild(createInfoRow("fa-solid fa-user-shield", "Rollen und Einstellungen",
                 () => window.gsraGruppen.einstellungenOeffnen(chat, () => activeGroupMembers, () => refreshGroupMembers(chat))));
         }
+        for (const p of window.gsraGruppen.fuerMich(chat, () => refreshGroupMembers(chat))) general.appendChild(createInfoRow(`fa-solid ${p.icon}`, p.text, p.handler));
         if (window.gsraGruppen.hatRegeln()) {
             general.appendChild(createInfoRow("fa-solid fa-scroll", "Regeln ansehen", () => window.gsraGruppen.regelnZeigen(chat, () => gruppenEingabeZeigen(chat))));
         }
@@ -2568,7 +2574,15 @@ function renderChatInfo() {
             linkRow.addEventListener("click", () => window.gsraGruppen.einladen(chat));
             membersSection.appendChild(linkRow);
         }
-        activeGroupMembers.forEach(member => membersSection.appendChild(createMemberRow(chat, member, isAdmin)));
+        for (const teil of window.gsraGruppen?.gueltig(chat.id) ? window.gsraGruppen.abschnitte(activeGroupMembers) : [{ titel: "", farbe: "", leute: activeGroupMembers }]) {
+            if (teil.titel) {
+                const titel = createSectionTitle(`${teil.titel} – ${teil.leute.length}`);
+                titel.classList.add("wa-rollen-titel");
+                if (teil.farbe) rollenFarbe(titel, teil.farbe);
+                membersSection.appendChild(titel);
+            }
+            teil.leute.forEach(member => membersSection.appendChild(createMemberRow(chat, member, isAdmin)));
+        }
         chatInfoBody.appendChild(membersSection);
     }
 
@@ -2591,7 +2605,8 @@ function renderChatInfo() {
 // ernennen/entfernen und Mitglieder entfernen (der Gründer bleibt immer Gruppenadmin und Mitglied).
 function createMemberRow(chat, member, iAmAdmin) {
     const isMe = member.user_id === currentUser.id;
-    const row = createPersonRow(isMe ? "Du" : member.username, { note: member.role === "admin" ? "Gruppenadmin" : "", avatarUrl: profileCache[member.user_id]?.avatar_url });
+    const spitz = window.gsraGruppen?.gueltig(chat.id) ? window.gsraGruppen.spitzname(member.user_id) : "";
+    const row = createPersonRow(isMe ? "Du" : spitz || member.username, { note: [chat.user1_id === member.user_id ? "Gründer" : member.role === "admin" ? "Gruppenadmin" : "", spitz ? `eigentlich ${member.username}` : ""].filter(Boolean).join(" · "), avatarUrl: profileCache[member.user_id]?.avatar_url });
     row.classList.add("wa-member-row");
     if (window.gsraGruppen?.gueltig(chat.id)) {
         const farbe = window.gsraGruppen.farbeVon(member.user_id), schilder = window.gsraGruppen.schilder(member.user_id);
@@ -3528,6 +3543,7 @@ async function appendSingleMessage(msg, isSystem = false) {
     authorDiv.innerText = senderName;
     if (msg.sender_id && window.gsraGruppen) {
         authorDiv.dataset.sender = msg.sender_id;
+        if (window.gsraMessenger.istGruppe(activeChatId) && window.gsraGruppen.gueltig(activeChatId) && window.gsraGruppen.spitzname(msg.sender_id)) authorDiv.innerText = window.gsraGruppen.spitzname(msg.sender_id);
         if (window.gsraGruppen.gueltig(activeChatId)) rollenFarbe(authorDiv, window.gsraGruppen.farbeVon(msg.sender_id));
     }
     // Klick auf den Namen öffnet das Profil (Freundschaftsanfrage, Melden, Blockieren …)

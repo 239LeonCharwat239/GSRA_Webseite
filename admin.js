@@ -349,6 +349,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         ]);
         if (countOpen) countOpen.textContent = open ?? 0;
         if (countBans) countBans.textContent = (bans || []).filter(b => !b.banned_until || new Date(b.banned_until) > new Date()).length;
+        const countAppeals = document.getElementById("countAppeals");
+        if (countAppeals) {
+            const { data: appeals } = await client.rpc("admin_einsprueche");
+            const warten = (appeals || []).filter(a => a.status === "offen").length;
+            countAppeals.hidden = !warten;
+            countAppeals.textContent = warten;
+        }
         // Coaching-Fälle, die eine Entscheidung brauchen (Widerspruch oder 48 Stunden vorbei) – ohne SQL 035 einfach keine
         const countDisputes = document.getElementById("countDisputes");
         if (countDisputes) {
@@ -371,6 +378,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     async function renderTab(list) {
         if (currentTab === "sperren") return renderBans(list);
+        if (currentTab === "einsprueche") return renderAppeals(list);
         if (currentTab === "coaching") return renderDisputes(list);
         if (currentTab === "team" && isAdmin) return renderTeam(list);
         if (currentTab === "protokoll" && isAdmin) return renderLog(list);
@@ -385,15 +393,16 @@ document.addEventListener("DOMContentLoaded", async () => {
         const nurOffen = currentTab === "offen";
         const statuses = nurOffen ? ["offen"] : ["verwarnt", "gesperrt", "verworfen", "entfernt"];
         let query = client.from("reports").select("*").in("status", statuses);
-        // Erledigte Meldungen verschwinden nach zwei Wochen aus der Liste (in der Datenbank bleiben sie als Nachweis)
-        if (!nurOffen) query = query.gte("resolved_at", new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString());
+        // Dringendes zuerst (SQL 092). Erledigtes bleibt sichtbar, bis es nach den Fristen gelöscht wird oder jemand es löscht
+        const neu092 = !(await client.from("reports").select("dringend").limit(1)).error;
+        if (nurOffen && neu092) query = query.order("dringend", { ascending: false });
         const { data: reports, error } = await query.order("created_at", { ascending: nurOffen }).limit(100);
         if (error) {
             list.innerHTML = `<div class="admin-empty"><i class="fa-solid fa-database"></i> Die Moderations-Tabellen fehlen noch – bitte die SQL in Supabase ausführen. (${escapeHtml(error.message)})</div>`;
             return;
         }
         if (!reports || reports.length === 0) {
-            list.innerHTML = `<div class="admin-empty"><i class="fa-solid fa-mug-hot"></i> ${nurOffen ? "Keine offenen Meldungen – alles ruhig." : "Keine erledigten Meldungen in den letzten 14 Tagen."}</div>`;
+            list.innerHTML = `<div class="admin-empty"><i class="fa-solid fa-mug-hot"></i> ${nurOffen ? "Keine offenen Meldungen – alles ruhig." : "Keine erledigten Meldungen gespeichert."}</div>`;
             return;
         }
 
@@ -416,10 +425,11 @@ document.addEventListener("DOMContentLoaded", async () => {
                 : !chatRef ? "aus dem Profil"
                 : (chat ? (chat.user1_id === chat.user2_id ? `in der Gruppe „${chat.title}“` : "im Direktchat") : "in einem inzwischen gelöschten Chat");
             const card = document.createElement("article");
-            card.className = `admin-report status-${report.status}`;
+            card.className = `admin-report status-${report.status}${report.dringend && report.status === "offen" ? " dringend" : ""}`;
             card.innerHTML = `
                 <div class="admin-report-head">
                     ${personHtml(report.reported_id, "Gemeldete Person")}
+                    ${report.dringend ? '<span class="admin-status dringend"><i class="fa-solid fa-bolt"></i> Dringend</span>' : ""}
                     <span class="admin-status ${report.status}">${STATUS_LABELS[report.status] || report.status}</span>
                 </div>
                 ${historyHtml(report.reported_id, history, report.id)}
@@ -430,7 +440,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                     <span><i class="fa-regular fa-clock"></i> ${formatDate(report.created_at)}</span>
                 </div>
                 ${report.details ? `<blockquote class="admin-details">${escapeHtml(report.details)}</blockquote>` : ""}
-                ${contextHtml(report)}
+                ${report.inhalt_geloescht_am ? `<div class="admin-context empty"><i class="fa-solid fa-broom"></i> Nachrichten und Beschreibung wurden am ${formatDate(report.inhalt_geloescht_am, false)} nach Ablauf der Frist gelöscht.</div>` : contextHtml(report)}
+                ${report.begruendung ? `<blockquote class="admin-details"><strong>Begründung:</strong> ${escapeHtml(report.begruendung)}</blockquote>` : ""}
                 <footer class="admin-actions"></footer>`;
 
             if (report.scope === "zeitraum") setupWindowView(card, report);
@@ -451,10 +462,75 @@ document.addEventListener("DOMContentLoaded", async () => {
                 if (isAdmin) addAction("ban-perm", '<i class="fa-solid fa-ban"></i> Permanent sperren', (r) => banUser(r, null));
                 addAction("dismiss", '<i class="fa-solid fa-xmark"></i> Meldung verwerfen', dismissReport);
             } else {
-                actions.innerHTML = `<span class="admin-resolved"><i class="fa-solid fa-check"></i> ${STATUS_LABELS[report.status]}${report.resolved_by ? ` von ${escapeHtml(nameOf(report.resolved_by))}` : ""}${report.resolved_at ? ` am ${formatDate(report.resolved_at)}` : ""}</span>`;
+                actions.innerHTML = `<span class="admin-resolved"><i class="fa-solid fa-check"></i> ${STATUS_LABELS[report.status]}${report.resolved_by ? ` von ${escapeHtml(nameOf(report.resolved_by))}` : ""}${report.resolved_at ? ` am ${formatDate(report.resolved_at)}` : ""}</span>${neu092 ? `<span class="admin-frist">${report.aufbewahren ? "Wird aufbewahrt, bis es jemand freigibt" : fristText(report)}</span>` : ""}`;
+                if (neu092) {
+                    const dazu = (cls, icon, text, tun) => { const b = document.createElement("button"); b.type = "button"; b.className = `admin-btn ${cls}`; b.innerHTML = `<i class="fa-solid ${icon}"></i> `; b.append(text); b.addEventListener("click", tun); actions.appendChild(b); };
+                    dazu("dismiss", report.aufbewahren ? "fa-lock-open" : "fa-box-archive", report.aufbewahren ? "Freigeben" : "Aufbewahren", () => runAction(client.rpc("admin_meldung_aufbewahren", { _report_id: report.id, _an: !report.aufbewahren }), report.aufbewahren ? "Die Meldung wird wieder nach der Frist gelöscht." : "Die Meldung bleibt gespeichert, bis du sie freigibst."));
+                    if (!report.aufbewahren) dazu("ban", "fa-trash", "Jetzt löschen", async () => {
+                        const ja = await showDialog({ icon: "fa-trash", title: "Meldung endgültig löschen?", message: "Die Meldung und alle Kopien der Nachrichten sind danach weg. Im Protokoll bleibt nur, dass sie gelöscht wurde.", confirmText: "Löschen", cancelText: "Abbrechen", danger: true });
+                        if (ja) runAction(client.rpc("admin_meldung_loeschen", { _report_id: report.id }), "Die Meldung wurde gelöscht.");
+                    });
+                }
             }
             return card;
         }));
+    }
+
+    // Wann löscht sich eine erledigte Meldung von selbst? (meldungen_aufraeumen, SQL 092)
+    function fristText(report) {
+        const plus = (monate, tage = 0) => { const d = new Date(report.resolved_at); d.setMonth(d.getMonth() + monate); d.setDate(d.getDate() + tage); return d; };
+        const verworfen = report.status === "verworfen", inhalte = verworfen ? plus(0, 30) : plus(6), ganz = verworfen ? plus(6) : plus(12);
+        return report.inhalt_geloescht_am ? `Löscht sich am ${formatDate(ganz, false)}${report.status === "gesperrt" ? " (bei laufender Sperre später)" : ""}` : `Nachrichten werden am ${formatDate(inhalte, false)} gelöscht, der Rest am ${formatDate(ganz, false)}`;
+    }
+
+    // Einsprüche gegen Verwarnungen, Sperren und verworfene Meldungen (SQL 092)
+    async function renderAppeals(list) {
+        const { data, error } = await client.rpc("admin_einsprueche");
+        if (error) {
+            list.innerHTML = `<div class="admin-empty"><i class="fa-solid fa-database"></i> Einsprüche gibt es erst mit SQL 092. (${escapeHtml(error.message)})</div>`;
+            return;
+        }
+        if (!data?.length) {
+            list.innerHTML = '<div class="admin-empty"><i class="fa-solid fa-scale-balanced"></i> Keine offenen Einsprüche.</div>';
+            return;
+        }
+        list.replaceChildren(...data.map(a => {
+            const card = document.createElement("article"), offen = a.status === "offen";
+            card.className = "admin-report";
+            card.innerHTML = `
+                <div class="admin-report-head">
+                    <strong>${escapeHtml(a.wer_name || "Gelöschtes Konto")}</strong>
+                    <span class="admin-status ${offen ? "offen" : "verworfen"}">${offen ? "Offen" : a.status === "stattgegeben" ? "Stattgegeben" : "Abgelehnt"}</span>
+                </div>
+                <div class="admin-meta">
+                    <span><i class="fa-solid fa-flag"></i> ${escapeHtml(a.grund || "")}</span>
+                    <span><i class="fa-solid fa-gavel"></i> ${a.seite === "gemeldet" ? "gegen die eigene Maßnahme" : "gegen die verworfene Meldung"}: ${escapeHtml(STATUS_LABELS[a.ergebnis] || a.ergebnis)}${a.entschieden_von_name ? ` von ${escapeHtml(a.entschieden_von_name)}` : ""}</span>
+                    <span><i class="fa-regular fa-clock"></i> ${formatDate(a.am)}</span>
+                </div>
+                ${a.begruendung ? `<blockquote class="admin-details"><strong>Unsere Begründung:</strong> ${escapeHtml(a.begruendung)}</blockquote>` : ""}
+                <blockquote class="admin-details"><strong>Einspruch:</strong> ${escapeHtml(a.text)}</blockquote>
+                ${a.antwort ? `<blockquote class="admin-details"><strong>Antwort:</strong> ${escapeHtml(a.antwort)}</blockquote>` : ""}
+                <footer class="admin-actions"></footer>`;
+            if (offen) {
+                const actions = card.querySelector(".admin-actions");
+                if (a.entschieden_von === session.user.id) actions.innerHTML = '<span class="admin-frist">Du hast selbst entschieden. Besser prüft das jemand anderes aus dem Team.</span>';
+                for (const [ja, cls, icon, text] of [[true, "warn", "fa-check", "Stattgeben"], [false, "dismiss", "fa-xmark", "Ablehnen"]]) {
+                    const b = document.createElement("button");
+                    b.type = "button";
+                    b.className = `admin-btn ${cls}`;
+                    b.innerHTML = `<i class="fa-solid ${icon}"></i> ${text}`;
+                    b.addEventListener("click", () => decideAppeal(a, ja));
+                    actions.appendChild(b);
+                }
+            }
+            return card;
+        }));
+    }
+    async function decideAppeal(a, ja) {
+        const folge = !ja ? "Die Entscheidung bleibt bestehen." : a.seite === "gemeldet" ? "Verwarnung oder Sperre werden sofort aufgehoben." : "Die Meldung wird wieder geöffnet und neu geprüft.";
+        const text = await showDialog({ icon: "fa-scale-balanced", title: ja ? "Einspruch stattgeben" : "Einspruch ablehnen", message: `${folge} Deine Antwort bekommt die Person zu sehen:`, input: { multiline: true, maxLength: 2000, placeholder: "Antwort an die Person" }, confirmText: ja ? "Stattgeben" : "Ablehnen", cancelText: "Abbrechen" });
+        if (!text) return;
+        runAction(client.rpc("admin_einspruch_entscheiden", { _id: a.id, _stattgeben: ja, _antwort: text }), "Über den Einspruch ist entschieden.");
     }
 
     async function renderBans(list) {
@@ -925,6 +1001,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             sperre: ["fa-ban", d(e).bis ? `hat gesperrt bis ${formatDate(d(e).bis, false)}` : "hat dauerhaft gesperrt"],
             sperre_aufgehoben: ["fa-unlock", "hat eine Sperre aufgehoben"],
             meldung_verworfen: ["fa-xmark", "hat eine Meldung verworfen"],
+            einspruch_ja: ["fa-scale-balanced", "hat einem Einspruch stattgegeben"],
+            einspruch_nein: ["fa-scale-balanced", "hat einen Einspruch abgelehnt"],
+            meldung_aufbewahrt: ["fa-box-archive", "hat eine Meldung zur Aufbewahrung markiert"],
+            meldung_freigegeben: ["fa-lock-open", "hat eine aufbewahrte Meldung freigegeben"],
+            meldung_geloescht: ["fa-trash", `hat eine erledigte Meldung gelöscht${d(e).grund ? ` (${d(e).grund})` : ""}`],
             rolle: ["fa-user-shield", `hat die Rolle geändert (${ROLE_LABELS[d(e).von] || d(e).von || "Mitglied"} → ${ROLE_LABELS[d(e).nach] || d(e).nach || "Mitglied"})`],
             inserat_geloescht: ["fa-tags", `hat das Inserat „${d(e).titel || ""}“ gelöscht`],
             lackierung_geloescht: ["fa-spray-can-sparkles", `hat die Lackierung „${d(e).titel || ""}“ entfernt`],
@@ -972,6 +1053,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         render();
     }
 
+    // Entscheidung mit Begründung in einem Schritt (SQL 092); gibt es die Funktion noch nicht, wie bisher
+    async function entscheiden(report, art, tage, text, sonst) {
+        const antwort = await client.rpc("admin_meldung_entscheiden", { _report_id: report.id, _art: art, _tage: tage, _text: text });
+        return antwort.error && /could not find the function|schema cache/i.test(antwort.error.message) ? sonst() : antwort;
+    }
+
     async function sendWarning(report) {
         const name = nameOf(report.reported_id);
         const text = await showDialog({
@@ -987,7 +1074,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             cancelText: "Abbrechen"
         });
         if (!text) return;
-        runAction(client.rpc("admin_warn_user", { _report_id: report.id, _text: text }), `${name} wurde verwarnt.`);
+        runAction(entscheiden(report, "verwarnen", null, text, () => client.rpc("admin_warn_user", { _report_id: report.id, _text: text })), `${name} wurde verwarnt.`);
     }
 
     async function banUser(report, days) {
@@ -995,15 +1082,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         const confirmed = await showDialog({
             icon: "fa-ban",
             title: days ? `${name} für ${days} Tage sperren?` : `${name} dauerhaft sperren?`,
-            message: days
-                ? `Das Konto wird sofort für ${days} Tage gesperrt: keine Anmeldung und keine Nutzung der Webseite.`
-                : "Das Konto wird sofort und dauerhaft gesperrt: keine Anmeldung und keine Nutzung der Webseite. Aufheben kannst du das unter „Gesperrte Konten“.",
+            message: `${days ? `Das Konto wird sofort für ${days} Tage gesperrt.` : "Das Konto wird sofort und dauerhaft gesperrt. Aufheben kannst du das unter „Gesperrte Konten“."} Schreib der Person, warum. Sie sieht den Text bei der Anmeldung und kann Einspruch einlegen:`,
+            input: { multiline: true, maxLength: 2000, value: `Dein Verhalten verstößt gegen die Regeln der GSRA (Grund: ${report.reason}). Deshalb haben wir dein Konto ${days ? `für ${days} Tage` : "dauerhaft"} gesperrt. – Dein GSRA-Team` },
             confirmText: days ? `${days} Tage sperren` : "Dauerhaft sperren",
             cancelText: "Abbrechen",
             danger: true
         });
         if (!confirmed) return;
-        runAction(client.rpc("admin_ban_user", { _report_id: report.id, _days: days }), days ? `${name} ist für ${days} Tage gesperrt.` : `${name} ist dauerhaft gesperrt.`);
+        runAction(entscheiden(report, "sperren", days, confirmed, () => client.rpc("admin_ban_user", { _report_id: report.id, _days: days })), days ? `${name} ist für ${days} Tage gesperrt.` : `${name} ist dauerhaft gesperrt.`);
     }
 
     async function removeRating(report) {

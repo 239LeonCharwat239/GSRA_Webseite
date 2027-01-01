@@ -104,17 +104,21 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
   if (new URLSearchParams(location.search).get("ohne079")) sessionStorage.setItem("attrappe-ohne079", new URLSearchParams(location.search).get("ohne079"));
   const kann079 = sessionStorage.getItem("attrappe-ohne079") !== "1" && (new URLSearchParams(location.search).get("alt") ?? sessionStorage.getItem("attrappe-alt")) !== "1";
   if (kann079) ALLE.push("kanaele", "anpinnen", "alle");
+  // ?ohne091=1: Rollen mit 21 Rechten, Spitznamen, Schutz und das neue Meldesystem gibt es noch nicht
+  if (new URLSearchParams(location.search).get("ohne091")) sessionStorage.setItem("attrappe-ohne091", new URLSearchParams(location.search).get("ohne091"));
+  const kann091 = kann079 && sessionStorage.getItem("attrappe-ohne091") !== "1";
+  if (kann091) ALLE.push("links", "reagieren", "umfragen", "sprechen", "video", "spitzname", "langsam_frei", "sprachleitung", "spitznamen", "protokoll");
   if (wer === "gruender") { Object.assign(tabellen.chats.find((c) => c.id === ID(103)), { user1_id: ICH, user2_id: ICH }); tabellen.chat_members[0].role = "member"; tabellen.chat_members[1].role = "admin"; }
-  const gruppe = { mitglied_rechte: wer === "lesen" ? [] : ["schreiben", "dateien"], langsam: 0, regeln: `Seid nett zueinander.\n${BOESE}`, regeln_offen: wer === "mitglied", gesperrt: [{ user_id: ID(9), username: `Rambo ${BOESE}`, seit: vor(900) }],
-    rollen: [{ id: ID(951), name: "Moderator", color: "#6ea8ff", rechte: ["loeschen", "stumm", "entfernen", "rollen", "einladen", ...(kann079 ? ["kanaele", "anpinnen", "alle"] : [])] }, { id: ID(952), name: BOESE.slice(0, 24), color: "#5ddb8f", rechte: ["einladen"] }],
+  const gruppe = { mitglied_rechte: wer === "lesen" ? [] : ["schreiben", "dateien", ...(kann091 ? ["links", "reagieren", "umfragen", "sprechen", "video", "spitzname"] : [])], langsam: 0, links_warten: 0, wortfilter: [], spitznamen: {}, bis: {}, regeln: `Seid nett zueinander.\n${BOESE}`, regeln_offen: wer === "mitglied", gesperrt: [{ user_id: ID(9), username: `Rambo ${BOESE}`, seit: vor(900) }],
+    rollen: [{ id: ID(951), name: "Moderator", color: "#6ea8ff", rechte: ["loeschen", "stumm", "entfernen", "rollen", "einladen", ...(kann079 ? ["kanaele", "anpinnen", "alle"] : []), ...(kann091 ? ["spitznamen", "protokoll", "sprachleitung"] : [])], getrennt: kann091, erwaehnbar: kann091 }, { id: ID(952), name: BOESE.slice(0, 24), color: "#5ddb8f", rechte: ["einladen"] }],
     hat: { [ICH]: wer === "moderator" ? [ID(951)] : [], [ID(2)]: [ID(952)], [ID(3)]: [] }, stumm: { [ICH]: wer === "stumm" ? in_(90) : null } };
   const gruppenStand = () => {
     const rang = (r) => 1000 - gruppe.rollen.findIndex((x) => x.id === r), vonWem = (u) => (tabellen.chats.find((c) => c.id === ID(103)).user1_id === u ? 1e6 : Math.max(0, ...(gruppe.hat[u] ?? []).map(rang)));
     const ich = vonWem(ICH), rechte = ich === 1e6 ? ALLE : ALLE.filter((r) => gruppe.mitglied_rechte.includes(r) || gruppe.hat[ICH].some((x) => gruppe.rollen.find((y) => y.id === x)?.rechte.includes(r)));
     return structuredClone({ rang: ich, rechte, stumm_bis: gruppe.stumm[ICH] ?? null, mitglied_rechte: gruppe.mitglied_rechte, langsam: gruppe.langsam, regeln: gruppe.regeln, regeln_offen: gruppe.regeln_offen && ich < 1e5,
-      ...(kann079 ? kanalTeil(ich === 1e6, rechte) : {}),
+      ...(kann079 ? kanalTeil(ich === 1e6, rechte) : {}), ...(kann091 ? { links_warten: gruppe.links_warten, wortfilter: rechte.includes("gruppe") ? gruppe.wortfilter : null, spitznamen: gruppe.spitznamen } : {}),
       rollen: gruppe.rollen.map((r) => ({ ...r, rang: rang(r.id) })), gesperrt: rechte.includes("entfernen") ? gruppe.gesperrt : null,
-      mitglieder: Object.fromEntries(tabellen.chat_members.filter((m) => m.chat_id === ID(103)).map((m) => [m.user_id, { rang: vonWem(m.user_id), stumm_bis: gruppe.stumm[m.user_id] ?? null, rollen: gruppe.hat[m.user_id] ?? [] }])) });
+      mitglieder: Object.fromEntries(tabellen.chat_members.filter((m) => m.chat_id === ID(103)).map((m) => [m.user_id, { rang: vonWem(m.user_id), stumm_bis: gruppe.stumm[m.user_id] ?? null, rollen: gruppe.hat[m.user_id] ?? [], bis: gruppe.bis[m.user_id] ?? {} }])) });
   };
   // Rundenvergleiche an der Coaching-Buchung (SQL 069/074)
   const vergleiche = leer ? [] : [
@@ -125,6 +129,29 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
   // Stint-Pläne: bleiben im Browser-Tab, damit sich „Plan zu diesem Rennen gibt es schon“ prüfen lässt
   const plaene = JSON.parse(sessionStorage.getItem("attrappe-plaene") || "[]");
   tabellen.stint_plans = plaene;
+  // Meldesystem (SQL 092)
+  const meldungen = { gemeldet: [
+      { id: ID(971), am: vor(3000), grund: "Spam oder Werbung", wer: `Lena ${BOESE}`, wo: "profil", stand: "kein_verstoss", erledigt_am: vor(200), neu: true, einspruch: null, einspruch_moeglich: true },
+      { id: ID(972), am: vor(900), grund: "Betrug oder Abzocke", wer: "Max", wo: "inserat", stand: "offen", erledigt_am: null, neu: false, einspruch: null, einspruch_moeglich: false }],
+    massnahmen: [{ art: "verwarnung", am: vor(5000), text: `Bitte bleib freundlich ${BOESE}`, meldung: ID(973), grund: "Beleidigung oder Belästigung", einspruch: null, einspruch_moeglich: true }] };
+  const einsprueche = [{ id: ID(975), meldung: ID(981), wer: ID(2), wer_name: `Lena ${BOESE}`, seite: "gemeldet", text: `Das war ich nicht ${BOESE}`, am: vor(70), status: "offen", antwort: null, entschieden_von: ID(3), entschieden_von_name: "Max", grund: "Spam oder Werbung", ergebnis: "gesperrt", begruendung: "Mehrfach Werbung gesendet" }];
+  if (kann091) Object.assign(rpc, {
+    meine_meldungen: () => structuredClone(meldungen), meldungen_gelesen: () => { meldungen.gemeldet.forEach((g) => (g.neu = false)); }, meldung_neu: () => meldungen.gemeldet.some((g) => g.neu),
+    einspruch_einlegen: (w) => { for (const x of [...meldungen.gemeldet, ...meldungen.massnahmen]) if ((x.id ?? x.meldung) === w._meldung) Object.assign(x, { einspruch: { status: "offen", antwort: null, am: vor(0) }, einspruch_moeglich: false }); return ID(976); },
+    einspruch_ansehen: (w) => (w._code === ID(977) ? { art: "sperre", am: vor(99), bis: in_(20000), grund: "Spam oder Werbung", text: `Mehrfach Werbung ${BOESE}`, einspruch: null, einspruch_moeglich: true } : null), einspruch_mit_code: () => null,
+    admin_einsprueche: () => (als === "admin" ? structuredClone(einsprueche) : { __fehler: "Nur für das Moderationsteam." }),
+    admin_einspruch_entscheiden: (w) => { Object.assign(einsprueche.find((x) => x.id === w._id), { status: w._stattgeben ? "stattgegeben" : "abgelehnt", antwort: w._antwort }); },
+    admin_meldung_entscheiden: (w) => { Object.assign(tabellen.reports.find((x) => x.id === w._report_id), { status: { verwarnen: "verwarnt", sperren: "gesperrt", verwerfen: "verworfen" }[w._art], begruendung: w._text, resolved_at: vor(0), resolved_by: ICH }); },
+    admin_meldung_aufbewahren: (w) => { tabellen.reports.find((x) => x.id === w._report_id).aufbewahren = w._an; }, admin_meldung_loeschen: (w) => { tabellen.reports = tabellen.reports.filter((x) => x.id !== w._report_id); },
+  });
+  if (kann091) Object.assign(rpc, {
+    group_rolle_speichern: (w) => { const r = gruppe.rollen.find((x) => x.id === w._id), id = w._id ?? crypto.randomUUID(); if (r) Object.assign(r, w._werte); else gruppe.rollen.push({ id, ...w._werte }); return id; },
+    group_rolle_vergeben: (w) => { const h = (gruppe.hat[w._user] ??= []).filter((x) => x !== w._role); gruppe.hat[w._user] = w._an ? [...h, w._role] : h; (gruppe.bis[w._user] ??= {})[w._role] = w._an && w._stunden ? in_(w._stunden * 60) : undefined; },
+    group_rolle_selbst: (w) => { const r = gruppe.rollen.find((x) => x.id === w._role); if (!r?.selbst) return { __fehler: "Diese Rolle kannst du dir nicht selbst geben." }; return rpc.group_rolle_vergeben({ ...w, _user: ICH }); },
+    group_einstellungen_speichern: (w) => { Object.assign(gruppe, w._werte); if ("regeln" in w._werte) gruppe.regeln = w._werte.regeln.trim() || null; },
+    group_spitzname: (w) => { if (w._name) gruppe.spitznamen[w._user] = w._name; else delete gruppe.spitznamen[w._user]; },
+    group_uebergeben: (w) => { tabellen.chats.find((c) => c.id === w._chat).user1_id = w._user; },
+  });
   Object.assign(rpc, {
     stint_plan_list: () => plaene.map(({ data, nur, ...p }) => ({ ...p, role: nur ?? "eigentuemer", rolle: nur ?? "eigentuemer", owner_name: "Max Bremser" })),
     stint_plan_save: (w) => {

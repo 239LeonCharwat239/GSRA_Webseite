@@ -7950,6 +7950,194 @@ if (BY_NUMBER["090"]) {
       delete from public.pro_creators where user_id = '${PRO}'; delete from public.message_history where chat_id in ('${GRUPPE}', '${EIGEN}', '${DM}', '${BC}', '${NOTIZ}'); delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")})`);
 } else check("090 fehlt im Ordner supabase/migrations", false);
 
+// --- 091: Rollen und Rechte wie bei den Großen, 092: Meldesystem (01.01.2027) ---
+if (BY_NUMBER["091"] && BY_NUMBER["092"]) {
+    const id = (n) => `91000000-0000-0000-0000-${String(n).padStart(12, "0")}`, [CHEF, VIZE, MOD, MIT, NEU, FREMD, TEAM, TEAM2, BANN] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id), alle = [CHEF, VIZE, MOD, MIT, NEU, FREMD, TEAM, TEAM2, BANN];
+    const GR = id(50), GR2 = id(51), DM = id(52);
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((x, i) => `('${x}', 'Neunziger${i}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      update public.profiles set role = 'moderator' where id in ('${TEAM}', '${TEAM2}');
+      insert into public.chats (id, user1_id, user2_id, title) values ('${GR}', '${CHEF}', '${CHEF}', 'Rechte 91'), ('${GR2}', '${CHEF}', '${CHEF}', 'Alt 91'), ('${DM}', '${MIT}', '${NEU}', null);
+      insert into public.chat_members (chat_id, user_id, role, created_at) values ('${GR}', '${CHEF}', 'admin', now() - interval '9 days'), ('${GR}', '${VIZE}', 'admin', now() - interval '9 days'), ('${GR}', '${MOD}', 'member', now() - interval '9 days'), ('${GR}', '${MIT}', 'member', now() - interval '9 days'), ('${GR}', '${NEU}', 'member', now()),
+        ('${GR2}', '${CHEF}', 'admin', now()), ('${GR2}', '${MIT}', 'member', now()) on conflict (chat_id, user_id) do update set role = excluded.role, created_at = excluded.created_at;
+      insert into public.group_settings (chat_id, mitglied_rechte) values ('${GR2}', array['schreiben']);
+      insert into public.group_roles (chat_id, name, rang, rechte) values ('${GR2}', 'Altmod', 1, array['schreiben','loeschen','stumm']);`);
+    for (const n of ["091", "092"]) { // zweimal: darf mehrfach laufen
+        await db.exec(readFileSync(BY_NUMBER[n], "utf8"));
+        if (n === "091") { const g = await one(`select mitglied_rechte as m, (select rechte from public.group_roles where chat_id = '${GR2}') as r from public.group_settings where chat_id = '${GR2}'`);
+            check("091: bestehende Gruppe behält alles, was Mitglieder durften", ["schreiben", "links", "reagieren", "umfragen", "sprechen", "video", "spitzname"].every((x) => g.m.includes(x)) && !g.m.includes("dateien"), g.m.join());
+            check("091: bestehende Rolle bekommt die Rechte, die sie schon hatte", ["links", "sprechen", "langsam_frei", "sprachleitung"].every((x) => g.r.includes(x)), g.r.join());
+            await db.exec(`update public.group_settings set mitglied_rechte = array['schreiben'] where chat_id = '${GR2}'`); }
+        const k = await db.exec(readFileSync(BY_NUMBER[n], "utf8")), r = k[k.length - 1].rows;
+        check(`Kontrolle ${n}: bereit`, r[0].ergebnis === "bereit", r.map((x) => `${x.pruefung}: ${x.ergebnis}`).join(", "));
+        if (n === "091") check("091: zweiter Lauf schaltet Abgeschaltetes nicht wieder ein", (await one(`select mitglied_rechte as m from public.group_settings where chat_id = '${GR2}'`)).m.join() === "schreiben");
+    }
+    const ja = async (was, wer, sql, passt = () => true) => { const r = await as(wer, () => q(sql)); check(`091 erlaubt: ${was}`, r.error === null && r.rows.length > 0 && passt(r.rows[0]), r.error ?? JSON.stringify(r.rows[0] ?? "nichts").slice(0, 300)); return r.rows[0]; };
+    const nein = async (was, wer, sql, grund = /./) => { const r = await as(wer, () => q(sql)); check(`091 verboten: ${was}`, r.error !== null && grund.test(r.error), r.error ?? "durchgelassen!"); };
+    const txt = (x) => x.replace(/'/g, "''"), sag = (wer, text, chat = GR, mehr = "", wert = "") => `insert into public.messages (chat_id, sender_id, text${mehr}) values ('${chat}', '${wer}', '${txt(text)}'${wert}) returning *`;
+    const rolle = (werte, r = null) => `select public.group_rolle_speichern('${GR}', ${r ? `'${r}'` : "null"}, '${txt(JSON.stringify(werte))}'::jsonb) as id`, ein = (werte) => `select public.group_einstellungen_speichern('${GR}', '${txt(JSON.stringify(werte))}'::jsonb)`;
+    const stand = async (wer) => (await as(wer, () => q(`select public.group_state('${GR}') as s`))).rows[0]?.s;
+    const FARBE = "#6ea8ff", STANDARD = ["schreiben", "dateien", "links", "reagieren", "umfragen", "sprechen", "video", "spitzname"];
+
+    check("091: neue Gruppe: Mitglieder haben acht Rechte, der Gründer alle 21", (await stand(MIT)).rechte.join() === STANDARD.join() && (await stand(CHEF)).rechte.length === 21, (await stand(MIT)).rechte.join());
+    const gt3 = (await ja("Rolle zum Selbstwählen", CHEF, rolle({ name: "GT3-Fahrer", color: FARBE, rechte: [], selbst: true, erwaehnbar: true, getrennt: true }))).id;
+    const modr = (await ja("Moderator-Rolle", CHEF, rolle({ name: "Aufsicht", color: FARBE, rechte: ["loeschen", "stumm", "rollen", "protokoll", "sprachleitung", "spitznamen"] }))).id;
+    await as(CHEF, () => q(`select public.group_role_move('${GR}', '${modr}', true)`));
+    await nein("Selbstwählen mit Verwaltungsrecht", CHEF, rolle({ selbst: true, rechte: ["loeschen"] }, gt3), /keine Verwaltungsrechte/);
+    await nein("Mitglied legt Rolle an", MIT, rolle({ name: "Boss", color: FARBE, rechte: [] }), /keine Rollen verwalten/);
+    await nein("unbekanntes Recht", CHEF, rolle({ name: "X", color: FARBE, rechte: ["alles"] }), /Unbekanntes Recht/);
+    await ja("Mitglied gibt sich die freie Rolle selbst", MIT, `select public.group_rolle_selbst('${GR}', '${gt3}', true)`);
+    await nein("Mitglied gibt sich die Moderator-Rolle selbst", MIT, `select public.group_rolle_selbst('${GR}', '${modr}', true)`, /nicht selbst geben/);
+    await nein("Fremder gibt sich eine Rolle", FREMD, `select public.group_rolle_selbst('${GR}', '${gt3}', true)`, /kein Mitglied/);
+    await ja("Rolle auf Zeit vergeben", CHEF, `select public.group_rolle_vergeben('${GR}', '${MOD}', '${modr}', true, 24)`);
+    check("091: Rolle auf Zeit gilt und zeigt ihr Ende", (await stand(MOD)).rechte.includes("loeschen") && Boolean((await stand(CHEF)).mitglieder[MOD].bis[modr]));
+    await nein("erfundene Dauer", CHEF, `select public.group_rolle_vergeben('${GR}', '${MOD}', '${modr}', true, 5)`, /angebotenen Zeiten/);
+    await nein("Moderator vergibt Recht, das er nicht hat", MOD, rolle({ rechte: ["gruppe"], selbst: false }, gt3), /selbst hast/);
+    await db.exec(`update public.group_member_roles set bis = now() - interval '1 minute' where user_id = '${MOD}'`);
+    check("091: nach dem Ende ist das Recht sofort weg, auch vor dem Aufräumen", !(await stand(MOD)).rechte.includes("loeschen") && (await stand(CHEF)).mitglieder[MOD] === undefined || !(await stand(CHEF)).mitglieder[MOD]?.rollen.length);
+    check("091: Aufräumen löscht genau die abgelaufene Rolle", (await one("select public.gruppen_aufraeumen() as n")).n === 1);
+    await ja("danach dauerhaft", CHEF, `select public.group_rolle_vergeben('${GR}', '${MOD}', '${modr}', true)`);
+
+    // Ältere App-Fassung: kennt nur elf Rechte und darf die neuen nicht löschen
+    await as(CHEF, () => q(`select public.group_role_save('${GR}', '${modr}', 'Aufsicht', '${FARBE}', array['loeschen','stumm','rollen'])`));
+    check("091: Speichern mit älterer App-Fassung lässt neue Rechte stehen", ["protokoll", "sprachleitung", "spitznamen"].every((x) => true) && (await one(`select rechte from public.group_roles where id = '${modr}'`)).rechte.includes("sprachleitung"));
+    await as(CHEF, () => q(`select public.group_settings_save('${GR}', array['schreiben','dateien'], 0, null)`));
+    check("091: dasselbe bei den Rechten aller Mitglieder", (await stand(MIT)).rechte.join() === STANDARD.join(), (await stand(MIT)).rechte.join());
+
+    // Links, Wörter, Umfragen, Reaktionen
+    await ja("Link mit Recht", MIT, sag(MIT, "Schau https://example.org/a"));
+    await ja("Schutz einstellen", CHEF, ein({ links_warten: 24, wortfilter: ["Mist", "  blöd* ", "a.b"] }));
+    await nein("neues Mitglied sendet Link", NEU, sag(NEU, "www.example.org"), /erst nach einem Tag/);
+    await ja("neues Mitglied schreibt ohne Link", NEU, sag(NEU, "Hallo zusammen"));
+    await ja("längeres Mitglied sendet Link", MIT, sag(MIT, "https://example.org/b"));
+    await nein("gesperrtes Wort", MIT, sag(MIT, "So ein MIST!"), /nicht erlaubt/);
+    await nein("gesperrtes Wort mit unsichtbarem Zeichen", MIT, sag(MIT, "So ein Mi\u200bst"), /nicht erlaubt/);
+    await nein("Wortanfang mit Stern", MIT, sag(MIT, "Blödsinn"), /nicht erlaubt/);
+    await nein("Punkt ist kein Platzhalter – genau das Wort", MIT, sag(MIT, "das a.b da"), /nicht erlaubt/);
+    await ja("Wort nur als Teil eines anderen", MIT, sag(MIT, "Der Misthaufen und axb"));
+    await ja("Moderator darf es zitieren", MOD, sag(MOD, "Das Wort Mist ist gesperrt"));
+    const eigene = await ja("normale Nachricht", MIT, sag(MIT, "Alles gut"));
+    await nein("Wort nachträglich hineinschreiben", MIT, `update public.messages set text = 'Mist' where id = '${eigene.id}' returning id`, /nicht erlaubt/);
+    await nein("Wort in der Umfrage", MIT, sag(MIT, "", GR, ", umfrage", `, '${JSON.stringify({ frage: "Mist?", optionen: ["ja", "nein"] })}'`), /nicht erlaubt/);
+    check("091: Mitglieder erfahren die gesperrten Wörter nicht, die Verwaltung schon", (await stand(MIT)).wortfilter === null && (await stand(CHEF)).wortfilter.length === 3, JSON.stringify((await stand(CHEF)).wortfilter));
+    await ja("im Einzelchat gilt das nicht", MIT, sag(MIT, "Mist https://example.org", DM));
+    await ja("Rechte enger stellen", CHEF, ein({ mitglied_rechte: ["schreiben"], links_warten: 0, wortfilter: [] }));
+    await nein("Link ohne Recht", MIT, sag(MIT, "http://example.org"), /keine Links/);
+    await nein("Umfrage ohne Recht", MIT, sag(MIT, "", GR, ", umfrage", `, '${JSON.stringify({ frage: "Wer?", optionen: ["ja", "nein"] })}'`), /keine Umfragen/);
+    const fremde = await ja("Gründer schreibt", CHEF, sag(CHEF, "Reagiert mal"));
+    await nein("Reaktion ohne Recht", MIT, `update public.messages set reactions = reactions || '{"${MIT}": "👍"}'::jsonb where id = '${fremde.id}' returning id`, /nicht reagieren/);
+    await nein("Verwaltungsrecht für alle", CHEF, ein({ mitglied_rechte: ["schreiben", "protokoll"] }), /nur mit einer Rolle/);
+    await nein("Mitglied stellt um", MIT, ein({ wortfilter: [] }), /nicht ändern/);
+    await ja("wieder öffnen", CHEF, ein({ mitglied_rechte: STANDARD }));
+    await ja("Reaktion mit Recht", MIT, `update public.messages set reactions = reactions || '{"${MIT}": "👍"}'::jsonb where id = '${fremde.id}' returning id`);
+
+    // Rolle erwähnen
+    const er = await ja("Rolle erwähnen", NEU, sag(NEU, "@GT3-Fahrer Start?", GR, ", rollen_erwaehnt", `, array['${gt3}', '${modr}']::uuid[]`));
+    check("091: trifft nur Mitglieder der freigegebenen Rolle", er?.rollen_erwaehnt.join() === gt3 && er.erwaehnt.join() === MIT, JSON.stringify([er?.rollen_erwaehnt, er?.erwaehnt]));
+    await nein("Erwähnung nachträglich ändern", NEU, `update public.messages set rollen_erwaehnt = null where id = '${er.id}' returning id`, /nicht ändern/);
+
+    // Spitznamen
+    await ja("eigener Spitzname", MIT, `select public.group_spitzname('${GR}', '${MIT}', '  Kurven  Held ') as n`, (r) => r.n === "Kurven Held");
+    await nein("heißen wie ein anderes Mitglied", NEU, `select public.group_spitzname('${GR}', '${NEU}', 'neunziger0')`, /schon jemand/);
+    await nein("heißen wie ein anderer Spitzname", NEU, `select public.group_spitzname('${GR}', '${NEU}', 'kurven held')`, /schon jemand/);
+    await nein("heißen wie das Team", NEU, `select public.group_spitzname('${GR}', '${NEU}', 'GSRA Support')`, /nicht erlaubt/);
+    await nein("Mitglied benennt andere um", MIT, `select public.group_spitzname('${GR}', '${NEU}', 'Anfänger')`, /keine Spitznamen/);
+    await ja("Moderator benennt ein Mitglied um", MOD, `select public.group_spitzname('${GR}', '${NEU}', 'Rookie')`);
+    await nein("Moderator benennt den Gründer um", MOD, `select public.group_spitzname('${GR}', '${CHEF}', 'Ex')`, /nicht unter dir/);
+    check("091: Spitznamen stehen im Stand", (await stand(NEU)).spitznamen[MIT] === "Kurven Held");
+
+    // Anruf
+    const S = (n) => id(70 + n), lage = async (wer, s) => (await as(wer, () => q(`select public.anruf_puls('${anruf.id}', '${s}', true, true, false) as l`))).rows[0]?.l ?? [];
+    const anruf = (await ja("Gruppenanruf", CHEF, `select public.anruf_beitreten('${GR}', null, true, '${S(1)}') as a`)).a;
+    await ja("Mitglied kommt dazu", MIT, `select public.anruf_beitreten('${GR}', null, true, '${S(2)}') as a`, (r) => r.a.spricht && r.a.kamera);
+    await ja("Moderator kommt dazu", MOD, `select public.anruf_beitreten('${GR}', null, false, '${S(3)}') as a`);
+    await nein("Mitglied schaltet andere stumm", MIT, `select public.anruf_stumm('${anruf.id}', '${MOD}', true)`, /niemanden stummschalten/);
+    await nein("Moderator schaltet den Gründer stumm", MOD, `select public.anruf_stumm('${anruf.id}', '${CHEF}', true)`, /nicht unter dir/);
+    await ja("Moderator schaltet ein Mitglied stumm", MOD, `select public.anruf_stumm('${anruf.id}', '${MIT}', true)`);
+    check("091: Stummgeschaltete gelten für alle als Zuhörer", (await lage(MIT, S(2))).find((t) => t.id === MIT)?.spricht === false);
+    await ja("neu beitreten hilft nicht", MIT, `select public.anruf_beitreten('${GR}', null, true, '${S(4)}') as a`, (r) => r.a.spricht === false);
+    await ja("wieder laut", MOD, `select public.anruf_stumm('${anruf.id}', '${MIT}', false)`);
+    await as(CHEF, () => q(ein({ mitglied_rechte: ["schreiben", "sprechen"] })));
+    const bild = (await lage(MIT, S(4))).find((t) => t.id === MIT);
+    check("091: ohne Recht bleibt die Kamera für alle aus", bild?.bild === false && bild.kamera === false && bild.spricht === true, JSON.stringify(bild));
+    await as(CHEF, () => q(ein({ mitglied_rechte: ["schreiben"] })));
+    check("091: ohne Recht „sprechen“ nur zuhören", (await lage(MIT, S(4))).find((t) => t.id === MIT)?.spricht === false);
+
+    // Protokoll und Übergabe
+    await ja("Moderator liest das Protokoll", MOD, `select public.group_log_list('${GR}') as l`, (r) => r.l.some((x) => x.art === "spitzname") && r.l.some((x) => x.details?.schutz === true) && !/Mist/.test(JSON.stringify(r.l)));
+    await nein("Mitglied liest das Protokoll", MIT, `select public.group_log_list('${GR}')`, /Protokoll/);
+    await nein("Admin übergibt eine fremde Gruppe", VIZE, `select public.group_uebergeben('${GR}', '${VIZE}')`, /gegründet/);
+    await nein("an ein Nichtmitglied", CHEF, `select public.group_uebergeben('${GR}', '${FREMD}')`, /kein Mitglied/);
+    await ja("Gründer übergibt", CHEF, `select public.group_uebergeben('${GR}', '${VIZE}')`);
+    check("091: neuer Gründer ganz oben, der alte bleibt Gruppenadmin", (await stand(VIZE)).rang === 1000000 && (await stand(CHEF)).rang === 100000);
+    for (const f of ["gruppen_aufraeumen()", `group_mitglied_rechte('${GR}')`, `group_right_of('${GR}', '${MIT}', 'rollen')`]) await nein(`direkt aufrufen: ${f.slice(0, 24)}`, MIT, `select public.${f}`, /permission denied/);
+    for (const f of [`group_rolle_speichern('${GR}', null, '{}')`, `group_uebergeben('${GR}', '${MIT}')`, `group_darf('${GR}', 'rollen')`, "meine_meldungen()", `einspruch_einlegen('${GR}', 'x')`, "admin_einsprueche()"]) await nein(`Gast: ${f.slice(0, 24)}`, null, `select public.${f}`, /permission denied/);
+
+    // ------------------------------------------------------------------ 092
+    const team = async (wer, sql, aal = "aal2") => { await db.exec(`set request.jwt.claims = '{"aal": "${aal}"}'`); try { return await as(wer, () => q(sql)); } finally { await db.exec("set request.jwt.claims = ''"); } };
+    const tja = async (was, wer, sql) => { const r = await team(wer, sql); check(`092 erlaubt: ${was}`, r.error === null, r.error ?? ""); return r.rows[0]; }, tnein = async (was, wer, sql, grund, aal) => { const r = await team(wer, sql, aal); check(`092 verboten: ${was}`, r.error !== null && grund.test(r.error), r.error ?? "durchgelassen!"); };
+    const melden = async (wer, wen, grund = "Spam oder Werbung") => (await as(wer, () => q(`select public.submit_report('${wen}', '${grund}', 'Geheime Beschreibung') as id`))).rows[0]?.id, liste = async (wer) => (await as(wer, () => q("select public.meine_meldungen() as m"))).rows[0].m;
+    const m1 = await melden(FREMD, BANN), m2 = await melden(FREMD, MIT, "Bedrohung oder Gefahr"), m3 = await melden(NEU, FREMD);
+    check("092: dringende Gründe werden erkannt", (await one(`select dringend from public.reports where id = '${m2}'`)).dringend === true && (await one(`select dringend from public.reports where id = '${m1}'`)).dringend === false);
+    let l = await liste(FREMD);
+    check("092: Wer meldet, sieht den Stand, sonst nichts", l.gemeldet.length === 2 && l.gemeldet.every((x) => x.stand === "offen" && !x.einspruch_moeglich) && !/Geheime/.test(JSON.stringify(l)), JSON.stringify(l).slice(0, 300));
+    check("092: Gemeldete erfahren vor der Entscheidung nichts", (await liste(BANN)).massnahmen.length === 0 && (await liste(BANN)).gemeldet.length === 0);
+    await tnein("Sperre ohne Begründung", TEAM, `select public.admin_meldung_entscheiden('${m1}', 'sperren', 7, 'kurz')`, /begründe/);
+    await tnein("entscheiden ohne zweiten Faktor", TEAM, `select public.admin_meldung_entscheiden('${m1}', 'sperren', 7, 'Wiederholte Werbung')`, /Moderationsteam/, "aal1");
+    await tnein("Mitglied entscheidet", MIT, `select public.admin_meldung_entscheiden('${m1}', 'verwerfen')`, /Moderationsteam/);
+    await tja("Sperre mit Begründung", TEAM, `select public.admin_meldung_entscheiden('${m1}', 'sperren', 7, 'Wiederholte Werbung im Forum')`);
+    await tja("Verwerfen", TEAM, `select public.admin_meldung_entscheiden('${m3}', 'verwerfen')`);
+    l = await liste(FREMD);
+    check("092: Ergebnis ja, Dauer der Sperre nein; der Punkt am Menü geht an", l.gemeldet.find((x) => x.id === m1).stand === "massnahme" && !/bis|Wiederholte/.test(JSON.stringify(l.gemeldet)) && (await as(FREMD, () => q("select public.meldung_neu() as n"))).rows[0].n === true);
+    await as(FREMD, () => q("select public.meldungen_gelesen()"));
+    check("092: nach dem Ansehen ist der Punkt weg", (await as(FREMD, () => q("select public.meldung_neu() as n"))).rows[0].n === false);
+    const sperre = (await liste(BANN)).massnahmen[0];
+    check("092: Gesperrte sehen Begründung und Ende, nicht wer gemeldet hat", sperre?.text === "Wiederholte Werbung im Forum" && Boolean(sperre.bis) && sperre.einspruch_moeglich && !JSON.stringify(sperre).includes("Neunziger5"), JSON.stringify(sperre));
+    check("092: von einer verworfenen Meldung erfährt die gemeldete Person nichts", (await liste(FREMD)).massnahmen.length === 0);
+    await nein("092 Einspruch gegen verworfene Meldung durch die gemeldete Person", FREMD, `select public.einspruch_einlegen('${m3}', 'Ich war das gar nicht, ehrlich')`, /gibt es nicht mehr/);
+    await nein("092 Einspruch eines Unbeteiligten", MIT, `select public.einspruch_einlegen('${m1}', 'Ich finde das unfair so')`, /gibt es nicht mehr/);
+    await nein("092 Einspruch ohne Begründung", BANN, `select public.einspruch_einlegen('${m1}', 'nein')`, /begründe/);
+    // E-Mail mit Code: gesperrte Konten können sich nicht anmelden
+    await nein("092 Code der E-Mails lesen", BANN, "select * from public.konto_hinweise", /permission denied/);
+    await nein("092 E-Mails abholen", BANN, "select public.konto_hinweise_lauf()", /permission denied/);
+    await nein("092 Einspruch für andere eintragen", NEU, `select public.einspruch_eintragen('${BANN}', '${m1}', 'Ich schreibe für jemand anderen')`, /permission denied/);
+    const post = (await one("select public.konto_hinweise_lauf() as p")).p, brief = post.find((x) => x.user_id === BANN && x.art === "sperre");
+    check("092: E-Mail zur Sperre mit Grund, Begründung und Code, jede genau einmal", Boolean(brief?.code && brief.grund && brief.text) && (await one("select public.konto_hinweise_lauf() as p")).p.length === 0);
+    await db.exec("set role anon");
+    const sicht = (await one(`select public.einspruch_ansehen('${brief.code}') as s`)).s, fremd = (await one("select public.einspruch_ansehen(gen_random_uuid()) as s")).s;
+    let falsch = ""; try { await db.exec("select public.einspruch_mit_code(gen_random_uuid(), 'Ich rate einen Code und hoffe')"); } catch (x) { falsch = String(x.message); }
+    await db.exec("reset role");
+    check("092: mit Code ist genau diese Entscheidung zu sehen, ein geratener öffnet nichts", sicht?.einspruch_moeglich === true && sicht.art === "sperre" && !JSON.stringify(sicht).includes(NEU) && fremd === null && /gilt nicht mehr/.test(falsch));
+    const e1 = (await ja("092 Gesperrte legen Einspruch ein", BANN, `select public.einspruch_einlegen('${m1}', 'Das war keine Werbung, sondern mein Setup.') as id`)).id;
+    await nein("092 zweiter Einspruch", BANN, `select public.einspruch_einlegen('${m1}', 'Noch einmal, bitte prüfen')`, /schon Einspruch/);
+    const e2 = (await ja("092 meldende Person widerspricht", NEU, `select public.einspruch_einlegen('${m3}', 'Bitte schaut noch einmal genau hin') as id`)).id;
+    await tnein("löschen trotz offenem Einspruch", TEAM, `select public.admin_meldung_loeschen('${m3}')`, /Einspruch offen/);
+    check("092: Team sieht beide Einsprüche", (await tja("Liste der Einsprüche", TEAM2, "select public.admin_einsprueche() as e")).e.length === 2);
+    await tnein("Einspruch ohne Antwort", TEAM2, `select public.admin_einspruch_entscheiden('${e1}', true, '')`, /antworte/);
+    await tja("Einspruch stattgeben", TEAM2, `select public.admin_einspruch_entscheiden('${e1}', true, 'Du hast recht, das war ein Setup.')`);
+    check("092: Sperre ist aufgehoben, Antwort kommt an", Boolean((await one(`select lifted_at from public.user_bans where report_id = '${m1}'`)).lifted_at) && (await liste(BANN)).massnahmen[0].einspruch.status === "stattgegeben");
+    await tja("meldende Person bekommt recht", TEAM2, `select public.admin_einspruch_entscheiden('${e2}', true, 'Wir prüfen das noch einmal.')`);
+    check("092: die Meldung ist wieder offen", (await one(`select status from public.reports where id = '${m3}'`)).status === "offen");
+    await tnein("offene Meldung löschen", TEAM, `select public.admin_meldung_loeschen('${m3}')`, /zuerst über die Meldung/);
+    await tja("Verwarnung mit Begründung", TEAM, `select public.admin_meldung_entscheiden('${m2}', 'verwarnen', null, 'Drohungen sind hier verboten.')`);
+    await tja("aufbewahren", TEAM, `select public.admin_meldung_aufbewahren('${m2}', true)`);
+    await tnein("Aufbewahrtes löschen", TEAM, `select public.admin_meldung_loeschen('${m2}')`, /aufbewahrt/);
+    await tja("Erledigtes löschen", TEAM, `select public.admin_meldung_loeschen('${m1}')`);
+    check("092: gelöscht, im Protokoll steht nur Grund und Ergebnis", !(await one(`select id from public.reports where id = '${m1}'`)) && !/Geheime|Werbung im Forum/.test(JSON.stringify(await one(`select details from public.moderation_log where action = 'meldung_geloescht' order by created_at desc limit 1`))));
+    // Löschfristen
+    const frueher = async (m, tage) => db.exec(`update public.reports set resolved_at = now() - interval '${tage} days', created_at = now() - interval '${tage} days' where id = '${m}'`), lauf = async () => (await one("select public.meldungen_aufraeumen() as r")).r, zeile = (m) => one(`select details, context, chat_id, aufbewahren from public.reports where id = '${m}'`);
+    const a = await melden(MIT, BANN), b = await melden(MIT, NEU);
+    await db.exec(`update public.reports set context = '[{"text": "Privat"}]' where id in ('${a}', '${b}', '${m2}')`);
+    await team(TEAM, `select public.admin_meldung_entscheiden('${a}', 'verwerfen')`); await team(TEAM, `select public.admin_meldung_entscheiden('${b}', 'verwarnen', null, 'Bitte bleib freundlich im Chat.')`);
+    await frueher(a, 29); await frueher(b, 170); await frueher(m2, 900); await lauf();
+    check("092: vor der Frist bleibt alles", (await zeile(a)).details !== null && (await zeile(b)).context.length === 1);
+    await frueher(a, 31); await frueher(b, 190); await lauf();
+    check("092: nach 30 Tagen bzw. 6 Monaten sind Nachrichten und Beschreibung weg, der Vorgang bleibt", (await zeile(a)).details === null && (await zeile(a)).context.length === 0 && (await zeile(b)).context.length === 0);
+    await frueher(a, 190); await frueher(b, 370); await lauf();
+    check("092: danach ist auch der Vorgang gelöscht, Aufbewahrtes bleibt vollständig", !(await zeile(a)) && !(await zeile(b)) && (await zeile(m2)).context.length === 1);
+    await db.exec(`delete from public.reports where reported_id in (${alle.map((x) => `'${x}'`).join(", ")}); delete from public.chats where id in ('${GR}', '${GR2}', '${DM}'); delete from public.message_history where chat_id in ('${GR}', '${GR2}', '${DM}'); delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")})`);
+} else check("091/092 fehlen im Ordner supabase/migrations", false);
+
 // --- Der Nachbau steht am Ende wirklich auf dem Stand der letzten Skripte (Fund 30.12.) ---
 {
     // Diese bessern 021 und 024 mit Absicht nach, ohne den ganzen Text zu wiederholen

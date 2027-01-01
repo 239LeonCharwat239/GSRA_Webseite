@@ -218,6 +218,8 @@ window.kanaelePruefung = async function (nur) {
       await s.druecken("Weitere laden");
       aus["Protokoll: weitere laden"] = zeilen() === 58;
       await s.druecken("Rollen");
+      await s.druecken("Neue Rolle");
+      await warte(100);
       aus["Neue Rechte heißen verständlich"] = /Kanäle verwalten/.test(s.dialog().textContent) && /Alle erwähnen/.test(s.dialog().textContent);
       aus["Schadcode bleibt Text (Fenster)"] = s.boese();
       // Einladungslink öffnen und beitreten

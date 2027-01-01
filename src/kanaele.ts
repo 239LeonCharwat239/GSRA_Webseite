@@ -13,7 +13,7 @@ export interface Kanal {
 interface Haupt { pins: number; neu_am: string | null; gelesen_am: string | null; erwaehnt: boolean }
 interface KanalStand { kanaele: Kanal[] | null; haupt: Haupt | null }
 interface Chat { id: string; title: string | null; user1_id: string; user2_id: string; kanal_stand?: string | null; pins?: number; erwaehnt?: boolean }
-interface Nachricht { id: string; chat_id: string; channel_id?: string | null; sender_id: string | null; created_at: string; text: string | null; erwaehnt?: string[] | null; alle_erwaehnt?: boolean; system_art?: string | null }
+interface Nachricht { id: string; chat_id: string; channel_id?: string | null; sender_id: string | null; created_at: string; text: string | null; erwaehnt?: string[] | null; rollen_erwaehnt?: string[] | null; alle_erwaehnt?: boolean; system_art?: string | null }
 interface Pin { id: string; sender_id: string | null; text: string | null; created_at: string; bild: boolean; ton: boolean; pinned_by: string | null; pinned_at: string }
 
 /** Zuletzt bekannter Stand je Gruppe – damit die Leiste beim nächsten Öffnen sofort da ist */
@@ -92,7 +92,7 @@ function gelesenMerken(): void {
   ziel.erwaehnt = false;
 }
 
-const meintMich = (msg: Nachricht) => msg.sender_id !== ich() && (msg.alle_erwaehnt === true || (msg.erwaehnt ?? []).includes(ich()));
+const meintMich = (msg: Nachricht) => msg.sender_id !== ich() && (msg.alle_erwaehnt === true || (msg.erwaehnt ?? []).includes(ich()) || (msg.rollen_erwaehnt ?? []).some((r) => (w.gsraGruppen?.meineRollen?.() ?? []).includes(r)));
 
 /** Live-Meldung zum offenen Chat, aber aus einem anderen Kanal: nur den Punkt setzen */
 function anderswo(meldung: { eventType: string; new: Nachricht }): void {

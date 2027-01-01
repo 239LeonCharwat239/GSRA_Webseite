@@ -271,12 +271,16 @@ export function protokollSatz(e: Eintrag, ich: string): { icon: string; satz: st
     case "rolle_geaendert": return { icon: "fa-tag", satz: d.alt && d.alt !== d.name ? `${hat} die Rolle „${d.alt}“ in ${name} umbenannt.` : `${hat} die Rolle ${name} geändert.`, mehr: rechte };
     case "rolle_vergeben": return { icon: "fa-tags", satz: `${hat} ${dem} die Rolle ${name} gegeben.`, mehr: "" };
     case "rolle_entzogen": return { icon: "fa-tags", satz: `${hat} ${dem} die Rolle ${name} entzogen.`, mehr: "" };
+    case "spitzname": return { icon: "fa-signature", satz: d.name ? `${hat} ${dem} den Namen ${name} gegeben.` : `${hat} den Namen von ${ziel === "dich" ? "dir" : ziel} zurückgesetzt.`, mehr: "" };
+    case "uebergeben": return { icon: "fa-crown", satz: `${hat} die Gruppe an ${ziel} übergeben.`, mehr: "" };
+    case "anruf_stumm": return { icon: "fa-microphone-slash", satz: `${hat} ${ziel} in einem Anruf stummgeschaltet.`, mehr: "" };
+    case "anruf_stumm_weg": return { icon: "fa-microphone", satz: `${hat} ${ziel} im Anruf wieder sprechen lassen.`, mehr: "" };
     case "gesperrt": return { icon: "fa-ban", satz: `${hat} ${ziel} gesperrt.`, mehr: "" };
     case "entsperrt": return { icon: "fa-unlock", satz: `${hat} die Sperre von ${ziel === "dich" ? "dir" : ziel} aufgehoben.`, mehr: "" };
     case "einstellungen": return {
       icon: "fa-sliders", satz: `${hat} die Einstellungen der Gruppe geändert.`,
       mehr: [rechte && `Rechte für alle – ${rechte}`, d.langsam !== undefined && d.langsam !== null ? `Langsam-Modus: ${LANGSAM.find((l) => String(l[0]) === String(d.langsam))?.[1] ?? `${d.langsam} Sekunden`}` : "",
-        d.regeln === "neu" ? "Regeln angelegt" : d.regeln === "weg" ? "Regeln entfernt" : d.regeln ? "Regeln geändert" : ""].filter(Boolean).join(" · "),
+        d.schutz ? "Schutz vor Werbung und verbotenen Wörtern geändert" : "", d.regeln === "neu" ? "Regeln angelegt" : d.regeln === "weg" ? "Regeln entfernt" : d.regeln ? "Regeln geändert" : ""].filter(Boolean).join(" · "),
     };
     case "name": return { icon: "fa-pen", satz: `${hat} die Gruppe umbenannt.`, mehr: d.alt && d.neu ? `von „${d.alt}“ in „${d.neu}“` : "" };
     case "bild": return { icon: "fa-image", satz: `${hat} das Gruppenbild ${d.weg === true ? "entfernt" : "geändert"}.`, mehr: "" };

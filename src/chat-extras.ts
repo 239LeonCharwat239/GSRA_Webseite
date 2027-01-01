@@ -9,7 +9,7 @@ const NUR_EMOJI = /^(?:(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:
 
 interface Umfrage { frage: string; optionen: string[]; mehrfach: boolean; bis: string | null }
 interface Nachricht {
-  id: string; chat_id: string; channel_id?: string | null; sender_id: string; text: string | null; created_at: string; umfrage?: Umfrage | null; erwaehnt?: string[] | null; alle_erwaehnt?: boolean;
+  id: string; chat_id: string; channel_id?: string | null; sender_id: string; text: string | null; created_at: string; umfrage?: Umfrage | null; erwaehnt?: string[] | null; rollen_erwaehnt?: string[] | null; alle_erwaehnt?: boolean;
   image_url?: string | null; audio_url?: string | null; voice_duration?: number | null; voice_waveform?: unknown; transcript?: string | null;
   file_path?: string | null; file_name?: string | null; file_meta?: any; sticker?: { gsra?: string } | null;
 }
@@ -286,24 +286,29 @@ const darfAlle = () => Boolean(w.gsraGruppen?.gueltig(lage().chatId) && w.gsraGr
 const WORT = /[\p{L}\p{N}]/u;
 
 /** Wer steht mit @Name im Text? Längere Namen zuerst, damit „Max“ nicht „Max Bremser“ trifft */
-function erwaehnungen(text: string): { erwaehnt?: string[]; alle_erwaehnt?: true } {
+/** Rollen, die man hier erwähnen darf (SQL 091), längere Namen zuerst */
+const rollen = (): { id: string; name: string; color: string }[] => (w.gsraGruppen?.gueltig(lage().chatId) ? w.gsraGruppen.erwaehnbare?.() ?? [] : []);
+function erwaehnungen(text: string): { erwaehnt?: string[]; rollen_erwaehnt?: string[]; alle_erwaehnt?: true } {
   if (!text.includes("@") || !bereit() || !istGruppe()) return {};
-  const namen = mitglieder().sort((a, b) => b.username.length - a.username.length), ids = new Set<string>();
+  const namen = mitglieder().sort((a, b) => b.username.length - a.username.length), ids = new Set<string>(), gruppen = [...rollen()].sort((a, b) => b.name.length - a.name.length), rids = new Set<string>();
   let alle = false;
   for (let i = text.indexOf("@"); i >= 0; i = text.indexOf("@", i + 1)) {
     if (WORT.test(text[i - 1] ?? "")) continue; // E-Mail-Adresse
     const rest = text.slice(i + 1).toLowerCase(), endet = (n: number) => !WORT.test(text[i + 1 + n] ?? "");
     const wer = namen.find((m) => rest.startsWith(m.username.toLowerCase()) && endet(m.username.length));
-    if (wer) ids.add(wer.user_id);
+    const rolle = gruppen.find((r) => rest.startsWith(r.name.toLowerCase()) && endet(r.name.length));
+    if (rolle && (!wer || rolle.name.length > wer.username.length)) rids.add(rolle.id);
+    else if (wer) ids.add(wer.user_id);
     else if (rest.startsWith("alle") && endet(4) && darfAlle()) alle = true;
   }
-  return { ...(ids.size ? { erwaehnt: [...ids].slice(0, 20) } : {}), ...(alle ? { alle_erwaehnt: true as const } : {}) };
+  return { ...(ids.size ? { erwaehnt: [...ids].slice(0, 20) } : {}), ...(rids.size ? { rollen_erwaehnt: [...rids].slice(0, 5) } : {}), ...(alle ? { alle_erwaehnt: true as const } : {}) };
 }
 
 /** Text einer Nachricht zeigen, erwähnte Namen hervorgehoben */
 function text(ziel: HTMLElement, inhalt: string, msg: Nachricht): void {
   const ich = lage().userId, namen: Erwaehnt[] = (msg.erwaehnt ?? []).map((id) => ({ id, name: String(messenger().name?.(id) ?? ""), ich: id === ich }));
   if (msg.alle_erwaehnt) namen.push({ id: null, name: "alle", ich: true });
+  for (const id of msg.rollen_erwaehnt ?? []) { const r = w.gsraGruppen?.rolleName?.(id); if (r) namen.push({ id: null, name: String(r.name), ich: (w.gsraGruppen.meineRollen?.() ?? []).includes(id) }); }
   chatText(ziel, inhalt, namen);
   ziel.classList.toggle("nur-emoji", NUR_EMOJI.test(inhalt));
   ziel.querySelectorAll<HTMLElement>(".chat-erwaehnung[data-person]").forEach((s) => s.addEventListener("click", (e) => {
@@ -362,6 +367,9 @@ function vorschlaege(): void {
     if (at < 0 || !bereit() || !istGruppe() || WORT.test(vor[at - 1] ?? "") || wort.length > 24 || /\n/.test(wort)) return zu();
     const klein = wort.toLowerCase();
     treffer = mitglieder().filter((m) => m.username.toLowerCase().startsWith(klein) || (klein.length > 1 && m.username.toLowerCase().includes(klein))).slice(0, 6).map((m) => ({ name: `@${m.username}`, erklaert: "", ein: `@${m.username}` }));
+    const spitz = (m: Mitglied): string => w.gsraGruppen?.spitzname?.(m.user_id) ?? "";
+    for (const m of klein ? mitglieder().filter((x) => spitz(x).toLowerCase().startsWith(klein) && !treffer.some((y) => y.ein === `@${x.username}`)).slice(0, 3) : []) treffer.push({ name: `@${m.username}`, erklaert: `hier: ${spitz(m)}`, ein: `@${m.username}` });
+    for (const r of rollen().filter((x) => x.name.toLowerCase().startsWith(klein)).slice(0, 5)) treffer.push({ name: `@${r.name}`, erklaert: "benachrichtigt alle mit dieser Rolle", ein: `@${r.name}` });
     if (darfAlle() && "alle".startsWith(klein)) treffer.push({ name: "@alle", erklaert: "benachrichtigt jedes Mitglied", ein: "@alle" });
     if (!treffer.length || (treffer.length === 1 && treffer[0].ein.toLowerCase() === `@${klein}`)) return zu();
     von = at;

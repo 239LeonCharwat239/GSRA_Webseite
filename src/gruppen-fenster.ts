@@ -17,20 +17,33 @@ export const symbol = (name: string) => el("i", `fa-solid ${name}`);
 export const zeit = (iso: string) => new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 export const anzahl = (n: number, einzahl: string, mehrzahl: string) => `${n.toLocaleString("de-DE")} ${n === 1 ? einzahl : mehrzahl}`;
 
-export type Recht = "schreiben" | "dateien" | "einladen" | "loeschen" | "stumm" | "entfernen" | "gruppe" | "rollen" | "kanaele" | "anpinnen" | "alle";
-/** Rechte in Gruppen, so wie sie überall heißen. „neu“: erst mit SQL 079 */
-export const RECHTE: { id: Recht; text: string; erklaert: string; neu?: true }[] = [
-  { id: "schreiben", text: "Nachrichten schreiben", erklaert: "Auch dann, wenn die übrigen Mitglieder nur lesen dürfen" },
-  { id: "dateien", text: "Dateien senden", erklaert: "Fotos, Videos, Sprachnachrichten und Setups" },
-  { id: "einladen", text: "Mitglieder einladen", erklaert: "Eigene Freunde hinzufügen und Einladungslinks erstellen" },
-  { id: "anpinnen", text: "Nachrichten anpinnen", erklaert: "Wichtiges oben im Chat festhalten", neu: true },
-  { id: "alle", text: "Alle erwähnen", erklaert: "Mit @alle jedes Mitglied benachrichtigen", neu: true },
-  { id: "loeschen", text: "Nachrichten löschen", erklaert: "Beiträge anderer für alle entfernen; ohne Langsam-Modus schreiben" },
-  { id: "stumm", text: "Stummschalten", erklaert: "Mitglieder auf Zeit am Schreiben hindern" },
-  { id: "entfernen", text: "Entfernen und sperren", erklaert: "Gesperrte können nicht wieder beitreten" },
-  { id: "kanaele", text: "Kanäle verwalten", erklaert: "Kanäle anlegen und festlegen, wer darin lesen und schreiben darf", neu: true },
-  { id: "gruppe", text: "Gruppe verwalten", erklaert: "Name, Bild, Beschreibung, Regeln und Einstellungen" },
-  { id: "rollen", text: "Rollen verwalten", erklaert: "Rollen unter der eigenen anlegen und vergeben" },
+export type Recht = "schreiben" | "dateien" | "links" | "reagieren" | "umfragen" | "sprechen" | "video" | "spitzname" | "einladen"
+  | "anpinnen" | "alle" | "langsam_frei" | "loeschen" | "stumm" | "entfernen" | "sprachleitung" | "spitznamen" | "protokoll" | "kanaele" | "gruppe" | "rollen";
+export type Bereich = "mitmachen" | "anruf" | "ordnung" | "leitung";
+export const RECHTE_BEREICHE: [Bereich, string, string][] = [["mitmachen", "Mitmachen", "fa-comments"], ["anruf", "Anrufe und Sprachräume", "fa-headset"], ["ordnung", "Ordnung halten", "fa-shield-halved"], ["leitung", "Gruppe leiten", "fa-sliders"]];
+/** Rechte in Gruppen, so wie sie überall heißen. „neu“: erst mit SQL 091 */
+export const RECHTE: { id: Recht; text: string; erklaert: string; bereich: Bereich; neu?: true }[] = [
+  { id: "schreiben", text: "Nachrichten schreiben", erklaert: "Auch dann, wenn die übrigen Mitglieder nur lesen dürfen", bereich: "mitmachen" },
+  { id: "dateien", text: "Dateien senden", erklaert: "Fotos, Videos, Sprachnachrichten und Setups", bereich: "mitmachen" },
+  { id: "links", text: "Links senden", erklaert: "Internetadressen in Nachrichten", bereich: "mitmachen", neu: true },
+  { id: "reagieren", text: "Reagieren", erklaert: "Mit Emojis auf Nachrichten antworten", bereich: "mitmachen", neu: true },
+  { id: "umfragen", text: "Umfragen starten", erklaert: "Die Gruppe abstimmen lassen", bereich: "mitmachen", neu: true },
+  { id: "spitzname", text: "Eigenen Namen ändern", erklaert: "Sich in dieser Gruppe anders nennen", bereich: "mitmachen", neu: true },
+  { id: "einladen", text: "Mitglieder einladen", erklaert: "Eigene Freunde hinzufügen und Einladungslinks erstellen", bereich: "mitmachen" },
+  { id: "sprechen", text: "Sprechen", erklaert: "In Gruppenanrufen und Sprachräumen mitreden. Aus: nur zuhören", bereich: "anruf", neu: true },
+  { id: "video", text: "Kamera und Bildschirm zeigen", erklaert: "In Gruppenanrufen und Sprachräumen", bereich: "anruf", neu: true },
+  { id: "sprachleitung", text: "Anrufe leiten", erklaert: "Andere im Anruf für alle stummschalten und entfernen", bereich: "anruf", neu: true },
+  { id: "anpinnen", text: "Nachrichten anpinnen", erklaert: "Wichtiges oben im Chat festhalten", bereich: "ordnung" },
+  { id: "alle", text: "Alle erwähnen", erklaert: "Mit @alle jedes Mitglied benachrichtigen", bereich: "ordnung" },
+  { id: "langsam_frei", text: "Ohne Wartezeit schreiben", erklaert: "Der Langsam-Modus gilt nicht", bereich: "ordnung", neu: true },
+  { id: "loeschen", text: "Nachrichten löschen", erklaert: "Beiträge anderer für alle entfernen", bereich: "ordnung" },
+  { id: "stumm", text: "Stummschalten", erklaert: "Mitglieder auf Zeit am Schreiben hindern", bereich: "ordnung" },
+  { id: "entfernen", text: "Entfernen und sperren", erklaert: "Gesperrte können nicht wieder beitreten", bereich: "ordnung" },
+  { id: "spitznamen", text: "Namen anderer ändern", erklaert: "Spitznamen vergeben oder zurücksetzen", bereich: "ordnung", neu: true },
+  { id: "protokoll", text: "Protokoll ansehen", erklaert: "Nachlesen, wer wann was geändert hat", bereich: "leitung", neu: true },
+  { id: "kanaele", text: "Kanäle verwalten", erklaert: "Kanäle anlegen und festlegen, wer darin lesen und schreiben darf", bereich: "leitung" },
+  { id: "gruppe", text: "Gruppe verwalten", erklaert: "Name, Bild, Beschreibung, Regeln und Einstellungen", bereich: "leitung" },
+  { id: "rollen", text: "Rollen verwalten", erklaert: "Rollen unter der eigenen anlegen und vergeben", bereich: "leitung" },
 ];
 export const rechteText = (liste: unknown) => (Array.isArray(liste) ? liste : []).map((r) => RECHTE.find((x) => x.id === r)?.text ?? String(r)).join(", ");
 

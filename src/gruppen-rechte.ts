@@ -2,26 +2,25 @@
 // stummschalten, sperren, Langsam-Modus und Regeln. Jedes Recht prüft die Datenbank; hier wird nur angezeigt, was geht.
 // messenger.js benutzt window.gsraGruppen. Fehlt SQL 073 noch, bleibt alles beim Alten (Gruppenadmin / Mitglied).
 
-import { el, fehlt, fenster, knopf, kleinerKnopf, RECHTE, rechteText, rufen, schalter, symbol, toast, db, w, zeit, type Recht } from "./gruppen-fenster";
+import { el, fehlt, fenster, knopf, RECHTE, rufen, schalter, symbol, toast, db, w, zeit, type Recht } from "./gruppen-fenster";
 import { einladenFenster, einladungenSeite, einladungZeigen, kanaeleSeite, protokollSeite, type SeitenZugang } from "./gruppen-seiten";
+import { MITMACHEN, rollenSeite, rollenVergeben, schutzSeite, selbstWaehlen, spitznameFenster, type Rolle, type Zugang } from "./gruppen-rollen";
 import type { Kanal } from "./kanaele";
 
-interface Rolle { id: string; name: string; color: string; rang: number; rechte: Recht[] }
-interface MitgliedStand { rang: number; stumm_bis: string | null; rollen: string[] }
+interface MitgliedStand { rang: number; stumm_bis: string | null; rollen: string[]; /** Ende von Rollen auf Zeit */ bis?: Record<string, string> }
 interface Stand {
   rang: number; rechte: Recht[]; stumm_bis: string | null; mitglied_rechte: Recht[]; langsam: number;
   regeln: string | null; regeln_offen: boolean; rollen: Rolle[]; mitglieder: Record<string, MitgliedStand>;
   gesperrt: { user_id: string; username: string | null; seit: string }[] | null;
   /** erst mit SQL 079 dabei; null = die Gruppe hat keine Kanäle */
   kanaele?: Kanal[] | null;
+  /** erst mit SQL 091 dabei */
+  links_warten?: number; wortfilter?: string[] | null; spitznamen?: Record<string, string>;
 }
 interface Chat { id: string; title: string; user1_id: string }
 interface Mitglied { user_id: string; username: string; role: string }
 interface Menuepunkt { icon: string; text: string; danger?: boolean; handler: () => void }
 
-const FUER_ALLE: Recht[] = ["schreiben", "dateien", "einladen"];
-const FARBEN = ["#ffcc00", "#ff8a3d", "#ff6b6b", "#ff7ac6", "#b794ff", "#6ea8ff", "#4dd0e1", "#5ddb8f", "#c6e05a", "#c9d3df"];
-const LANGSAM: [number, string][] = [[0, "Aus"], [5, "5 Sekunden"], [10, "10 Sekunden"], [30, "30 Sekunden"], [60, "1 Minute"], [300, "5 Minuten"], [900, "15 Minuten"], [3600, "1 Stunde"]];
 const STUMM: [number, string][] = [[5, "5 Minuten"], [60, "1 Stunde"], [1440, "1 Tag"], [10080, "7 Tage"], [40320, "28 Tage"]];
 const ADMIN_RANG = 100000;
 
@@ -30,7 +29,8 @@ let standChat = "", gefragt = "";
 
 /** Kennt die Datenbank schon Kanäle, Einladungen und das Protokoll? */
 const kann079 = () => Boolean(stand && "kanaele" in stand);
-const rechteListe = () => RECHTE.filter((r) => !r.neu || kann079());
+/** … und die Rollen mit 21 Rechten, Spitznamen und Schutz? */
+const kann091 = () => Boolean(stand && "links_warten" in stand);
 
 async function laden(chatId: string): Promise<Stand | null> {
   gefragt = chatId;
@@ -49,6 +49,27 @@ const rangVon = (id: string) => stand?.mitglieder[id]?.rang ?? 0;
 const ueber = (id: string) => Boolean(stand && stand.rang > rangVon(id));
 /** Rollen einer Person, höchste zuerst */
 const rollenVon = (id: string) => (stand?.rollen ?? []).filter((r) => stand?.mitglieder[id]?.rollen.includes(r.id));
+/** Name nur in dieser Gruppe, "" = der echte Name gilt */
+const spitzname = (id: string): string => stand?.spitznamen?.[id] ?? "";
+/** Mitgliederliste in Abschnitte teilen: Rollen mit eigenem Abschnitt zuerst, dann alle übrigen */
+function abschnitte<T extends { user_id: string }>(mitglieder: T[]): { titel: string; farbe: string; leute: T[] }[] {
+  const rollen = (stand?.rollen ?? []).filter((r) => r.getrennt), rest: T[] = [], je = new Map<string, T[]>();
+  for (const m of mitglieder) { const r = rollen.find((x) => stand?.mitglieder[m.user_id]?.rollen.includes(x.id)); if (r) je.set(r.id, [...(je.get(r.id) ?? []), m]); else rest.push(m); }
+  const teile = rollen.filter((r) => je.has(r.id)).map((r) => ({ titel: r.name, farbe: r.color, leute: je.get(r.id)! }));
+  return rest.length ? [...teile, { titel: teile.length ? "Mitglieder" : "", farbe: "", leute: rest }] : teile;
+}
+/** Zeilen in der Gruppeninfo für jedes Mitglied: eigener Name und Rollen zum Selbstwählen */
+function fuerMich(chat: Chat, nachher: () => Promise<void>): { icon: string; text: string; handler: () => void }[] {
+  const ich = String(w.gsraMessenger?.context?.().userId ?? ""), zeilen: { icon: string; text: string; handler: () => void }[] = [];
+  if (!kann091() || !stand) return zeilen;
+  if (stand.rollen.some((r) => r.selbst)) zeilen.push({ icon: "fa-tags", text: "Meine Rollen", handler: () => selbstWaehlen(chat, stand!.rollen, stand!.mitglieder[ich]?.rollen ?? [], nachher) });
+  if (darf("spitzname", false)) zeilen.push({ icon: "fa-signature", text: spitzname(ich) ? `Mein Name hier: ${spitzname(ich)}` : "Mein Name in dieser Gruppe", handler: () => void spitznameFenster(chat, { user_id: ich, username: String(w.gsraMessenger?.name?.(ich) ?? "Fahrer") }, spitzname(ich), true, nachher) });
+  return zeilen;
+}
+/** Rollen, die man mit @ erwähnen kann (wer „Alle erwähnen“ hat, jede) */
+const erwaehnbare = () => (stand?.rollen ?? []).filter((r) => r.erwaehnbar || darf("alle", false));
+const rolleName = (id: string) => stand?.rollen.find((r) => r.id === id);
+const meineRollen = (): string[] => stand?.mitglieder[String(w.gsraMessenger?.context?.().userId ?? "")]?.rollen ?? [];
 const farbeVon = (id: string) => rollenVon(id)[0]?.color ?? "";
 
 /** Kleine farbige Schilder neben dem Namen in der Mitgliederliste */
@@ -74,13 +95,14 @@ function schilder(id: string): HTMLElement | null {
 // ---------------------------------------------------------------------------------------------------------------------
 // „Rollen und Einstellungen“
 // ---------------------------------------------------------------------------------------------------------------------
-type Seite = "allgemein" | "kanaele" | "rollen" | "einladungen" | "protokoll" | "gesperrt";
+type Seite = "allgemein" | "schutz" | "kanaele" | "rollen" | "einladungen" | "protokoll" | "gesperrt";
 const seitenListe = (): [Seite, string, boolean][] => [
   ["allgemein", "Allgemein", darf("gruppe", false)],
+  ["schutz", "Schutz", kann091() && darf("gruppe", false)],
   ["kanaele", "Kanäle", kann079() && darf("kanaele", false)],
   ["rollen", "Rollen", darf("rollen", false)],
   ["einladungen", "Einladungen", kann079() && darf("einladen", false)],
-  ["protokoll", "Protokoll", kann079() && (["loeschen", "stumm", "entfernen", "gruppe", "rollen", "kanaele"] as Recht[]).some((r) => darf(r, false))],
+  ["protokoll", "Protokoll", kann079() && (kann091() ? darf("protokoll", false) : (["loeschen", "stumm", "entfernen", "gruppe", "rollen", "kanaele"] as Recht[]).some((r) => darf(r, false)))],
   ["gesperrt", "Gesperrt", darf("entfernen", false)],
 ];
 /** Gibt es hier etwas zu verwalten? Einladen allein steht schon in der Mitgliederliste */
@@ -105,7 +127,8 @@ function einstellungenOeffnen(chat: Chat, mitglieder: () => Mitglied[], nachher:
     inhalt.replaceChildren();
     if (!stand) return inhalt.append(el("p", "gr-leer", "Du bist nicht mehr in dieser Gruppe."));
     if (s === "allgemein") return allgemein();
-    if (s === "rollen") return rollen();
+    if (s === "rollen") return rollenSeite(rollenZugang());
+    if (s === "schutz") return schutzSeite(rollenZugang(), stand);
     if (s === "gesperrt") return gesperrt();
     if (s === "einladungen") return einladungenSeite(chat, inhalt);
     const zugang: SeitenZugang = {
@@ -125,19 +148,21 @@ function einstellungenOeffnen(chat: Chat, mitglieder: () => Mitglied[], nachher:
   }
   reiter.hidden = knoepfe.size < 2;
 
+  const rollenZugang = (): Zugang => ({
+    chat, inhalt, rang: stand!.rang, rollen: stand!.rollen, darf: (r) => darf(r, false), auffrischen, zurueck: () => zeigen("rollen"),
+    zahl: (id) => mitglieder().filter((m) => stand?.mitglieder[m.user_id]?.rollen.includes(id)).length,
+  });
+
   function allgemein(): void {
     const s = stand!;
     inhalt.append(el("h4", "", "Das dürfen alle Mitglieder"));
-    const felder = FUER_ALLE.map((id) => {
-      const r = RECHTE.find((x) => x.id === id)!;
+    const felder = RECHTE.filter((r) => MITMACHEN.includes(r.id) && (!r.neu || kann091())).map((r) => {
+      const id = r.id;
       const e = id === "schreiben" ? "Aus: Nur Gruppenadmins und passende Rollen schreiben" : r.erklaert;
       const f = schalter(r.text, e, s.mitglied_rechte.includes(id), s.mitglied_rechte.includes(id) || darf(id, true), id);
       inhalt.append(f.zeile);
       return { id, feld: f.feld };
     });
-    const langsam = el("label", "gr-feld"), wahl = el("select");
-    for (const [n, t] of LANGSAM) wahl.append(new Option(t, String(n), false, n === s.langsam));
-    langsam.append(el("strong", "", "Langsam-Modus"), el("small", "", "So lange wartet jedes Mitglied zwischen zwei Nachrichten"), wahl);
     const regeln = el("label", "gr-feld"), text = el("textarea");
     text.maxLength = 2000;
     text.rows = 5;
@@ -146,87 +171,24 @@ function einstellungenOeffnen(chat: Chat, mitglieder: () => Mitglied[], nachher:
     regeln.append(el("strong", "", "Regeln"), el("small", "", "Vor dem ersten Beitrag muss jedes Mitglied sie bestätigen – nach Änderungen erneut. Leer lassen: keine Regeln"), text);
     const sichern = knopf("Speichern", "primary", async () => {
       sichern.disabled = true;
-      const ok = await rufen("group_settings_save", { _chat: chat.id, _mitglied_rechte: felder.filter((f) => f.feld.checked).map((f) => f.id), _langsam: Number(wahl.value), _regeln: text.value }, "Einstellungen gespeichert.");
+      const ok = await rufen("group_einstellungen_speichern", { _chat: chat.id, _werte: { mitglied_rechte: felder.filter((f) => f.feld.checked).map((f) => f.id), regeln: text.value } }, "Einstellungen gespeichert.");
       sichern.disabled = false;
       if (ok) await auffrischen();
     });
     const unten = el("div", "gsra-dialog-actions");
     unten.append(sichern);
-    inhalt.append(langsam, regeln, unten);
-  }
-
-  function rollen(): void {
-    const s = stand!;
-    inhalt.append(el("p", "gr-hinweis", "Oben steht die höchste Rolle. Wer eine Rolle hat, kann nur gegenüber Personen und Rollen darunter handeln. Gründer und Gruppenadmins stehen immer darüber und haben alle Rechte."));
-    const liste = el("div", "gr-rollen");
-    s.rollen.forEach((r, i) => {
-      const zeile = el("div", "gr-rolle"), punkt = el("span", "gr-punkt"), name = el("div", "gr-rolle-name"), unter = r.rang < s.rang;
-      punkt.style.background = r.color;
-      const zahl = mitglieder().filter((m) => s.mitglieder[m.user_id]?.rollen.includes(r.id)).length;
-      name.append(el("strong", "", r.name), el("small", "", `${zahl} ${zahl === 1 ? "Mitglied" : "Mitglieder"} · ${rechteText(r.rechte) || "keine besonderen Rechte"}`));
-      zeile.append(punkt, name);
-      const nachbar = s.rollen[i - 1], schieben = async (hoch: boolean) => { if (await rufen("group_role_move", { _chat: chat.id, _id: r.id, _hoch: hoch })) await auffrischen(); };
-      zeile.append(
-        kleinerKnopf("fa-arrow-up", "Nach oben", r.name, unter && Boolean(nachbar) && nachbar.rang < s.rang, () => void schieben(true)),
-        kleinerKnopf("fa-arrow-down", "Nach unten", r.name, unter && i < s.rollen.length - 1, () => void schieben(false)),
-        kleinerKnopf("fa-pen", "Bearbeiten", r.name, unter, () => bearbeiten(r)),
-      );
-      liste.append(zeile);
-    });
-    if (!s.rollen.length) liste.append(el("p", "gr-leer", "Noch keine Rollen. Lege zum Beispiel „Moderator“ oder „Rennleitung“ an."));
-    const unten = el("div", "gsra-dialog-actions");
-    unten.append(knopf("Neue Rolle", "primary", () => bearbeiten(null)));
-    inhalt.append(liste, unten);
-  }
-
-  function bearbeiten(r: Rolle | null): void {
-    inhalt.replaceChildren(el("h4", "", r ? "Rolle bearbeiten" : "Neue Rolle"));
-    const name = el("input", "gsra-dialog-input");
-    name.type = "text";
-    name.maxLength = 24;
-    name.placeholder = "Name der Rolle";
-    name.setAttribute("aria-label", "Name der Rolle");
-    name.value = r?.name ?? "";
-    let farbe = r?.color ?? FARBEN[(stand?.rollen.length ?? 0) % FARBEN.length];
-    const farben = el("div", "gr-farben");
-    farben.setAttribute("role", "radiogroup");
-    farben.setAttribute("aria-label", "Farbe");
-    for (const f of new Set([...FARBEN, farbe])) {
-      const b = el("button");
-      b.type = "button";
-      b.style.background = f;
-      b.setAttribute("role", "radio");
-      b.setAttribute("aria-label", `Farbe ${f}`);
-      const malen = () => b.setAttribute("aria-checked", String(f === farbe));
-      malen();
-      b.addEventListener("click", () => { farbe = f; farben.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x === b))); });
-      farben.append(b);
+    inhalt.append(regeln, unten);
+    const ich = w.gsraMessenger?.context?.().userId, andere = mitglieder().filter((m) => m.user_id !== ich);
+    if (kann091() && chat.user1_id === ich && andere.length) {
+      const weg = knopf("Gruppe übergeben", "secondary", async () => {
+        const wer = await w.showDialog({ icon: "fa-crown", title: "Gruppe übergeben", message: "Diese Person wird Gründer und hat danach alle Rechte. Du bleibst Gruppenadmin. Zurückgeben kann dir die Gruppe dann nur sie.", choices: andere.slice(0, 50).map((m) => ({ value: m.user_id, text: m.username })), cancelText: "Abbrechen" });
+        if (!wer) return;
+        const name = andere.find((m) => m.user_id === wer)?.username ?? "diese Person";
+        const ja = await w.showDialog({ icon: "fa-crown", title: `Wirklich an ${name} übergeben?`, message: `${name} leitet danach „${chat.title}“.`, confirmText: "Übergeben", cancelText: "Abbrechen", danger: true });
+        if (ja && await rufen("group_uebergeben", { _chat: chat.id, _user: wer }, `${name} leitet jetzt die Gruppe.`)) { await w.loadUserChats?.(); await auffrischen(); }
+      });
+      inhalt.append(el("h4", "", "Leitung"), weg);
     }
-    inhalt.append(name, farben, el("h4", "", "Rechte"));
-    const felder = rechteListe().map((x) => {
-      const f = schalter(x.text, x.erklaert, r?.rechte.includes(x.id) ?? false, darf(x.id, false), x.id);
-      inhalt.append(f.zeile);
-      return { id: x.id, feld: f.feld };
-    });
-    const unten = el("div", "gsra-dialog-actions");
-    if (r) {
-      unten.append(knopf("Löschen", "secondary", async () => {
-        const ja = await w.showDialog({ icon: "fa-trash", title: "Rolle löschen?", message: `„${r.name}“ wird allen Mitgliedern entzogen.`, confirmText: "Löschen", cancelText: "Abbrechen", danger: true });
-        if (ja && await rufen("group_role_delete", { _chat: chat.id, _id: r.id }, "Rolle gelöscht.")) await auffrischen();
-      }));
-    }
-    unten.append(knopf("Zurück", "secondary", () => zeigen("rollen")));
-    const sichern = knopf("Speichern", "primary", async () => {
-      if (!name.value.trim()) { name.classList.add("invalid"); name.focus(); return; }
-      sichern.disabled = true;
-      const ok = await rufen("group_role_save", { _chat: chat.id, _id: r?.id ?? null, _name: name.value, _color: farbe, _rechte: felder.filter((f) => f.feld.checked).map((f) => f.id) }, r ? "Rolle gespeichert." : "Rolle angelegt.");
-      sichern.disabled = false;
-      if (ok) await auffrischen();
-    });
-    unten.append(sichern);
-    inhalt.append(unten);
-    name.addEventListener("input", () => name.classList.remove("invalid"));
-    name.focus();
   }
 
   function gesperrt(): void {
@@ -251,8 +213,9 @@ function menue(chat: Chat, m: Mitglied, nachher: () => Promise<void>): Menuepunk
   const punkte: Menuepunkt[] = [], stumm = s.mitglieder[m.user_id]?.stumm_bis;
   const neu = nachher; // lädt auch den Stand neu
   if (darf("rollen", false) && rangVon(m.user_id) < ADMIN_RANG && s.rollen.some((r) => r.rang < s.rang)) {
-    punkte.push({ icon: "fa-tags", text: "Rollen vergeben", handler: () => rollenVergeben(chat, m, neu) });
+    punkte.push({ icon: "fa-tags", text: "Rollen vergeben", handler: () => rollenVergeben({ chat, rang: stand!.rang, rollen: stand!.rollen, darf: (r) => darf(r, false), auffrischen: neu }, m, stand!.mitglieder[m.user_id] ?? { rollen: [] }) });
   }
+  if (kann091() && darf("spitznamen", false)) punkte.push({ icon: "fa-signature", text: "Spitzname", handler: () => void spitznameFenster(chat, m, spitzname(m.user_id), false, neu) });
   if (darf("stumm", false)) {
     if (stumm) punkte.push({ icon: "fa-volume-high", text: "Stummschaltung aufheben", handler: async () => { if (await rufen("group_member_mute", { _chat: chat.id, _user: m.user_id, _minuten: 0 }, `${m.username} kann wieder schreiben.`)) await neu(); } });
     else punkte.push({ icon: "fa-volume-xmark", text: "Stummschalten", handler: async () => {
@@ -267,25 +230,6 @@ function menue(chat: Chat, m: Mitglied, nachher: () => Promise<void>): Menuepunk
     } });
   }
   return punkte;
-}
-
-function rollenVergeben(chat: Chat, m: Mitglied, neu: () => Promise<void>): void {
-  const { box } = fenster(`Rollen von ${m.username}`, "fa-tags");
-  for (const r of stand!.rollen) {
-    const an = Boolean(stand!.mitglieder[m.user_id]?.rollen.includes(r.id));
-    const moeglich = r.rang < stand!.rang && r.rechte.every((x) => darf(x, false));
-    const f = schalter(r.name, rechteText(r.rechte) || "keine besonderen Rechte", an, moeglich, r.id);
-    if (!moeglich) f.zeile.title = "Diese Rolle kannst du nicht vergeben.";
-    f.zeile.style.setProperty("--rolle", r.color);
-    f.zeile.classList.add("gr-mit-farbe");
-    f.feld.addEventListener("change", async () => {
-      f.feld.disabled = true;
-      const ok = await rufen("group_member_role_set", { _chat: chat.id, _user: m.user_id, _role: r.id, _an: f.feld.checked });
-      f.feld.disabled = false;
-      if (ok) await neu(); else f.feld.checked = !f.feld.checked;
-    });
-    box.append(f.zeile);
-  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -316,7 +260,7 @@ function regelnZeigen(chat: Chat, nachher: () => void): void {
 }
 
 w.gsraGruppen = {
-  laden, leeren, darf, ueber, farbeVon, schilder, menue, einstellungenOeffnen, schreibSperre, regelnZeigen, verwaltet, einladungZeigen,
+  laden, leeren, darf, ueber, farbeVon, spitzname, abschnitte, fuerMich, erwaehnbare, rolleName, meineRollen, schilder, menue, einstellungenOeffnen, schreibSperre, regelnZeigen, verwaltet, einladungZeigen,
   einladen: (chat: Chat) => { if (kann079()) einladenFenster(chat); },
   kannEinladen: () => kann079() && darf("einladen", false),
   gueltig: (chatId: string) => Boolean(stand && standChat === chatId),
