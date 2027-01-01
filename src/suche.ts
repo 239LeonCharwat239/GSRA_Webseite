@@ -1,5 +1,7 @@
 // GSRA – Globale Suche (SQL 040). Erste TypeScript-Datei der Webseite (Vite baut sie, siehe vite.config.ts).
 // Die Wissens-Texte (Nachschlagewerk, Hilfe) werden erst beim ersten Suchen nachgeladen – jede Seite bleibt schlank.
+import { passung, ZIELE, type Ziel } from "./suche-ziele";
+import { t as inSprache, sprache } from "./sprache";
 import "./mitteilungen-start"; // Mitteilungen aufs Gerät: gehört auf jede Seite, so wie die Suche
 type WissenDaten = { HILFE: typeof import("./wissen-daten").HILFE; BEGRIFFE: typeof import("./wissen/begriffe").BEGRIFFE };
 let wissenDaten: Promise<WissenDaten> | null = null;
@@ -104,22 +106,27 @@ const RUBRIKEN: Array<{ key: keyof Ergebnis; titel: string; icon: string; alle?:
   },
 ];
 
-// Wissen (Nachschlagewerk und Hilfe-Center) wird direkt hier durchsucht – ohne Datenbank-Abfrage
-const normal = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss");
+// Seiten, Einstellungen und Wissen werden direkt hier durchsucht – ohne Datenbank-Abfrage. Auf Englisch zählt auch die Übersetzung
+const beides = (s: string): string => { if (sprache() === "de") return s; const x = inSprache(s); return x === s ? s : `${x} ${s}`; };
+type Bewertet<T> = { punkte: number; x: T };
+const beste = <T>(liste: Bewertet<T>[], n: number): T[] => liste.filter((e) => e.punkte > 0).sort((x, y) => y.punkte - x.punkte).slice(0, n).map((e) => e.x);
+
+function sucheZiele(begriff: string, angemeldet: boolean): Ziel[] {
+  return beste(ZIELE.filter((z) => angemeldet || !z.konto).filter((z) => !(angemeldet && z.href === "login.html") && !(z.tat === "sprache" && !(window as unknown as Fenster).gsraSpracheWaehlen))
+    .map((z) => ({ punkte: passung(begriff, [beides(z.titel), z.worte, beides(z.unter)]), x: z })), 4);
+}
+type Fenster = { gsraSpracheWaehlen?: () => void; gsraMitteilungen?: () => void; gsraMeldungen?: { oeffnen: () => unknown }; gsraAnruf?: { einstellungen?: () => unknown }; gsraMessenger?: { context?: () => { userId?: string | null } } };
+
 async function sucheWissen(begriff: string): Promise<WissenTreffer[]> {
-  const q = normal(begriff);
-  if (q.length < 2) return [];
+  if (begriff.trim().length < 2) return [];
   let daten: WissenDaten;
   try { daten = await ladeWissen(); } catch { return []; }
   const { BEGRIFFE, HILFE } = daten;
-  const begriffe: WissenTreffer[] = BEGRIFFE
-    .filter((b) => normal(`${b.begriff} ${b.englisch || ""} ${b.kurz}`).includes(q))
-    .map((b) => ({ id: b.id, art: "begriff", titel: b.begriff + (b.englisch && normal(b.englisch) !== normal(b.begriff) ? ` (${b.englisch})` : ""),
-      unter: `Nachschlagewerk · ${b.kurz}` }));
-  const hilfe: WissenTreffer[] = HILFE
-    .filter((a) => normal(`${a.frage} ${a.antwort.join(" ")}`).includes(q))
-    .map((a) => ({ id: a.id, art: "hilfe", titel: a.frage, unter: `Hilfe-Center · ${a.antwort[0]}` }));
-  return [...begriffe.slice(0, 4), ...hilfe.slice(0, 3)];
+  const begriffe = beste(BEGRIFFE.map((b) => ({ punkte: passung(begriff, [`${beides(b.begriff)} ${b.englisch || ""}`, beides(b.kurz)]),
+    x: { id: b.id, art: "begriff" as const, titel: b.begriff + (b.englisch && sprache() === "de" && b.englisch.toLowerCase() !== b.begriff.toLowerCase() ? ` (${b.englisch})` : ""), unter: `Nachschlagewerk · ${b.kurz}` } })), 4);
+  const hilfe = beste(HILFE.map((a) => ({ punkte: passung(begriff, [beides(a.frage), beides(a.antwort[0]), a.antwort.slice(1).map(beides).join(" ")]),
+    x: { id: a.id, art: "hilfe" as const, titel: a.frage, unter: `Hilfe-Center · ${a.antwort[0]}` } })), 5);
+  return [...hilfe, ...begriffe];
 }
 
 function markiere(text: string, begriff: string): string {
@@ -147,7 +154,7 @@ function baueOberflaeche() {
       <div class="gsra-search-bar">
         <i class="fa-solid fa-magnifying-glass"></i>
         <input type="search" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Suchbegriff"
-               placeholder="Suche: Mitglieder, Nachrichten, Setups, Inserate, Coaches, Rennen …">
+               placeholder="Suche: Seiten, Einstellungen, Mitglieder, Nachrichten, Setups, Hilfe …">
         <button type="button" class="gsra-search-close" aria-label="Suche schließen"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="gsra-search-results" role="listbox" aria-label="Suchergebnisse"></div>
@@ -200,7 +207,15 @@ function starte() {
 
   const zeige = (ergebnis: Ergebnis, begriff: string, wissen: WissenTreffer[], nurWissen = false) => {
     aktiv = -1;
-    const teile: string[] = [];
+    const teile: string[] = [], ziele = sucheZiele(begriff, angemeldet);
+    if (ziele.length) {
+      teile.push(`<section class="gsra-search-group"><h3><i class="fa-solid fa-compass"></i> Seiten und Einstellungen <span>${ziele.length}</span></h3>`);
+      for (const z of ziele) teile.push(`<a class="gsra-search-item" role="option" href="${esc(z.href ?? "#")}"${z.tat ? ` data-tat="${esc(z.tat)}"` : ""}>
+          <span class="gsra-search-icon"><i class="fa-solid ${esc(z.icon)}"></i></span>
+          <span class="gsra-search-text"><strong>${esc(z.titel)}</strong><small>${esc(z.unter)}</small></span>
+          <i class="fa-solid fa-arrow-right gsra-search-go"></i></a>`);
+      teile.push("</section>");
+    }
     for (const r of RUBRIKEN) {
       const daten = (ergebnis[r.key] || []) as any[];
       if (!daten.length) continue;
@@ -222,7 +237,7 @@ function starte() {
         const href = `${w.art === "begriff" ? "nachschlagewerk" : "hilfe"}.html#${encodeURIComponent(w.id)}`;
         teile.push(`<a class="gsra-search-item" role="option" href="${esc(href)}">
           <span class="gsra-search-icon"><i class="fa-solid ${w.art === "begriff" ? "fa-book" : "fa-circle-question"}"></i></span>
-          <span class="gsra-search-text"><strong>${markiere(w.titel, begriff)}</strong><small>${markiere(w.unter, begriff)}</small></span>
+          <span class="gsra-search-text"><strong>${sprache() === "de" ? markiere(w.titel, begriff) : esc(w.titel)}</strong><small>${sprache() === "de" ? markiere(w.unter, begriff) : esc(w.unter)}</small></span>
           <i class="fa-solid fa-arrow-right gsra-search-go"></i></a>`);
       }
       teile.push("</section>");
@@ -252,7 +267,7 @@ function starte() {
         sucheWissen(begriff),
       ]);
       if (nr !== anfrage) return; // eine neuere Eingabe ist schon unterwegs
-      if (error && !wissen.length) throw error;
+      if (error && !wissen.length && !sucheZiele(begriff, angemeldet).length) throw error;
       zeige((error ? {} : data || {}) as Ergebnis, begriff, wissen, Boolean(error));
     } catch {
       if (nr === anfrage) liste.innerHTML = '<div class="gsra-search-empty"><i class="fa-solid fa-triangle-exclamation"></i><strong>Die Suche ist gerade nicht erreichbar</strong><span>Bitte versuche es gleich noch einmal.</span></div>';
@@ -284,6 +299,14 @@ function starte() {
   knopf.addEventListener("click", oeffnen);
   // Die GSRA-App öffnet die Suche aus ihrer eigenen Kopfzeile (in der App ist der Kopf der Webseite ausgeblendet)
   (window as unknown as { gsraSucheOeffnen?: () => void }).gsraSucheOeffnen = oeffnen;
+  // Einstellungen, die sich an Ort und Stelle öffnen
+  liste.addEventListener("click", (e) => {
+    const tat = (e.target as Element).closest<HTMLElement>("[data-tat]")?.dataset.tat, w = window as unknown as Fenster;
+    if (!tat) return;
+    e.preventDefault();
+    schliessen();
+    if (tat === "sprache") w.gsraSpracheWaehlen?.(); else if (tat === "mitteilungen") w.gsraMitteilungen?.();
+  });
   fenster.querySelector(".gsra-search-close")?.addEventListener("click", schliessen);
   fenster.addEventListener("mousedown", (e) => { if (e.target === fenster) schliessen(); });
   eingabe.addEventListener("input", () => {
@@ -298,11 +321,11 @@ function starte() {
       if (eingabe.value !== gesucht || liste.classList.contains("loading")) {
         e.preventDefault();
         window.clearTimeout(timer);
-        void suche().then(() => { const erster = items()[0]; if (erster && !fenster.hidden && eingabe.value === gesucht && !liste.classList.contains("loading")) window.location.href = erster.href; });
+        void suche().then(() => { const erster = items()[0]; if (erster && !fenster.hidden && eingabe.value === gesucht && !liste.classList.contains("loading")) erster.click(); });
         return;
       }
       const ziel = items()[aktiv] || items()[0];
-      if (ziel) { e.preventDefault(); window.location.href = ziel.href; }
+      if (ziel) { e.preventDefault(); ziel.click(); }
     }
   });
   document.addEventListener("keydown", (e) => {
@@ -321,6 +344,21 @@ function starte() {
   }, true);
 }
 
+/** Treffer wie „messenger.html?oeffnen=meldungen“: nach dem Laden gleich das Richtige öffnen, sobald die Anmeldung steht */
+function gleichOeffnen(): void {
+  const u = new URL(location.href), was = u.searchParams.get("oeffnen"), w = window as unknown as Fenster;
+  if (was !== "meldungen" && was !== "anrufe") return;
+  u.searchParams.delete("oeffnen");
+  history.replaceState(history.state, "", u);
+  const ende = Date.now() + 15_000, uhr = window.setInterval(() => {
+    const tun = was === "meldungen" ? w.gsraMeldungen?.oeffnen : w.gsraAnruf?.einstellungen;
+    if (Date.now() > ende) clearInterval(uhr);
+    if (!tun || !w.gsraMessenger?.context?.().userId) return;
+    clearInterval(uhr);
+    void tun();
+  }, 250);
+}
+gleichOeffnen();
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", starte);
 else starte();
 

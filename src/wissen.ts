@@ -3,8 +3,12 @@
 // Ausgabe nur über textContent – Inhalte kommen aus src/wissen-daten.ts (Hilfe) und src/wissen/ (Begriffe).
 import { HILFE, HILFE_THEMEN, type HilfeArtikel } from "./wissen-daten";
 import { BEGRIFF_KATEGORIEN, BEGRIFFE, type Begriff } from "./wissen/begriffe";
+import { passung } from "./suche-ziele";
+import { t as inSprache, sprache } from "./sprache";
 
 const normal = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss");
+/** Auf Englisch zählt auch die Übersetzung */
+const beides = (s: string) => (sprache() === "de" ? s : `${inSprache(s)} ${s}`);
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text?: string): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
   if (klasse) e.className = klasse;
@@ -71,9 +75,9 @@ function starteHilfe() {
 
   const zeige = () => {
     chips(chipBox, themen, () => f.thema, (k) => { f.thema = k; zeige(); });
-    const q = normal(f.suche);
+    const q = f.suche.trim();
     const treffer = HILFE.filter((a) => (f.thema === "alle" || a.thema === f.thema)
-      && (!q || normal(`${a.frage} ${a.antwort.join(" ")}`).includes(q)));
+      && (!q || passung(q, [beides(a.frage), a.antwort.map(beides).join(" ")]) > 0));
     const gruppen = HILFE_THEMEN.map((t) => ({ t, artikel: treffer.filter((a) => a.thema === t.key) })).filter((g) => g.artikel.length);
     if (!gruppen.length) {
       const leer = el("div", "wissen-leer");
@@ -156,8 +160,9 @@ function starteNachschlagewerk() {
   const f: Filter = { suche: "", thema: "alle" };
   const kategorien = [{ key: "alle", label: "Alle" }, ...BEGRIFF_KATEGORIEN.map((k) => ({ key: k, label: k }))];
   const sortiert = [...BEGRIFFE].sort((a, b) => a.begriff.localeCompare(b.begriff, "de"));
-  const suchIndex = new Map(sortiert.map((b) => [b.id, normal(`${b.begriff} ${b.englisch || ""} ${b.kurz} ${b.text.join(" ")} ${b.tipp || ""}`)]));
-  const suchtext = (b: Begriff) => suchIndex.get(b.id) || "";
+  let suchIndex: Map<string, string> | null = null; // erst beim ersten Suchen: dann ist auch die Übersetzung da
+  const indexBauen = () => new Map(sortiert.map((b) => [b.id, normal(`${beides(b.begriff)} ${b.englisch || ""} ${beides(b.kurz)} ${b.text.map(beides).join(" ")} ${beides(b.tipp || "")}`)]));
+  const suchtext = (b: Begriff) => (suchIndex ??= indexBauen()).get(b.id) || "";
 
   const zeige = () => {
     chips(chipBox, kategorien, () => f.thema, (k) => { f.thema = k; zeige(); });
