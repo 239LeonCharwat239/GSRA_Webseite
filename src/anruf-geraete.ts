@@ -6,6 +6,7 @@
 //  * Einstellungen bleiben auf diesem Gerät.
 
 import type { Guete } from "./anruf-verbindung";
+import type { Sparen } from "./anruf-bild";
 
 export interface Merken {
   mikro?: string; kamera?: string; ausgabe?: string; gewusst?: boolean; vermittler?: boolean;
@@ -13,6 +14,7 @@ export interface Merken {
   /** Wann wird gesendet? Immer, nur beim Sprechen, nur bei gedrückter Taste */ modus?: Modus; /** dB, ab hier zählt es als Sprechen */ schwelle?: number; /** KeyboardEvent.code der Sprechtaste */ taste?: string;
   /** false = aus */ rauschen?: boolean; echo?: boolean; pegel?: boolean;
   /** Hintergrund weichzeichnen, wenn Kamera oder System das können */ weich?: boolean;
+  /** Bildqualität */ sparen?: Sparen; /** Eigenes Bild nicht gespiegelt zeigen */ ungespiegelt?: boolean; /** Vor dem Anruf erst einstellen */ vorher?: "immer" | "video" | "nie";
   ansicht?: "raster" | "sprecher"; /** Lautstärke je Person, 0 bis 2 */ laut?: Record<string, number>;
 }
 export type Modus = "offen" | "stimme" | "taste";
@@ -23,6 +25,7 @@ export const merken = (): Merken => { try { const m = JSON.parse(localStorage.ge
 export const merke = (neu: Merken): void => { try { localStorage.setItem(SPEICHER, JSON.stringify({ ...merken(), ...neu })); } catch { /* Speicher gesperrt */ } };
 export const modus = (): Modus => { const m = merken().modus; return m === "stimme" || m === "taste" ? m : "offen"; };
 export const schwelle = (): number => { const s = Number(merken().schwelle ?? SCHWELLE); return Number.isFinite(s) ? Math.max(-70, Math.min(-15, s)) : SCHWELLE; };
+export const sparen = (): Sparen => { const s = merken().sparen; return s === "beste" || s === "sparen" ? s : "auto"; };
 export const klangLaut = (): number => { const l = Number(merken().klangLaut ?? 0.8); return Number.isFinite(l) ? Math.max(0, Math.min(1, l)) : 0.8; };
 export const lautVon = (id: string): number => { const l = Number(merken().laut?.[id] ?? 1); return Number.isFinite(l) ? Math.max(0, Math.min(2, l)) : 1; };
 /** Höchstens 200 Personen merken, die zuletzt geänderten bleiben */

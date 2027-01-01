@@ -5,11 +5,14 @@
 //    Inhalt der Leitung, die Verbindung bleibt dieselbe und nichts ruckelt.
 //  * Dazu ein Datenkanal für Kleinigkeiten (Reaktionen, Hand heben …, src/anruf-daten.ts). Ein Gerät mit einer älteren Fassung
 //    der Seite kennt ihn und den Bildschirm-Ton nicht: Dann fehlt nur das, der Anruf läuft.
+//  * Jedes Bild geht nur so groß hinaus, wie die andere Seite es gerade zeigt (wunsch, src/anruf-bild.ts). Verdeckt sie es, wird
+//    nichts gesendet. Sprechpausen kosten ebenfalls nichts.
 //  * Lässt ein Netz keine direkte Verbindung zu, geht es über den Vermittler („Umweg“). Das kostet Geld: Dort senden wir
 //    sparsamer, zählen mit (messen) und können das Bild weglassen (umwegBild), während direkte Verbindungen alles behalten.
 // Oberfläche und Datenbank kennt dieses Modul nicht (src/anruf.ts).
 
 import type { Messwert } from "./anruf-daten";
+import { pausenSparen, sendung } from "./anruf-bild";
 
 export type Leitung = "ton" | "kamera" | "schirm" | "schirmton";
 export type Lage = "verbindet" | "verbunden" | "gestoert";
@@ -22,7 +25,7 @@ interface Paar {
   partner: Partner; pc: RTCPeerConnection; baue: boolean; sender: Partial<Record<Leitung, RTCRtpSender>>; stroeme: Partial<Record<Leitung, MediaStream>>;
   wege: RTCIceCandidateInit[]; wegUhr: number; frueh: RTCIceCandidateInit[]; versuche: number; stoerUhr: number; lage: Lage; kette: Promise<void>;
   umweg: boolean; gezaehlt: Map<string, number>; ohneBild: boolean; ohneGesagt: boolean;
-  kanal: RTCDataChannel | null; stand: { da: number; weg: number };
+  kanal: RTCDataChannel | null; stand: { da: number; weg: number }; will: { kamera: number; schirm: number };
 }
 export interface Optionen {
   ich: string;
@@ -58,8 +61,11 @@ export function verbindungen(o: Optionen) {
     if (!w.encodings?.length) return;
     // Bild kostet jedes weitere Gerät noch einmal Leitung: mit mehr Teilnehmern je Verbindung weniger
     const teiler = istBild(l) ? Math.max(1, paare.size * 0.6) : 1, viel = l === "schirmton" ? SCHIRMTON_BIT : guete[l];
-    w.encodings[0].maxBitrate = Math.round((istBild(l) && p.umweg && guete.umweg ? Math.min(viel, guete.umweg[l]) : viel) / teiler);
-    if (istBild(l)) w.encodings[0].maxFramerate = l === "kamera" ? guete.bilderKamera : guete.bilderSchirm;
+    const erlaubt = Math.round((istBild(l) && p.umweg && guete.umweg ? Math.min(viel, guete.umweg[l]) : viel) / teiler);
+    if (istBild(l)) {
+      const s = sendung(spur?.getSettings?.().height ?? 0, p.will[l], erlaubt, l === "schirm");
+      Object.assign(w.encodings[0], { active: s.aktiv, scaleResolutionDownBy: s.teilen, maxBitrate: s.bit, maxFramerate: l === "kamera" ? guete.bilderKamera : guete.bilderSchirm });
+    } else w.encodings[0].maxBitrate = erlaubt;
     await s.setParameters(w).catch(() => {}); // manche Browser erlauben das erst nach dem Verbinden
   }
   const alleSpuren = async (p: Paar) => { for (const l of LEITUNGEN) await spurSetzen(p, l); };
@@ -107,7 +113,7 @@ export function verbindungen(o: Optionen) {
     if (p.pc.signalingState !== "stable") return;
     const a = await p.pc.createOffer({ iceRestart: neu });
     await p.pc.setLocalDescription(a);
-    await o.senden(p.partner, { angebot: a.sdp });
+    await o.senden(p.partner, { angebot: pausenSparen(a.sdp ?? "") });
   }
   const wegeSenden = (p: Paar) => {
     clearTimeout(p.wegUhr);
@@ -129,7 +135,7 @@ export function verbindungen(o: Optionen) {
 
   function aufnehmen(partner: Partner): Paar {
     const pc = new RTCPeerConnection(eis);
-    const p: Paar = { partner, pc, baue: o.ich < partner.id, sender: {}, stroeme: {}, wege: [], wegUhr: 0, frueh: [], versuche: 0, stoerUhr: 0, lage: "verbindet", kette: Promise.resolve(), umweg: false, gezaehlt: new Map(), ohneBild: false, ohneGesagt: false, kanal: null, stand: { da: 0, weg: 0 } };
+    const p: Paar = { partner, pc, baue: o.ich < partner.id, sender: {}, stroeme: {}, wege: [], wegUhr: 0, frueh: [], versuche: 0, stoerUhr: 0, lage: "verbindet", kette: Promise.resolve(), umweg: false, gezaehlt: new Map(), ohneBild: false, ohneGesagt: false, kanal: null, stand: { da: 0, weg: 0 }, will: { kamera: 720, schirm: 1080 } };
     paare.set(partner.id, p);
     try { // auf beiden Seiten gleich verabredet: braucht keine Absprache über die Datenbank
       const k = p.kanal = pc.createDataChannel("gsra", { negotiated: true, id: 1 });
@@ -195,7 +201,7 @@ export function verbindungen(o: Optionen) {
           await alleSpuren(paar);
           const a = await pc.createAnswer();
           await pc.setLocalDescription(a);
-          await o.senden(paar.partner, { antwort: a.sdp });
+          await o.senden(paar.partner, { antwort: pausenSparen(a.sdp ?? "") });
         } else if (s.antwort && paar.baue && pc.signalingState === "have-local-offer") await pc.setRemoteDescription({ type: "answer", sdp: s.antwort });
         paar.frueh.push(...(Array.isArray(s.wege) ? s.wege.slice(0, 60) : []));
         if (pc.remoteDescription) for (const w of paar.frueh.splice(0)) await pc.addIceCandidate(w).catch(() => {}); // veraltete Wege stören nicht
@@ -205,6 +211,13 @@ export function verbindungen(o: Optionen) {
     async spur(l: Leitung, t: MediaStreamTrack | null): Promise<void> {
       spuren[l] = t;
       await Promise.all([...paare.values()].map((p) => danach(p, () => spurSetzen(p, l))));
+    },
+    /** So groß zeigt diese Person unser Bild: Mehr senden wir ihr nicht */
+    wunsch(id: string, will: { kamera: number; schirm: number }): void {
+      const p = paare.get(id);
+      if (!p || (p.will.kamera === will.kamera && p.will.schirm === will.schirm)) return;
+      p.will = will;
+      void danach(p, async () => { await spurSetzen(p, "kamera"); await spurSetzen(p, "schirm"); });
     },
     gueteSetzen(neu: Guete): void { guete = neu; for (const p of paare.values()) void danach(p, () => alleSpuren(p)); },
     /** Megabyte, die seit dem letzten Aufruf über den Vermittler gesendet wurden */

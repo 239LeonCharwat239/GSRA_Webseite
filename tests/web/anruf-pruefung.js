@@ -84,7 +84,7 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
 
   const teile = {
     async einzel() {
-      localStorage.removeItem("gsra_anruf");
+      localStorage.setItem("gsra_anruf", JSON.stringify({ vorher: "nie" }));
       const a = await laden(1), b = await laden(2);
       await a.chat("Lena");
       await b.chat("TestFahrer");
@@ -113,7 +113,21 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       // Kamera
       a.$(".an-kamera").click();
       aus["Kamera an: Bild kommt bei der anderen Person an"] = await bis(() => { const v = b.$$(".an-kachel:not(.eigen) video")[0]; return v && !v.hidden && v.srcObject; });
-      aus["Kostenlos: Kamera mit 360 Zeilen"] = a.wunsch.some((o) => o.video?.height?.ideal === 360);
+      aus["Direkte Verbindung: auch kostenlos mit 720 Zeilen"] = a.wunsch.some((o) => o.video?.height?.ideal === 720);
+      aus["Erstes Bild: Fenster wird von selbst groß"] = await bis(() => b.fenster().dataset.groesse === "gross");
+      const flaeche = (s) => { const r = s.w.document.documentElement.getBoundingClientRect(), k = s.$$(".an-kachel").map((x) => x.getBoundingClientRect()); return k.reduce((n, x) => n + x.width * x.height, 0) / (r.width * s.w.innerHeight); };
+      aus["Beide Bilder füllen das Fenster (über 55 %)"] = await bis(() => b.$$(".an-kachel").length === 2 && flaeche(b) > 0.55, 2000) || Math.round(flaeche(b) * 100);
+      aus["Gesendet wird in der gezeigten Größe, unsichtbar gar nicht"] = await (async () => {
+        const kodierung = () => a.netz()[0].pc.getSenders().find((x) => x.track?.kind === "video").getParameters().encodings[0];
+        // erst den echten Wunsch der anderen Seite abwarten (Startwert 720), dann selbst einen vorgeben
+        if (!(await bis(() => a.netz()[0].will.kamera !== 720 && kodierung().active, 4000))) return "kein Wunsch";
+        await warte(900);
+        a.w.gsraAnruf._netz().wunsch(ID(2), { kamera: 0, schirm: 0 });
+        if (!(await bis(() => kodierung().active === false, 2000))) return `sendet weiter ${JSON.stringify(a.netz()[0].will)}`;
+        a.w.gsraAnruf._netz().wunsch(ID(2), { kamera: 180, schirm: 0 });
+        return (await bis(() => kodierung().active && kodierung().scaleResolutionDownBy >= 2 && kodierung().maxBitrate <= 140000, 2000)) || JSON.stringify(kodierung());
+      })();
+      a.w.gsraAnruf._netz().wunsch(ID(2), { kamera: 720, schirm: 1080 });
       aus["Kamerabild fließt wirklich"] = await bis(async () => { let n = 0; (await b.netz()[0].pc.getStats()).forEach((r) => { if (r.type === "inbound-rtp" && r.kind === "video") n += r.bytesReceived; }); return n > 2000; });
       // Bildschirm
       b.$(".an-schirm").click();
@@ -142,7 +156,7 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       aus["Verkleinern: der Chat bleibt benutzbar"] = a.fenster().dataset.groesse === "klein" && a.$("#messageInput") && !a.$("#messageInput").disabled;
       a.$(".an-optionen").click();
       await bis(() => a.dialog()?.textContent.includes("Klingelton"));
-      aus["Einstellungen sagen, was sichtbar ist"] = a.dialog().textContent.includes("IP-Adresse") && a.dialog().textContent.includes("360p");
+      aus["Einstellungen sagen, was sichtbar ist"] = a.dialog().textContent.includes("IP-Adresse") && a.dialog().textContent.includes("720p");
       a.$(".gsra-dialog-close", a.dialog()).click();
       // Link im Anruf: neuer Tab statt Abbruch
       let ziel = null;
@@ -170,8 +184,40 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       aus["Aufgelegt vor dem Rangehen: Klingeln stoppt, „Verpasst“ mit Zurückrufen"] = (await bis(() => !b.ruf())) && (await bis(() => b.$$(".an-karte").pop()?.textContent.includes("Verpasst") && b.$$(".an-karte").pop().textContent.includes("Zurückrufen")));
       aus["Kein Schadcode ausgeführt"] = a.w.__boese === undefined && b.w.__boese === undefined;
     },
-    async gruppe() {
+    async vorraum() {
       localStorage.setItem("gsra_anruf", JSON.stringify({ gewusst: true }));
+      const a = await laden(1), b = await laden(2);
+      await a.chat("Lena");
+      await b.chat("TestFahrer");
+      await a.rufen(true);
+      aus["Vor dem Videoanruf: erst einstellen, es klingelt noch nicht"] = (await bis(() => a.$(".an-vorraum"))) && !b.ruf() && !a.stand();
+      aus["Eigenes Bild groß"] = await bis(() => { const v = a.$(".an-vor-buehne video"); return v && !v.hidden && v.srcObject && v.getBoundingClientRect().width > 300; });
+      aus["Pegel und alle drei Geräte zur Wahl"] = await bis(() => a.$(".an-vorraum .an-pegel:not([hidden])") && a.$$(".an-vor-wahl select").length === 3);
+      aus["Nichts ragt heraus"] = a.$$(".an-vorraum *").every((x) => { const r = x.getBoundingClientRect(); return r.width === 0 || r.right <= a.w.innerWidth + 1; });
+      if (stehen) return;
+      const [mikro, kamera] = a.$$(".an-vor-leiste .an-knopf");
+      kamera.click();
+      aus["Kamera aus: Bild weg, Kamera gestoppt"] = (await bis(() => a.$(".an-vor-buehne video").hidden)) && a.gestoppt.includes("bild");
+      mikro.click();
+      const vorher = a.gestoppt.length;
+      await a.druecken("Abbrechen", a.$(".an-vorraum").closest(".gsra-dialog-overlay") ?? a.d);
+      aus["Abbrechen: kein Anruf, Mikrofon aus"] = (await bis(() => !a.$(".an-vorraum"))) && !a.stand() && !b.ruf() && a.gestoppt.length > vorher;
+      await a.rufen(true);
+      await bis(() => a.$(".an-vor-buehne video")?.srcObject);
+      a.$$(".an-vor-leiste .an-knopf")[0].click();
+      await a.druecken("Jetzt anrufen", a.$(".an-vorraum").closest(".gsra-dialog-overlay") ?? a.d);
+      aus["Jetzt anrufen: klingelt, mit Kamera und stumm"] = (await bis(() => b.ruf()?.textContent.includes("Videoanruf"))) && (await bis(() => a.stand()?.stumm === true && a.$(".an-kamera.an")));
+      a.$(".an-weg").click();
+      await bis(() => !a.stand());
+      await warte(300);
+      await a.rufen(false);
+      aus["Sprachanruf ohne Umweg"] = (await bis(() => b.ruf())) && !a.$(".an-vorraum");
+      a.$(".an-weg").click();
+      await warte(300);
+      aus["Kein Schadcode ausgeführt"] = a.w.__boese === undefined;
+    },
+    async gruppe() {
+      localStorage.setItem("gsra_anruf", JSON.stringify({ vorher: "nie", gewusst: true }));
       const a = await laden(1), b = await laden(2, "gruppe=mitglied");
       await a.chat("Rennteam");
       await b.chat("Rennteam");
@@ -231,7 +277,7 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       aus["Kein Schadcode ausgeführt"] = a.w.__boese === undefined && b.w.__boese === undefined;
     },
     async ohne() {
-      localStorage.setItem("gsra_anruf", JSON.stringify({ gewusst: true }));
+      localStorage.setItem("gsra_anruf", JSON.stringify({ vorher: "nie", gewusst: true }));
       const a = await laden(1), b = await laden(2);
       await a.chat("Lena");
       await b.chat("TestFahrer");
@@ -295,15 +341,17 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       aus["Kein Schadcode ausgeführt"] = a.w.__boese === undefined && b.w.__boese === undefined;
     },
     async neu() {
-      localStorage.setItem("gsra_anruf", JSON.stringify({ gewusst: true }));
+      localStorage.setItem("gsra_anruf", JSON.stringify({ vorher: "nie", gewusst: true }));
       const a = await laden(1), b = await laden(2, "gruppe=mitglied");
       await a.chat("Rennteam");
       await b.chat("Rennteam");
       await bis(() => a.$$(".kn-kanal.raum").length);
       for (const s of [a, b]) { s.$$(".kn-kanal.raum")[0].click(); await bis(() => s.dialog()?.textContent.includes("Mitreden")); await s.druecken("Mitreden"); await bis(() => s.stand()?.id); }
       await a.verbunden();
-      const kanal = () => b.w.gsraAnruf._netz(), meldungen = window.__anrufZentrale.signale;
+      const kanal = () => b.w.gsraAnruf._netz();
       aus["Datenkanal steht"] = await bis(() => a.w.gsraAnruf._netz().kanalOffen(ID(2)) && kanal().kanalOffen(ID(1)));
+      await warte(600); // späte Wegangaben vom Aufbau gehören nicht zu dem, was hier gezählt wird
+      const meldungen = window.__anrufZentrale.signale;
       // Reaktionen
       a.$(".an-reaktionen").click();
       aus["Reaktionen klappen auf, mit Tastatur bedienbar"] = !a.$(".an-klappe-reaktionen").hidden && a.$$(".an-emojis button").length === 8 && a.d.activeElement === a.$(".an-emojis button") && a.$(".an-reaktionen").getAttribute("aria-expanded") === "true";
@@ -455,7 +503,7 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       aus["Kein Schadcode ausgeführt"] = a.w.__boese === undefined && b.w.__boese === undefined;
     },
     async zweit() {
-      localStorage.setItem("gsra_anruf", JSON.stringify({ gewusst: true }));
+      localStorage.setItem("gsra_anruf", JSON.stringify({ vorher: "nie", gewusst: true }));
       const a = await laden(1, "", 1000, 0), b = await laden(2), c = await laden(3, "gruppe=mitglied", 640, 1300);
       await a.chat("Lena");
       await b.chat("TestFahrer");
@@ -537,7 +585,7 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       aus["Kein Schadcode ausgeführt"] = [a, b, c].every((s) => s.w.__boese === undefined);
     },
     async mitteilung() {
-      localStorage.setItem("gsra_anruf", JSON.stringify({ gewusst: true }));
+      localStorage.setItem("gsra_anruf", JSON.stringify({ vorher: "nie", gewusst: true }));
       const b = await laden(2);
       await b.chat("TestFahrer");
       await b.rufen(true);
@@ -577,7 +625,7 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
         aus["Fremde oder kaputte Ziele bewirken nichts"] = !a.ruf() && a.w.__boese === undefined;
       }
       // In der App klingelt die App selbst: Der Titel sagt ihr, mit welchem Klingelton und wie laut
-      const merken = (neu) => localStorage.setItem("gsra_anruf", JSON.stringify({ gewusst: true, ...neu })), titel = () => JSON.parse(a.d.title.slice("gsra-anruf:".length));
+      const merken = (neu) => localStorage.setItem("gsra_anruf", JSON.stringify({ vorher: "nie", gewusst: true, ...neu })), titel = () => JSON.parse(a.d.title.slice("gsra-anruf:".length));
       const klingelt = async () => { b.stand() && b.$(".an-weg").click(); await bis(() => !b.stand() && !a.ruf()); await warte(300); await b.rufen(false); await bis(() => a.ruf()); await warte(100); };
       a.w.gsraAppKann = ["anruf"];
       await b.chat("TestFahrer");
@@ -592,7 +640,7 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       aus["Kein Schadcode ausgeführt"] = a.w.__boese === undefined && b.w.__boese === undefined;
     },
     async umweg() {
-      localStorage.setItem("gsra_anruf", JSON.stringify({ gewusst: true }));
+      localStorage.setItem("gsra_anruf", JSON.stringify({ vorher: "nie", gewusst: true }));
       const a = await laden(1), b = await laden(2), z = window.__anrufZentrale, namen = { 1: [], 2: [] };
       const stand = async () => (await fetch("/vermittler-stand.json")).json(), summe = async (wer) => { const s = await stand(); return namen[wer].reduce((n, x) => n + s[x].vonGeraet, 0); };
       let gueltig = 600, laut = null;
@@ -600,6 +648,8 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       const tonFliesst = async (s) => { const zahl = async () => { let n = 0; (await s.netz()[0].pc.getStats()).forEach((r) => { if (r.type === "inbound-rtp" && r.kind === "audio") n += r.packetsReceived; }); return n; }, vorher = await zahl(); return bis(async () => (await zahl()) > vorher + 10, 5000); };
       const bitrate = (s, i) => s.netz()[0].pc.getTransceivers()[i].sender.getParameters().encodings[0].maxBitrate;
       const video = (s) => s.$$(".an-kachel:not(.eigen) video")[0];
+      // Die Obergrenze zeigt sich nur, wenn die andere Seite das Bild groß haben will
+      const gross = (s, an) => s.w.gsraAnruf._netz().wunsch(ID(an), { kamera: 1080, schirm: 1080 });
       const meldenLassen = (s, mb) => { const n = s.w.gsraAnruf._netz(), echt = n.messen; n.messen = async () => { n.messen = echt; await echt(); return mb; }; s.$(".an-mikro").click(); };
       const anrufen = async () => { await warte(400); a.$$("#chatActions .an-start")[0].click(); await bis(() => b.ruf()); await b.druecken("Annehmen", b.ruf()); return (await a.verbunden()) && (await b.verbunden()); };
       const auflegen = async () => { a.$(".an-weg").click(); return bis(() => !a.stand() && !b.stand()); };
@@ -614,7 +664,7 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       aus["Ton kommt an"] = (await tonFliesst(a)) && (await tonFliesst(b));
       a.$(".an-kamera").click();
       aus["Kamera kommt an"] = await bis(async () => { let n = 0; (await b.netz()[0].pc.getStats()).forEach((r) => { if (r.type === "inbound-rtp" && r.kind === "video") n += r.framesDecoded ?? 0; }); return n > 5 && !video(b).hidden; }, 9000);
-      aus["Mit Abo über den Umweg: Kamera 900 kbit/s, Bildschirm 2,5 Mbit/s"] = (await bis(() => bitrate(a, 1) === 900_000 && bitrate(a, 2) === 2_500_000)) || `${bitrate(a, 1)} ${bitrate(a, 2)}`;
+      aus["Mit Abo über den Umweg: Kamera 900 kbit/s, Bildschirm 2,5 Mbit/s"] = (await bis(() => { gross(a, 2); return bitrate(a, 1) === 900_000 && bitrate(a, 2) === 2_500_000; })) || `${bitrate(a, 1)} ${bitrate(a, 2)}`;
       // Zählt die Seite dasselbe wie der Vermittler?
       const vor = await summe(1), erst = await a.w.gsraAnruf._netz().messen();
       await warte(3000);
@@ -646,7 +696,7 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       gueltig = 600; laut = 10800;
       const verbunden = await steht, alt = [namen[1][0], namen[2][0]];
       aus["Neue Zugangsdaten kommen von selbst"] = verbunden && (await bis(() => namen[1].length === 2 && namen[2].length === 2, 8000));
-      aus["Kostenlos über den Umweg: Kamera 300 kbit/s"] = (await bis(() => bitrate(a, 1) === 300_000)) || bitrate(a, 1);
+      aus["Kostenlos über den Umweg: Kamera 300 kbit/s"] = (await bis(() => { gross(a, 2); return bitrate(a, 1) === 300_000; })) || bitrate(a, 1);
       await warte(8500);
       const s2 = await stand();
       aus["Nach dem Ablauf der alten läuft das Gespräch weiter"] = [a, b].every((s) => s.stand() && s.netz()[0].pc.connectionState === "connected") && (await tonFliesst(a)) && (await tonFliesst(b));
@@ -658,7 +708,9 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       z.gemeldet = [];
       await anrufen();
       await warte(1800);
-      aus["Direkt geht vor: kein Umweg, volle Bildqualität, nichts gezählt"] = (!a.netz()[0].umweg && bitrate(a, 1) === 600_000 && (await a.w.gsraAnruf._netz().messen()) < 0.01) || `${a.netz()[0].umweg} ${bitrate(a, 1)}`;
+      gross(a, 2);
+      await warte(200);
+      aus["Direkt geht vor: kein Umweg, volle Bildqualität, nichts gezählt"] = (!a.netz()[0].umweg && bitrate(a, 1) >= 1_400_000 && (await a.w.gsraAnruf._netz().messen()) < 0.01) || `${a.netz()[0].umweg} ${bitrate(a, 1)}`;
       await auflegen();
 
       // Rahmen aufgebraucht: direkte Anrufe gehen weiter, öffentliche Gruppen sagen freundlich ab
@@ -673,7 +725,7 @@ window.anrufPruefung = async function (nur, { stehen = false, szene = null } = {
       aus["Kein Schadcode ausgeführt"] = a.w.__boese === undefined && b.w.__boese === undefined;
     },
     async rand() {
-      localStorage.setItem("gsra_anruf", JSON.stringify({ gewusst: true }));
+      localStorage.setItem("gsra_anruf", JSON.stringify({ vorher: "nie", gewusst: true }));
       let a = await laden(1, "ohne081=1");
       await a.chat("Lena");
       await warte(400);

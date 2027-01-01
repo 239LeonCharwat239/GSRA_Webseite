@@ -13,7 +13,9 @@ export type Nachricht =
   | { art: "hand"; oben: boolean }
   /** Was an diesem Gerät angeschlossen ist; kommt beim Verbinden und wenn sich etwas ändert */
   | { art: "stand"; kamera: boolean; mikro: boolean; oben: boolean }
-  | { art: "text"; text: string };
+  | { art: "text"; text: string }
+  /** Wie groß dieses Gerät die Bilder des anderen gerade zeigt (Bildpunkte hoch, 0 = gar nicht) */
+  | { art: "will"; kamera: number; schirm: number };
 
 /** Steuerzeichen und Zeichen, die die Leserichtung umdrehen, haben in Nachrichten nichts verloren */
 export const textSauber = (roh: string): string => roh.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, TEXT_HOECHSTENS);
@@ -24,6 +26,7 @@ export function packen(n: Nachricht): string {
     case "hand": return JSON.stringify({ a: "h", o: n.oben });
     case "stand": return JSON.stringify({ a: "s", k: n.kamera, m: n.mikro, o: n.oben });
     case "text": return JSON.stringify({ a: "t", t: textSauber(n.text) });
+    case "will": return JSON.stringify({ a: "w", k: n.kamera, b: n.schirm });
   }
 }
 /** Ein Paket der anderen Seite lesen; null = passt nicht, wird übergangen */
@@ -37,6 +40,7 @@ export function lesen(roh: unknown): Nachricht | null {
     case "h": return typeof p.o === "boolean" ? { art: "hand", oben: p.o } : null;
     case "s": return [p.k, p.m, p.o].every((x) => typeof x === "boolean") ? { art: "stand", kamera: p.k as boolean, mikro: p.m as boolean, oben: p.o as boolean } : null;
     case "t": { const text = typeof p.t === "string" ? textSauber(p.t) : ""; return text ? { art: "text", text } : null; }
+    case "w": return [p.k, p.b].every((x) => Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 2160) ? { art: "will", kamera: p.k as number, schirm: p.b as number } : null;
     default: return null;
   }
 }

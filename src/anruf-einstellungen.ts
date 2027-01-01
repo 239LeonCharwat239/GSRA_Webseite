@@ -2,15 +2,16 @@
 // Geht im Anruf und davor. Mikrofon und Kamera öffnen sich vor dem Anruf nur auf Knopfdruck und gehen mit dem Fenster wieder aus.
 
 import { auswahlFeld, el, fenster, knopf, schalter, symbol } from "./gruppen-fenster";
-import { geraeteLesen, kameraOeffnen, kannWeich, klangLaut, merke, merken, mikrofonOeffnen, modus, pegelmesser, schwelle, TASTE, tastenName, weichzeichnen, type Fehlt, type Messer, type Modus } from "./anruf-geraete";
+import { geraeteLesen, kameraOeffnen, kannWeich, klangLaut, merke, merken, mikrofonOeffnen, modus, pegelmesser, schwelle, sparen, TASTE, tastenName, weichzeichnen, type Fehlt, type Messer, type Modus } from "./anruf-geraete";
 import { klang, KLINGELTOENE, vorhoeren, vorhoerenStoppen } from "./klaenge";
 import type { Guete } from "./anruf-verbindung";
+import type { Sparen } from "./anruf-bild";
 
 export type Reiter = "mikrofon" | "kamera" | "klaenge";
 export interface Umgebung {
   /** Mikrofon des laufenden Anrufs, sonst null */ mikro: () => MediaStream | null;
   /** Kamera des laufenden Anrufs, sonst null */ kamera: () => MediaStream | null;
-  mikroNeu: () => void; kameraNeu: () => void; ausgabeNeu: () => void; modusNeu: () => void; schwelleNeu: (db: number) => void;
+  mikroNeu: () => void; kameraNeu: () => void; /** Bildqualität oder Spiegelung geändert */ bildNeu: () => void; ausgabeNeu: () => void; modusNeu: () => void; schwelleNeu: (db: number) => void;
   guete: () => Guete & { kameraHoehe: number; schirmHoehe: number }; frei: () => boolean;
 }
 
@@ -47,7 +48,7 @@ export async function einstellungen(u: Umgebung, start: Reiter = "mikrofon"): Pr
   const reiter = el("div", "gr-reiter"), seiten = {} as Record<Reiter, HTMLElement>, tasten = {} as Record<Reiter, HTMLButtonElement>;
   reiter.setAttribute("role", "tablist");
   const zeigen = (r: Reiter) => { for (const k of Object.keys(seiten) as Reiter[]) { seiten[k].hidden = k !== r; tasten[k].classList.toggle("aktiv", k === r); tasten[k].setAttribute("aria-selected", String(k === r)); tasten[k].tabIndex = k === r ? 0 : -1; } if (r !== "klaenge") vorhoerenStoppen(); if (r !== "kamera") vorschauZeigen(false); };
-  const NAMEN: [Reiter, string][] = [["mikrofon", "Mikrofon"], ["kamera", "Kamera"], ["klaenge", "Klänge"]];
+  const NAMEN: [Reiter, string][] = [["mikrofon", "Mikrofon"], ["kamera", "Kamera und Bild"], ["klaenge", "Klänge"]];
   for (const [k, titel] of NAMEN) {
     const b = el("button", "", titel), s = el("div", "an-seite");
     b.type = "button";
@@ -103,6 +104,26 @@ export async function einstellungen(u: Umgebung, start: Reiter = "mikrofon"): Pr
     messer = strom ? pegelmesser(strom) : null;
     testZeigen();
     void geraete(); // jetzt verrät der Browser auch die Namen
+  });
+  // Sich selbst hören: vier Sekunden aufnehmen und gleich abspielen. Bleibt auf diesem Gerät
+  const probe = knopf("Aufnehmen und anhören", "secondary", async () => {
+    const quelle = u.mikro() ?? eigenesMikro ?? (await mikrofonOeffnen()).strom;
+    if (!quelle || !offen || typeof MediaRecorder !== "function") { pegelSatz.textContent = "Die Probeaufnahme geht hier gerade nicht."; return; }
+    const geliehen = quelle !== u.mikro() && quelle !== eigenesMikro, rekorder = new MediaRecorder(quelle), teile: Blob[] = [];
+    probe.disabled = true;
+    probe.textContent = "Sprich jetzt …";
+    rekorder.ondataavailable = (e) => teile.push(e.data);
+    rekorder.onstop = () => {
+      if (geliehen) quelle.getTracks().forEach((t) => t.stop());
+      const url = URL.createObjectURL(new Blob(teile, { type: rekorder.mimeType })), a = new Audio(url), fertig = () => { URL.revokeObjectURL(url); probe.disabled = false; probe.textContent = "Aufnehmen und anhören"; };
+      if (!offen) { fertig(); return; }
+      probe.textContent = "So hören dich die anderen";
+      const ziel = merken().ausgabe, mitZiel = a as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+      a.onended = a.onerror = fertig;
+      void (ziel && mitZiel.setSinkId ? mitZiel.setSinkId(ziel).catch(() => {}) : Promise.resolve()).then(() => a.play().catch(fertig));
+    };
+    rekorder.start();
+    window.setTimeout(() => { if (rekorder.state !== "inactive") rekorder.stop(); }, 4000);
   });
   let letzterWert = -90, stilleSeit = 0;
   function testZeigen(): void {
@@ -162,7 +183,9 @@ export async function einstellungen(u: Umgebung, start: Reiter = "mikrofon"): Pr
     s.feld.addEventListener("change", () => { merke({ [name]: s.feld.checked }); mikroWechseln(); });
     return s.zeile;
   };
-  seiten.mikrofon.append(wahlen.mikro, pegel, pegelSatz, testen, art.feld, empfindlich.feld, taste,
+  const proben = el("div", "an-proben");
+  proben.append(testen, probe);
+  seiten.mikrofon.append(wahlen.mikro, pegel, pegelSatz, proben, art.feld, empfindlich.feld, taste,
     ton("Geräusche unterdrücken", "Lüfter, Pedale und Tastatur werden leiser", "rauschen"), ton("Echo unterdrücken", "Aus nur mit Kopfhörern, sonst hören sich die anderen selbst", "echo"), ton("Lautstärke angleichen", "Leises wird lauter, Lautes leiser", "pegel"),
     el("p", "gr-hinweis", merken().vermittler ? "Dieser Anruf läuft verschlüsselt über einen Vermittler. Deine IP-Adresse bleibt verborgen." : "Anrufe laufen verschlüsselt direkt zwischen euren Geräten. Die anderen im Anruf können deine IP-Adresse sehen."));
 
@@ -170,6 +193,13 @@ export async function einstellungen(u: Umgebung, start: Reiter = "mikrofon"): Pr
   const bild = el("video", "an-vorschau"), bildSatz = el("p", "gr-hinweis", ""), g = u.guete();
   bild.muted = bild.autoplay = bild.playsInline = true;
   bild.hidden = true;
+  const qualitaet = auswahlFeld("Bildqualität", "Gesendet wird immer nur, was die anderen wirklich sehen. Ein verdecktes Bild kostet nichts", [["auto", "Automatisch (empfohlen)"], ["beste", "Immer so scharf wie möglich"], ["sparen", "Daten sparen, zum Beispiel unterwegs"]], sparen());
+  qualitaet.wahl.addEventListener("change", () => { merke({ sparen: qualitaet.wahl.value as Sparen }); u.bildNeu(); });
+  const spiegel = schalter("Mein Bild spiegeln", "Nur für dich. Die anderen sehen dich richtig herum", !m.ungespiegelt, true, "anruf-spiegel");
+  spiegel.feld.addEventListener("change", () => { merke({ ungespiegelt: !spiegel.feld.checked }); bild.classList.toggle("gerade", !spiegel.feld.checked); u.bildNeu(); });
+  bild.classList.toggle("gerade", m.ungespiegelt === true);
+  const vor = auswahlFeld("Vor dem Anruf einstellen", "Zeigt dir vorher dein Bild, dein Mikrofon und deine Geräte", [["video", "Nur bei Videoanrufen"], ["immer", "Vor jedem Anruf"], ["nie", "Nie, sofort anrufen"]], m.vorher ?? "video");
+  vor.wahl.addEventListener("change", () => merke({ vorher: vor.wahl.value as "immer" | "video" | "nie" }));
   const vorschauKnopf = knopf("Kamera testen", "secondary", () => void vorschauZeigen(!vorschau));
   const weich = schalter("Hintergrund weichzeichnen", "Das macht deine Kamera oder dein Betriebssystem selbst", m.weich === true, true, "anruf-weich");
   weich.zeile.hidden = !kannWeich(u.kamera()?.getVideoTracks()[0]);
@@ -193,8 +223,8 @@ export async function einstellungen(u: Umgebung, start: Reiter = "mikrofon"): Pr
     weich.zeile.hidden = !kannWeich(strom?.getVideoTracks()[0]);
     void geraete();
   }
-  seiten.kamera.append(wahlen.kamera, bild, bildSatz, vorschauKnopf, weich.zeile,
-    el("p", "gr-hinweis", `Dein Bild: Kamera bis ${g.kameraHoehe}p, Bildschirm bis ${g.schirmHoehe}p mit ${g.bilderSchirm} Bildern je Sekunde.${u.frei() ? " Mit Pole: 720p und 1080p mit 30 Bildern." : ""}`));
+  seiten.kamera.append(wahlen.kamera, bild, bildSatz, vorschauKnopf, qualitaet.feld, spiegel.zeile, weich.zeile, vor.feld,
+    el("p", "gr-hinweis", `Dein Bild: Kamera bis ${g.kameraHoehe}p, Bildschirm bis ${g.schirmHoehe}p mit ${g.bilderSchirm} Bildern je Sekunde.${u.frei() ? " Mit Pole: Kamera in 1080p und Bildschirm mit 60 Bildern." : ""}`));
 
   // ---------- Klänge ----------
   const liste = el("div", "an-toene"), nochAn = () => ({ laut: klangLaut(), ausgabe: merken().ausgabe });
