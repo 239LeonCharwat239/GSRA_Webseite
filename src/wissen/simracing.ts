@@ -167,7 +167,7 @@ export const SIMRACING = kategorie("Simracing & Telemetrie", [
     text: [
       "Telemetrie zeichnet während der Fahrt Daten auf: Geschwindigkeit, Gas, Bremse, Lenkwinkel, Gang, Drehzahl, Reifentemperaturen und vieles mehr. Simulationen stellen diese Daten über eine Schnittstelle bereit.",
       "Mit Telemetrie lassen sich eigene Runden mit schnelleren vergleichen: Wo wird früher gebremst, wo früher Gas gegeben, wo ist die Kurvenmindestgeschwindigkeit höher? Ingenieure nutzen sie zudem für die Abstimmung.",
-      "Das GSRA-Telemetrie-Tool soll diese Analyse künftig direkt auf der Plattform ermöglichen."
+      "In der GSRA-App kannst du deine Runden genau so auswerten."
     ],
     tipp: "Vergleiche gezielt eine Kurve nach der anderen und ändere pro Session nur eine Sache. Große Unterschiede liegen fast immer beim Bremsen und am Kurvenausgang.",
     siehe: ["delta", "sektorzeiten", "mindestgeschwindigkeit", "ghost-car"] },

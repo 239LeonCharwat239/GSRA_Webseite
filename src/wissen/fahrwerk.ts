@@ -429,7 +429,7 @@ export const FAHRWERK = kategorie("Fahrwerk & Kinematik", [
       "Seine Längsposition bestimmt die Achslastverteilung, seine Querposition die Unterschiede zwischen Links- und Rechtskurven. Rennfahrzeuge werden deshalb so flach wie möglich gebaut, und Ballast wird tief und möglichst zentral platziert.",
       "Auch Kraftstoff verschiebt den Schwerpunkt: Ein voller Tank macht das Auto schwerer und meist auch etwas hecklastiger oder frontlastiger, je nach Tanklage."
     ],
-    tipp: "Wo dein Setup Ballast verschieben lässt, nutze ihn als Feinjustierung der Balance – Ballast weiter vorn hilft gegen Untersteuern, weiter hinten gegen Übersteuern.",
+    tipp: "Wo dein Setup Ballast verschieben lässt, nutze ihn als Feinjustierung der Balance – Ballast weiter vorn macht das Auto meist stabiler, aber untersteuernder, weiter hinten agiler, aber übersteuernder.",
     siehe: ["achslastverteilung", "gewichtsverlagerung", "rollzentrum"] },
 
   { id: "radstand", begriff: "Radstand", englisch: "Wheelbase",

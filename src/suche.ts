@@ -1,7 +1,7 @@
 // GSRA – Globale Suche (SQL 040). Erste TypeScript-Datei der Webseite (Vite baut sie, siehe vite.config.ts).
 // Die Wissens-Texte (Nachschlagewerk, Hilfe) werden erst beim ersten Suchen nachgeladen – jede Seite bleibt schlank.
 import { passung, ZIELE, type Ziel } from "./suche-ziele";
-import { t as inSprache, sprache } from "./sprache";
+import { begriffsName, t as inSprache, sprache } from "./sprache";
 import "./mitteilungen-start"; // Mitteilungen aufs Gerät: gehört auf jede Seite, so wie die Suche
 type WissenDaten = { HILFE: typeof import("./wissen-daten").HILFE; BEGRIFFE: typeof import("./wissen/begriffe").BEGRIFFE };
 let wissenDaten: Promise<WissenDaten> | null = null;
@@ -122,8 +122,8 @@ async function sucheWissen(begriff: string): Promise<WissenTreffer[]> {
   let daten: WissenDaten;
   try { daten = await ladeWissen(); } catch { return []; }
   const { BEGRIFFE, HILFE } = daten;
-  const begriffe = beste(BEGRIFFE.map((b) => ({ punkte: passung(begriff, [`${beides(b.begriff)} ${b.englisch || ""}`, beides(b.kurz)]),
-    x: { id: b.id, art: "begriff" as const, titel: b.begriff + (b.englisch && sprache() === "de" && b.englisch.toLowerCase() !== b.begriff.toLowerCase() ? ` (${b.englisch})` : ""), unter: `Nachschlagewerk · ${b.kurz}` } })), 4);
+  const begriffe = beste(BEGRIFFE.map((b) => ({ punkte: passung(begriff, [`${begriffsName(b)} ${b.begriff} ${b.englisch || ""}`, beides(b.kurz)]),
+    x: { id: b.id, art: "begriff" as const, titel: begriffsName(b) + (b.englisch && sprache() === "de" && b.englisch.toLowerCase() !== b.begriff.toLowerCase() ? ` (${b.englisch})` : ""), unter: `Nachschlagewerk · ${b.kurz}` } })), 4);
   const hilfe = beste(HILFE.map((a) => ({ punkte: passung(begriff, [beides(a.frage), beides(a.antwort[0]), a.antwort.slice(1).map(beides).join(" ")]),
     x: { id: a.id, art: "hilfe" as const, titel: a.frage, unter: `Hilfe-Center · ${a.antwort[0]}` } })), 5);
   return [...hilfe, ...begriffe];

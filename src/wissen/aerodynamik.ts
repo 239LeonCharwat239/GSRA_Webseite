@@ -176,7 +176,7 @@ export const AERODYNAMIK = kategorie("Aerodynamik", [
     kurz: "Leitbleche zwischen Vorderrädern und Seitenkästen, die die Luft ordnen.",
     text: [
       "Hinter den Vorderrädern ist die Luft stark verwirbelt. Bargeboards sind senkrechte, oft vielfach geschlitzte Leitbleche, die diese Strömung beruhigen und gezielt zu Unterboden, Seitenkästen und Diffusor leiten.",
-      "Sie erzeugen selbst kaum Abtrieb, verbessern aber die Arbeit anderer Bauteile erheblich. In der Formel 1 waren sie über Jahre ein Feld für komplexe Konstruktionen, bis das Reglement 2022 sie stark vereinfachte.",
+      "Sie erzeugen selbst kaum Abtrieb, verbessern aber die Arbeit anderer Bauteile erheblich. In der Formel 1 waren sie über Jahre ein Feld für komplexe Konstruktionen, bis das Reglement 2022 sie in dieser Form abschaffte.",
       "Viele Prototypen und GT-Fahrzeuge nutzen vergleichbare, einfachere Leitbleche."
     ],
     tipp: "Für das Setup spielen Bargeboards keine Rolle – Schäden daran kosten aber Abtrieb und können die Balance verschieben.",
@@ -219,7 +219,7 @@ export const AERODYNAMIK = kategorie("Aerodynamik", [
       "Die Größe der Öffnung ist ein Kompromiss: Mehr Kühlung hält die Bremse im Arbeitsbereich, kostet aber Luftwiderstand und kühlt im Regen oder bei Kälte die Bremse zu stark. Die Bremsbelüftung beeinflusst zudem die Felgentemperatur und damit die Reifentemperatur und den Reifendruck.",
       "In vielen Simulationen lässt sich die Bremskühlung in Stufen einstellen."
     ],
-    tipp: "Halte die Bremsen im Arbeitsfenster der Beläge. Werden die Reifendrücke zu hoch, kann weniger Bremskühlung über die Felge sogar den Druck beeinflussen – und umgekehrt.",
+    tipp: "Halte die Bremsen im Arbeitsfenster der Beläge. Bedenke: Die Felge gibt Bremswärme an den Reifen weiter. Änderst du die Bremskühlung, ändert sich auch der Reifendruck.",
     siehe: ["bremsscheibe", "bremsfading", "reifendruck", "lufteinlaesse"] },
 
   { id: "louvers", begriff: "Louvers (Kiemen)", englisch: "Louvers",

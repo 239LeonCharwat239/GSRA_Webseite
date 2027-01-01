@@ -17,7 +17,7 @@ export const FAHRZEUGKONZEPTE = kategorie("Rennklassen & Fahrzeugkonzepte", [
     kurz: "Geschlossene oder offene Rennsportwagen, die eigens für die Rennstrecke gebaut werden – die schnellste Klasse im Langstreckensport.",
     text: [
       "Prototypen haben mit Serienautos nichts gemein: Sie sind von Grund auf für den Rennsport konstruiert, mit Kohlefaser-Monocoque, Mittelmotor und einer Karosserie, die vor allem Abtrieb und geringen Luftwiderstand liefern soll. Sie bilden die Spitze vieler Langstreckenmeisterschaften.",
-      "In der obersten Klasse treten heute Hybridfahrzeuge an, deren Leistung über eine Balance of Performance angeglichen wird. Darunter gibt es Klassen mit Einheitsmotoren und festgelegten Chassis-Herstellern, in denen vor allem Kundenteams und Amateure fahren. Die Abkürzungen stehen für die jeweiligen Reglements.",
+      "In der obersten Klasse treten heute überwiegend Hybridfahrzeuge an, deren Leistung über eine Balance of Performance angeglichen wird. Darunter gibt es Klassen mit Einheitsmotoren und festgelegten Chassis-Herstellern, in denen vor allem Kundenteams und Amateure fahren. Die Abkürzungen stehen für die jeweiligen Reglements.",
       "Im Rennen teilen sich Prototypen die Strecke mit langsameren GT-Fahrzeugen. Das ständige Überrunden ist eine eigene Disziplin: Der schnellere Fahrer muss den Moment wählen, der langsamere berechenbar bleiben."
     ],
     tipp: "Überrundest du mit einem Prototyp GT-Fahrzeuge, plane das Manöver eine Kurve vorher und überhole möglichst auf der Geraden – nicht im Bremspunkt, in dem der GT-Fahrer dich nicht erwartet.",
@@ -67,7 +67,7 @@ export const FAHRZEUGKONZEPTE = kategorie("Rennklassen & Fahrzeugkonzepte", [
     kurz: "Zeitfahren gegen die Uhr auf abgesperrten Straßen – auf Schotter, Asphalt, Schnee und Eis.",
     text: [
       "Bei einer Rallye starten die Fahrzeuge einzeln im Abstand und fahren Wertungsprüfungen auf gesperrten Landstraßen. Gewinner ist, wer die geringste Gesamtzeit über alle Prüfungen hat. Ein Beifahrer liest den Aufschrieb vor – eine Beschreibung jeder Kurve, die das Team bei der Besichtigung erstellt hat.",
-      "Rallyefahrzeuge basieren auf Kleinwagen oder Kompaktautos, haben meist Allradantrieb, Turbomotor und lange Federwege. Die Klassen unterscheiden sich in Leistung und Technik; in der obersten kommen Hybridantriebe zum Einsatz.",
+      "Rallyefahrzeuge basieren auf Kleinwagen oder Kompaktautos, haben meist Allradantrieb, Turbomotor und lange Federwege. Die Klassen unterscheiden sich in Leistung und Technik; in der obersten kamen zeitweise auch Hybridantriebe zum Einsatz.",
       "Die Untergründe wechseln ständig. Zwischen den Prüfungen darf nur in festgelegten Service-Zeiten repariert werden, sodass Fahrer Schäden oft mit ins Ziel bringen müssen."
     ],
     tipp: "Höre in der Simulation auf den Beifahrer und vertraue dem Aufschrieb. Wer auf Sicht fährt, ist auf unbekannten Prüfungen immer zu spät dran.",
@@ -160,7 +160,7 @@ export const FAHRZEUGKONZEPTE = kategorie("Rennklassen & Fahrzeugkonzepte", [
       "Das Ergebnis ist ein Frontmotorauto mit nahezu ausgeglichener Achslastverteilung, besserer Traktion und weniger Untersteuern. Viele GT-Fahrzeuge mit Frontmotor nutzen dieses Prinzip.",
       "Nachteil sind zusätzliches Gewicht und Bauraum für die Verbindungswelle."
     ],
-    tipp: "Ein Transaxle-Auto fährt sich meist ausgewogener als ein klassischer Fronttriebler – erwarte weniger Untersteuern und nutze die Traktion am Ausgang.",
+    tipp: "Ein Transaxle-Auto fährt sich meist ausgewogener als ein klassisches Frontmotorauto – erwarte weniger Untersteuern und nutze die Traktion am Ausgang.",
     siehe: ["frontmotor", "achslastverteilung", "achsantrieb"] },
 
   { id: "leistungsgewicht", begriff: "Leistungsgewicht", englisch: "Power-to-Weight Ratio",

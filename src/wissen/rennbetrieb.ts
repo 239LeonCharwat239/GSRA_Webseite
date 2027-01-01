@@ -7,7 +7,7 @@ export const RENNBETRIEB = kategorie("Rennbetrieb, Sicherheit & Team", [
     text: [
       "Der Renningenieur ist das Bindeglied zwischen Fahrer und Team. Er übersetzt die Rückmeldungen des Fahrers in Setup-Änderungen, bespricht Ablauf und Ziele jeder Sitzung und spricht im Rennen über Funk mit ihm.",
       "Im Rennen gibt er Abstände, Rundenzeiten der Gegner, Reifen- und Kraftstoffzustand, Strafen und Strategieentscheidungen durch. Er entscheidet mit dem Strategen über Boxenstopps und hält den Fahrer ruhig, wenn es hektisch wird.",
-      "Ein guter Renningenieur kennt seinen Fahrer genau: wann er Informationen braucht, wann er Ruhe braucht und wie er Kritik aufnimmt. Die GSRA plant einen KI-Renningenieur, der diese Rolle im Simracing übernimmt."
+      "Ein guter Renningenieur kennt seinen Fahrer genau: wann er Informationen braucht, wann er Ruhe braucht und wie er Kritik aufnimmt. In der GSRA-App übernimmt ein KI-Renningenieur diese Rolle."
     ],
     tipp: "Auch ohne Team kannst du dir einen Renningenieur schaffen: Ein Freund im Sprachkanal mit Blick auf die Abstände und den Stintplan nimmt dir im Langstreckenrennen viel Arbeit ab.",
     siehe: ["boxenfunk", "strategie-ingenieur", "performance-engineer", "daten-ingenieur"] },

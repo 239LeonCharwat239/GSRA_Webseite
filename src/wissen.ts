@@ -4,7 +4,7 @@
 import { HILFE, HILFE_THEMEN, type HilfeArtikel } from "./wissen-daten";
 import { BEGRIFF_KATEGORIEN, BEGRIFFE, type Begriff } from "./wissen/begriffe";
 import { passung } from "./suche-ziele";
-import { t as inSprache, sprache } from "./sprache";
+import { begriffsName, t as inSprache, sprache, uebersetzungDa } from "./sprache";
 
 const normal = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss");
 /** Auf Englisch zählt auch die Übersetzung */
@@ -121,8 +121,8 @@ function begriffKarte(b: Begriff): HTMLDetailsElement {
   const s = el("summary");
   const kopf = el("span", "begriff-kopf");
   kopf.append(el("small", "begriff-kategorie", b.kategorie));
-  const name = el("strong", "begriff-name", b.begriff);
-  if (b.englisch && normal(b.englisch) !== normal(b.begriff)) name.appendChild(el("em", "", ` · ${b.englisch}`));
+  const name = el("strong", "begriff-name notranslate", begriffsName(b));
+  if (b.englisch && sprache() === "de" && normal(b.englisch) !== normal(b.begriff)) name.appendChild(el("em", "", ` · ${b.englisch}`));
   kopf.append(name, el("span", "begriff-kurz", b.kurz));
   s.append(kopf, icon("fa-chevron-down"));
   const inhalt = el("div", "wissen-inhalt");
@@ -140,7 +140,7 @@ function begriffKarte(b: Begriff): HTMLDetailsElement {
       const l = el("div", "wissen-links begriff-siehe");
       l.appendChild(el("span", "begriff-siehe-titel", "Siehe auch:"));
       verwandt.forEach((v) => {
-        const link = el("a", "wissen-link", v.begriff);
+        const link = el("a", "wissen-link notranslate", begriffsName(v));
         link.href = `#${v.id}`;
         link.prepend(icon("fa-arrow-right"));
         l.appendChild(link);
@@ -159,9 +159,10 @@ function starteNachschlagewerk() {
   const zaehler = document.getElementById("wissenZahl");
   const f: Filter = { suche: "", thema: "alle" };
   const kategorien = [{ key: "alle", label: "Alle" }, ...BEGRIFF_KATEGORIEN.map((k) => ({ key: k, label: k }))];
-  const sortiert = [...BEGRIFFE].sort((a, b) => a.begriff.localeCompare(b.begriff, "de"));
+  const ordnen = () => [...BEGRIFFE].sort((a, b) => begriffsName(a).localeCompare(begriffsName(b), sprache()));
+  let sortiert = ordnen();
   let suchIndex: Map<string, string> | null = null; // erst beim ersten Suchen: dann ist auch die Übersetzung da
-  const indexBauen = () => new Map(sortiert.map((b) => [b.id, normal(`${beides(b.begriff)} ${b.englisch || ""} ${beides(b.kurz)} ${b.text.map(beides).join(" ")} ${beides(b.tipp || "")}`)]));
+  const indexBauen = () => new Map(sortiert.map((b) => [b.id, normal(`${begriffsName(b)} ${b.begriff} ${b.englisch || ""} ${beides(b.kurz)} ${b.text.map(beides).join(" ")} ${beides(b.tipp || "")}`)]));
   const suchtext = (b: Begriff) => (suchIndex ??= indexBauen()).get(b.id) || "";
 
   const zeige = () => {
@@ -194,6 +195,8 @@ function starteNachschlagewerk() {
   };
   zeige();
   springe();
+  // Namen und Reihenfolge gibt es in der anderen Sprache erst, wenn die Übersetzung geladen ist
+  void uebersetzungDa.then(() => { sortiert = ordnen(); suchIndex = null; zeige(); springe(); });
   window.addEventListener("hashchange", springe);
 }
 

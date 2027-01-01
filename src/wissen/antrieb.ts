@@ -25,7 +25,7 @@ export const ANTRIEB = kategorie("Antrieb, Motor & Getriebe", [
   { id: "hubraum", begriff: "Hubraum", englisch: "Displacement",
     kurz: "Das gesamte Volumen, das die Kolben aller Zylinder bei einem Hub verdrängen.",
     text: [
-      "Der Hubraum ergibt sich aus Zylinderbohrung, Kolbenhub und Zylinderzahl und wird meist in Kubikzentimetern oder Litern angegeben. Ein Vierliter-Motor verdrängt bei jeder Kurbelwellenumdrehung insgesamt zwei Liter, über zwei Umdrehungen vier Liter.",
+      "Der Hubraum ergibt sich aus Zylinderbohrung, Kolbenhub und Zylinderzahl und wird meist in Kubikzentimetern oder Litern angegeben. Ein Viertaktmotor mit vier Litern Hubraum saugt je Kurbelwellenumdrehung insgesamt zwei Liter an, über zwei Umdrehungen vier Liter.",
       "Mehr Hubraum bedeutet grundsätzlich mehr Drehmoment und Leistung, weil mehr Luft und Kraftstoff verbrannt werden können. Durch Aufladung lässt sich aus kleinem Hubraum jedoch ebenfalls viel Leistung gewinnen.",
       "Viele Rennserien begrenzen den Hubraum oder gleichen Unterschiede über Balance of Performance aus."
     ],
@@ -285,7 +285,7 @@ export const ANTRIEB = kategorie("Antrieb, Motor & Getriebe", [
   { id: "lamellensperre", begriff: "Lamellensperre", englisch: "Clutch-Type / Plate LSD",
     kurz: "Sperrdifferential mit Reiblamellen, im Rennsport am weitesten verbreitet.",
     text: [
-      "Eine Lamellensperre nutzt ein Paket aus Reibscheiben, die über Rampen zusammengepresst werden, sobald Moment anliegt. Je steiler die Rampe, desto stärker die Sperrwirkung.",
+      "Eine Lamellensperre nutzt ein Paket aus Reibscheiben, die über Rampen zusammengepresst werden, sobald Moment anliegt. Die Form der Rampen bestimmt, wie stark die Sperre wirkt.",
       "Weil es getrennte Rampen für Zug und Schub gibt, lässt sich die Sperre für Gasgeben und Gaswegnehmen unterschiedlich einstellen. Dazu kommt eine Vorspannung, die auch ohne Moment für Grundsperrwirkung sorgt.",
       "Die drei Werte – Zug, Schub und Vorspannung – prägen das Fahrverhalten in jeder Phase einer Kurve."
     ],
@@ -376,7 +376,7 @@ export const ANTRIEB = kategorie("Antrieb, Motor & Getriebe", [
     kurz: "Punkt, an dem die Kupplung beginnt, Kraft zu übertragen.",
     text: [
       "Beim Lösen der Kupplung gibt es einen Punkt, an dem die Scheiben zu greifen beginnen. Ab hier überträgt die Kupplung Moment, und das Auto setzt sich in Bewegung.",
-      "Bei Rennstarts ist es entscheidend, die Kupplung genau am Schleifpunkt zu halten: Zu wenig, und der Motor würgt ab oder das Auto kriecht; zu viel, und die Räder drehen durch.",
+      "Bei Rennstarts ist es entscheidend, die Kupplung genau am Schleifpunkt zu halten: Zu wenig, und das Auto kriecht nur; zu viel, und der Motor würgt ab oder die Räder drehen durch.",
       "In vielen Simulationen lässt sich der Schleifpunkt der Kupplungswippen festlegen, damit der Start reproduzierbar wird."
     ],
     tipp: "Übe Starts im Training und notiere dir, bei welcher Wippen- oder Pedalstellung das Auto am besten losfährt.",

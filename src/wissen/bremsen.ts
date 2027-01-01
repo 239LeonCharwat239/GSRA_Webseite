@@ -9,7 +9,7 @@ export const BREMSEN = kategorie("Bremsen & Elektronik", [
       "Liegt die Balance zu weit vorn, blockieren zuerst die Vorderräder: Das Auto bleibt stabil, lässt sich aber kaum noch lenken. Liegt sie zu weit hinten, blockieren die Hinterräder, und das Heck kann ausbrechen.",
       "Die optimale Balance ändert sich mit Kraftstoffmenge, Reifenzustand, Abtrieb und Grip. Deshalb lässt sie sich in vielen Fahrzeugen während der Fahrt verstellen."
     ],
-    tipp: "Blockieren beim harten Anbremsen zuerst die Vorderräder, schiebe die Balance einen Schritt nach hinten. Wird das Heck unruhig, wieder nach vorn. Im Regen meist etwas weiter nach vorn.",
+    tipp: "Blockieren beim harten Anbremsen zuerst die Vorderräder, schiebe die Balance einen Schritt nach hinten. Wird das Heck unruhig, wieder nach vorn. Im Regen passt oft etwas weiter hinten, weil sich weniger Last nach vorn verlagert.",
     siehe: ["blockieren", "brake-migration", "abs", "gewichtsverlagerung"] },
 
   { id: "bremsdruck", begriff: "Bremsdruck", englisch: "Brake Pressure",
@@ -199,7 +199,7 @@ export const BREMSEN = kategorie("Bremsen & Elektronik", [
       "Eine starke Motorbremse verzögert vor allem die Hinterräder und kann das Heck beim Anbremsen und Herunterschalten unruhig machen. Viele Rennfahrzeuge erlauben deshalb, sie einzustellen – etwa durch eine leicht geöffnete Drosselklappe beim Bremsen.",
       "Sie hängt eng mit der Bremsbalance und dem Differential auf Schub zusammen: Alle drei bestimmen, wie stabil das Heck beim Anbremsen bleibt."
     ],
-    tipp: "Neigt das Heck beim Anbremsen und Herunterschalten zum Ausbrechen, reduziere die Motorbremse oder öffne das Differential auf Schub.",
+    tipp: "Neigt das Heck beim Anbremsen und Herunterschalten zum Ausbrechen, reduziere die Motorbremse oder sperre das Differential auf Schub etwas stärker.",
     siehe: ["bremsbalance", "diff-schub", "zwischengas"] },
 
   { id: "brake-migration", begriff: "Bremsbalance-Verlauf", englisch: "Brake Migration",

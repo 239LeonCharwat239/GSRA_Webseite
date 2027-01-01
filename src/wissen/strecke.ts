@@ -19,7 +19,7 @@ export const STRECKE = kategorie("Strecke, Asphalt & Wetter", [
       "Eine grüne Strecke bietet deutlich weniger Grip; die Rundenzeiten sind langsamer und die Reifen rutschen mehr, was zu Graining führen kann. Mit jeder Runde, die das Feld fährt, wird die Strecke schneller.",
       "Simulationen bilden das zunehmend nach: Die Gummiauflage baut sich über eine Sitzung auf und kann zwischen Sitzungen übernommen oder zurückgesetzt werden."
     ],
-    tipp: "Stimme dein Setup nicht auf einer grünen Strecke endgültig ab – im Rennen ist die Strecke schneller, und eine zu weiche Abstimmung wird dann schnell nervös.",
+    tipp: "Stimme dein Setup nicht auf einer grünen Strecke endgültig ab – im Rennen ist die Strecke schneller, und eine zu weiche Abstimmung wirkt dann schnell schwammig.",
     siehe: ["streckenentwicklung", "gummiabrieb", "graining", "marbles"] },
 
   { id: "asphalt-rauheit", begriff: "Asphaltbeschaffenheit und Rauheit", englisch: "Micro- & Macro-Roughness",
@@ -155,7 +155,7 @@ export const STRECKE = kategorie("Strecke, Asphalt & Wetter", [
   { id: "mini-sektoren", begriff: "Streckensektoren und Mini-Sektoren", englisch: "Sectors / Micro-Sectors",
     kurz: "Die Aufteilung einer Runde in Abschnitte, um Zeitgewinne und -verluste genau zu verorten.",
     text: [
-      "Jede Rennstrecke ist offiziell in drei Sektoren geteilt; an ihren Grenzen misst die Zeitnahme Zwischenzeiten. So sieht man, in welchem Teil der Runde ein Fahrer schneller oder langsamer ist.",
+      "Die meisten Rennstrecken sind in drei Sektoren geteilt; an ihren Grenzen misst die Zeitnahme Zwischenzeiten. So sieht man, in welchem Teil der Runde ein Fahrer schneller oder langsamer ist.",
       "Mini-Sektoren teilen die Runde weiter auf, oft in Dutzende kurze Abschnitte. In der Datenanalyse lässt sich damit Kurve für Kurve vergleichen, wer wo Zeit gewinnt. Übertragungen nutzen sie, um farbig darzustellen, wer in welchem Abschnitt der Schnellste war.",
       "Aus den jeweils besten Abschnitten mehrerer Runden lässt sich eine theoretische Bestzeit zusammensetzen – sie zeigt, wie viel Potenzial noch in einer Runde steckt."
     ],

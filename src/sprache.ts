@@ -53,6 +53,9 @@ export class Uebersetzer {
     this.gemerkt.clear();
   }
 
+  /** Eintrag mit fester Kennung (Namen im Nachschlagewerk: „§sturz“) */
+  eintrag(kennung: string): string | null { return this.genau.get(`§${kennung}`) ?? null; }
+
   /** Übersetzung oder null, wenn es keine gibt. Leerraum am Rand bleibt erhalten */
   text(roh: string, tiefe = 0): string | null {
     if (!/\p{L}/u.test(roh)) { const z = zahlenUmstellen(roh); return z === roh ? null : z; }
@@ -140,6 +143,12 @@ function baum(wurzel: Node): void {
 /** Ein einzelner Text, z. B. für gezeichnete Schrift. Deutsch: unverändert */
 export const t = (s: string): string => (laeuft ? uebersetzer.text(s) ?? s : s);
 
+/** Name eines Begriffs im Nachschlagewerk: eigene Ablage, weil dasselbe Wort anderswo ein Knopf sein kann („Blockieren“) */
+export const begriffsName = (b: { id: string; begriff: string }): string => (laeuft ? uebersetzer.eintrag(b.id) ?? b.begriff : b.begriff);
+let melden = () => {};
+/** Erfüllt, sobald die Übersetzung steht (oder nicht geladen werden konnte). Auf Deutsch nie */
+export const uebersetzungDa = new Promise<void>((ja) => { melden = ja; });
+
 /** Gewählte Sprache; die App gibt sie ihren eingebetteten Seiten vor */
 export function sprache(): Sprache {
   const w = globalThis as unknown as { gsraAppSprache?: string };
@@ -153,7 +162,7 @@ export function spracheMerken(s: Sprache): void {
 
 /** Wörter holen und die Seite übersetzen. Scheitert das Laden, bleibt alles deutsch und bedienbar */
 export async function uebersetzen(laden: () => Promise<Woerter[]>): Promise<void> {
-  const ende = () => document.documentElement.classList.remove("sprache-laedt");
+  const ende = () => { document.documentElement.classList.remove("sprache-laedt"); melden(); };
   try {
     for (const w of await laden()) uebersetzer.dazu(w);
     laeuft = true;

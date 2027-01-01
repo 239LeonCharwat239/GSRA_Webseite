@@ -28,7 +28,7 @@ export const DATENANALYSE = kategorie("Telemetrie & Datenanalyse", [
     text: [
       "Im echten Rennwagen sammelt ein Datenlogger die Signale aller Sensoren und speichert sie, oft zusammen mit Display und Steuergerät in einem System. Nach der Fahrt werden die Daten an der Box ausgelesen; viele Teams übertragen ausgewählte Kanäle zusätzlich live per Funk.",
       "Professionelle Auswertungsprogramme zeigen die Kanäle als Kurven, berechnen Rundenvergleiche, Histogramme und G-G-Diagramme und erlauben eigene Formeln für berechnete Kanäle. Einige Simulationen können ihre Telemetrie im Format verbreiteter Profi-Programme exportieren.",
-      "Für Simracer gibt es zusätzlich Werkzeuge, die direkt auf die Live-Daten der Simulation zugreifen und Runden automatisch vergleichen. Das GSRA-Telemetrie-Tool wird diesen Weg gehen."
+      "Für Simracer gibt es zusätzlich Werkzeuge, die direkt auf die Live-Daten der Simulation zugreifen und Runden automatisch vergleichen. Genau das macht die GSRA-App."
     ],
     tipp: "Lerne zuerst die fünf wichtigsten Kanäle zu lesen – Geschwindigkeit, Gas, Bremse, Lenkwinkel und Gang. Damit findest du die meisten Zeitverluste.",
     siehe: ["telemetrie", "telemetrie-kanal", "telemetrie-dateiformate", "ecu"] },
@@ -140,7 +140,7 @@ export const DATENANALYSE = kategorie("Telemetrie & Datenanalyse", [
       "Man ermittelt ihn am besten aus mehreren Runden: Tankinhalt zu Beginn minus Tankinhalt am Ende, geteilt durch die gefahrenen Runden. Einzelne Runden schwanken, etwa durch Gelbphasen oder Überholmanöver.",
       "Aus dem Verbrauch ergeben sich Stintlänge, Tankmenge, Anzahl der Stopps und die Frage, ob sich Kraftstoffsparen lohnt."
     ],
-    tipp: "Miss deinen Verbrauch im Training über mindestens fünf Runden im Rennrhythmus – der Stint-Planer der GSRA rechnet ihn dir mit „Verbrauch messen“ aus.",
+    tipp: "Miss deinen Verbrauch im Training über mindestens fünf Runden im Rennrhythmus – die GSRA-App misst ihn mit, und du übernimmst ihn mit einem Klick in den Stint-Planer.",
     siehe: ["tankmenge", "fuel-delta", "spritsparen", "stint"] },
 
   { id: "fuel-delta", begriff: "Kraftstoff-Delta", englisch: "Fuel Delta",

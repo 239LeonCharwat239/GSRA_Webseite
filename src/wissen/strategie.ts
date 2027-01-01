@@ -75,7 +75,7 @@ export const STRATEGIE = kategorie("Renntaktik, Strategie & Regeln", [
   { id: "boxenfenster", begriff: "Boxenfenster", englisch: "Pit Window",
     kurz: "Zeitraum, in dem ein Boxenstopp strategisch sinnvoll oder erlaubt ist.",
     text: [
-      "Das Boxenfenster öffnet sich, sobald ein Stopp möglich wird, ohne dass der Kraftstoff bis ins Ziel reichen muss, und schließt sich, wenn der Tank leer oder die Reifen am Ende sind.",
+      "Das Boxenfenster öffnet sich, sobald du nach dem Stopp mit vollem Tank bis ins Ziel oder zum nächsten geplanten Stopp kommst, und schließt sich, wenn der Tank leer oder die Reifen am Ende sind.",
       "Manche Serien legen zusätzlich vorgeschriebene Fenster fest, etwa einen Pflichtstopp zwischen bestimmten Runden oder Minuten.",
       "Innerhalb des Fensters wird der genaue Zeitpunkt nach Verkehr, Gelbphasen, Reifenzustand und den Stopps der Gegner gewählt."
     ],

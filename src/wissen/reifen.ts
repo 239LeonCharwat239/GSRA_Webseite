@@ -99,7 +99,7 @@ export const REIFEN = kategorie("Reifen & Grip", [
       "Beim Beschleunigen verlagert sich Last auf die Hinterachse – ein Vorteil für hinterradgetriebene Autos. Am Kurvenausgang konkurriert die Antriebskraft jedoch mit der Seitenkraft: Zu viel Gas lässt das Heck ausbrechen.",
       "Traktion ist besonders auf nasser Fahrbahn, mit kalten oder abgefahrenen Reifen und bei hoher Motorleistung die begrenzende Größe."
     ],
-    tipp: "Öffne das Gas am Kurvenausgang progressiv und erst, wenn das Lenkrad sich zu öffnen beginnt. Bei schlechter Traktion helfen ein früherer Gangwechsel, ein offeneres Differential auf Zug oder mehr Traktionskontrolle.",
+    tipp: "Öffne das Gas am Kurvenausgang progressiv und erst, wenn das Lenkrad sich zu öffnen beginnt. Bei schlechter Traktion helfen ein früherer Gangwechsel, eine passende Differentialeinstellung auf Zug oder mehr Traktionskontrolle.",
     siehe: ["traktionskontrolle", "diff-zug", "short-shifting", "power-oversteer"] },
 
   { id: "reifenmischung", begriff: "Reifenmischung", englisch: "Compound",
@@ -129,7 +129,7 @@ export const REIFEN = kategorie("Reifen & Grip", [
       "Ohne Profil können sie aber kein Wasser verdrängen. Schon bei feuchter Fahrbahn droht Aquaplaning, und der Reifen kühlt so stark ab, dass er kaum noch haftet.",
       "Der Wechsel zwischen Slicks und Regenreifen zum richtigen Zeitpunkt ist eine der spannendsten Entscheidungen im Rennsport."
     ],
-    tipp: "Trocknet eine Strecke ab, bilden sich erste trockene Spuren auf der Ideallinie. Sobald du dort mit Regenreifen deutlich schneller wirst als die Reifen es mögen, ist es Zeit für Slicks.",
+    tipp: "Trocknet eine Strecke ab, bilden sich erste trockene Spuren auf der Ideallinie. Sobald deine Regenreifen dort überhitzen und zu schmieren beginnen, ist es Zeit für Slicks.",
     siehe: ["intermediates", "regenreifen", "reifenmischung"] },
 
   { id: "intermediates", begriff: "Intermediates", englisch: "Intermediates",
