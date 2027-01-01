@@ -46,14 +46,14 @@ def lufteinlass(a, umriss_x, z0, z1, y, tief=0.05, stoff_="karbon"):
     a.kasten(-umriss_x, umriss_x, y - tief, y, z0, z1, stoff_, 0.012)
 
 
-def querrippen(a, x0, x1, ys, tief=0.045, stoff_="karbon"):
-    """Lamellen in den Öffnungen oben auf den Kotflügeln, nach hinten geneigt"""
+def querrippen(a, x0, x1, ys, tief=0.045, stoff_="karbon", unter=0.004):
+    """Lamellen in den Öffnungen oben auf den Kotflügeln, nach hinten geneigt; unter = so weit unter der Haut"""
     for y in ys:
         reihen = []
         for i in range(6):
             x = x0 + (x1 - x0) * i / 5
             z = a.haut_z(x, y)
-            reihen.append([(x, y, z - 0.004), (x, y + 0.028, z - tief)])
+            reihen.append([(x, y, z - unter), (x, y + 0.028, z - tief)])
         a.flaeche(reihen, stoff_, True)
 
 
@@ -113,7 +113,7 @@ def grundteile(a, t):
         a.fluegel(x, y - tiefe * 0.95, z + 0.045, tiefe * 0.42, -0.38, "karbon", 0.08, 0.05, 0.0)
     # Spiegel auf den Kotflügeln
     x, y, z = t.get("spiegel", (0.83, 1.22, 0.92))
-    spiegel(a, x, y, z, (x, y + 0.02, z - 0.09), t.get("spiegel_gross", (0.095, 0.06, 0.036)))
+    spiegel(a, x, y, z, (x, y + 0.02, z - 0.09), t.get("spiegel_gross", (0.095, 0.06, 0.036)), t.get("spiegel_stoff", "lack"), t.get("spiegel_arm", 0.0095))
     wischer(a, [(0.03, 1.05), (0.01, 0.8), (-0.02, 0.5)])
     # Antennen, Dachkamera, Haubenhalter
     y = t.get("kamera", 0.0)

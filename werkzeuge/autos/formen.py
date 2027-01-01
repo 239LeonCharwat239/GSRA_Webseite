@@ -55,14 +55,14 @@ def lamellen(a, x0, x1, y0, y1, n, tief=0.03, werkstoff="karbon", spiegeln=True)
         a.flaeche(reihen, werkstoff, spiegeln)
 
 
-def spiegel(a, x, y, z, fuss, gross=(0.105, 0.055, 0.056)):
+def spiegel(a, x, y, z, fuss, gross=(0.105, 0.055, 0.056), werkstoff="lack", arm_dick=0.0095):
     """Außenspiegel; fuss = ungefähre Stelle des Arms, er wird auf die Haut gesetzt (Meldung 23.12.: Spiegel hing in der Luft)"""
     erstes = len(a.teile)
 
     def form(p, q, r):
         v = 0.62 if q > 0 else 0.9 if q == 0 else 1.0
         return (p * v + (0.12 if q > 0 else 0) * -1, q * (1.0 if q > 0 else 0.7), r * v)
-    a.kissen((x, y, z), gross, "lack", True, form)
+    a.kissen((x, y, z), gross, werkstoff, True, form)
     a.spiegelglas(x, y - gross[1] * 0.74, z, gross[0] * 0.7, gross[2] * 0.62)
     for o in a.teile[erstes:]:
         o["starr"] = (x, y, z)
@@ -72,7 +72,7 @@ def spiegel(a, x, y, z, fuss, gross=(0.105, 0.055, 0.056)):
     if n.x < 0:
         n = -n
     p, q = ort + n * 0.018, Vector((x - gross[0] * 0.5, y + 0.005, z - gross[2] * 0.35))
-    a.rohr([tuple(ort - n * 0.02), tuple(p), tuple(p.lerp(q, 0.5) + n * 0.006), tuple(q)], 0.0095, "karbon", 8, True, 2.2)
+    a.rohr([tuple(ort - n * 0.02), tuple(p), tuple(p.lerp(q, 0.5) + n * 0.006), tuple(q)], arm_dick, "karbon", 8, True, 2.2)
     arm = len(a.teile)
     a.rohr([tuple(ort - n * 0.008), tuple(ort + n * 0.007)], 0.017, "karbon", 16, True, 1.7)
     for o in a.teile[arm:]:

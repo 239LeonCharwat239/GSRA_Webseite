@@ -1,7 +1,7 @@
 # Aston Martin Vantage GT3 EVO
 # Radstand 2705 mm (Serienauto); die Maße des Rennwagens nennt der Hersteller öffentlich nicht. Stellen aus dem Seitenfoto
 # (200 Bildpunkte je Meter): lange Haube, breites Maul mit Querlamellen, ovale Leuchten, durchgehendes Lichtband am Entenbürzel.
-from bausteine import beide, rennteile, rennwagen, scheiben, streifen
+from bausteine import beide, rennteile, rennwagen, scheiben, streifen, waben
 from formen import kreis
 
 
@@ -26,6 +26,9 @@ def anbauteile(a):
     # Rückleuchte: eine Linie über die ganze Breite, an den Ecken nach unten
     streifen(a, [(0.0, 0.822), (0.5, 0.814), (0.76, 0.785), (0.88, 0.735)], 0.022, "vorn", 0.008, "rot", -1, True)
     a.kasten(-0.03, 0.03, a.haut_y(0.0, 0.36, -1) - 0.02, a.haut_y(0.0, 0.36, -1) + 0.03, 0.34, 0.4, "rot", 0.004)
+    # Gitter in der schwarzen Schürze, darunter die Oberkante des Diffusors
+    for s in (1, -1):
+        waben(a, [(s * x, z) for x, z in GITTER][::s], 0.04, -1, 0.036, 0.0026, "dunkelmetall")
     for x in (0.0, 0.16, 0.32, 0.48, 0.64):
         for s in ((1, -1) if x else (1,)):
             y = a.haut_y(s * x, 0.4, -1)
@@ -33,6 +36,7 @@ def anbauteile(a):
 
 
 KUEHLER = [(-0.4, 0.5), (-0.2, 0.52), (0.0, 0.526), (0.2, 0.52), (0.4, 0.5), (0.5, 0.43), (0.62, 0.33), (0.64, 0.24), (0.54, 0.2), (-0.54, 0.2), (-0.64, 0.24), (-0.62, 0.33), (-0.5, 0.43)]
+GITTER = [(0.14, 0.53), (0.5, 0.53), (0.79, 0.555), (0.77, 0.45), (0.68, 0.425), (0.14, 0.425)]
 LAMPE = [(0.6, 0.575), (0.635, 0.65), (0.72, 0.71), (0.83, 0.737), (0.915, 0.712), (0.91, 0.635), (0.84, 0.57), (0.7, 0.54)]
 FENSTER = [([(0.4, 0.88), (0.22, 0.98), (0.02, 1.068), (-0.15, 1.104), (-0.45, 1.114), (-0.76, 1.088), (-0.79, 0.898), (-0.3, 0.875)], 0.42, 1.3),
            ([(-0.85, 1.075), (-1.0, 1.035), (-1.13, 0.982), (-1.02, 0.93), (-0.86, 0.908)], 0.42, 1.3)]
@@ -81,7 +85,9 @@ AUTO = rennwagen({
         # Heck: schwarzes Lichtband unter der Kante, hohe schwarze Schürze
         {"umrisse": [([(-0.95, 0.76), (-0.82, 0.822), (-0.5, 0.85), (0.0, 0.858), (0.5, 0.85), (0.82, 0.822), (0.95, 0.76), (0.93, 0.68), (0.8, 0.735), (0.5, 0.775), (0.0, 0.783), (-0.5, 0.775), (-0.8, 0.735), (-0.93, 0.68)], "vorn", -2.7, -1.5)], "tiefe": 0.014, "r": 0.015, "boden": "schwarzglanz", "wand": "schwarz"},
         {"umrisse": [([(0.84, 0.6), (0.93, 0.62), (0.94, 0.4), (0.87, 0.36)], "vorn", -2.7, -1.5)], "tiefe": 0.05, "r": 0.02},
-        {"umrisse": [([(-0.95, 0.3), (-0.72, 0.4), (0.72, 0.4), (0.95, 0.3), (0.95, 0.16), (-0.95, 0.16)], "vorn", -2.7, -1.5)], "tiefe": 0.006, "r": 0.03, "boden": "karbon", "wand": "schwarz"},
+        {"umrisse": [([(-1.0, 0.56), (-0.84, 0.615), (-0.5, 0.57), (0.5, 0.57), (0.84, 0.615), (1.0, 0.56), (1.0, 0.14), (-1.0, 0.14)], "vorn", -2.7, -1.75)], "tiefe": 0.006, "r": 0.03, "boden": "karbon", "wand": "schwarz"},
+        {"umrisse": [([(-0.27, 0.745), (0.27, 0.745), (0.24, 0.62), (-0.24, 0.62)], "vorn", -2.7, -1.9)], "tiefe": 0.016, "r": 0.02, "boden": "lack", "wand": "lack"},
+        {"umrisse": [(u, "vorn", -2.7, -1.75) for u in beide(GITTER)], "tiefe": 0.055, "r": 0.015},
         {"umrisse": [([(-0.68, 0.375), (0.68, 0.375), (0.72, 0.27), (-0.72, 0.27)], "vorn", -2.7, -1.7)], "tiefe": 0.08, "r": 0.02},
     ],
     "fugen": [([(0.52, 0.84), (0.54, 0.62), (0.52, 0.32), (0.4, 0.25), (-0.55, 0.25), (-0.74, 0.42), (-0.82, 0.62), (-0.79, 0.87)], "seite", 0.6, 1.3),

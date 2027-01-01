@@ -2,7 +2,7 @@
 # Aus Foto (Bilder der Simulation von vorn, hinten, schräg oben): weich gerundete Kotflügel mit offenem Rücken, langer schmaler
 # Lichtstrich an der Vorderkante, darunter dunkle Felder mit je neun Lichtpunkten, breite geschichtete Lippe, hohe geschwungene Finne,
 # zwei Flügel übereinander: oben Karbon, unten in Wagenfarbe mit rotem Leuchtband über die ganze Breite, geschlitzte Endplatten.
-from gtp import grundteile, gtp, kreis, oeffnung, streifen, waben
+from gtp import grundteile, gtp, kreis, oeffnung, querrippen, streifen
 
 BUG = [(-0.52, 0.285), (0.0, 0.27), (0.52, 0.285), (0.6, 0.24), (0.56, 0.05), (-0.56, 0.05), (-0.6, 0.24)]
 STRICH = [(0.4, 0.468), (0.7, 0.51), (0.93, 0.592), (0.948, 0.575), (0.93, 0.55), (0.7, 0.482), (0.4, 0.446)]
@@ -11,7 +11,7 @@ FELD = [(0.635, 0.45), (0.8, 0.48), (0.93, 0.53), (0.955, 0.42), (0.945, 0.29), 
 
 def anbauteile(a):
     grundteile(a, {"finne": [(-0.7, 1.04), (-1.2, 0.86), (-2.0, 0.66), (-2.14, 0.63), (-2.0, 0.78), (-2.02, 0.9), (-2.3, 1.15), (-2.02, 1.165), (-1.7, 1.02), (-1.2, 1.06), (-0.95, 1.06)], "finne_stoff": "karbon",
-                   "fluegel": (-2.2, 1.0, 0.27, 0.965), "stege": (0.3,), "kamera": -0.16, "kamera_z": 1.145, "spiegel": (0.77, 1.08, 0.95), "spiegel_gross": (0.1, 0.05, 0.035), "diffusor": (0.72, 0.36), "finnen": (0.0, 0.7),
+                   "fluegel": (-2.2, 1.0, 0.27, 0.965), "stege": (0.3,), "kamera": -0.16, "kamera_z": 1.145, "spiegel": (0.77, 1.05, 0.935), "spiegel_gross": (0.108, 0.055, 0.043), "spiegel_stoff": "karbon", "spiegel_arm": 0.02, "diffusor": (0.72, 0.36), "finnen": (0.0, 0.7),
                    "lippe": ((0.0, 2.6, 0.13), (0.3, 2.6, 0.125), (0.66, 2.55, 0.075), (0.985, 2.38, 0.05))})
     # zweite Lage der Lippe
     a.blatt([(-0.95, 2.36, 0.12, 0.3, 0.0), (-0.6, 2.5, 0.135, 0.32, 0.0), (0.0, 2.54, 0.185, 0.3, 0.0), (0.6, 2.5, 0.135, 0.32, 0.0), (0.95, 2.36, 0.12, 0.3, 0.0)], "karbon", False, 0.04, 0.04)
@@ -24,6 +24,9 @@ def anbauteile(a):
             a.auflegen(kreis(x, z, 0.0135, 8), "vorn", 0.011, "led", 1, 0.004, True, 0.05)
     for j in range(4):
         streifen(a, [(0.868, 0.455 - j * 0.042), (0.925, 0.47 - j * 0.042)], 0.017, "vorn", 0.012, "led", 1, True, 0.03)
+    # Lamellen in den großen offenen Rücken der Kotflügel
+    querrippen(a, 0.655, 0.905, [1.84 - 0.062 * i for i in range(11)], 0.07, unter=0.024)
+    querrippen(a, 0.69, 0.9, [-1.27 - 0.065 * i for i in range(11)], 0.07, unter=0.024)
     # Lufthutze mit rechteckigem Maul
     a.rumpf([(0.12, -0.13, 0.13, 1.0, 1.095), (0.0, -0.145, 0.145, 1.0, 1.125), (-0.4, -0.13, 0.13, 0.98, 1.105), (-0.9, -0.08, 0.08, 0.88, 1.0), (-1.3, -0.035, 0.035, 0.78, 0.88)], "karbon", False, 3, 0.95)
     a.kasten(-0.11, 0.11, 0.085, 0.133, 1.035, 1.09, "schwarz", 0.01)
@@ -61,7 +64,7 @@ AUTO = gtp([
     "guertel": [(2.5, 0.54, 0.375), (2.3, 0.55, 0.455), (2.0, 0.55, 0.51), (1.7, 0.55, 0.54), (1.4, 0.55, 0.555), (1.15, 0.555, 0.572), (0.95, 0.565, 0.592), (0.6, 0.58, 0.612), (0.2, 0.585, 0.622), (-0.3, 0.57, 0.627), (-0.75, 0.53, 0.63),
                 (-1.05, 0.485, 0.625), (-1.35, 0.42, 0.605), (-1.7, 0.35, 0.585), (-2.05, 0.28, 0.56), (-2.38, 0.24, 0.535)],
     "mitte": [(2.5, 0.365), (2.3, 0.455), (2.0, 0.53), (1.7, 0.578), (1.4, 0.617), (1.18, 0.665), (0.98, 0.768), (0.7, 0.9), (0.35, 1.003), (0.0, 1.046), (-0.4, 1.038), (-0.8, 0.975), (-1.2, 0.886), (-1.6, 0.79), (-2.0, 0.685), (-2.38, 0.59)],
-}, bug=BUG, vorn_oben=[(0.69, 1.86), (0.88, 1.84), (0.9, 1.3), (0.7, 1.24)], hinten_oben=[(0.72, -1.35), (0.89, -1.35), (0.89, -1.85), (0.72, -1.85)],
+}, bug=BUG, vorn_oben=[(0.655, 1.9), (0.86, 1.9), (0.905, 1.78), (0.915, 1.24), (0.87, 1.13), (0.66, 1.1)], hinten_oben=[(0.685, -1.2), (0.88, -1.2), (0.91, -1.3), (0.91, -1.92), (0.88, -1.99), (0.685, -1.99)],
     heck=[(-0.93, 0.665), (-0.66, 0.64), (-0.46, 0.5), (0.46, 0.5), (0.66, 0.64), (0.93, 0.665), (0.935, 0.05), (-0.935, 0.05)],
     kante={"schweller": 0.85, "schulter": 0.25, "kamm": 0.3, "guertel": 0.15, "dach": 0.2},
     woelbung={"bug": 0.24, "bug_hoch": 2.2, "bug_ab": 1.9, "bug_weite": 0.6, "heck": 0.03, "heck_ab": -2.1})
