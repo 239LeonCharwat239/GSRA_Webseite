@@ -3588,8 +3588,8 @@ test("Einheiten (Wunsch 07.12.): km/h oder mph, °C oder °F, Liter oder Gallone
   try {
     // Speicher streng geprüft: Unbekanntes und Schadcode werden zu „automatisch“ bzw. metrisch
     assert.deepEqual(einheitenPruefen({ wahl: "<img src=x onerror=alert(1)>", eigen: { tempo: "lichtjahre", temp: "f" } }),
-      { wahl: "auto", eigen: { tempo: "kmh", temp: "f", menge: "l", weg: "m" } });
-    assert.equal(einheitenPruefen("kaputt").wahl, "auto");
+      { wahl: "metrisch", eigen: { tempo: "kmh", temp: "f", menge: "l", weg: "m" } });
+    assert.equal(einheitenPruefen("kaputt").wahl, "metrisch");
     assert.equal(einheitenPruefen({ wahl: "usa" }).wahl, "usa");
     assert.deepEqual(nachSprache(["en-US"]), VORGABEN.usa);
     assert.deepEqual(nachSprache(["en-GB"]), VORGABEN.uk);

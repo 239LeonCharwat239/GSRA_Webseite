@@ -5,6 +5,7 @@
 //  * Farbe nie allein: Flagge, Sprit, Delta und Lizenz tragen immer auch ein Wort oder ein Zeichen.
 //  * Neues Aussehen seit 29.12.: links der Drehzahlring mit Gang und Schaltlichtern, rechts das Lenkrad als 3D-Modell, dazwischen die
 //    Pedale mit der besten Runde in Grau; Zeilen gleiten beim Platzwechsel; das GSRA-Logo gehört zur Anzeige (Kopfzeile, Hintergrund).
+import { t as inSprache } from "../../src/sprache.ts";
 import type { Probe } from "./typen.ts";
 import {
   bremsWeg, ECKEN, kartenPunkt, lichterStand, platzAuf, spurZeiten, type AnzeigeArt, type AnzeigeStand, type AutoZeile, type BremsVorlage, type Geltend, type KartenBild,
@@ -29,7 +30,7 @@ const neu = <K extends keyof HTMLElementTagNameMap>(tag: K, klasse = "", text = 
   if (text) e.textContent = text;
   return e;
 };
-const schreiben = (e: HTMLElement, text: string) => { if (e.textContent !== text) e.textContent = text; };
+const schreiben = (e: HTMLElement, roh: string) => { const text = inSprache(roh); if (e.textContent !== text) e.textContent = text; };
 const klasse = (e: HTMLElement, name: string) => { if (e.className !== name) e.className = name; };
 const zeigen = (e: HTMLElement, an: boolean) => { if (e.hidden === an) e.hidden = !an; };
 const eins = (x: number) => Math.max(0, Math.min(1, x));

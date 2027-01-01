@@ -87,6 +87,7 @@ fn main() {
             webbereich::bereiche_anmelden,
             webbereich::bereiche_abmelden,
             webbereich::bereiche_farben,
+            webbereich::bereiche_sprache,
             webbereich::anruf_tat,
             webbereich::messenger_bereithalten,
             anruffenster::anruf_fenster_bereit,

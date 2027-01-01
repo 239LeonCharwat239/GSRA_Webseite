@@ -14143,3 +14143,24 @@ body.an-neben .composer-send span { display: none; }
 .admin-report.dringend { border-left: 4px solid #ff6b6b; }
 .admin-status.dringend { background: rgba(198, 40, 40, 0.2); border-color: rgba(255, 107, 107, 0.6); color: #ff9a9a; }
 .admin-frist { font-size: 13px; color: var(--text-muted); }
+
+/* ---------- Sprache und Einheiten (src/sprache-web.ts) ---------- */
+.sprache-laedt body { visibility: hidden; }
+button.gsra-nav-icon.sp-knopf { font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; cursor: pointer; }
+.sp-fuss { padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.sp-hintergrund { z-index: 100000; }
+.gsra-dialog.sp-dialog { width: min(520px, calc(100vw - 24px)); max-width: none; text-align: left; }
+.sp-dialog .gsra-dialog-title { margin-bottom: 18px; text-align: center; }
+.sp-gruppe { margin: 0 0 18px; padding: 0; border: 0; display: grid; gap: 8px; }
+.sp-gruppe legend { margin-bottom: 8px; padding: 0; color: var(--h-text, #fff); font-weight: 700; }
+.sp-hinweis { margin: 0 0 4px; color: var(--text-muted); font-size: 13.5px; }
+.sp-punkt { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--h-mulde, #0b0c10); border: 1px solid var(--border-subtle); border-radius: 10px; cursor: pointer; }
+.sp-punkt:hover { border-color: rgba(var(--gsra-blue-rgb), 0.7); }
+.sp-punkt:has(input:checked) { border-color: var(--gsra-blue); background: rgba(var(--gsra-blue-rgb), 0.16); }
+.sp-punkt:has(input:focus-visible) { box-shadow: 0 0 0 3px rgba(var(--gsra-blue-rgb), 0.3); }
+.sp-punkt input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--gsra-blue); }
+.sp-worte { display: grid; gap: 2px; }
+.sp-worte small { color: var(--text-muted); font-size: 12.5px; }
+.sp-frage { position: fixed; left: 50%; bottom: 18px; z-index: 9000; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 24px); padding: 10px 12px 10px 16px; transform: translateX(-50%); background: var(--h-karte, #16181f); border: 1px solid rgba(var(--gsra-blue-rgb), 0.5); border-radius: 12px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5); color: var(--h-text, #fff); font-size: 14px; }
+.sp-ja { padding: 8px 14px; background: var(--gsra-blue); border: 0; border-radius: 8px; color: #fff; font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.sp-nein { padding: 4px 8px; background: none; border: 0; color: var(--text-muted); font-size: 20px; line-height: 1; cursor: pointer; }

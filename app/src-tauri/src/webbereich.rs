@@ -284,6 +284,8 @@ fn grenzen(x: f64, y: f64, breite: f64, hoehe: f64) -> Result<Rect, String> {
 /// Zuletzt benutzte Bereiche (vorn = zuletzt)
 #[derive(Default)]
 pub struct Bereiche {
+    /// Sprache der App („de“ oder „en“), leer = noch nicht gemeldet
+    sprache: Mutex<String>,
     zuletzt: Mutex<Vec<String>>,
     /// Bereich, der gerade sichtbar sein soll (None = Telemetrie oder Dialog)
     aktiv: Mutex<Option<String>>,
@@ -397,6 +399,26 @@ pub async fn bereiche_farben(app: AppHandle, bereiche: State<'_, Bereiche>, farb
     Ok(())
 }
 
+/// Nur „de“ oder „en“ gelangt in die Seite. Sie merkt sich die Sprache in ihrem eigenen Speicher (src/sprache.ts der Webseite);
+/// eine offene Seite lädt dafür einmal neu – außer jemand telefoniert dort gerade, sonst risse der Anruf ab
+fn sprach_skript(sprache: &str, neu_laden: bool) -> Option<String> {
+    if !matches!(sprache, "de" | "en") {
+        return None;
+    }
+    let danach = if neu_laden { "if(a!=='SPRACHE'&&!document.querySelector('.an-fenster, .an-leiste-klein'))location.reload();" } else { "" };
+    Some(format!("(()=>{{if(location.origin!=='{WEBSEITE}')return;try{{const a=localStorage.getItem('gsra.sprache')||'de';localStorage.setItem('gsra.sprache','SPRACHE');{danach}}}catch{{}}}})()").replace("SPRACHE", sprache))
+}
+#[tauri::command]
+pub async fn bereiche_sprache(app: AppHandle, bereiche: State<'_, Bereiche>, sprache: String) -> Result<(), String> {
+    let skript = sprach_skript(&sprache, true).ok_or_else(|| "Ungültige Anfrage.".to_string())?;
+    *bereiche.sprache.lock().map_err(|_| "Interner Fehler.".to_string())? = sprache;
+    for w in web_ansichten(&app).into_iter().filter(zeigt_gsra) {
+        wecken(&w);
+        let _ = w.eval(&skript);
+    }
+    Ok(())
+}
+
 /// Erst zeigen, wenn die Seite fertig ist UND der Bereich noch gewünscht ist
 fn zeigen_wenn_bereit(app: &AppHandle, label: &str) {
     let b = app.state::<Bereiche>();
@@ -483,12 +505,15 @@ fn anlegen(app: &AppHandle, bereiche: &Bereiche, seite: &str, adresse: String, f
     let l_neu = label.clone();
     let s_laden = seite.to_string();
     let (farb_skript, hell) = bereiche.farben.lock().ok().and_then(|f| f.clone()).unwrap_or_default();
+    // Sprache beim ersten Öffnen mitgeben. Danach gilt, was bereiche_sprache in die Seite schreibt (dieses Skript läuft bei jedem Laden)
+    let sprach_start = bereiche.sprache.lock().ok().and_then(|s| sprach_skript(&s, false)).map(|s| format!("if(!sessionStorage.getItem('gsra.app-sprache')){{sessionStorage.setItem('gsra.app-sprache','1');{s}}}")).map(|s| format!("try{{{s}}}catch{{}}")).unwrap_or_default();
     let bauplan = WebviewBuilder::new(&label, WebviewUrl::External(url))
         // sagt den GSRA-Seiten, was diese App-Fassung kann („In iRacing laden“, „Pole testen“, Anrufe in der App, Lackierungen ins
         // Spiel legen, in der App bezahlen, Hinweis auf neue Nachrichten); keine Rechte, keine Daten
         .initialization_script("window.gsraAppKann = Object.freeze(['setups','probe','anruf','lack','zahlung','nachricht']);")
         // Farbwelt der App, noch bevor die Seite gezeichnet wird (kein blaues Aufblitzen)
         .initialization_script(farb_skript)
+        .initialization_script(sprach_start)
         .on_navigation(move |ziel_url| match ziel(ziel_url) {
             Ziel::Innen => !selbst_zeigen(&a_nav, ziel_url),
             Ziel::Extern => {
@@ -965,6 +990,11 @@ mod tests {
         let f = |modus: &str, n: &str, w: &str| Farben { modus: modus.into(), werte: [(n.to_string(), w.to_string())].into() };
         let gut = farben_skript(&f("hell", "--gsra-blue", "#c8102e")).unwrap();
         assert!(gut.contains("https://gsra-webseite.vercel.app") && gut.contains("\"--gsra-blue\":\"#c8102e\"") && gut.contains("dataset.modus='hell'"));
+        assert!(sprach_skript("en", true).is_some_and(|s| s.contains("'gsra.sprache','en'") && s.contains("a!=='en'") && s.contains(WEBSEITE)));
+        assert!(sprach_skript("de", false).is_some_and(|s| !s.contains("reload")));
+        for s in ["", "EN", "en'", "');alert(1)//"] {
+            assert!(sprach_skript(s, true).is_none(), "{s}");
+        }
         assert!(farben_skript(&f("dunkel", "--gsra-blue-rgb", "200, 16, 46")).is_some());
         assert!(farben_skript(&Farben { modus: "schwarz".into(), werte: Default::default() }).is_some(), "GSRA-Farben: nichts zu setzen");
         for (m, n, w) in [

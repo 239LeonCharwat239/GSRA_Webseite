@@ -1,6 +1,8 @@
 // GSRA-App – Oberfläche: Live, Runden, Vergleich, Sprit & Stint.
 // Daten kommen aus der Simulation (Rust, Ereignisse „gsra://…“) oder aus der Demo. Alle Texte per textContent.
 
+import { t as inSprache } from "../../src/sprache.ts";
+import { grundSprache, spracheEinrichten } from "./sprache-app.ts"; // muss zuerst kommen: stellt Datum, Zahlen und Texte um
 import { Rundenzaehler, xDerRunde, type Flaeche, type Runde } from "./runden.ts";
 import type { VorfallStelle } from "./ausflug.ts";
 import { ursacheFinden, type Ursache } from "./ausflug-ursache.ts";
@@ -226,14 +228,14 @@ const spotter = new Spotter((s) => {
 });
 
 // Sprache der festen Ansagen (Wunsch 26.11.: alle Sprachen, nicht nur Deutsch): die eingestellte Sprache, bei
-// „Automatisch“ die Sprache der letzten Frage (sonst Deutsch)
+// „Automatisch“ die Sprache der letzten Frage (sonst die der App)
 let frageSprache: string | null = null;
 function ansageSprache(frage?: string): string {
   const s = persoenlichkeit?.sprache ?? "auto"; // ohne Anmeldung: Sprache der Frage
   if (s !== "auto") return s;
   const erkannt = frage ? spracheVonText(frage) : null;
   if (erkannt) frageSprache = erkannt;
-  return frageSprache ?? "de";
+  return frageSprache ?? grundSprache();
 }
 /** Rundenzeit in der Schreibweise der Sprache (1:27,120 bzw. 1:27.120) */
 const zeitIn = (code: string, s: number | null | undefined) => (mitPunkt(code) ? zeitText(s).replace(",", ".") : zeitText(s));
@@ -3237,6 +3239,11 @@ beiLack(() => { if (aktiverReiter === "vergleich") vKarteZeichnen(); });
 beiGrafik(() => { if (aktiverReiter === "vergleich") vKarteZeichnen(); });
 const extrasWahl = extrasEinrichten({ angemeldet, hinweis });
 anzeigeEinrichten({ fuellen: extrasWahl.zeigen });
+spracheEinrichten({
+  faehrt: () => status?.verbunden === true && !demo.laeuft && !wiedergabe.laeuft && zaehler.jetzt?.aufStrecke === true,
+  melden: (text) => hinweis(text),
+  weitergeben: async (s) => { if (istApp) await (await import("@tauri-apps/api/core")).invoke("bereiche_sprache", { sprache: s }).catch(() => undefined); },
+});
 leisteEinrichten();
 farbsehenEinrichten({ hinweis });
 beiFarbsehen(() => { if (aktiverReiter === "vergleich") vergleichZeigen(); });
@@ -5138,7 +5145,7 @@ function buehneLaedt(text: string | null) {
     $("vBuehne").append(buehneLade);
   }
   const zeile = buehneLade.querySelector("p");
-  if (zeile && zeile.textContent !== text) zeile.textContent = text;
+  if (zeile && zeile.textContent !== inSprache(text)) zeile.textContent = text;
 }
 /** Strecken, deren 3D-Fassung schon gebaut ist – beim ersten Mal erst die Ladeanzeige malen, dann rechnen */
 const dreiGebaut = new WeakSet<object>();
@@ -6846,7 +6853,7 @@ const reEinstellungen = reEinstellungenEinrichten({
   },
   probe: (e) => {
     // Probefunk in der gewählten Sprache (Fund 26.11.: bisher deutscher Satz, z. B. von der englischen Stimme gelesen)
-    const code = e.sprache === "auto" ? (frageSprache ?? "de") : e.sprache;
+    const code = e.sprache === "auto" ? (frageSprache ?? grundSprache()) : e.sprache;
     void sprechen(ansage(code, "probe", { name: e.name || "Kim" }), { ...funkE, vorlesen: true }, { sprache: code, stimmlage: e.stimme as "ruhig", sofort: true });
   },
 });

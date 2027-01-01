@@ -1,6 +1,7 @@
 // Das durchsichtige Fenster über iRacing (anzeigen.rs öffnet es, anzeigen.html lädt diese Datei). Es zeichnet nur, was das
 // Hauptfenster schickt: kein Netz, kein Konto, keine Dateien – seine Berechtigung (capabilities/anzeigen.json) reicht nur für Ereignisse.
 // Beim Verschieben (Wunsch 29.12.) nimmt es kurz Klicks an und meldet jede Bewegung ans Hauptfenster, das prüft und speichert.
+import "./sprache-app.ts"; // zuerst: Sprache der App
 import type { Probe } from "./typen.ts";
 import type { AnzeigeStand, Aufbau } from "./anzeigen.ts";
 import { vorlagePruefen } from "./anzeigen-vorlage.ts";

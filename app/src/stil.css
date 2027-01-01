@@ -2243,3 +2243,13 @@ summary:not(.knopf):hover { color: var(--text-stark); text-decoration: underline
 .notiz-weg:hover { background: rgb(from var(--rot) r g b / 0.18); color: var(--rot-schrift); }
 select:hover, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], :focus, :disabled):hover, textarea:not(:focus, :disabled):hover { border-color: rgb(from var(--blau-hell) r g b / 0.6); }
 @media (prefers-reduced-motion: reduce) { button.strecke-karte:hover { transform: none; } }
+
+/* Sprache und Einheiten (sprache-app.ts) */
+.sprache-laedt body { visibility: hidden; }
+.kopf-sprache { font: 800 12px/1 var(--text-schrift, inherit); letter-spacing: 0.4px; }
+.dialog.sp-wahl { width: min(460px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 48px); overflow-y: auto; }
+.sp-wahl .anz-gruppe { display: grid; gap: 8px; }
+.sp-punkt { display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: var(--flaeche); border: 1px solid var(--rand-stark); border-radius: 10px; color: var(--text); font-size: 14px; cursor: pointer; }
+.sp-punkt:hover { border-color: var(--gelb); }
+.sp-punkt:has(input:checked) { border-color: var(--gelb); background: color-mix(in srgb, var(--gelb) 10%, var(--flaeche)); }
+.dialog .sp-punkt input { width: 18px; height: 18px; flex: none; margin: 0; padding: 0; accent-color: var(--gelb); }

@@ -1,6 +1,7 @@
 // Dialog „Farben sehen“ (Wunsch 23.12.): führt Schritt für Schritt zur passenden Einstellung – entweder man weiß, was zutrifft,
 // oder man macht den kurzen Test mit vier Bildern. Jede Wahl gilt sofort und ist in der Vorschau zu sehen. Erreichbar über das
 // Auge oben rechts, unter „Anzeige“ und beim ersten Start über eine kleine Karte auf der Live-Seite.
+import { t as inSprache } from "../../src/sprache.ts";
 import { AUSWAHL, auswerten, messfarben, sehen, sehenGewaehlt, sehenSetzen, TAFELN, type Sehen, type Tafel } from "./farbsehen.ts";
 
 const REIHE: readonly Sehen[] = ["normal", "deutan", "protan", "tritan", "mono"];
@@ -142,7 +143,7 @@ export function farbsehenEinrichten(o: { hinweis: (text: string, art?: "ok" | "f
   };
 
   // „Fertig“ ohne eigene Wahl = die gezeigte Einstellung passt, die Karte auf der Live-Seite kommt nicht wieder
-  fertigKnopf?.addEventListener("click", () => { if (fertigKnopf.textContent === "Fertig" && !sehenGewaehlt()) { sehenSetzen(sehen()); karteZeigen(); } });
+  fertigKnopf?.addEventListener("click", () => { if (fertigKnopf.textContent === inSprache("Fertig") && !sehenGewaehlt()) { sehenSetzen(sehen()); karteZeigen(); } });
   const oeffnen = () => { auswahl(); if (!dlg.open) dlg.showModal(); };
   for (const id of ["sehenKnopf", "anzSehen", "sehenKarteAuswahl"]) $(id)?.addEventListener("click", () => { $<HTMLDialogElement>("anzeigeDialog")?.close(); oeffnen(); });
   $("sehenKarteNein")?.addEventListener("click", () => { sehenSetzen("normal"); karteZeigen(); o.hinweis("Alles klar. Ändern kannst du das jederzeit über das Auge oben rechts."); });

@@ -8,6 +8,7 @@
 // Hinweis: Spricht der Browser selbst (nur in der Vorschau), gibt es den Ton nicht als Daten – dort nur Klick und Rauschen.
 
 import { klaengeVorbereiten, klang } from "../../src/klaenge.ts";
+import { sprache as grundSprache } from "../../src/sprache.ts";
 import { LAENDERCODE, spracheVonText } from "./sprachen.ts";
 import { amSatzende } from "./kuerzen.ts";
 import { zahlenAusschreiben, zumSprechen } from "./ansagen.ts";
@@ -302,7 +303,7 @@ export function sprechen(text: string, e: FunkEinstellungen, opt: SprechOptionen
   const roh = amSatzende(text.replace(/\s+/g, " "), 2400);
   if (!roh || !("speechSynthesis" in window) || (gespraech && !opt.imGespraech && !opt.sofort)) return Promise.resolve();
   // „Automatisch“: Stimme in der Sprache der Antwort (sonst Deutsch)
-  const sprache = opt.sprache === "auto" ? (spracheVonText(roh) ?? "de") : opt.sprache || "de";
+  const sprache = opt.sprache === "auto" ? (spracheVonText(roh) ?? grundSprache()) : opt.sprache || "de";
   if (opt.sofort) funkStoppen();
   return new Promise((fertig) => {
     warteschlange.push({ saetze: saetze(roh), sprache, e, opt, index: 0, abgebrochen: false, fertig });
@@ -541,7 +542,7 @@ async function systemTonSprechen(a: Auftrag, erzeuger: SystemTon, stimme: { name
  *  nur die Browser-Stimme muss abbrechen (sie kann nicht zwei Sätze gleichzeitig). */
 export function spotterSprechen(text: string, e: FunkEinstellungen, sprache: string): void {
   if (!e.spotter || !text || !("speechSynthesis" in window) || (gespraech && !gespraech.spotter)) return;
-  const code = sprache === "auto" ? "de" : sprache; // Spotter-Sätze kommen aus festen Vorlagen
+  const code = sprache === "auto" ? grundSprache() : sprache; // Spotter-Sätze kommen aus festen Vorlagen
   if (stimmeFehlt(code)) return; // keine fremde Stimme; der Hinweis kommt beim Funk
   const u = new SpeechSynthesisUtterance(text);
   const alle = stimmenFuer(code);

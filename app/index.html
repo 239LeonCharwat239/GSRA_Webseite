@@ -21,6 +21,7 @@
     </div>
     <div class="app-kopf-platz" data-tauri-drag-region></div>
     <!-- Suche der Webseite (Wunsch 27.11.: ein Kopf für alles – Suche und Profilbild sitzen hier oben) -->
+    <button type="button" class="kopf-knopf kopf-sprache" id="kopfSprache" translate="no" title="Sprache und Einheiten" aria-label="Sprache und Einheiten" aria-haspopup="dialog">DE</button>
     <button type="button" class="kopf-knopf" id="kopfSuche" title="Suchen (Strg+K)" aria-label="Suchen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
     <!-- Konto oben (Wunsch 27.11.: Anmelden muss man sofort finden) -->
     <div class="konto">
@@ -231,7 +232,8 @@
         <label class="anz-haken"><input type="checkbox" id="anzNachrichten" checked> Neue Nachrichten kurz unten rechts zeigen, nie auf der Strecke</label>
       </fieldset>
       <fieldset class="anz-gruppe">
-        <legend>Einheiten</legend>
+        <legend>Sprache und Einheiten</legend>
+        <button type="button" class="knopf leise anz-sehen" id="anzSprache">Sprache wählen</button>
         <label class="anz-feld"><span>Land</span><select id="anzEinheiten"></select></label>
         <div class="anz-raster">
           <label class="anz-feld"><span>Tempo</span><select id="anzTempo"><option value="kmh">km/h</option><option value="mph">mph</option></select></label>

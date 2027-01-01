@@ -1,5 +1,6 @@
 // Das kleine Fenster unten rechts, wenn jemand anruft oder schreibt (anruffenster.rs öffnet es, anruf.html lädt diese Datei). Es zeigt nur, was
 // webbereich.rs geprüft hat, und schickt feste Wörter zurück: kein Netz, kein Konto. Farben und Modus wie in der App.
+import "./sprache-app.ts"; // zuerst: Sprache der App
 import { BILD, leistenText, type AnrufStand, type Nachricht } from "./anrufleiste.ts";
 import "./farbwelt.ts"; // setzt die gewählten Farben beim Laden
 

@@ -17,15 +17,15 @@ export const VORGABEN: Record<Exclude<EinheitenWahl, "auto" | "eigen">, Einheite
   uk: { tempo: "mph", temp: "c", menge: "l", weg: "m" },
 };
 export const WAHL_NAME: Record<EinheitenWahl, string> = {
-  auto: "Automatisch (nach Systemsprache)",
   metrisch: "Metrisch – km/h, °C, Liter, Meter",
-  usa: "USA – mph, °F, Gallonen, Fuß",
   uk: "Großbritannien – mph, °C, Liter, Meter",
+  usa: "USA – mph, °F, Gallonen, Fuß",
+  auto: "Nach der Sprache von Windows",
   eigen: "Eigene Auswahl",
 };
 
 const SCHLUESSEL = "gsra.einheiten";
-const WAHLEN: readonly EinheitenWahl[] = ["auto", "metrisch", "usa", "uk", "eigen"];
+const WAHLEN: readonly EinheitenWahl[] = ["metrisch", "uk", "usa", "auto", "eigen"];
 
 /** Vorgabe nach Systemsprache (en-US → USA, en-GB → Großbritannien, sonst metrisch) */
 export function nachSprache(sprachen: readonly string[]): Einheiten {
@@ -35,12 +35,12 @@ export function nachSprache(sprachen: readonly string[]): Einheiten {
   return VORGABEN.metrisch;
 }
 
-/** Gespeicherten Wert streng prüfen: nur bekannte Wahl und bekannte Einheiten, sonst „auto“ */
+/** Gespeicherten Wert streng prüfen: nur bekannte Wahl und bekannte Einheiten, sonst metrisch (Wunsch 01.01.: „als Grundwert immer die metrischen Einheiten“) */
 export function einheitenPruefen(roh: unknown): { wahl: EinheitenWahl; eigen: Einheiten } {
-  const standard = { wahl: "auto" as EinheitenWahl, eigen: { ...VORGABEN.metrisch } };
+  const standard = { wahl: "metrisch" as EinheitenWahl, eigen: { ...VORGABEN.metrisch } };
   if (!roh || typeof roh !== "object") return standard;
   const o = roh as Record<string, unknown>;
-  const wahl = WAHLEN.includes(o.wahl as EinheitenWahl) ? (o.wahl as EinheitenWahl) : "auto";
+  const wahl = WAHLEN.includes(o.wahl as EinheitenWahl) ? (o.wahl as EinheitenWahl) : "metrisch";
   const e = (o.eigen && typeof o.eigen === "object" ? o.eigen : {}) as Record<string, unknown>;
   const eins = <T extends string>(w: unknown, erlaubt: readonly T[], sonst: T): T => (erlaubt.includes(w as T) ? (w as T) : sonst);
   return {

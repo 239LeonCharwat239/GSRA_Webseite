@@ -1,3 +1,4 @@
+import { t as inSprache } from "../../src/sprache.ts";
 import { sprachtestEinrichten } from "./sprachtest.ts";
 // Sprechtaste (Wunsch 26.11.): Halten, Antippen oder Signalwort – ausgelöst über den Knopf in der App, eine Taste
 // auf der Tastatur oder einen Knopf am Lenkrad. Mikrofon und Spracherkennung laufen in Rust (src-tauri/src/sprache.rs,
@@ -118,7 +119,7 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
     $("sEntfernen").hidden = !belegung;
     $<HTMLButtonElement>("sFestlegen").disabled = !stand.installiert;
     if (!stand.installiert && !stand.laedt) status.textContent = "Richte die Sprechtaste unten einmal ein.";
-    else if (status.textContent === "Richte die Sprechtaste unten einmal ein.") status.textContent = "";
+    else if (status.textContent === inSprache("Richte die Sprechtaste unten einmal ein.")) status.textContent = "";
   };
 
   const artSetzen = async (neuArt: Art, still = false) => {

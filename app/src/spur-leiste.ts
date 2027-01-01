@@ -16,6 +16,7 @@
 // Nie gequetscht (Fund 22.12.: „so sehr verzogen, dass ich da nichts mehr erkennen kann“): Reicht die Höhe nicht für alle
 // Werte, zeigt die Leiste so viele, wie lesbar hineinpassen – die wichtigsten zuerst –, der Rest steht als Knopf
 // „+ Lenkung“ darüber und kommt mit einem Klick herein.
+import { t as inSprache } from "../../src/sprache.ts";
 import { feinVon, kurveKurz, type Kurve, type Spur } from "./analyse.ts";
 import { stelleBeiZeit } from "./abspielen.ts";
 import { einheitenKennung, tempoFaktor, tempoName } from "./einheiten.ts";
@@ -313,7 +314,7 @@ function wertText(z: Zeile, w: ArrayLike<number>, i: number): string {
   if (!Number.isFinite(wert)) return "–";
   return z.stellen ? `${z.vorzeichen && wert > 0 ? "+" : ""}${wert.toFixed(z.stellen).replace(".", ",")}` : `${Math.round(wert)}`;
 }
-const textSetzen = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
+const textSetzen = (el: HTMLElement, roh: string) => { const text = inSprache(roh); if (el.textContent !== text) el.textContent = text; };
 
 // Wunsch 07.12. (zweite Runde): „extrem unscharf … verwischt … noch nicht modern … 3D deutlich zu klein“. Darum:
 // – Namen und Werte links sind echte Schrift (scharf auf jedem Bildschirm, mit Hover), nicht ins Bild gemalt;
