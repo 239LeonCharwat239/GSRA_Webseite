@@ -94,7 +94,7 @@ pub struct Sprache {
 
 #[derive(Clone, serde::Serialize)]
 struct Meldung {
-    /// "hoert" | "erkennt" | "text" | "fehler" | "leer" | "signal" | "dauerhaft" | "dauerhaft-aus"
+    /// "hoert" | "zu" (hört nicht mehr zu) | "erkennt" | "text" | "fehler" | "leer" | "signal" | "dauerhaft" | "dauerhaft-aus"
     zustand: &'static str,
     text: String,
 }
@@ -489,6 +489,7 @@ pub fn loslassen(app: &AppHandle) -> Result<(), String> {
     let Some(a) = aufnahme else { return Ok(()) };
     let dauer = a.start.elapsed();
     let _ = a.stopp.send(());
+    melden(app, "zu", ""); // sofort, nicht erst nach dem Erkennen: Dann kommt der Ton genau beim Loslassen
     let app = app.clone();
     std::thread::spawn(move || {
         let ton = match a.faden.join() {
@@ -788,6 +789,7 @@ fn zuhoeren(app: AppHandle, stopp: mpsc::Receiver<()>) {
                 Some(frage) if frage.chars().filter(|c| c.is_alphanumeric()).count() >= 2 => {
                     frage_bis = None;
                     melden(&app, "signal", "");
+                    melden(&app, "zu", "");
                     melden(&app, "text", frage);
                 }
                 Some(_) => {
@@ -797,6 +799,7 @@ fn zuhoeren(app: AppHandle, stopp: mpsc::Receiver<()>) {
                 }
                 None if wartet && text.chars().filter(|c| c.is_alphanumeric()).count() >= 2 => {
                     frage_bis = None;
+                    melden(&app, "zu", "");
                     melden(&app, "text", text);
                 }
                 // kein Signalwort: Satz wird verworfen – die App zeigt nur kurz an, was sie gehört hat (bleibt auf dem PC)
@@ -806,8 +809,12 @@ fn zuhoeren(app: AppHandle, stopp: mpsc::Receiver<()>) {
         }
         if frage_bis.is_some_and(|b| Instant::now() >= b) {
             frage_bis = None;
+            melden(&app, "zu", "");
             melden(&app, "leer", "");
         }
+    }
+    if frage_bis.is_some() {
+        melden(&app, "zu", "");
     }
     ende(&app);
     let _ = faden.join();

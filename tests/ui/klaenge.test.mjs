@@ -87,8 +87,10 @@ pruefe("Gleich laut: alle Klingeltöne auf 1 LU genau, auch nach der Norm gerech
 });
 pruefe("Die kurzen Klänge sind leiser als das Klingeln und liegen in ihrer Gruppe dicht beieinander", () => {
   const l = Object.fromEntries(Object.entries(kurze).map(([k, p]) => [k, lufsNorm([p.links, p.rechts])]));
-  for (const k of ["verbunden", "aufgelegt", "abgelehnt", "keine-antwort", "kommt", "geht", "raum-rein", "raum-raus", "schirm", "hand", "nachricht", "kamera"]) assert.ok(l[k] < -21 && l[k] > -26, `${k}: ${l[k].toFixed(1)}`);
-  for (const k of ["stumm", "laut", "anklopfen", "frei", "reaktion"]) assert.ok(l[k] < -25 && l[k] > -30, `${k}: ${l[k].toFixed(1)}`);
+  for (const k of ["verbunden", "aufgelegt", "abgelehnt", "keine-antwort", "kommt", "geht", "raum-rein", "raum-raus", "schirm", "hand", "nachricht", "kamera", "reaktion"]) assert.ok(l[k] < -21 && l[k] > -26, `${k}: ${l[k].toFixed(1)}`);
+  for (const k of ["stumm", "laut", "anklopfen", "frei"]) assert.ok(l[k] < -25 && l[k] > -30, `${k}: ${l[k].toFixed(1)}`);
+  // Funk und Erfolg kommen beim Fahren: lauter als die übrigen, aber nie lauter als ein Klingeln
+  for (const k of ["funk-an", "funk-aus", "erfolg"]) assert.ok(l[k] < -18 && l[k] > -21, `${k}: ${l[k].toFixed(1)}`);
 });
 pruefe("Tonhöhen: rauf heißt da, runter heißt weg", () => {
   const spielt = (name, folge) => { const d = mono(kurze[name]); for (const [note, von, bis] of folge) { const laut = noten(d, von, bis).slice(0, 3).map((x) => x[0]); assert.ok(laut.includes(note), `${name} bei ${von}: ${laut.join("/")} statt ${note}`); } };
@@ -98,7 +100,11 @@ pruefe("Tonhöhen: rauf heißt da, runter heißt weg", () => {
   spielt("laut", [[57, 0, 0.085], [64, 0.1, 0.3]]);
   spielt("aufgelegt", [[62, 0, 0.14], [50, 0.16, 0.5]]);
   spielt("hand", [[64, 0, 0.15], [71, 0.17, 0.5]]);
-  spielt("nachricht", [[69, 0, 0.095], [74, 0.11, 0.35]]);
+  spielt("nachricht", [[62, 0.155, 0.27], [74, 0.29, 0.5]]);
+  spielt("reaktion", [[69, 0.06, 0.25]]);
+  spielt("erfolg", [[57, 0.66, 0.95], [81, 1.55, 1.9]]);
+  spielt("funk-an", [[74, 0.01, 0.075], [81, 0.095, 0.185]]);
+  spielt("funk-aus", [[81, 0, 0.062], [69, 0.085, 0.178]]);
   spielt("anklopfen", [[62, 0, 0.5], [69, 0.55, 1]]);
   spielt("frei", [[57, 0, 0.4], [62, 0.44, 0.9]]);
   spielt("verbunden", [[57, 0, 0.13], [50, 0.2, 0.7]]);
@@ -139,13 +145,19 @@ pruefe("Endloses Klingeln ist nahtlos: an der Naht kein Sprung, zweiter Teil mit
     }
   }
 });
+pruefe("Was vor dem Ton kommt, ist zu hören: Schlagschrauber und Gänge höchstens 9 dB unter dem Schlag", () => {
+  const kraft = (k, von, bis) => { const d = mono(kurze[k]).slice(Math.round(von * RATE), Math.round(bis * RATE)); return 10 * Math.log10(d.reduce((s, x) => s + x * x, 0) / d.length); };
+  for (const [k, a, b] of [["nachricht", [0.02, 0.14], [0.15, 0.27]], ["erfolg", [0.02, 0.6], [0.64, 0.9]]]) { const u = kraft(k, ...b) - kraft(k, ...a); assert.ok(u > 1 && u < 9, `${k}: ${u.toFixed(1)} dB`); }
+});
+// Nachricht, Reaktion, Erfolg und Funk sollen herausstechen (Wunsch 01.01.) und dürfen deshalb offener klingen
+const OFFENER = { nachricht: 0.14, reaktion: 0.14, erfolg: 0.14, "funk-an": 0.28, "funk-aus": 0.28 };
 pruefe("Erwachsen: tief gespielt, nichts klingelt wie ein Glöckchen (höchstens 4 % der Kraft über 1,2 kHz, lautester Ton unter c'')", () => {
   for (const { name, p } of alle) {
     const d = mono(p), K = Math.tan((Math.PI * 1200) / RATE), q = 1 + K * Math.SQRT2 + K * K;
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0, oben = 0, ganz = 0;
     for (const x of d) { const y = (x - 2 * x1 + x2 - 2 * (K * K - 1) * y1 - (1 - K * Math.SQRT2 + K * K) * y2) / q; x2 = x1; x1 = x; y2 = y1; y1 = y; oben += y * y; ganz += x * x; }
-    assert.ok(oben / ganz < 0.04, `${name}: ${((100 * oben) / ganz).toFixed(1)} % hell`);
-    assert.ok(noten(d, 0, Math.min(1.5, d.length / RATE), 33, 98)[0][0] <= 74, `${name}: lautester Ton ${noten(d, 0, 1.5, 33, 98)[0][0]}`);
+    assert.ok(oben / ganz < (OFFENER[name] ?? 0.04), `${name}: ${((100 * oben) / ganz).toFixed(1)} % hell`);
+    assert.ok(noten(d, 0, Math.min(1.5, d.length / RATE), 33, 98)[0][0] <= (name.startsWith("funk") ? 81 : 74), `${name}: lautester Ton ${noten(d, 0, 1.5, 33, 98)[0][0]}`);
   }
 });
 pruefe("Immer gleich: zweimal gerechnet ergibt dieselben Zahlen", () => assert.deepEqual(rechnen("hand", RATE).links.slice(3000, 3100), kurze.hand.links.slice(3000, 3100)));

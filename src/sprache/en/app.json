@@ -1911,7 +1911,6 @@
 "Schreib deinem Renningenieur … (Enter sendet, Shift+Enter = neue Zeile)":"Write to your race engineer … (Enter sends, Shift+Enter = new line)",
 "Nachricht an den Renningenieur":"Message to the race engineer",
 "Meldet sich nach jeder Runde – sonst nur auf Nachfrage":"Speaks up after every lap – otherwise only when asked",
-"Töne – hell: Mikrofon offen, tief: Frage angekommen":"Tones – high: microphone open, low: question received",
 "Startplatz, Länge, Sprit, Regeln und Wetter – einmal vor dem Start":"Grid position, length, fuel, rules and weather – once before the start",
 "Wer sie gefahren ist, die Zeit und dein Rückstand":"Who set it, the time and your gap",
 "Natürlich: genau wie aufgenommen":"Natural: exactly as recorded",
@@ -3162,4 +3161,5 @@
 "Die geladene Datei war beschädigt oder nicht echt und wurde verworfen.":"The downloaded file was damaged or not genuine and has been discarded.",
 "Keine Verbindung. Bitte prüfe dein Internet, die App versucht es später noch einmal.":"No connection. Please check your internet; the app will try again later.",
 "Der Update-Dienst antwortet gerade nicht. Die App versucht es später noch einmal.":"The update service isn’t responding right now. The app will try again later.",
-"Unbekannter Fehler.":"Unknown error."}
+"Unbekannter Fehler.":"Unknown error.",
+"Zwei Töne nach oben: Er hört zu. Ein Ton nach unten: Er hört nicht mehr zu":"Two rising tones: listening. One falling tone: no longer listening"}

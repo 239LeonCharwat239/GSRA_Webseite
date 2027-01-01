@@ -144,6 +144,63 @@ function luft(p: Pult, start: number, dauer: number, von: number, bis: number, l
 /** Zischeln: ganz leiser, dunkler Takt */
 function takt(p: Pult, start: number, laut: number, pan: number): void { rasten(p, start, laut, 2600, pan); }
 
+// Stimmen aus dem Rennsport (Wunsch 01.01.: Nachrichten, Reaktionen, Erfolge und Funk sollen herausstechen)
+/** Schlagschrauber: das kurze, harte Rattern beim Radwechsel. Ein Motor, der hochdreht, zerhackt von schnellen Schlägen */
+function schrauber(p: Pult, start: number, dauer: number, laut: number, pan = 0): void {
+  const { rate } = p, z = p.neuerZufall(), v = p.platz(start, dauer + 0.05);
+  let ph = 0, schlag = 0, tief = 0, band = 0, x = 0;
+  for (let i = 0; i < v.length; i++) {
+    const t = i / rate, auf = Math.min(1, t / dauer), hz = 150 + 190 * auf ** 0.7, aus = t > dauer ? Math.exp(-(t - dauer) / 0.012) : 1;
+    ph += hz / rate; schlag += (34 + 22 * auf) / rate;
+    const s = schlag - Math.floor(schlag), hieb = Math.exp(-s * 5.5) * anfang(s, 0.06);
+    let motor = 0;
+    for (let m = 1; m <= 9; m++) motor += (sinus(ph * m) / m) * filter(hz * m, 2100);
+    const f = 2 * Math.sin((Math.PI * 1500) / rate);
+    band += f * (z() - tief - 0.6 * band); tief += f * band; x += 0.45 * (band - x);
+    v[i] = Math.tanh(1.6 * (motor * 0.75 + x * 0.55)) * (0.22 + 0.78 * hieb) * laut * 0.7 * aus;
+  }
+  weichAn(v, 0.004 * rate);
+  p.lege(start, v, pan, 0.14);
+}
+/** Motor: dreht von „von“ bis „bis“ hoch (Noten) und öffnet sich dabei, wie ein Gang, der ausgedreht wird */
+function motor(p: Pult, start: number, dauer: number, von: number, bis: number, laut: number, pan = 0, hell = 1500): void {
+  const { rate } = p;
+  for (const seite of [-1, 1]) {
+    const v = p.platz(start, dauer), n = v.length;
+    let ph = seite * 0.13;
+    for (let i = 0; i < n; i++) {
+      const t = i / n, hz = hertz(von + (bis - von) * t ** 0.85) * 2 ** ((seite * 5) / 1200), grenze = hell * (0.45 + 0.9 * t);
+      ph += hz / rate;
+      let y = 0.45 * sinus(ph / 2) + 0.2 * sinus(ph * 1.5);
+      for (let m = 1; m <= 12; m++) y += (sinus(ph * m) / m ** 0.9) * filter(hz * m, grenze);
+      v[i] = Math.tanh(1.3 * y) * laut * 0.5 * (0.55 + 0.45 * t) * (t > 0.93 ? (1 - t) / 0.07 : 1);
+    }
+    weichAn(v, 0.008 * rate);
+    p.lege(start, v, Math.max(-1, Math.min(1, pan + seite * 0.45)), 0.2);
+  }
+}
+/** Funkton: gerade, klar begrenzt, wie aus dem Helmfunk. Kein Nachklingen, dadurch auch neben dem Motor zu hören */
+function funkton(p: Pult, start: number, dauer: number, note: number, laut: number, pan = 0): void {
+  const { rate } = p, hz = hertz(note), v = p.platz(start, dauer), n = v.length, ab = 0.014 * rate;
+  for (let i = 0; i < n; i++) {
+    const ph = (hz * i) / rate;
+    v[i] = Math.tanh(1.2 * (sinus(ph) + 0.28 * sinus(ph * 2) + 0.3 * sinus(ph * 3) * filter(hz * 3, 3000))) * laut * 0.5 * (i > n - ab ? 0.5 - 0.5 * Math.cos((Math.PI * (n - 1 - i)) / ab) : 1);
+  }
+  weichAn(v, 0.005 * rate);
+  p.lege(start, v, pan, 0.16);
+}
+/** Rauschsperre: der kurze Atem, mit dem ein Funkkanal auf- oder zugeht */
+function rauschsperre(p: Pult, start: number, dauer: number, laut: number): void {
+  const { rate } = p;
+  for (const seite of [-0.35, 0.35]) {
+    const z = p.neuerZufall(), v = p.platz(start, dauer), n = v.length, f = 2 * Math.sin((Math.PI * 1250) / rate);
+    let tief = 0, band = 0, x = 0, y = 0;
+    for (let i = 0; i < n; i++) { band += f * (z() - tief - 0.9 * band); tief += f * band; x += 0.3 * (band - x); y += 0.3 * (x - y); v[i] = y * laut * (1 - i / n) ** 0.6; }
+    weichAn(v, 0.004 * rate);
+    p.lege(start, v, seite, 0.1);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Hall, Lautheit
 // ---------------------------------------------------------------------------------------------------------------------
@@ -381,12 +438,24 @@ const KURZ: Record<KlangName, { lang: number; lufs: number; raum: number; menge:
   kamera: { lang: 0.9, lufs: -25, raum: 0.5, menge: 0.35, spielen(p) { rasten(p, 0, 0.9, 1700, -0.15); rasten(p, 0.055, 0.7, 1200, 0.15); puls(p, 0.05, 62, { laut: 0.55, pan: -0.15, kurz: 0.55, hell: 1500 }); puls(p, 0.05, 69, { laut: 0.36, pan: 0.2, kurz: 0.55, hell: 1500 }); } },
   schirm: { lang: 1.5, lufs: -24, raum: 0.8, menge: 0.5, spielen(p) { luft(p, 0, 0.36, 260, 1500, 0.34, 1.5); for (const n of [57, 64, 69]) puls(p, 0.22, n, { laut: 0.52, pan: (n - 63) / 14, kurz: 1, hell: 1900 }); } },
   hand: { lang: 1.7, lufs: -24, raum: 0.9, menge: 0.5, spielen(p) { puls(p, 0, 64, { laut: 0.7, pan: -0.15, kurz: 0.8, hell: 1600 }); puls(p, 0.15, 71, { laut: 0.75, pan: 0.15, kurz: 1.5, hell: 1500 }); flaeche(p, 0.12, 0.25, [52, 59], 0.3, 0.05, 0.6, 800); } },
-  reaktion: { lang: 0.6, lufs: -26, raum: 0.4, menge: 0.3, spielen(p) { puls(p, 0, 69, { laut: 0.8, kurz: 0.28, hell: 1150, pan: -0.1 }); puls(p, 0.06, 74, { laut: 0.5, kurz: 0.3, hell: 1150, pan: 0.15 }); } },
-  nachricht: { lang: 0.9, lufs: -25, raum: 0.5, menge: 0.35, spielen(p) { puls(p, 0, 69, { laut: 0.7, pan: -0.12, kurz: 0.4, hell: 1200 }); puls(p, 0.095, 74, { laut: 0.72, pan: 0.12, kurz: 0.75, hell: 1100 }); puls(p, 0.095, 62, { laut: 0.3, kurz: 0.7, hell: 900 }); } },
+  // Ein Gang rastet ein: Klack der Schaltwippe, kurzer Druck, Ton mit Zug nach oben
+  reaktion: { lang: 0.75, lufs: -23, raum: 0.45, menge: 0.34, spielen(p) { rasten(p, 0, 1, 1900, -0.25); rasten(p, 0.045, 0.8, 1300, 0.25); motor(p, 0, 0.07, 57, 69, 1.2, 0, 1800); druck(p, 0.05, 0.4, 33, 0.07); puls(p, 0.055, 69, { laut: 0.72, pan: -0.15, kurz: 0.45, hell: 2600 }); puls(p, 0.055, 76, { laut: 0.5, pan: 0.2, kurz: 0.5, hell: 2600 }); } },
+  // Boxenstopp: Der Schlagschrauber rattert, das Rad sitzt, und die Quinte d–a der GSRA gibt frei
+  nachricht: { lang: 1.35, lufs: -21.5, raum: 0.75, menge: 0.42, spielen(p) { schrauber(p, 0, 0.14, 2.1, -0.1); rasten(p, 0.15, 0.9, 1500, 0.2); druck(p, 0.15, 0.62, 33, 0.1); for (const [n, l, pan] of [[62, 0.72, -0.2], [69, 0.62, 0.15]] as const) puls(p, 0.15, n, { laut: l, pan, kurz: 0.5, hell: 2500 }); for (const [n, l, pan] of [[69, 0.55, -0.15], [74, 0.85, 0.2], [81, 0.26, 0]] as const) puls(p, 0.275, n, { laut: l, pan, kurz: 1, hell: 2800, hall: 0.4 }); } },
   anklopfen: { lang: 1.4, lufs: -28, raum: 0.5, menge: 0.32, spielen(p) { for (const [t, n] of [[0, 62], [0.14, 62], [0.55, 69], [0.69, 69]] as const) puls(p, t, n, { laut: 0.8, kurz: 0.4, hell: 1400, pan: t < 0.4 ? -0.15 : 0.15 }); } },
-  erfolg: { lang: 2, lufs: -22, raum: 1, menge: 0.55, spielen(p) { puls(p, 0, 57, { laut: 0.6, hell: 1500, kurz: 0.5, pan: -0.3 }); puls(p, 0.1, 62, { laut: 0.65, hell: 1700, kurz: 0.5, pan: 0.3 }); for (const n of [50, 57, 64, 69]) puls(p, 0.22, n, { laut: 0.5, pan: (n - 60) / 20, hell: 2500, kurz: 1.9 }); flaeche(p, 0.2, 0.4, [50, 57, 64], 0.4, 0.05, 0.8, 1400); druck(p, 0.22, 0.75, 26, 0.26); } },
-  "funk-an": { lang: 0.4, lufs: -25, raum: 0.3, menge: 0.15, spielen(p) { rasten(p, 0, 0.15, 900); puls(p, 0.01, 69, { laut: 0.7, kurz: 0.2, hell: 950, pan: -0.06 }); puls(p, 0.075, 74, { laut: 0.7, kurz: 0.26, hell: 900, pan: 0.06 }); } },
-  "funk-aus": { lang: 0.4, lufs: -26, raum: 0.3, menge: 0.15, spielen(p) { rasten(p, 0, 0.7, 1100); puls(p, 0.01, 69, { laut: 0.75, kurz: 0.3, hell: 1300, pan: 0.05 }); } },
+  // Zieldurchfahrt: drei Gänge ausgedreht, ein Auto zieht vorbei, dann die Ziellinie mit vollem Akkord und Antwort
+  erfolg: { lang: 3.4, lufs: -19.5, raum: 1.5, menge: 0.6, spielen(p) {
+    for (const [t, d, von, bis, l] of [[0, 0.21, 45, 57, 1.5], [0.22, 0.19, 50, 62, 1.75], [0.42, 0.2, 54, 69, 2]] as const) { motor(p, t, d, von, bis, l, -0.4 + t * 1.3, 1700 + t * 2200); rasten(p, t + d, 0.7, 1500, 0); }
+    luft(p, 0.2, 0.8, 320, 2200, 1.1, 1.5);
+    druck(p, 0.64, 1, 26, 0.34);
+    for (const n of [50, 57, 62, 64, 69, 76]) puls(p, 0.64, n, { laut: 0.5, pan: (n - 62) / 22, hell: 3200, kurz: 2.1, hall: 0.4 });
+    flaeche(p, 0.64, 1.1, [50, 57, 62, 64, 69], 0.55, 0.02, 1.2, 1900);
+    for (const [t, n] of [[0.98, 69], [1.13, 74], [1.28, 76], [1.5, 81]] as const) pulsEcho(p, t, n, 0.19, { laut: n === 81 ? 0.5 : 0.42, hell: 2900, kurz: n === 81 ? 1.5 : 0.7, pan: (n - 75) / 12 });
+    druck(p, 1.5, 0.5, 26, 0.24);
+  } },
+  // Funk: auf heißt zwei klare Töne nach oben, zu heißt ein Ton nach unten und das Zugehen des Kanals
+  "funk-an": { lang: 0.42, lufs: -19, raum: 0.25, menge: 0.1, spielen(p) { rauschsperre(p, 0, 0.05, 0.5); rasten(p, 0, 0.7, 1500, 0.1); funkton(p, 0.012, 0.062, 74, 0.8, -0.3); funkton(p, 0.092, 0.095, 81, 0.9, 0.3); } },
+  "funk-aus": { lang: 0.5, lufs: -20, raum: 0.25, menge: 0.1, spielen(p) { funkton(p, 0, 0.062, 81, 0.75, 0.3); funkton(p, 0.08, 0.1, 69, 0.95, -0.3); rauschsperre(p, 0.17, 0.13, 0.75); rasten(p, 0.3, 0.7, 1200, 0); } },
   test: { lang: 3, lufs: -20, raum: 0.9, menge: 0.5, spielen(p) { for (const [t, n, pan] of [[0, 57, -0.95], [0.45, 64, 0.95]] as const) { puls(p, t, n, { laut: 0.9, pan, hall: 0.12, hell: 1700 }); rasten(p, t, 0.4, 1400, pan); } for (const n of [50, 57, 62, 69]) puls(p, 0.95, n, { laut: 0.55, pan: (n - 59) / 20, hell: 2100, kurz: 1.8 }); druck(p, 0.95, 0.7, 26, 0.24); } },
 };
 /** Einen kurzen Klang rechnen */

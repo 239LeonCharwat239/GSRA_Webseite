@@ -1,3 +1,4 @@
+import { mikroToene } from "./mikroton.ts";
 import { t as inSprache } from "../../src/sprache.ts";
 import { sprachtestEinrichten } from "./sprachtest.ts";
 // Sprechtaste (Wunsch 26.11.): Halten, Antippen oder Signalwort – ausgelöst über den Knopf in der App, eine Taste
@@ -14,7 +15,7 @@ interface Status {
   tasten: string[];
 }
 interface Meldung {
-  zustand: "hoert" | "erkennt" | "text" | "fehler" | "leer" | "signal" | "dauerhaft" | "dauerhaft-aus" | "gehoert";
+  zustand: "hoert" | "zu" | "erkennt" | "text" | "fehler" | "leer" | "signal" | "dauerhaft" | "dauerhaft-aus" | "gehoert";
   text: string;
 }
 interface Fortschritt { prozent: number; fertig: boolean; fehler: string | null }
@@ -278,14 +279,11 @@ export async function sprechtasteEinrichten(istApp: boolean, beiText: (text: str
   });
 
   // Was gerade passiert (Knopf in der App, Tastatur, Lenkrad, Signalwort)
-  let letzterAnTon = 0;
+  const toene = ton && mikroToene(ton);
   await listen<Meldung>("gsra://sprache", (e) => {
     const m = e.payload;
-    // Signaltöne (Wunsch 29.11.): Signalwort meldet „signal“ und gleich danach „hoert“ – dann nur einmal piepen
-    if (m.zustand === "signal" || (m.zustand === "hoert" && Date.now() - letzterAnTon > 600)) {
-      letzterAnTon = Date.now();
-      ton?.("an");
-    } else if (m.zustand === "erkennt") ton?.("aus");
+    toene?.(m.zustand); // ein Ton, sobald das Mikrofon zuhört, einer, sobald es nicht mehr zuhört (mikroton.ts)
+    if (m.zustand === "zu") { document.body.classList.remove("hoert"); knopf.classList.remove("aktiv"); return; }
     if (m.zustand === "dauerhaft" || m.zustand === "dauerhaft-aus") {
       document.body.classList.toggle("signalwort-an", m.zustand === "dauerhaft");
       return;

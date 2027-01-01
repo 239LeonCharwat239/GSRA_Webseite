@@ -573,11 +573,10 @@ export function spotterSprechen(text: string, e: FunkEinstellungen, sprache: str
   const aktuellesEnde = spotterEnde;
   window.speechSynthesis.speak(u);
 }
-/** Signalton der Sprechtaste (Wunsch 29.11.): „an“ = Mikrofon hört zu (Taste gedrückt, angetippt oder Signalwort
- *  gehört) – zwei kurze steigende Töne; „aus“ = Frage aufgenommen, wird verstanden – ein tiefer, weicher Ton.
- *  Leise und kurz, damit er im Rennen nicht stört, aber im Kopfhörer klar zu hören ist. */
+/** Funkton der Sprechtaste (Wunsch 29.11. und 01.01.): „an“ = Mikrofon hört zu, zwei klare Töne nach oben; „aus“ = es hört
+ *  nicht mehr zu, ein Ton nach unten und das Zugehen des Kanals. Kurz und deutlich, damit er neben dem Motor zu hören ist. */
 export function signalton(art: "an" | "aus", e: FunkEinstellungen): void { klang(art === "an" ? "funk-an" : "funk-aus", { laut: Math.max(0.3, Math.min(1, e.lautstaerke)) }); }
-/** Neuer Erfolg (Wunsch 23.12.: „kleiner Dopaminschub“): zwei kurze Stufen nach oben, dann ein voller, tiefer Akkord */
+/** Neuer Erfolg (Wunsch 23.12.: „kleiner Dopaminschub“, neu 01.01.): drei Gänge ausgedreht, dann die Ziellinie mit vollem Akkord */
 export function erfolgston(e: FunkEinstellungen): void { klang("erfolg", { laut: Math.max(0.25, Math.min(1, e.lautstaerke)) }); }
 /** Die kurzen Signale schon in Ruhe rechnen, damit das erste sofort kommt */
 export const signaleVorbereiten = (): void => klaengeVorbereiten({ nur: ["funk-an", "funk-aus", "erfolg"] });
