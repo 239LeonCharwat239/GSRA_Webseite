@@ -1,7 +1,7 @@
 # Hyundai Elantra N TCR
 # Limousine, 4,71 m. Form aus den Bildern der Simulation: dreieckig zulaufender dunkler Grill bis unter die Leuchten, scharfe
 # Kanten in den Türen, Auslässe in der Haube, durchgehende Rückleuchte, helle Räder.
-from tourenwagen import TEILE, oeffnung, rennteile, streifen, tourenwagen, waben
+from tourenwagen import TEILE, heckteile, oeffnung, rennteile, streifen, tourenwagen, waben
 
 GRILL = [(-0.52, 0.6), (0.52, 0.6), (0.66, 0.52), (0.6, 0.26), (0.5, 0.21), (-0.5, 0.21), (-0.6, 0.26), (-0.66, 0.52)]
 LAMPE = [(0.5, 0.625), (0.7, 0.67), (0.86, 0.71), (0.86, 0.655), (0.76, 0.6), (0.6, 0.575)]
@@ -15,6 +15,9 @@ def anbauteile(a):
     a.auflegen(LAMPE, "vorn", 0.003, "glas", 1, 0.004, True, 0.05)
     streifen(a, [(-0.8, 0.9), (0.0, 0.905), (0.8, 0.9)], 0.014, "vorn", 0.005, "rot", -1)
     streifen(a, [(0.8, 0.9), (0.62, 0.79)], 0.016, "vorn", 0.005, "rot", -1, True)
+    heckteile(a, 0.66, 0.8, (0.56, 1.0, 0.725), [(0.57, 0.31, 0.05), (-0.57, 0.31, 0.05)], 0.47)
+    for s in (1, -1):
+        streifen(a, [(s * 0.66, 0.5), (s * 0.8, 0.57)], 0.05, "vorn", -0.001, "schwarz", -1)
 
 
 AUTO = tourenwagen([

@@ -1,7 +1,7 @@
 # Honda Civic Type R TCR (FK7)
 # Schrägheck. Form aus den Bildern der Simulation: schwarzes Band zwischen flachen Leuchten, breiter Einlass unten, eckige
 # Zierblenden außen, C-förmige Rückleuchten, Flügel weit über der Heckklappe.
-from tourenwagen import TEILE, oeffnung, rennteile, streifen, tourenwagen, waben
+from tourenwagen import TEILE, heckteile, oeffnung, rennteile, streifen, tourenwagen, waben
 
 BAND = [(-0.42, 0.615), (0.0, 0.6), (0.42, 0.615), (0.44, 0.52), (0.3, 0.485), (-0.3, 0.485), (-0.44, 0.52)]
 LAMPE = [(0.44, 0.625), (0.62, 0.665), (0.84, 0.7), (0.85, 0.635), (0.74, 0.59), (0.46, 0.54)]
@@ -25,6 +25,9 @@ def anbauteile(a):
         a.auflegen([(x, 0.566 + k * 0.014), (x + 0.05, 0.575 + k * 0.014), (x + 0.05, 0.606 + k * 0.014), (x, 0.597 + k * 0.014)], "vorn", 0.012, "led", 1, 0.004, True, 0.05)
     a.auflegen(LAMPE, "vorn", 0.003, "glas", 1, 0.004, True, 0.05)
     streifen(a, [(0.52, 0.965), (0.79, 0.95), (0.8, 0.79), (0.6, 0.77)], 0.018, "vorn", 0.005, "rot", -1, True)
+    heckteile(a, 0.69, 0.8, (0.52, 1.04, 0.755), [(0.0, 0.31, 0.052), (0.115, 0.31, 0.038), (-0.115, 0.31, 0.038)], 0.47, None)
+    # dreieckige Zierblenden außen in der Heckschürze
+    a.auflegen([(0.6, 0.62), (0.82, 0.64), (0.82, 0.48)], "vorn", -0.002, "schwarzglanz", -1, 0.004, True, 0.04)
 
 
 AUTO = tourenwagen([

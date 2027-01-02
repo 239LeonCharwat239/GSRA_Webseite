@@ -1,5 +1,6 @@
 # NASCAR Next Gen (Cup-Serie): gemeinsame Grundform – hohe glatte Flanken, große Räder mit Zentralverschluss, flache Schürze mit
 # Auspuff in der Seite, Heckspoiler, Fensternetz. Jede Marke in modelle/ setzt ihr Gesicht darauf. 4910 × 1995 mm, Radstand 2794 mm.
+from nascar_stahl import heckbild
 from tourenwagen import COUPE_FENSTER, COUPE_FUGEN, COUPE_RAND, LINIEN, TEILE, oeffnung, rennteile, streifen, tourenwagen, waben
 
 FORM = {
@@ -35,6 +36,7 @@ def nextgen(gesicht, oeffnungen):
             a.rohr([(-0.79, y, 0.96), (-0.64, y, 1.17 if y < 0.12 else 1.06)], 0.006, "schwarz", 5)
         for x in (0.2, 0.45):
             a.niete(x, 1.98 - x * 0.25, 0.014, "metall")
+        heckbild(a, [(0.42, 0.905), (0.8, 0.9), (0.84, 0.845), (0.825, 0.75), (0.5, 0.745), (0.44, 0.79)], 0.64, (0.54, 0.6, 0.565, 0.44), 0.84)
         gesicht(a)
     return tourenwagen([
         oeffnung("oben", 0.6, 1.2, 0.03, [[(0.14, 1.36), (0.5, 1.3), (0.48, 1.16), (0.16, 1.18)]], 0.02),

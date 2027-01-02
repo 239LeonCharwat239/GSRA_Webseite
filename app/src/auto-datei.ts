@@ -66,6 +66,21 @@ const EINZELN = {
   "audi-rs3-lms-tcr": /rs ?3 lms/,
   "honda-civic-tcr": /honda civic/,
   "hyundai-elantra-n-tcr": /hyundai (elantra|i30)/,
+  "hyundai-veloster-n-tcr": /veloster/,
+  // ältere Tourenwagen und Markenpokale (02.01.)
+  "vw-jetta-tdi": /jetta/,
+  "kia-optima": /kia optima/,
+  "cadillac-cts-v": /cts-?v/,
+  "ford-mustang-fr500s": /fr500s/,
+  "pontiac-solstice": /solstice/,
+  "audi-90-gto": /audi 90/,
+  // brasilianische Stock Cars
+  "stock-car-brasil-cruze": /stock ?car.*cruze/,
+  "stock-car-brasil-corolla": /stock ?car.*corolla/,
+  // amerikanische Prototypen vor der GTP-Zeit von heute
+  "nissan-gtp-zx-t": /nissan gtp/,
+  "corvette-c7-dp": /corvette c7.*(daytona|\bdp\b)/,
+  "riley-mk-xx": /riley.*mk ?xx/,
   // Prototypen: GTP/Hypercar, LMP2, LMP3
   "porsche-963": /porsche 963/,
   "bmw-m-hybrid-v8": /bmw m hybrid/,
@@ -88,6 +103,8 @@ const EINZELN = {
   // Australische Supercars der dritten Generation (ältere sehen anders aus)
   "supercars-camaro": /^(?=.*camaro)(?=.*(supercar|\bgen ?-?3\b))/,
   "supercars-mustang": /^(?=.*mustang)(?=.*\bgen ?-?3\b)/,
+  // Euro NASCAR (Einheitskarosserie)
+  "nascar-euro": /euro ?nascar|nascar.*euro/,
   // NASCAR Cup-Serie, Next Gen
   "nascar-camaro-zl1": /next ?gen.*camaro/,
   "nascar-mustang-dark-horse": /next ?gen.*mustang/,

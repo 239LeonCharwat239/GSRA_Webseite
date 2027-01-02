@@ -18,8 +18,8 @@ def gesicht(a):
     for k in range(3):
         x = 0.58 + k * 0.062
         streifen(a, [(x, 0.597 + k * 0.018), (x + 0.028, 0.612 + k * 0.018)], 0.03, "vorn", 0.006, "reflektor", 1, True)
-    streifen(a, [(0.36, 0.84), (0.58, 0.855), (0.7, 0.835)], 0.03, "vorn", -0.001, "rot", -1, True)
-    streifen(a, [(0.45, 0.8), (0.68, 0.8)], 0.016, "vorn", -0.001, "rot", -1, True)
+    streifen(a, [(0.36, 0.84), (0.58, 0.855), (0.7, 0.835)], 0.03, "vorn", -0.0028, "rot", -1, True)
+    streifen(a, [(0.45, 0.8), (0.68, 0.8)], 0.016, "vorn", -0.0028, "rot", -1, True)
 
 
 AUTO = oreilly(gesicht, [oeffnung("vorn", 1.4, 2.7, 0.055, MITTE, 0.015), oeffnung("vorn", 1.2, 2.7, 0.04, AUSSEN, 0.02), oeffnung("vorn", 1.2, 2.7, 0.016, LAMPE, 0.012, "schwarzglanz")])

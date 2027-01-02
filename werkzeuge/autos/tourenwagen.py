@@ -2,6 +2,8 @@
 # modelle/ setzt darauf Gesicht, Heck, Fenster und Maße. Grundmaße: Länge 4,55 m, Breite 1,95 m, Radstand 2,67 m.
 import copy
 
+import numpy as np
+
 from bausteine import oeffnung, rennteile, rennwagen, scheiben, serie, streifen, waben
 from formen import kreis
 
@@ -61,4 +63,29 @@ def tourenwagen(oeffnungen, anbauteile, linien=None, masse=None, fenster=FENSTER
     return f
 
 
-__all__ = ["tourenwagen", "rennteile", "oeffnung", "streifen", "waben", "kreis", "LINIEN", "TEILE", "FENSTER", "RAND", "FUGEN", "TUER", "COUPE", "COUPE_FENSTER", "COUPE_RAND", "COUPE_FUGEN"]
+def auf_laenge(achse, vorn, hinten):
+    """Grundform auf Radstand und Überhänge eines Autos bringen (rund um die Räder nur verschoben, nichts verzerrt); Meter ab Fahrzeugmitte"""
+    d = achse - 1.333
+    return [(-9, -9 - (hinten - 2.3)), (-2.3, -hinten), (-1.75, -1.75 - d), (-0.9, -0.9 - d), (0.9, 0.9 + d), (1.75, 1.75 + d), (2.24, vorn), (9, 9 + vorn - 2.24)]
+
+
+def heckteile(a, stoss=0.6, breit=0.8, deckel=None, rohre=(), haken=0.34, licht=0.3):
+    """was das Heck eines Rennwagens gliedert: Fuge über dem Stoßfänger, Kofferklappe, Endrohre, Abschlepphaken, Regenlicht"""
+    streifen(a, [(-breit, stoss + 0.012), (-breit * 0.6, stoss), (breit * 0.6, stoss), (breit, stoss + 0.012)], 0.007, "vorn", -0.0015, "schwarz", -1)
+    if deckel:
+        x, oben, unten = deckel
+        streifen(a, [(x, oben), (x, unten + 0.03), (x - 0.03, unten), (0.0, unten)], 0.006, "vorn", -0.0015, "schwarz", -1, True)
+    for x, z, r in rohre:
+        y = a.haut_y(x, z, -1)
+        a.rohr([(x, y + 0.12, z), (x, y - 0.035, z)], r, "metall", 20)
+        a.rohr([(x, y + 0.12, z), (x, y - 0.037, z)], r * 0.84, "schwarz", 20)
+    if haken:
+        y = a.haut_y(0.34, haken, -1)
+        a.rohr([(0.34 + 0.02 * np.cos(q), y - 0.012, haken + 0.02 * np.sin(q)) for q in np.linspace(0, 2 * np.pi, 15)], 0.005, "rot", 6)
+    if licht:
+        y = a.haut_y(0.0, licht, -1)
+        a.kasten(-0.04, 0.04, y - 0.008, y + 0.02, licht - 0.018, licht + 0.018, "schwarzglanz", 0.004)
+        a.kasten(-0.03, 0.03, y - 0.01, y, licht - 0.009, licht + 0.009, "rot", 0.002)
+
+
+__all__ = ["auf_laenge", "heckteile", "tourenwagen", "rennteile", "oeffnung", "streifen", "waben", "kreis", "LINIEN", "TEILE", "FENSTER", "RAND", "FUGEN", "TUER", "COUPE", "COUPE_FENSTER", "COUPE_RAND", "COUPE_FUGEN"]

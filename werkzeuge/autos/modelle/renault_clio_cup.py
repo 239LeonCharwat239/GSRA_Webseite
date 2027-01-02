@@ -1,7 +1,7 @@
 # Renault Clio Cup (fünfte Generation)
 # Schrägheck, 4050 × 1798 mm, Radstand 2579 mm. Form aus den Bildern der Simulation: C-förmiges Tagfahrlicht unter den
 # Leuchten, breites Maul mit Waben, hohes kurzes Heck mit Dachspoiler statt Flügel, Lufthutze auf dem Dach.
-from tourenwagen import COUPE, COUPE_FENSTER, COUPE_FUGEN, COUPE_RAND, TEILE, oeffnung, rennteile, streifen, tourenwagen, waben
+from tourenwagen import COUPE, COUPE_FENSTER, COUPE_FUGEN, COUPE_RAND, TEILE, heckteile, oeffnung, rennteile, streifen, tourenwagen, waben
 
 GRILL = [(-0.44, 0.63), (0.44, 0.63), (0.5, 0.57), (0.4, 0.5), (-0.4, 0.5), (-0.5, 0.57)]
 MAUL = [(-0.46, 0.42), (0.46, 0.42), (0.56, 0.22), (-0.56, 0.22)]
@@ -29,6 +29,7 @@ def anbauteile(a):
     a.fluegel(0.56, -1.66, z + 0.015, 0.26, -0.1, "lack", 0.05, 0.05, 0.0)
     a.rumpf([(-0.18, -0.13, 0.13, 1.36, 1.41), (0.0, -0.15, 0.15, 1.35, 1.45), (0.14, -0.14, 0.14, 1.33, 1.43)], "schwarz", False, 2)
     streifen(a, [(0.5, 0.955), (0.8, 0.94), (0.82, 0.85), (0.58, 0.83)], 0.02, "vorn", 0.004, "rot", -1, True)
+    heckteile(a, 0.68, 0.8, (0.5, 1.02, 0.75), [(0.0, 0.3, 0.05)], 0.47, None)
 
 
 AUTO = tourenwagen([

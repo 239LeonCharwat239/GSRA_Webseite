@@ -18,7 +18,9 @@ export function farbgebung(g: Farbgebung, [x, y, z]: V3, n: V3): V3 {
   return m > 0.028 ? g.zweit : m > -0.012 && g.muster !== "streifen" ? g.linie : m > 0 ? g.zweit : g.haupt;
 }
 export const FARBEN: Record<string, Farbgebung> = {
-  "acura-nsx-gt3-evo": f(WEISS, "d8451a", SCHWARZ, "keil"), "aston-martin-vantage-gt3-evo": f("0d4a3a", "b9d530", "b9d530", "flanke"), "aston-martin-vantage-gt4": f("0f5c4a", SCHWARZ, "b9d530", "keil"),
+  "vw-jetta-tdi": f("1b2a5c", "e9c21a", "d01f26", "flanke"), "kia-optima": f("17181c", "d3201f", WEISS, "flanke"), "cadillac-cts-v": f(WEISS, "26282e", "e5531a", "flanke"), "ford-mustang-fr500s": f("d8401f", "1d3f9a", WEISS, "flanke"),
+  "hyundai-veloster-n-tcr": f("6fa8e0", WEISS, "d2301f", "keil"), "stock-car-brasil-cruze": f("1f58b8", WEISS, "c79a4a", "keil"), "stock-car-brasil-corolla": f(WEISS, "d01f26", SCHWARZ, "keil"), "pontiac-solstice": f("17181c", "2a62c8", "2a62c8", "flanke"),
+  "audi-90-gto": f(WEISS, "c8321f", "6b5a48", "flanke"), "nissan-gtp-zx-t": f("1f46b4", WEISS, "d01f26", "flanke"), "corvette-c7-dp": f("c81f27", WEISS, SCHWARZ, "flanke"), "riley-mk-xx": f("c81f27", SCHWARZ, WEISS, "keil"), "nascar-euro": f("20242e", "d8452a", "3c8fd0", "flanke"),  "acura-nsx-gt3-evo": f(WEISS, "d8451a", SCHWARZ, "keil"), "aston-martin-vantage-gt3-evo": f("0d4a3a", "b9d530", "b9d530", "flanke"), "aston-martin-vantage-gt4": f("0f5c4a", SCHWARZ, "b9d530", "keil"),
   "audi-r8-gt3-evo2": f("b9bdc4", SCHWARZ, "d01f26", "keil"), "audi-rs3-lms-tcr": f("aeb4bd", "1e6fb8", SCHWARZ, "keil"), "bmw-m4-gt3": f(WEISS, "1f4fa8", "5fb2e6", "keil"), "bmw-m4-gt4": f(WEISS, SCHWARZ, "1f6fc0", "flanke"),
   "bmw-m4-gt4-f82": f("2a6cc4", WEISS, SCHWARZ, "flanke"), "corvette-z06-gt3r": f("f2c811", SCHWARZ, WEISS, "keil"), "ferrari-296-gt3": f("c8101c", WEISS, "f2c811", "flanke"), "ferrari-296-challenge": f("c8101c", SCHWARZ, WEISS, "flanke"),
   "ford-mustang-gt3": f("12408f", WEISS, "d01f26", "streifen"), "ford-mustang-gt4": f(WEISS, "12408f", "12408f", "streifen"), "lamborghini-huracan-gt3-evo": f("6fbf1f", SCHWARZ, WEISS, "flanke"), "lamborghini-temerario-gt3": f("e2611a", SCHWARZ, WEISS, "flanke"),

@@ -61,6 +61,30 @@ def anbau(a, t):
         a.niete(x, y, 0.012, "metall")
 
 
+def feld_bahnen(a, umriss, tiefe, werkstoff, spiegeln, hoch=0.009):
+    """Fläche am gewölbten Heck in schmalen waagerechten Bahnen: jede folgt der Rundung, nichts sinkt ein"""
+    zs = [z for _, z in umriss]
+    n = max(1, round((max(zs) - min(zs)) / hoch))
+    h = (max(zs) - min(zs)) / n
+    for k in range(n):
+        z = min(zs) + (k + 0.5) * h
+        x = sorted(ax + (bx - ax) * (z - az) / (bz - az) for (ax, az), (bx, bz) in zip(umriss, umriss[1:] + umriss[:1]) if (az > z) != (bz > z))
+        if len(x) >= 2 and x[-1] - x[0] > 0.01:
+            streifen(a, [(x[0], z), (x[-1], z)], h * 1.06, "vorn", tiefe, werkstoff, -1, spiegeln)
+
+
+def heckbild(a, leuchte, stoss, band, breit):
+    """Gliederung des glatten Hecks: dunkles Glas unter den Rückleuchten, Fuge über dem Stoßfänger, dunkles Feld mit Gitter darin
+    und die Abschlepplasche; leuchte = Umriss rechts, band = (halbe Breite oben, unten, Oberkante, Unterkante)"""
+    feld_bahnen(a, leuchte, -0.001, "schwarzglanz", True)
+    streifen(a, [(-breit, stoss + 0.006), (-breit * 0.5, stoss), (breit * 0.5, stoss), (breit, stoss + 0.006)], 0.007, "vorn", -0.0015, "schwarz", -1)
+    bo, bu, oben, unten = band
+    feld = [(-bo, oben), (bo, oben), (bu, unten), (-bu, unten)]
+    feld_bahnen(a, feld, -0.001, "schwarz", False)
+    waben(a, [(x * 0.97, oben - 0.008 if z == oben else unten + 0.008) for x, z in feld], -0.0025, -1, 0.026, 0.0025, "dunkelmetall")
+    streifen(a, [(bo + 0.05, (oben + unten) / 2 - 0.02), (bo + 0.05, (oben + unten) / 2 + 0.03)], 0.022, "vorn", -0.004, "rot", -1)
+
+
 def grundform(plan, gesicht, oeffnungen, anbauteile):
     f = {
         "kante": {"schweller": 0.7, "guertel": 0.35, "dach": 0.3}, "endkante": (0.5, 0.7), "radhaus_innen": 0.5, "fuge": 0.005, "splitter": "schwarz", "radkante": RADKANTE, "absatz": [], **plan,
@@ -103,6 +127,8 @@ def truck(gesicht, oeffnungen):
         # Längsblech links auf der Abdeckung, zwei Streben vom Dach dorthin
         a.platte([(-0.98, 0.93), (-2.12, 0.93), (-2.12, 1.025), (-1.05, 1.005)], "seite", -0.505, -0.498, "schwarz")
         a.rohr([(0.57, -0.46, 1.33), (0.5, -1.0, 0.945)], 0.014, "schwarz", 10, True)
+        heckbild(a, [(0.772, 0.885), (0.875, 0.88), (0.875, 0.478), (0.772, 0.478)], 0.425, (0.42, 0.44, 0.405, 0.335), 0.86)
+        streifen(a, [(-0.13, 0.775), (0.13, 0.775)], 0.045, "vorn", -0.002, "schwarzglanz", -1)
         # senkrechte Rückleuchten um die Ecke, Tankstutzen links
         streifen(a, [(0.825, 0.5), (0.825, 0.86)], 0.07, "vorn", -0.005, "rot", -1, True)
         streifen(a, [(-2.545, 0.5), (-2.545, 0.86)], 0.05, "seite", -0.005, "rot", 1, True)
@@ -147,7 +173,8 @@ def oreilly(gesicht, oeffnungen):
     def anbauteile(a):
         anbau(a, {"scheibe": (0.59, 0.64, 0.77), "splitter": (0.86, 1.86), "vor": 0.045, "kaefig": (0.62, -0.55, -1.25, 0.6), "antenne": (-1.0, -0.4), "tank": (-1.84, -2.4, 0.42, 0.4), "netz": O_FENSTER, "halter": [(0.16, 1.98), (0.4, 1.92)]})
         spoiler(a, 0.7, -2.36, 0.115, 0.07)
+        heckbild(a, [(0.335, 0.862), (0.56, 0.882), (0.71, 0.865), (0.745, 0.8), (0.69, 0.738), (0.4, 0.735)], 0.64, (0.5, 0.56, 0.56, 0.43), 0.77)
     return grundform(OREILLY, gesicht, oeffnungen, anbauteile)
 
 
-__all__ = ["truck", "oreilly", "oeffnung", "streifen", "waben"]
+__all__ = ["heckbild", "truck", "oreilly", "oeffnung", "streifen", "waben"]

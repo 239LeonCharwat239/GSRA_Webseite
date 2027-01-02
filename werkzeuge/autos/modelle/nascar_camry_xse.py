@@ -13,7 +13,7 @@ def gesicht(a):
     streifen(a, [(-0.62, 0.33), (0.62, 0.33)], 0.016, "vorn", 0.03, "schwarzglanz", 1)
     streifen(a, [(0.54, 0.565), (0.7, 0.59), (0.855, 0.622), (0.862, 0.5)], 0.016, "vorn", 0.008, "led", 1, True)
     streifen(a, [(-0.82, 0.86), (0.82, 0.86)], 0.022, "vorn", -0.001, "schwarzglanz", -1)
-    streifen(a, [(0.44, 0.86), (0.82, 0.86), (0.8, 0.77), (0.6, 0.77)], 0.02, "vorn", -0.003, "rot", -1, True)
+    streifen(a, [(0.44, 0.86), (0.82, 0.86), (0.8, 0.77), (0.6, 0.77)], 0.02, "vorn", -0.0035, "rot", -1, True)
 
 
 AUTO = nextgen(gesicht, [oeffnung("vorn", 1.4, 2.7, 0.08, MAUL, 0.02), oeffnung("vorn", 1.4, 2.7, 0.04, SCHLITZ, 0.01), oeffnung("vorn", 1.3, 2.7, 0.02, LAMPE, 0.01, "schwarzglanz")])

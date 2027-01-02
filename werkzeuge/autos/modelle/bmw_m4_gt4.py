@@ -1,6 +1,7 @@
 # BMW M4 GT4 (G82, auch EVO)
 # Länge 4863 mm mit Splitter und Flügel, Höhe 1368 mm, Radstand 2857 mm (BMW, Pressemappe); Karosserie des Serienautos 1887 mm
 # breit. Form aus Fotos: große Nieren wie der GT3, aber geschlossene Kotflügel, breite Einlässe daneben, flache Haubenöffnungen.
+from tourenwagen import heckteile
 from bausteine import oeffnung, rennteile, serie, streifen, waben
 from formen import gitter
 from modelle.bmw_m4_gt3 import AUTO as GT3, LAMPE, TEILE as GT3_TEILE
@@ -25,6 +26,7 @@ def anbauteile(a):
     streifen(a, [(0.47, 0.83), (0.7, 0.842), (0.9, 0.835)], 0.012, "vorn", 0.008, "rot", -1, True)
     streifen(a, [(0.5, 0.8), (0.72, 0.795), (0.9, 0.765)], 0.012, "vorn", 0.008, "rot", -1, True)
     a.kasten(-0.03, 0.03, -2.47, -2.43, 0.36, 0.42, "rot", 0.004)
+    heckteile(a, 0.66, 0.78, (0.44, 1.0, 0.72), (), None, None)
 
 
 AUTO = serie(GT3, (0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 21, 22, 23), [

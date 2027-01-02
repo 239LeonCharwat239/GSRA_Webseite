@@ -1,6 +1,7 @@
 # Mercedes-AMG GT4
 # Länge 4619 mm, Breite 1996 mm, Höhe 1284 mm, Radstand 2630 mm (ultimatecarpage.com). Form aus Fotos: Grill mit senkrechten
 # Streben, darunter ein eigener breiter Einlass, glatte Haube, kleine Kiemen hinter dem Vorderrad, Flügel auf zwei Stützen.
+from tourenwagen import heckteile
 from bausteine import oeffnung, rennteile, serie, streifen, waben
 from formen import kreis
 from modelle.mercedes_amg_gt3 import AUTO as GT3, LAMPE, TEILE as GT3_TEILE
@@ -34,11 +35,12 @@ def anbauteile(a):
         streifen(a, [(0.84, z), (0.64, z + 0.012)], 0.014, "seite", -0.002, "metall", 1, True)
     streifen(a, [(0.43, 0.815), (0.62, 0.812), (0.8, 0.792)], 0.011, "vorn", 0.008, "rot", -1, True)
     streifen(a, [(0.45, 0.782), (0.62, 0.778), (0.78, 0.765)], 0.009, "vorn", 0.008, "rot", -1, True)
-    a.kasten(-0.03, 0.03, -2.35, -2.31, 0.33, 0.39, "rot", 0.004)
+    a.kasten(-0.03, 0.03, -2.35, -2.31, 0.41, 0.45, "rot", 0.004)
     # Endrohre in der Mitte
     y = a.haut_y(0.1, 0.33, -1)
     a.rohr([(0.09, y + 0.1, 0.33), (0.09, y - 0.03, 0.33)], 0.045, "metall", 18, True)
     a.rohr([(0.09, y + 0.1, 0.33), (0.09, y - 0.032, 0.33)], 0.037, "schwarz", 18, True)
+    heckteile(a, 0.63, 0.78, (0.4, 0.99, 0.7), (), None, None)
 
 
 AUTO = serie(GT3, (0, 2, 3, 4, 6, 7, 8, 9), [

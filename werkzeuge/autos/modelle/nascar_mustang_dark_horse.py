@@ -16,7 +16,7 @@ def gesicht(a):
         streifen(a, [(x, 0.52 + k * 0.014), (x + 0.03, 0.59 + k * 0.014)], 0.022, "vorn", 0.008, "led", 1, True)
     for k in range(3):
         x = 0.5 + k * 0.11
-        streifen(a, [(x, 0.77), (x + 0.02, 0.89)], 0.045, "vorn", -0.001, "rot", -1, True)
+        streifen(a, [(x, 0.77), (x + 0.02, 0.89)], 0.045, "vorn", -0.0028, "rot", -1, True)
 
 
 AUTO = nextgen(gesicht, [oeffnung("vorn", 1.4, 2.7, 0.07, GRILL, 0.015), oeffnung("vorn", 1.4, 2.7, 0.08, MAUL, 0.02), oeffnung("vorn", 1.3, 2.7, 0.02, LAMPE, 0.01, "schwarzglanz"),

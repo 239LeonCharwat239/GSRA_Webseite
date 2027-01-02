@@ -1,6 +1,7 @@
 # Ford Mustang GT4
 # Serienauto: Länge 4811 mm, Breite 1915 mm, Radstand 2719 mm. Grundform wie der GT3, aber geschlossene serienmäßige Kotflügel,
 # breiter Auslass in der Haube mit zwei kleineren daneben, Flügel auf zwei Stützen.
+from tourenwagen import heckteile
 from bausteine import oeffnung, rennteile, serie, streifen, waben
 from modelle.ford_mustang_gt3 import AUTO as GT3, GRILL, LAMPE, TEILE as GT3_TEILE
 
@@ -24,6 +25,7 @@ def anbauteile(a):
     y = a.haut_y(0.6, 0.35, -1)
     a.rohr([(0.6, y + 0.1, 0.34), (0.6, y - 0.03, 0.34)], 0.048, "metall", 18, True)
     a.rohr([(0.6, y + 0.1, 0.34), (0.6, y - 0.032, 0.34)], 0.04, "schwarz", 18, True)
+    heckteile(a, 0.66, 0.8, (0.44, 0.98, 0.72), (), None, None)
 
 
 AUTO = serie(GT3, (0, 6, 7, 8, 9, 10, 11, 12), [

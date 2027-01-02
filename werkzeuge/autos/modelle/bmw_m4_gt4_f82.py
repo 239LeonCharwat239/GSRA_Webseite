@@ -1,6 +1,7 @@
 # BMW M4 GT4 (F82, 2018)
 # Serienauto: Länge 4671 mm, Breite 1870 mm, Radstand 2812 mm. Form aus Fotos: niedrige breite Nieren, Doppelscheinwerfer, drei
 # große Einlässe unten, zwei Auslässe in der Haube, Flügel auf zwei Stützen von unten.
+from tourenwagen import heckteile
 from bausteine import oeffnung, rennteile, serie, streifen, waben
 from formen import kreis
 from modelle.bmw_m4_gt3 import AUTO as GT3, TEILE as GT3_TEILE
@@ -34,6 +35,7 @@ def anbauteile(a):
     # Rückleuchten: rotes L
     streifen(a, [(0.5, 0.775), (0.72, 0.768), (0.9, 0.758), (0.915, 0.83)], 0.016, "vorn", 0.008, "rot", -1, True)
     a.kasten(-0.03, 0.03, -2.47, -2.43, 0.36, 0.42, "rot", 0.004)
+    heckteile(a, 0.66, 0.78, (0.44, 1.0, 0.72), (), None, None)
 
 
 AUTO = serie(GT3, (0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 21, 22, 23), [

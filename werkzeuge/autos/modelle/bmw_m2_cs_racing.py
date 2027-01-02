@@ -1,7 +1,7 @@
 # BMW M2 CS Racing (F87)
 # Coupé, 4461 × 1871 mm, Radstand 2693 mm. Form aus den Bildern der Simulation: zwei breite flache Nieren, eckige Leuchten mit
 # je zwei Ringen, dreigeteilte Schürze mit großen Einlässen, kräftige Kotflügel.
-from tourenwagen import COUPE, COUPE_FENSTER, COUPE_FUGEN, COUPE_RAND, TEILE, oeffnung, rennteile, streifen, tourenwagen, waben
+from tourenwagen import COUPE, COUPE_FENSTER, COUPE_FUGEN, COUPE_RAND, TEILE, heckteile, oeffnung, rennteile, streifen, tourenwagen, waben
 
 NIERE = [(0.03, 0.585), (0.27, 0.6), (0.34, 0.565), (0.31, 0.47), (0.24, 0.445), (0.05, 0.445), (0.03, 0.47)]
 LAMPE = [(0.4, 0.585), (0.48, 0.635), (0.82, 0.72), (0.86, 0.68), (0.84, 0.6), (0.62, 0.555), (0.46, 0.545)]
@@ -23,6 +23,9 @@ def anbauteile(a):
         a.auflegen([(x + 0.02 * math.cos(math.pi * k / 6), z + 0.02 * math.sin(math.pi * k / 6)) for k in range(12)], "vorn", 0.014, "metall", 1, 0.004, True, 0.05)
     a.auflegen(LAMPE, "vorn", 0.003, "glas", 1, 0.004, True, 0.05)
     streifen(a, [(0.46, 0.895), (0.78, 0.885), (0.81, 0.8), (0.66, 0.785)], 0.022, "vorn", 0.004, "rot", -1, True)
+    heckteile(a, 0.7, 0.8, (0.43, 0.99, 0.76), [(0.3, 0.3, 0.04), (0.39, 0.3, 0.04), (-0.3, 0.3, 0.04), (-0.39, 0.3, 0.04)], 0.5)
+    for s in (1, -1):
+        streifen(a, [(s * 0.72, 0.6), (s * 0.79, 0.44)], 0.045, "vorn", -0.001, "schwarz", -1)
 
 
 import math
