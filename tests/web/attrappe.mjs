@@ -12,6 +12,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { seitenVariablen, WELTEN } from "../../app/src/farbwelt.ts";
 import { vermittlerStand, zugangAusstellen } from "./vermittler.ts";
+import { ablagePfad } from "../../api/download.js";
 
 const HIER = import.meta.dirname, WURZEL = resolve(HIER, "../.."), PORT = Number(process.argv[2] ?? process.env.PORT ?? 8765);
 const ART = { ".html": "text/html", ".js": "text/javascript", ".ts": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
@@ -30,6 +31,7 @@ const server = http.createServer(async (anfrage, antwort) => {
   try {
     if (pfad === "/vermittler.json") return senden(200, "application/json", JSON.stringify(await zugangAusstellen(Number(new URL(anfrage.url ?? "/", "http://x").searchParams.get("gueltig")) || 600)));
     if (pfad === "/vermittler-stand.json") return senden(200, "application/json", JSON.stringify(vermittlerStand()));
+    if (pfad.startsWith("/download/")) return ablagePfad(pfad.slice(10)) ? senden(200, "text/plain", "Attrappe: Hier lädt auf der echten Seite die Datei") : senden(404, "text/plain", "nicht gefunden"); // dieselben Namen wie api/download.js, ohne Zugriff ins Netz
     if (pfad === "/farbwelten.js") return senden(200, "text/javascript", `window.FARBWELTEN = ${JSON.stringify(farbwelten())};`);
     if (pfad === "/attrappe-supabase.js" || /^\/[a-z]+-pruefung\.js$/.test(pfad)) return senden(200, "text/javascript", await readFile(join(HIER, pfad.slice(1))));
     if (pfad === "/mediabunny.mjs") return senden(200, "text/javascript", await readFile(join(WURZEL, "node_modules/mediabunny/dist/bundles/mediabunny.min.mjs")));

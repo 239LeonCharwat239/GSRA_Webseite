@@ -14179,7 +14179,8 @@ body.an-neben .composer-send span { display: none; }
 .an-ton-wahl small { font-size: 12.5px; color: var(--text-muted); }
 .an-hoeren { width: 50px; background: transparent; border: 1px solid var(--border-subtle); border-radius: 12px; color: var(--h-text, #fff); font-size: 14px; cursor: pointer; }
 .an-hoeren.an { background: rgba(var(--gsra-blue-rgb), 0.24); border-color: var(--gsra-blue); }
-.an-ton-wahl:hover, .an-ton-wahl:focus-visible, .an-hoeren:hover, .an-hoeren:focus-visible { border-color: var(--gsra-yellow); outline: none; }
+.an-ton-wahl:not(.gewaehlt):hover, .an-hoeren:not(.an):hover { border-color: var(--gsra-yellow); } /* die Auswahl bleibt beim Überfahren sichtbar */
+.an-ton-wahl:focus-visible, .an-hoeren:focus-visible { outline: 2px solid var(--gsra-yellow); outline-offset: 2px; }
 @media (max-width: 640px) {
   .an-fenster[data-groesse="klein"] { left: 8px; right: 8px; width: auto; }
   .an-fenster[data-groesse="klein"].mit-bild { max-height: 62vh; }
@@ -14246,6 +14247,7 @@ body.an-neben .composer-send span { display: none; }
 .sprache-laedt body { visibility: hidden; }
 button.gsra-nav-icon.sp-knopf { font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; cursor: pointer; }
 .sp-fuss { padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.sp-fuss:hover, .sp-fuss:focus-visible { color: var(--gsra-yellow); }
 .sp-hintergrund { z-index: 100000; }
 .gsra-dialog.sp-dialog { width: min(520px, calc(100vw - 24px)); max-width: none; text-align: left; }
 .sp-dialog .gsra-dialog-title { margin-bottom: 18px; text-align: center; }
