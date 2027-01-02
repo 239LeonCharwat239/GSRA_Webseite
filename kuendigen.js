@@ -53,7 +53,9 @@
             if (s.gekuendigt) notes.unterstuetzung = `bereits beendet zum ${day(s.monatlich_bis)}`;
             else owned.add("unterstuetzung");
         }
-        if (m.plan === "pole" && m.pole) {
+        // Ein beendetes Abo ist kein Vertrag mehr – Admins haben Pole auch ohne Abo (SQL 094)
+        const poleVertrag = m.plan === "pole" && m.pole && (!m.admin || ["active", "trialing", "past_due"].includes(m.pole.status));
+        if (poleVertrag) {
             if (m.pole.cancel_at_period_end) notes.pole = `bereits gekündigt zum ${day(m.pole.current_period_end)}`;
             else owned.add("pole");
         }
@@ -80,7 +82,7 @@
             submit.title = "Kein kündbarer Vertrag";
         }
         const rows = [];
-        if (m.plan === "pole" && m.pole) {
+        if (poleVertrag) {
             rows.push(["pole", `GSRA Pole · ${m.pole.cancel_at_period_end ? `bereits gekündigt zum ${day(m.pole.current_period_end)}` : `läuft bis ${day(m.pole.current_period_end)} und verlängert sich monatlich`}`]);
         }
         if (m.plan === "alliance" && m.team?.is_owner) {
@@ -93,7 +95,9 @@
             rows.push(["", `Du bist Mitglied im Alliance-Team von ${m.team.owner_name || "deiner Teamleitung"}. Kündigen kann nur die Teamleitung – du kannst das Team aber jederzeit auf der Abo-Seite verlassen.`]);
         }
         if (!rows.length) {
-            mine.innerHTML = '<i class="fa-solid fa-circle-info"></i> <span>Zu deinem Konto läuft derzeit kein kostenpflichtiges Abo. Du nutzt Paddock (kostenlos) – es gibt nichts zu kündigen.</span>';
+            mine.innerHTML = '<i class="fa-solid fa-circle-info"></i> <span></span>';
+            mine.querySelector("span").textContent = m.admin ? "Du hast alle Vorteile als Admin, ohne kostenpflichtiges Abo – es gibt nichts zu kündigen."
+                : "Zu deinem Konto läuft derzeit kein kostenpflichtiges Abo. Du nutzt Paddock (kostenlos) – es gibt nichts zu kündigen.";
         } else {
             mine.innerHTML = '<strong><i class="fa-solid fa-file-contract"></i> Deine Verträge</strong><ul></ul>';
             rows.forEach(([contract, text]) => {

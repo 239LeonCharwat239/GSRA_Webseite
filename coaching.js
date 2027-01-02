@@ -866,6 +866,7 @@
             if (license.aktiv) {
                 body.appendChild(el("p", "co-license-intro", license.pro && !license.erteilt_am
                     ? "Die GSRA hat dich als Pro-Coach ausgewählt. Du kannst eigene Coachings anbieten."
+                    : license.admin && !license.erteilt_am ? "Als Admin der GSRA bist du automatisch Coach. Du kannst eigene Coachings anbieten."
                     : `Deine Lizenz ist aktiv${license.erteilt_am ? ` seit ${dateText(license.erteilt_am)}` : ""}. Du kannst eigene Coachings anbieten.`));
                 // Nächster Schritt direkt hier: ohne Stripe-Konto können Kunden nicht bezahlen
                 if (!myPayoutReady) {
@@ -948,6 +949,9 @@
         if (license.aktiv && license.pro && !license.erteilt_am) {
             text.appendChild(el("strong", "", "Pro-Coach der GSRA"));
             text.appendChild(el("span", "", "Die GSRA hat dich als Pro-Fahrer ausgewählt: Du coachst ohne Lizenz und erscheinst oben im Pro-Bereich. Verwarnungen oder Sperren stoppen das Coaching automatisch."));
+        } else if (license.aktiv && license.admin && !license.erteilt_am) {
+            text.appendChild(el("strong", "", "Coach als Admin"));
+            text.appendChild(el("span", "", "Als Admin der GSRA bist du automatisch Coach, solange du die Rolle hast."));
         } else if (license.aktiv) {
             text.appendChild(el("strong", "", license.pro ? "Pro-Coach der GSRA" : "GSRA-Coach-Lizenz aktiv"));
             text.appendChild(el("span", "", `Seit ${license.erteilt_am ? dateText(license.erteilt_am) : "–"}. Bleib fair und zuverlässig: Verwarnungen oder Sperren entziehen die Lizenz automatisch.`));

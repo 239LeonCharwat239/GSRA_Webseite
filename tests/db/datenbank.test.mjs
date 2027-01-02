@@ -8283,6 +8283,53 @@ if (BY_NUMBER["093"]) {
     await db.exec("delete from public.messages where chat_id in ('" + GR + "', '" + GR2 + "', '" + DM + "'); delete from public.chats where id in ('" + GR + "', '" + GR2 + "', '" + DM + "'); delete from public.message_history where chat_id in ('" + GR + "', '" + GR2 + "', '" + DM + "'); delete from public.user_bans where user_id = '" + BANN + "'; delete from auth.users where id in (" + alle.map((x) => "'" + x + "'").join(", ") + "); delete from realtime.messages");
 } else check("093 fehlt im Ordner supabase/migrations", false);
 
+// --- 094: Admins der Seite haben alle Vorteile (02.01.2027) ---
+if (BY_NUMBER["094"]) {
+    const id = (n) => "94000000-0000-0000-0000-" + String(n).padStart(12, "0"), [ADMIN, MOD, MIT, ADMIN2, GAP] = [1, 2, 3, 4, 5].map(id), alle = [ADMIN, MOD, MIT, ADMIN2, GAP];
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => `('${x}')`).join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((x, i) => `('${x}', 'Vierundneunzig${i}')`).join(", ")} on conflict (id) do update set username = excluded.username;
+      update public.profiles set role = 'admin', show_in_header = true where id in ('${ADMIN}', '${ADMIN2}', '${GAP}');
+      update public.profiles set role = 'moderator', show_in_header = true where id = '${MOD}';
+      update public.profiles set show_in_header = false where id = '${GAP}';`);
+    let k; for (let i = 0; i < 2; i++) { k = await db.exec(readFileSync(BY_NUMBER["094"], "utf8")); } // darf mehrfach laufen
+    const r = k[k.length - 1].rows;
+    check("Kontrolle 094: bereit", r[0].ergebnis === "bereit", r.map((x) => `${x.pruefung}: ${x.ergebnis}`).join(", "));
+    const stand = async (wer) => one(`select public.plan_of('${wer}') as plan, public.coach_license_active('${wer}') as coach, public.painter_active('${wer}') as painter`);
+    const zeile = (s) => `${s.plan}/${s.coach}/${s.painter}`;
+    check("094 erlaubt: Admin hat Pole, ist Coach und Painter", zeile(await stand(ADMIN)) === "pole/true/true", zeile(await stand(ADMIN)));
+    check("094 verboten: Moderator bekommt nichts davon", zeile(await stand(MOD)) === "paddock/false/false", zeile(await stand(MOD)));
+    check("094 verboten: normales Mitglied bekommt nichts davon", zeile(await stand(MIT)) === "paddock/false/false", zeile(await stand(MIT)));
+    const anbieten = (wer) => as(wer, () => q(`select public.coaching_save_offer(null, 'Coaching vom Team', 'Test', 'Fahrtechnik', 'iRacing', 60, 2000, true)`));
+    const a1 = await anbieten(ADMIN), a2 = await anbieten(MIT), a3 = await anbieten(MOD);
+    check("094 erlaubt: Admin bietet ein Coaching an", a1.error === null, a1.error ?? "");
+    check("094 verboten: Mitglied und Moderator bieten ohne Lizenz kein Coaching an", /Lizenz/.test(a2.error ?? "") && /Lizenz/.test(a3.error ?? ""), `${a2.error} | ${a3.error}`);
+    check("094: Mitglieder sehen das Angebot des Admins", (await as(MIT, () => q(`select id from public.coaching_offers where coach_id = '${ADMIN}'`))).rows.length === 1);
+    const m1 = (await as(ADMIN, () => q("select public.my_membership() as m"))).rows[0]?.m, m2 = (await as(MIT, () => q("select public.my_membership() as m"))).rows[0]?.m;
+    check("094: Abo-Seite erfährt „Admin“, aber kein Abo", m1?.plan === "pole" && m1.admin === true && m1.pole === null && m2?.plan === "paddock" && m2.admin === false, JSON.stringify([m1, m2]));
+    check("094: kein Abo und keine Zahlung eingetragen", Number((await one(`select (select count(*) from public.user_plans where user_id = '${ADMIN}') + (select count(*) from public.payments where user_id = '${ADMIN}') as n`)).n) === 0);
+    const c1 = (await as(ADMIN, () => q(`select public.coach_license_status('${ADMIN}') as s, public.painter_status('${ADMIN}') as p`))).rows[0], c2 = (await as(MIT, () => q(`select public.coach_license_status('${ADMIN}') as s`))).rows[0];
+    check("094: Lizenz-Stand nennt den Grund nur der Person selbst", c1?.s.admin === true && c1.p.admin === true && c1.p.aktiv === true && c2?.s.aktiv === true && !("admin" in c2.s), JSON.stringify([c1, c2]));
+    await db.exec("delete from public.header_namen");
+    const namen = (await as(MIT, () => q("select * from public.visibility_names()"))).rows;
+    check("094: Kopfzeile nennt Admins, aber nicht ausgeblendete und nicht Moderatoren", namen.some((n) => n.username === "Vierundneunzig0" && n.plan === "pole") && !namen.some((n) => ["Vierundneunzig1", "Vierundneunzig2", "Vierundneunzig4"].includes(n.username)), JSON.stringify(namen).slice(0, 400));
+    for (const sql of [`select public.ist_admin_konto('${ADMIN}')`, "select public.beste_stufe()"]) check(`094 verboten: interner Baustein (${sql.slice(14, 29)})`, (await as(MIT, () => q(sql))).error !== null);
+    const selbst = await as(MIT, () => q(`update public.profiles set role = 'admin' where id = '${MIT}' returning role`));
+    check("094 verboten: Mitglied macht sich selbst zum Admin", selbst.rows[0]?.role !== "admin" && zeile(await stand(MIT)) === "paddock/false/false", selbst.error ?? JSON.stringify(selbst.rows));
+    // Ein echtes Alliance-Team bleibt Alliance
+    await db.exec(`insert into public.teams (id, owner_id, status, current_period_end) values ('${id(50)}', '${ADMIN2}', 'active', now() + interval '20 days'); insert into public.team_members (team_id, user_id) values ('${id(50)}', '${ADMIN2}') on conflict do nothing`);
+    check("094: Admin mit eigenem Alliance-Team bleibt Alliance", (await stand(ADMIN2)).plan === "alliance");
+    // Sperre und Entzug gelten auch für Admins, und ohne Rolle ist sofort alles weg
+    await db.exec(`insert into public.user_bans (user_id, reason) values ('${GAP}', 'Test')`);
+    const g = await stand(GAP);
+    check("094: gesperrter Admin ist kein Coach und kein Painter", g.coach === false && g.painter === false, zeile(g));
+    await db.exec(`insert into public.coach_licenses (user_id, revoked_at, revoked_reason) values ('${ADMIN2}', now(), 'Test')`);
+    check("094: entzogene Coach-Lizenz gilt auch für Admins", (await stand(ADMIN2)).coach === false);
+    await db.exec(`update public.profiles set role = 'user' where id = '${ADMIN}'`);
+    check("094: Rolle weg, Vorteile weg", zeile(await stand(ADMIN)) === "paddock/false/false", zeile(await stand(ADMIN)));
+    check("094: das Angebot ist dann für andere unsichtbar", (await as(MIT, () => q(`select id from public.coaching_offers where coach_id = '${ADMIN}'`))).rows.length === 0);
+    await db.exec(`delete from public.coaching_offers where coach_id = '${ADMIN}'; delete from public.team_members where team_id = '${id(50)}'; delete from public.teams where id = '${id(50)}'; update public.profiles set role = 'user' where id in (${alle.map((x) => `'${x}'`).join(", ")}); delete from public.header_namen`);
+} else check("094 fehlt im Ordner supabase/migrations", false);
+
 // --- Der Nachbau steht am Ende wirklich auf dem Stand der letzten Skripte (Fund 30.12.) ---
 {
     // Diese bessern 021 und 024 mit Absicht nach, ohne den ganzen Text zu wiederholen

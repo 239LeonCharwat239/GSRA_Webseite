@@ -104,6 +104,9 @@
     // Mitglied eines fremden Teams (nicht Teamleitung)
     const isTeamMemberOnly = () => Boolean(aboMembership?.team && !aboMembership.team.is_owner && ACTIVE_STATES.includes(aboMembership.team.status));
 
+    // Admins der Seite haben die Stufe ohne Abo (SQL 094) – dann gibt es nichts zu kündigen und nichts zu buchen
+    const nurAdmin = () => Boolean(aboMembership?.admin && !ACTIVE_STATES.includes(aboMembership.pole?.status) && !(aboMembership.team && ACTIVE_STATES.includes(aboMembership.team.status)));
+
     // Knöpfe auf den drei Abo-Karten je nach Anmeldung und aktuellem Abo
     function renderPlanActions(plan) {
         document.querySelectorAll(".abo-plan").forEach(card => card.classList.toggle("current", card.dataset.plan === plan));
@@ -111,7 +114,7 @@
             const target = box.dataset.actionFor;
             box.replaceChildren();
             // Eigenes bezahltes Abo (Pole bzw. Alliance als Teamleitung): direkt kündigen statt „Dein aktuelles Abo“
-            const ownSub = target === plan && aboUser
+            const ownSub = target === plan && aboUser && !nurAdmin()
                 ? (plan === "pole" ? aboMembership?.pole : plan === "alliance" && aboMembership?.team?.is_owner ? aboMembership.team : null)
                 : null;
             const button = document.createElement(aboUser && !(ownSub && !ownSub.cancel_at_period_end) ? "button" : "a");
@@ -134,7 +137,7 @@
                 button.type = "button";
                 button.disabled = true;
                 button.classList.add("current");
-                button.innerHTML = '<i class="fa-solid fa-circle-check"></i> Dein aktuelles Abo';
+                button.innerHTML = nurAdmin() ? '<i class="fa-solid fa-user-shield"></i> Als Admin dabei' : '<i class="fa-solid fa-circle-check"></i> Dein aktuelles Abo';
             } else if (target === "paddock") {
                 // Paddock ist immer dabei – gekündigt wird direkt auf der Karte des eigenen Abos
                 button.type = "button";
@@ -147,7 +150,9 @@
                 button.type = "button";
                 button.disabled = true;
                 button.classList.add("ghost");
-                if (isTeamMemberOnly()) {
+                if (nurAdmin()) {
+                    button.innerHTML = '<i class="fa-solid fa-user-shield"></i> Für Admins nicht nötig';
+                } else if (isTeamMemberOnly()) {
                     button.innerHTML = '<i class="fa-solid fa-arrow-right-arrow-left"></i> Erst Team verlassen';
                     button.title = "Alliance über dein Team – eigenes Abo erst nach dem Austritt";
                 } else {
@@ -214,10 +219,12 @@
         if (plan === "paddock" && m.pole && !ACTIVE_STATES.includes(m.pole.status)) text = "Dein Pole-Abo ist beendet. Du nutzt jetzt wieder Paddock.";
         if (plan === "paddock" && team && !teamActive) text = "Das Alliance-Abo deines Teams ist beendet. Du nutzt jetzt wieder Paddock.";
 
+        if (nurAdmin()) text = "Als Admin der GSRA hast du alle Vorteile ohne Abo. Dafür wird nichts abgebucht.";
+
         mine.innerHTML = `
             <div class="abo-mine-head">
                 <div>
-                    <small>Dein Abo</small>
+                    <small>${nurAdmin() ? "Deine Mitgliedschaft" : "Dein Abo"}</small>
                     <div class="abo-mine-plan"><span class="plan-badge ${plan}"><i class="fa-solid ${GSRA_PLANS[plan]?.icon || "fa-flag-checkered"}"></i> ${PLAN_NAMES[plan]}</span></div>
                     <p class="abo-mine-text"></p>
                 </div>

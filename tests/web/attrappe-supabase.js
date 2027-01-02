@@ -47,7 +47,8 @@
   // ?langsam=3000 antwortet erst nach 3 s (Ladeanzeigen ansehen), ?langsam=0 wieder schnell
 if (new URLSearchParams(location.search).get("langsam")) sessionStorage.setItem("attrappe-langsam", new URLSearchParams(location.search).get("langsam"));
 const DAUER = Number(sessionStorage.getItem("attrappe-langsam")) || 5;
-const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne Hintergrund.png", in_ = (min) => vor(-min);
+const ADMIN_LIZENZ = { aktiv: true, pro: false, admin: true, erteilt_am: null, entzogen: null, regeln: { mitglied_tage: 90, setup_punkte: 25, bewertungen: 5, schnitt: 2.5, ruhe_tage: 90 }, fortschritt: { mitglied_tage: 10, setup_punkte: 0, bewertungen: 0, schnitt: 0, alle: false, erfuellt: { dauer: false, setups: false, bewertungen: false, verhalten: true } } };
+  const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne Hintergrund.png", in_ = (min) => vor(-min);
   const anzeige = (n, title, price, mehr = {}) => ({ id: ID(400 + n), seller_id: ID(3), seller_name: "Max Bremser", title, price, description: `${title} in gutem Zustand, Versand möglich.`, category: "wheelbases",
     condition: "used", location: "Köln, Deutschland", manufacturer: "GSRA Testwerk", model: "TW-1", image_urls: [BILD], status: "aktiv", highlighted: false, created_at: vor(n * 700), ...mehr });
   const anzeigen = [
@@ -91,11 +92,11 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
   });
   const rpc = {
     is_site_admin: () => als === "admin", ensure_official_forum: () => ID(101), username_available: () => true, plan_of: () => sessionStorage.getItem("attrappe-abo") || "paddock", coaching_fee_percent: () => 10,
-    my_membership: () => ({ plan: sessionStorage.getItem("attrappe-abo") || "paddock" }), coaching_calendar_coaches: () => (leer ? [] : [ID(3)]), coaching_away_coaches: () => [],
+    my_membership: () => (als === "admin" ? { plan: "pole", admin: true, pole: null, team: null, has_customer: false } : { plan: sessionStorage.getItem("attrappe-abo") || "paddock" }), coaching_calendar_coaches: () => (leer ? [] : [ID(3)]), coaching_away_coaches: () => [],
     search_marketplace: (w) => (tabellen.marketplace ?? []).filter((a) => !w?._top_only || a.highlighted).map((item) => ({ item, distance_km: null, total: 6 })),
     coaching_free_slots: () => ({ kalender: true, zeitzone: "Europe/Berlin", dauer: 60, slots: [600, 660, 1500, 1560, 3000].map((m) => new Date(Math.ceil((Date.now() + 864e5) / 36e5) * 36e5 + m * 6e4).toISOString()) }),
     coaching_book_at: (w) => ({ id: ID(990), total_cents: (tabellen.coaching_offers ?? []).find((o) => o.id === w?._offer_id)?.price_cents ?? 0 }),
-    coaching_book: (w) => ({ id: ID(991), total_cents: (tabellen.coaching_offers ?? []).find((o) => o.id === w?._offer_id)?.price_cents ?? 0 }), my_support: () => [], supporter_badges: () => [], coach_license_status: () => null,
+    coaching_book: (w) => ({ id: ID(991), total_cents: (tabellen.coaching_offers ?? []).find((o) => o.id === w?._offer_id)?.price_cents ?? 0 }), my_support: () => [], supporter_badges: () => [], coach_license_status: () => (als === "admin" ? ADMIN_LIZENZ : null), painter_status: () => (als === "admin" ? { ...ADMIN_LIZENZ, coach: true } : null),
   };
   // Rollen und Rechte in Gruppen (SQL 073) – vereinfachter Nachbau. ?gruppe=mitglied|moderator|gruender|stumm|lesen: wer das Testkonto ist
   if (new URLSearchParams(location.search).get("gruppe")) sessionStorage.setItem("attrappe-gruppe", new URLSearchParams(location.search).get("gruppe"));

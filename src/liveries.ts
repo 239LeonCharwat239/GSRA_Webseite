@@ -18,7 +18,7 @@ type Angebot = {
 type Profil = { id: string; username: string | null; avatar_url: string | null; gsra_id: number | null };
 type Fortschritt = { mitglied_tage: number; setup_punkte: number; bewertungen: number; schnitt: number; alle: boolean;
   erfuellt: { dauer: boolean; setups: boolean; bewertungen: boolean; verhalten: boolean } };
-type Status = { aktiv: boolean; pro: boolean; coach: boolean; erteilt_am: string | null;
+type Status = { aktiv: boolean; pro: boolean; admin?: boolean; coach: boolean; erteilt_am: string | null;
   entzogen: { am: string; grund: string | null; automatisch: boolean } | null;
   regeln: { mitglied_tage: number; setup_punkte: number; bewertungen: number; schnitt: number; ruhe_tage: number };
   fortschritt: Fortschritt };
@@ -467,9 +467,10 @@ function lizenzBox() {
   const text = el("div", "co-payout-text");
   const erfuellt = Object.values(s.fortschritt?.erfuellt || {}).filter(Boolean).length;
   if (s.aktiv) {
-    text.appendChild(el("strong", "", s.pro ? "Pro-Painter der GSRA" : "GSRA-Painter-Lizenz aktiv"));
+    text.appendChild(el("strong", "", s.pro ? "Pro-Painter der GSRA" : s.admin && !s.erteilt_am ? "Painter als Admin" : "GSRA-Painter-Lizenz aktiv"));
     text.appendChild(el("span", "", s.pro && !s.erteilt_am
       ? "Die GSRA hat dich als Pro-Painter ausgewählt: Du bietest ohne Lizenz an und erscheinst bei den Pro-Paintern. Verwarnungen oder Sperren stoppen die Angebote automatisch."
+      : s.admin && !s.erteilt_am ? "Als Admin der GSRA bist du automatisch Painter, solange du die Rolle hast."
       : `Seit ${s.erteilt_am ? datum(s.erteilt_am) : "–"}. Bleib fair und zuverlässig: Verwarnungen oder Sperren pausieren deine Angebote automatisch.`));
   } else if (s.entzogen && !s.entzogen.automatisch) {
     box.classList.add("banned");
