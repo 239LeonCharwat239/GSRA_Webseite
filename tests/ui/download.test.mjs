@@ -9,9 +9,11 @@ import { ohnePfade, updateFehler } from "../../app/src/klartext.ts";
 
 const EIGEN = "https://gsra-webseite.vercel.app/download/";
 const hole = (d) => GET(new Request(`https://gsra-webseite.vercel.app/api/download?datei=${encodeURIComponent(d)}`));
+const koepfe = [];
+delete process.env.GSRA_ABLAGE_SCHLUESSEL;
 const mitNetz = async (antworten, tat) => {
   const echt = globalThis.fetch, gefragt = [];
-  globalThis.fetch = async (u) => { gefragt.push(String(u)); const a = antworten.shift(); if (a instanceof Error) throw a; return a; };
+  globalThis.fetch = async (u, o) => { gefragt.push(String(u)); koepfe.push(new Headers(o?.headers)); const a = antworten.shift(); if (a instanceof Error) throw a; return a; };
   try { return [await tat(), gefragt]; } finally { globalThis.fetch = echt; }
 };
 const weiter = (ziel) => new Response(null, { status: 302, headers: { location: ziel } });
@@ -40,6 +42,31 @@ test("leitet nur zur fertigen Datei-Adresse, nie zur Ablage selbst und nie zu Fr
   }
 });
 
+test("private Ablage: Schlüssel geht nur an die Schnittstelle und taucht nirgends auf", async () => {
+  const api = "https://api.github.com/repos/239LeonCharwat239/GSRA_Webseite/releases", ziel = "https://release-assets.githubusercontent.com/x/9?sig=a", geheim = "probe-schluessel";
+  const liste = (...namen) => Response.json({ assets: namen.map((name, i) => ({ id: 70 + i, name })) });
+  process.env.GSRA_ABLAGE_SCHLUESSEL = geheim;
+  try {
+    for (const [d, fassung, name] of [["GSRA-Setup.exe", "latest", "GSRA-Setup.exe"], ["app-v0.2.41/GSRA-Setup.exe", "tags/app-v0.2.41", "GSRA-Setup.exe"], ["stimmen-paket-3/w-klar-1.stimme", "tags/stimmen-paket-3", "w-klar-1.stimme"]]) {
+      koepfe.length = 0;
+      const [a, g] = await mitNetz([liste("anderes", name), weiter(ziel)], () => hole(d));
+      assert.deepEqual(g, [`${api}/${fassung}`, `${api}/assets/71`]);
+      assert.ok(koepfe.every((k) => k.get("authorization") === `Bearer ${geheim}`));
+      assert.equal(a.status, 302); assert.equal(a.headers.get("location"), ziel); assert.equal(a.headers.get("x-gsra-weg"), "schluessel");
+    }
+    koepfe.length = 0;
+    const [j] = await mitNetz([liste("latest.json"), weiter(ziel), new Response('{"url":"x"}')], () => hole("latest.json"));
+    assert.equal(j.status, 200); assert.equal(koepfe[2].get("authorization"), null, "Ziel bekommt den Schlüssel nicht");
+    // fremdes Ziel, Datei fehlt, Schlüssel abgelaufen, Netzfehler: nie weiterleiten, nichts verraten (danach fragt noch der offene Weg)
+    for (const antworten of [[liste("GSRA-Setup.exe"), weiter("https://boese.example/a.exe")], [liste("latest.json")], [new Response("Bad credentials", { status: 401 })], [new Error(`fetch failed ${geheim}`)]]) {
+      koepfe.length = 0;
+      const [b, g] = await mitNetz([...antworten, new Response("x", { status: 404 })], () => hole("GSRA-Setup.exe"));
+      assert.equal(b.status, 502); assert.equal(b.headers.get("location"), null);
+      assert.ok(g.at(-1).startsWith("https://github.com/")); assert.equal(koepfe.at(-1).get("authorization"), null);
+      assert.doesNotMatch(await b.text() + JSON.stringify([...b.headers]), /github|charwat|probe-schluessel/i);
+    }
+  } finally { delete process.env.GSRA_ABLAGE_SCHLUESSEL; }
+});
 test("Update-Auskunft nennt unsere Adresse", async () => {
   const alt = '{"url":"https://github.com/239LeonCharwat239/GSRA_Webseite/releases/download/app-v0.2.40/GSRA-Setup.exe"}';
   assert.equal(JSON.parse(eigeneAdressen(alt)).url, `${EIGEN}app-v0.2.40/GSRA-Setup.exe`);

@@ -1,5 +1,5 @@
 # GSRA – Verfügbarkeitswarnung (Sicherheitsbericht Nr. 12)
-# Prüft alle 30 Minuten, ob Webseite, Datenbank und Server-Funktionen erreichbar sind. Schlägt eine Prüfung fehl,
+# Prüft jede Stunde, ob Webseite, Datenbank und Server-Funktionen erreichbar sind. Schlägt eine Prüfung fehl,
 # wird der Lauf rot und GitHub schickt automatisch eine E-Mail (an das Konto, das diese Datei zuletzt gepusht hat;
 # einstellbar unter GitHub → Settings → Notifications → Actions).
 # Genutzt wird nur der öffentliche Schlüssel der Webseite (steht ohnehin in supabase-client.js) – keine Geheimnisse.
@@ -8,7 +8,7 @@ name: Verfügbarkeit
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "17 * * * *" # stündlich: In einem privaten Archiv zählt jeder Lauf gegen das Gratis-Kontingent
   workflow_dispatch:
 
 permissions:
