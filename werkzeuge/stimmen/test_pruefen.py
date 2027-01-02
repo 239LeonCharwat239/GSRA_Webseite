@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from packen import VORLAGE, packen, vorlage
-from pruefen import abstand, anfang_stimmt, endet_richtig, melodie, mit_nachsatz, natuerlich, ohne_rand, pausen_vor_nachsatz, raender, richtig, tempo, tempo_passt, tonhoehe, verstanden, woerter
+from pruefen import abstand, anfang_stimmt, endet_richtig, fassung, fassungen, melodie, mit_nachsatz, natuerlich, ohne_rand, pausen_vor_nachsatz, raender, richtig, tempo, tempo_passt, tonhoehe, verstanden, woerter
 
 HIER = Path(__file__).resolve().parent
 PLAN = json.loads((HIER / "stimmen.json").read_text(encoding="utf-8"))
@@ -186,6 +186,28 @@ class Pruefen(unittest.TestCase):
         kopf = json.loads(p[8 : 8 + n])
         a, l = kopf["saetze"]["neue bestzeit"]
         self.assertEqual((p[:4], p[8 + n :][a : a + l]), (b"GSRA", b"OggS1"))
+
+    def test_hundertstel_zusammengeschrieben(self):
+        for ist in ("Zweihundertstel besser.", "200stel besser.", "2 Hundertstel besser", "2/100 besser."):
+            self.assertTrue(richtig("zwei Hundertstel besser.", ist), ist)
+        self.assertTrue(richtig("drei Zehntel langsamer.", "Dreizehntel langsamer."))
+        for ist in ("Dreihundertstel besser.", "200 besser.", "20 Hundertstel besser."):
+            self.assertFalse(richtig("zwei Hundertstel besser.", ist), ist)
+
+    def test_andere_fassungen(self):
+        satz = "In der Kurvenmitte fehlen dir vier Kilometer pro Stunde, lös die Bremse weicher."
+        self.assertEqual([fassung(satz, v) for v in (1, 2)], [satz, satz])
+        self.assertEqual(fassung(satz, 3), "Mitten in der Kurve bist du vier Kilometer pro Stunde langsamer, lös die Bremse weicher.")
+        self.assertEqual(fassung(satz, 4), "In der Mitte der Kurve fehlen vier Kilometer pro Stunde, lös die Bremse weicher.")
+        self.assertEqual(fassung("zwei zwanzig Komma eins", 3), "zwei Minuten zwanzig Komma eins")
+        self.assertEqual(fassung("eins zehn Komma vier", 5), "eine Minute zehn Komma vier")
+        self.assertTrue(richtig("zwei Minuten zwanzig Komma eins", "2 Minuten 20,1"))
+        self.assertFalse(richtig("zwei Minuten zwanzig Komma eins", "22,1"))
+        self.assertEqual(fassungen("eins null fünf Komma zwei"), ["eins null fünf Komma zwei"])
+        # Jede Fassung nennt dieselben Zahlen wie der Satz – sonst sagte der Renningenieur etwas Falsches
+        for e in json.loads((HIER / "ansagen.json").read_text(encoding="utf-8")):
+            zahlen = [re.sub(r"\D", "", "".join(woerter(f))) for f in fassungen(e["t"])]
+            self.assertEqual(len(set(zahlen)), 1, e["t"])
 
     def test_plan(self):
         self.assertGreaterEqual(PLAN["versuche"], PLAN["behalten"])

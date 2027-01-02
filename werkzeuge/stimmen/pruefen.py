@@ -44,6 +44,9 @@ KURZ = [
     (r"(?<=\d)/10\b|\b10tel\b", " zehntel"),
     (r"(?<=\d)/100\b|\b100stel\b", " hundertstel"),
     (r"\bzwei(?=k[aä]mpf)", "zwei "),
+    # zusammengeschrieben: „zweihundertstel“, „200stel“ – gesprochen ist es „zwei Hundertstel“ (Fund 02.01.: fehlte in 6 von 7 Stimmen)
+    (r"\b(ein|eine|zwei|drei|vier|fünf|sechs|sieben|acht|neun)(?=(?:hundertstel|zehntel)\b)", r"\1 "),
+    (r"\b([1-9])00stel\b", r"\1 hundertstel"),
     (r"\b(ex|iks|icks)\b", "x"),
     (r"\bauf (?=platz\b)", ""),  # das kurze „auf“ lässt sie oft weg, obwohl es zu hören ist
 ]
@@ -235,6 +238,30 @@ def ohne_rand(ton: list[float], rate: int, hinten: bool) -> list[float] | None:
 # gemessen: bei „Tief“ 5 von 6 Satzenden). Deshalb spricht es nach jedem Satz noch dieses Wort; geschnitten wird in der
 # Pause davor, da ist der Satz natürlich ausgeklungen. „Ja“ hat selbst keine Lücke, an der man falsch schneiden könnte.
 NACHSATZ = "Ja."
+
+
+# Sätze, die bei der Aufnahme auffällig oft scheitern (Auswertung Paket 3, 02.01.), und wie man dasselbe anders sagt
+ANDERS = [
+    (r"^In der Kurvenmitte fehlen dir (.+? Kilometer pro Stunde)(?=[,:])", [r"Mitten in der Kurve bist du \1 langsamer", r"In der Mitte der Kurve fehlen \1"]),
+    (r"^Bremse weich lösen, (.+ Kilometer pro Stunde) mehr mitnehmen\.$", [r"Lös die Bremse weicher und nimm \1 mehr mit."]),
+    # „zwei zwanzig“ klingt wie „zweiundzwanzig“
+    (r"^eins (?=\S+ Komma \S+$)", ["eine Minute "]),
+    (r"^(zwei|drei) (?=\S+ Komma \S+$)", [r"\1 Minuten "]),
+]
+
+
+def fassungen(satz: str) -> list[str]:
+    """Der Satz und gleichbedeutende Fassungen. Gesucht wird die Aufnahme in der App immer unter dem ursprünglichen Satz"""
+    for muster, andere in ANDERS:
+        if re.search(muster, satz):
+            return [satz, *(re.sub(muster, a, satz) for a in andere)]
+    return [satz]
+
+
+def fassung(satz: str, versuch: int) -> str:
+    """Zweimal wie geschrieben, danach abwechselnd die anderen Fassungen"""
+    andere = fassungen(satz)[1:]
+    return satz if versuch < 3 or not andere else andere[(versuch - 3) % len(andere)]
 
 
 def mit_nachsatz(satz: str) -> str:

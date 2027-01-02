@@ -20,10 +20,10 @@ import numpy as np
 import soundfile as sf
 
 from entwerfen import HIER, modell_laden
-from funk import BASE, erkenner, nur_der_satz, sauber
-from pruefen import melodie, mit_nachsatz, tempo_passt
+from funk import BASE, erkenner, mitschreiben, nur_der_satz, sauber
+from pruefen import fassung, fassungen, melodie, mit_nachsatz, tempo_passt
 
-VERSUCHE = 4
+VERSUCHE = 6  # ab dem dritten in anderen Worten, wenn es welche gibt (pruefen.py, ANDERS)
 GRUPPE = 4  # so viele Sätze gleichzeitig: nutzt den Rechner besser aus als einer nach dem anderen
 LEBENDIG = 3.0  # Halbtöne, siehe pruefen.py
 ZEITGRENZE = 5 * 3600  # GitHub bricht nach 6 Stunden ab; vorher aufhören und sichern, was fertig ist
@@ -62,11 +62,13 @@ def main() -> None:
         satz, frueher = liste[nr]["t"], vorhanden.get(liste[nr]["k"])
         if not frueher:
             continue
-        ton, r = sf.read(frueher, dtype="float32")
-        ton = sauber(asr, ton, r, satz, probe)
-        if ton is not None and tempo_passt(ton.tolist(), r, satz):
-            sf.write(ziel / f"{nr:04d}.wav", ton, r, subtype="PCM_16")
-            beste[nr] = LEBENDIG
+        roh, r = sf.read(frueher, dtype="float32")
+        for text in fassungen(satz):
+            ton = sauber(asr, roh, r, text, probe)
+            if ton is not None and tempo_passt(ton.tolist(), r, text):
+                sf.write(ziel / f"{nr:04d}.wav", ton, r, subtype="PCM_16")
+                beste[nr] = LEBENDIG
+                break
     print(f"{len(beste)} von {len(vorhanden)} früheren Aufnahmen übernommen, {(time.time() - start) / 60:.0f} min", flush=True)
     offen = [(nr, 1) for nr in nummern if nr not in beste]  # Nummer des Satzes, wievielter Versuch
     if offen:
@@ -76,7 +78,7 @@ def main() -> None:
         stimme = modell.create_voice_clone_prompt(ref_audio=(still, rate), ref_text=vorlage["text"])
     while offen and time.time() - start < ZEITGRENZE:
         gruppe, offen = offen[:GRUPPE], offen[GRUPPE:]
-        saetze = [liste[nr]["t"] for nr, _ in gruppe]
+        saetze = [fassung(liste[nr]["t"], versuch) for nr, versuch in gruppe]
         lauf += 1
         torch.manual_seed(1000 * teil + lauf)
         try:
@@ -104,7 +106,8 @@ def main() -> None:
             if versuch < VERSUCHE and (nr not in beste or (versuch == 1 and ganzer_satz and beste[nr] < LEBENDIG)):
                 nochmal.append((nr, versuch + 1))
             elif nr not in beste:
-                print(f"nicht gelungen: {satz}", flush=True)
+                gehoert = "nichts" if roh is None else mitschreiben(asr, np.asarray(roh, dtype=np.float32).reshape(-1), r)
+                print(f"nicht gelungen: {satz} – verstanden: {gehoert}", flush=True)
         offen[GRUPPE:GRUPPE] = nochmal  # bald noch einmal, zusammen mit ähnlich langen Sätzen
         if lauf % 10 == 0:
             print(f"{len(beste)} fertig, {len(offen)} offen, {(time.time() - start) / 60:.0f} min", flush=True)
