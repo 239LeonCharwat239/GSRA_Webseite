@@ -23,7 +23,7 @@
     return { rahmen, w, d, fehler, wert: (a) => w.eval(a), zu: () => rahmen.remove() };
   }
   async function messenger(mehr = "", vorher) {
-    const s = await oeffnen(`messenger.html?als=mitglied&langsam=0&alt=0&${mehr}`, vorher);
+    const s = await oeffnen(`messenger.html?als=mitglied&langsam=0&alt=0&ohne093=1&${mehr}`, vorher);
     await bis(() => s.d.querySelectorAll(".wa-chat-item").length >= 3);
     const eintrag = (text) => [...s.d.querySelectorAll(".wa-chat-item")].find((e) => e.textContent.includes(text));
     const anzahl = (was) => s.w.__attrappe.aufrufe.filter((a) => a.includes(was)).length;
@@ -210,8 +210,8 @@
 
       // 8. Datenbank noch ohne SQL 076: alles läuft über die alten Wege weiter
       s = await neu("alt=1");
-      await warte(500);
-      ok("Ohne SQL 076: Liste steht", !!s.eintrag("Lena") && !!s.eintrag("Rennteam") && s.eintrag("Rennteam").textContent.includes("Start ist um 19 Uhr"));
+      for (let i = 0; i < 40 && !s.eintrag("Rennteam")?.textContent.includes("Start ist um 19 Uhr"); i++) await warte(100);
+      ok("Ohne SQL 076: Liste steht", !!s.eintrag("Lena") && !!s.eintrag("Rennteam") && s.eintrag("Rennteam").textContent.includes("Start ist um 19 Uhr"), s.eintrag("Rennteam")?.textContent);
       await s.chat("Rennteam", 500);
       await s.schreibt(TEAM, 3, "Auch ohne 076 live");
       await warte(400);

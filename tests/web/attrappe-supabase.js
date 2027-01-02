@@ -540,7 +540,49 @@ const leer = !!sessionStorage.getItem("attrappe-leer"), BILD = "/GSRA_Logo_ohne 
     liste_punkt: (w) => { const m = liste085(w._message); m.liste = { ...structuredClone(m.liste), punkte: [...m.liste.punkte, { t: w._text, ok: false }] }; m.text = listenText(m.liste); melden("messages", "UPDATE", m); return structuredClone(m.liste); },
   };
   Object.assign(rpc, kann085 ? neu085 : Object.fromEntries(Object.keys(neu085).map((n) => [n, fehlt(n)])));
-  const listePruefen = (z) => { if (z.liste) { z.liste = { titel: z.liste.titel.trim(), punkte: z.liste.punkte.map((p) => ({ t: p.t.trim(), ok: false })), alle: !!z.liste.alle }; z.text = listenText(z.liste); } return z; };
+
+  // ---------- SQL 093: Themen und Termine ----------
+  // ?ohne093=1: gibt es in der Datenbank noch nicht, ?ohne093=0: wieder da
+  if (new URLSearchParams(location.search).get("ohne093")) sessionStorage.setItem("attrappe-ohne093", new URLSearchParams(location.search).get("ohne093"));
+  const kann093 = kann085 && sessionStorage.getItem("attrappe-ohne093") !== "1", zusagen = new Map();
+  const terminStand = (id) => { const z = [...(zusagen.get(String(id)) ?? new Map())]; return { zahlen: [1, 2, 3].map((n) => z.filter(([, x]) => x === n).length), meine: zusagen.get(String(id))?.get(ICH) ?? null }; };
+  const livePunkte = new Map();
+  const neu093 = {
+    standort_live_setzen: (w) => { const m = liste085(w._message); if (!m?.standort?.live || new Date(m.standort.bis) <= new Date()) return false; livePunkte.set(String(m.id), { breite: w._breite, laenge: w._laenge, genau: w._genau, am: new Date().toISOString() }); return true; },
+    standort_live_beenden: (w) => { const m = liste085(w._message); livePunkte.delete(String(m.id)); m.standort = { ...m.standort, bis: new Date().toISOString() }; melden("messages", "UPDATE", m); return structuredClone(m.standort); },
+    standort_live_stand: (w) => Object.fromEntries(w._messages.filter((id) => livePunkte.has(id)).map((id) => [id, livePunkte.get(id)])),
+    themen_liste: (w) => tabellen.messages.filter((m) => m.chat_id === w._chat && m.thema_stand).sort((x, y) => (x.thema_stand.am < y.thema_stand.am ? 1 : -1)).map((m) => ({ id: m.id, text: m.text, von: m.sender_id, kanal: m.channel_id ?? null, stand: m.thema_stand })),
+    termin_stand: (w) => Object.fromEntries(w._messages.filter((id) => liste085(id)?.termin).map((id) => [id, terminStand(id)])),
+    termin_wer: (w) => [...(zusagen.get(String(w._message)) ?? new Map())].map(([id, wahl]) => ({ id, name: tabellen.profiles.find((p) => p.id === id)?.username ?? null, wahl })),
+    termin_zusage: (w) => {
+      const id = String(w._message), m = liste085(id);
+      if (!m?.termin) return { __fehler: "Diesen Termin gibt es nicht mehr." };
+      if (!zusagen.has(id)) zusagen.set(id, new Map());
+      if (w._wahl === null) zusagen.get(id).delete(ICH); else zusagen.get(id).set(ICH, w._wahl);
+      return { [id]: terminStand(id) };
+    },
+    termin_aendern: (w) => { const m = liste085(w._message); if (m.sender_id !== ICH) return { __fehler: "Nur wer den Termin angelegt hat, kann ihn ändern." }; m.termin = w._termin ? { ...w._termin, abgesagt: false } : { ...m.termin, abgesagt: true }; m.text = "📅 " + m.termin.titel; melden("messages", "UPDATE", m); return structuredClone(m.termin); },
+    termine_kommend: () => tabellen.messages.filter((m) => m.termin && !m.termin.abgesagt && +new Date(m.termin.am) + (m.termin.dauer || 120) * 60000 > Date.now()).sort((x, y) => (x.termin.am < y.termin.am ? -1 : 1)).map((m) => ({ ...kurz085(m.id), termin: m.termin, meine: terminStand(m.id).meine })),
+  };
+  Object.assign(rpc, kann093 ? neu093 : Object.fromEntries(Object.keys(neu093).map((n) => [n, fehlt(n)])));
+  if (kann093) {
+    for (const c of tabellen.chats) c.themen_seit = c.id === K ? vor(2000) : null;
+    const wurzel = tabellen.messages.find((m) => m.chat_id === K && !m.channel_id && m.sender_id && m.sender_id !== ICH && !m.system_art && m.text);
+    tabellen.messages.push(
+      { id: ID(1231), chat_id: K, thema: wurzel.id, sender_id: ID(3), text: `Antwort im Thema ${BOESE}`, created_at: vor(13) }, { id: ID(1232), chat_id: K, thema: wurzel.id, sender_id: ID(2), text: "Zweite Antwort", created_at: in_(1) },
+      { id: ID(1233), chat_id: K, sender_id: ID(3), text: `📅 Training ${BOESE}`, termin: { titel: `Training ${BOESE}`, am: in_(3000), dauer: 90, ort: `Server GSRA, https://example.com/server ${BOESE}`, text: `Bitte pünktlich.\n${BOESE}`, abgesagt: false }, created_at: vor(11) });
+    wurzel.thema_stand = { n: 2, am: in_(1), von: ID(2) };
+    zusagen.set(ID(1233), new Map([[ID(2), 1], [ID(3), 1]]));
+  }
+  const neu093Pruefen = (z) => {
+    if (z.standort?.live) { z.standort = { live: z.standort.live, ungefaehr: !!z.standort.ungefaehr, bis: new Date(Date.now() + z.standort.live * 60000).toISOString() }; z.text = "📍 Live-Standort"; }
+    else if (z.standort) z.text = "📍 " + (z.standort.name ?? "Standort");
+    if (z.termin) { z.termin = { ...z.termin, abgesagt: false }; z.text = "📅 " + z.termin.titel; }
+    const m = z.thema && liste085(z.thema);
+    if (m) setTimeout(() => { m.thema_stand = { n: (m.thema_stand?.n ?? 0) + 1, am: z.created_at, von: z.sender_id }; melden("messages", "UPDATE", m); });
+    return z;
+  };
+  const listePruefen = (z) => { neu093Pruefen(z); if (z.liste) { z.liste = { titel: z.liste.titel.trim(), punkte: z.liste.punkte.map((p) => ({ t: p.t.trim(), ok: false })), alle: !!z.liste.alle }; z.text = listenText(z.liste); } return z; };
   const passt = (filter, z) => { const t = /^(\w+)=(eq|in)\.(.*)$/.exec(filter ?? ""); return !t || (t[2] === "eq" ? String(z[t[1]]) === t[3] : t[3].slice(1, -1).split(",").includes(String(z[t[1]]))); };
   function melden(tabelle, eventType, zeile) {
     const neu = structuredClone(zeile);

@@ -6,6 +6,7 @@
 import { beiStart, kann085, type Geplant, type Kurz } from "./chat-ablage";
 import { aussehen, chatTitel, istNotizen } from "./chat-ordnung";
 import { geplantAendern, geplante, geplantJetzt, geplantWeg, wann, zeitWahl } from "./chat-schreiben";
+import { kommende, termineMoeglich, kalender } from "./chat-termine";
 import { ohneFormat } from "./chat-text";
 import { db, el, fenster, kleinerKnopf, knopf, lage, messenger, rufen, symbol, toast, w } from "./gruppen-fenster";
 
@@ -243,10 +244,10 @@ async function zurNachricht(m: { id: string; chat: string }): Promise<void> {
 }
 
 /** Ein Fenster für alles, was man sich aufgehoben hat */
-type Seite = "gemerkt" | "erinnern" | "geplant";
+type Seite = "gemerkt" | "erinnern" | "geplant" | "termine";
 function sammlung(start: Seite = "gemerkt"): void {
   const { box, zu } = fenster("Gemerkt und geplant", "fa-bookmark", "gr-breit"), reiter = el("div", "gr-reiter"), liste = el("div", "kn-pinliste");
-  const seiten: [Seite, string][] = [["gemerkt", "Gemerkt"], ["erinnern", "Erinnerungen"], ["geplant", "Geplant"]];
+  const seiten: [Seite, string][] = [["gemerkt", "Gemerkt"], ["erinnern", "Erinnerungen"], ["geplant", "Geplant"], ...(termineMoeglich() ? [["termine", "Termine"] as [Seite, string]] : [])];
   let seite: Seite = start;
   const wo = (chat: string) => (messenger().alle?.().some((c: any) => c.id === chat) ? chatTitel(chat) : "");
   const leer = (text: string) => liste.replaceChildren(el("p", "gr-leer", text));
@@ -267,6 +268,15 @@ function sammlung(start: Seite = "gemerkt"): void {
     if (seite === "erinnern") {
       if (!erinnern.length) return leer("Keine Erinnerungen. Im Menü einer Nachricht findest du „Erinnern“.");
       return liste.replaceChildren(...erinnern.map((m) => eintrag({ id: m.id, name: `Erinnerung ${wann(m.faellig!)}`, am: m.am, text: vorschau(m), ort: wo(m.chat) }, () => geh(m), [kleinerKnopf("fa-pen", "Zeit ändern", "", true, () => { zu(); erinnernFragen(m); }), kleinerKnopf("fa-trash", "Löschen", "", true, async () => { if (await erinnerungSetzen(m, null)) malen(); })])));
+    }
+    if (seite === "termine") {
+      leer("Wird geladen …");
+      return void kommende().then((t) => {
+        if (seite !== "termine" || !box.isConnected) return;
+        if (!t) return leer("Das hat gerade nicht geklappt. Bitte versuche es noch einmal.");
+        if (!t.length) return leer("Keine Termine. Über die Büroklammer im Chat legst du einen an.");
+        liste.replaceChildren(kalender(t, wo, (x) => { zu(); void zurNachricht(x); }));
+      });
     }
     const g = geplante();
     if (!g.length) return leer("Nichts geplant. Nachricht schreiben, dann den Senden-Knopf gedrückt halten oder mit rechts anklicken.");

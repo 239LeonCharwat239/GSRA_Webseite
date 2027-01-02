@@ -107,7 +107,7 @@ function tasten(e: KeyboardEvent): void {
   }
 }
 const GELOESCHT = /^(Du hast diese Nachricht gelöscht|Diese Nachricht wurde )/;
-export const bearbeitbar = (m: any) => Boolean(m.text && m.text !== "[Medien]" && !m.audio_url && !m.umfrage && !m.sticker && !m.anruf && !m.liste && !m.system_art && !m.file_path && !GELOESCHT.test(m.text) && !w.istSystemNachricht?.(m));
+export const bearbeitbar = (m: any) => Boolean(m.text && m.text !== "[Medien]" && !m.audio_url && !m.umfrage && !m.sticker && !m.anruf && !m.liste && !m.termin && !m.standort && !m.system_art && !m.file_path && !GELOESCHT.test(m.text) && !w.istSystemNachricht?.(m));
 
 /** Bild aus der Zwischenablage: kommt in dieselbe Vorschau wie ein ausgewähltes Foto */
 function einfuegenAusAblage(e: ClipboardEvent): void {
@@ -148,7 +148,7 @@ function sendeMenue(x: number, y: number): void {
   if (!kann085() || !lage().canPost || (!text && !dateien) || messenger().eingabe?.()?.bearbeitet || inNotizen()) return;
   kleinesMenue(x, y, [
     { icon: "fa-bell-slash", text: "Leise senden", tun: () => { leise = true; form?.requestSubmit(); leise = false; } }, // gilt nur für diese, auch wenn sie nicht abging
-    ...(planer && text && !dateien ? [{ icon: "fa-clock", text: "Später senden …", tun: () => planen() }] : []),
+    ...(planer && text && !dateien && !lage().thema ? [{ icon: "fa-clock", text: "Später senden …", tun: () => planen() }] : []),
   ], "Senden");
 }
 
@@ -160,11 +160,12 @@ export function wann(iso: string | Date): string {
   const uhr = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   return `${tag(0) ? "heute" : tag(1) ? "morgen" : tag(-1) ? "gestern" : d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short", ...(Math.abs(d.getTime() - Date.now()) > 180 * 86_400_000 ? { year: "numeric" } : {}) })}, ${uhr}`;
 }
-/** Vorschläge und eigener Zeitpunkt; schritt in Minuten */
-export function zeitWahl(schritt: number, start?: string): { feld: HTMLElement; wert: () => Date | null } {
+/** Vorschläge und eigener Zeitpunkt; schritt in Minuten. abends: Vorschläge für Termine statt für Erinnerungen */
+export function zeitWahl(schritt: number, start?: string, abends = false): { feld: HTMLElement; wert: () => Date | null } {
   const kasten = el("div", "sz-wahl"), eigen = el("input", "gsra-dialog-input"), um = (tage: number, stunde: number) => { const d = new Date(); d.setDate(d.getDate() + tage); d.setHours(stunde, 0, 0, 0); return d; };
   const in1 = new Date(Math.ceil((Date.now() + 3_600_000) / (schritt * 60_000)) * schritt * 60_000), montag = um((8 - new Date().getDay()) % 7 || 7, 9);
-  const vorschlaege: [string, Date][] = [["In 1 Stunde", in1], ...(new Date().getHours() < 19 ? [["Heute Abend", um(0, 20)] as [string, Date]] : []), ["Morgen früh", um(1, 9)], ["Montag früh", montag]];
+  const samstag = um((6 - new Date().getDay() + 7) % 7 || 7, 20);
+  const vorschlaege: [string, Date][] = abends ? [...(new Date().getHours() < 19 ? [["Heute Abend", um(0, 20)] as [string, Date]] : [["In 1 Stunde", in1] as [string, Date]]), ["Morgen Abend", um(1, 20)], ["Samstag Abend", samstag]] : [["In 1 Stunde", in1], ...(new Date().getHours() < 19 ? [["Heute Abend", um(0, 20)] as [string, Date]] : []), ["Morgen früh", um(1, 9)], ["Montag früh", montag]];
   eigen.type = "datetime-local";
   eigen.step = String(schritt * 60);
   eigen.min = fuerFeld(new Date());
@@ -278,7 +279,7 @@ function listeErstellen(): void {
     if (!liste.length) { const f = punkte.querySelector("input")!; f.classList.add("invalid"); return f.focus(); }
     ok.disabled = true;
     const antwort = messenger().antwortAuf?.() ?? null;
-    const gut = await einfuegen({ chat_id: ort.chatId, ...(ort.kanal ? { channel_id: ort.kanal } : {}), sender_id: ort.userId, ...(antwort ? { reply_to: antwort } : {}), text: `☑️ ${titel.value.trim()}`, liste: { titel: titel.value.trim(), punkte: liste.map((t) => ({ t })), alle: !notizen && alle.feld.checked } }, "Die Checkliste konnte nicht gesendet werden.");
+    const gut = await einfuegen({ chat_id: ort.chatId, ...(ort.kanal ? { channel_id: ort.kanal } : {}), ...(ort.thema ? { thema: ort.thema } : {}), sender_id: ort.userId, ...(antwort ? { reply_to: antwort } : {}), text: `☑️ ${titel.value.trim()}`, liste: { titel: titel.value.trim(), punkte: liste.map((t) => ({ t })), alle: !notizen && alle.feld.checked } }, "Die Checkliste konnte nicht gesendet werden.");
     ok.disabled = false;
     if (gut) { if (antwort) messenger().antwortErledigt?.(); zu(); }
   });
@@ -354,4 +355,4 @@ if (feld && form) {
 beiStart((d) => { planer = d.planer; geplant = d.geplant; geplantZeigen(); });
 document.addEventListener("gsra-chat-offen", () => setTimeout(geplantZeigen));
 
-w.gsraSchreiben = { bildKnopf, zusatz, stand: () => { leisteZeigen(); geplantZeigen(); }, karte, listeErstellen, planen: () => planen(), kannListe: () => kann085(), kannPlanen: () => planer && !inNotizen() };
+w.gsraSchreiben = { bildKnopf, zusatz, stand: () => { leisteZeigen(); geplantZeigen(); }, karte, listeErstellen, planen: () => planen(), kannListe: () => kann085(), kannPlanen: () => planer && !inNotizen() && !lage().thema };

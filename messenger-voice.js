@@ -98,7 +98,7 @@ async function startVoiceRecording() {
     }
 
     const rec = {
-        chatId: activeChatId, kanal: kanalJetzt(), ort: ortJetzt(), stream, recorder, chunks: [], levels: [],
+        chatId: activeChatId, kanal: kanalJetzt(), thema: themaJetzt(), ort: ortJetzt(), stream, recorder, chunks: [], levels: [],
         paused: false, stopped: false, elapsedMs: 0, segmentStart: performance.now(),
         finalText: "", interimText: "", recognition: null, recognitionOn: false, transcriptBlocked: false,
         audioContext: null, analyser: null, timer: null, ui: null
@@ -295,6 +295,7 @@ async function sendVoiceRecording() {
         const { data: gesendet, error } = await supabase.from("messages").insert([{
             chat_id: rec.chatId,
             ...(rec.kanal ? { channel_id: rec.kanal } : {}),
+            ...(rec.thema ? { thema: rec.thema } : {}),
             sender_id: currentUser.id,
             text,
             audio_url: pubData.publicUrl,

@@ -15,7 +15,7 @@ window.stickerPruefung = async function (nur) {
     rahmen = document.createElement("iframe");
     rahmen.style.cssText = `position:fixed;left:0;top:0;width:${breite}px;height:860px;z-index:99999;background:#000`;
     document.body.append(rahmen);
-    rahmen.src = `${seite}?${new URLSearchParams({ als: "mitglied", langsam: "0", alt: "0", ohne079: "0", ohne080: "0", raum: "0", gruppe: "moderator", ...Object.fromEntries(new URLSearchParams(mehr)), n: Date.now() })}`;
+    rahmen.src = `${seite}?${new URLSearchParams({ als: "mitglied", langsam: "0", alt: "0", ohne093: "1", ohne079: "0", ohne080: "0", raum: "0", gruppe: "moderator", ...Object.fromEntries(new URLSearchParams(mehr)), n: Date.now() })}`;
     await new Promise((r) => (rahmen.onload = r));
     rahmen.contentWindow.requestAnimationFrame = (f) => rahmen.contentWindow.setTimeout(() => f(performance.now()), 0); // im verdeckten Browser malt sonst niemand
     const w = rahmen.contentWindow, d = rahmen.contentDocument, $ = (a, wo = d) => wo.querySelector(a), $$ = (a, wo = d) => [...wo.querySelectorAll(a)];

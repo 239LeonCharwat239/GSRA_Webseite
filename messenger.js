@@ -7,7 +7,7 @@ let currentUser = null;
 window.gsraMessengerUserId = () => currentUser?.id || null;
 // Für die TypeScript-Module (src/chat-anhang.ts, src/kanaele.ts, src/chat-extras.ts): geöffneter Chat, Kanal und was sie auslösen
 window.gsraMessenger = {
-    context: () => ({ chatId: activeChatId, kanal: kanalJetzt(), userId: currentUser?.id || null, istAdmin: isAdminUser, canPost: Boolean(activeChatId && messageInput && !messageInput.disabled) }),
+    context: () => ({ chatId: activeChatId, kanal: kanalJetzt(), thema: themaJetzt(), userId: currentUser?.id || null, istAdmin: isAdminUser, canPost: Boolean(activeChatId && messageInput && !messageInput.disabled) }),
     afterSend: (zeile) => { if (activeChatId) markChatAsRead(activeChatId); eigeneNachricht("INSERT", zeile); },
     eigeneNachricht: (zeile) => eigeneNachricht("INSERT", zeile),
     geaendert: (zeile) => eigeneNachricht("UPDATE", zeile),
@@ -84,7 +84,8 @@ let messagesCacheMap = new Map();
 // Gruppen können Kanäle haben (SQL 079, src/kanaele.ts). „Ort“ = Chat oder „Chat/Kanal“; der Hauptkanal ist der Chat selbst.
 const kanalJetzt = () => window.gsraKanaele?.aktiv(activeChatId) || null;
 const ortVon = (chatId, kanal) => (kanal ? `${chatId}/${kanal}` : chatId || "");
-const ortJetzt = () => ortVon(activeChatId, kanalJetzt());
+const themaJetzt = () => window.gsraThemen?.aktiv(activeChatId) || null; // Unterhaltung zu einer einzelnen Nachricht (SQL 093, src/chat-themen.ts)
+const ortJetzt = () => ortVon(activeChatId, themaJetzt() || kanalJetzt());
 // Was der Verlauf gerade zeigt: Hat die Gruppe Kanäle, zeigt „Allgemein“ nur noch, was keinem Kanal gehört
 const sichtJetzt = () => `${ortJetzt()}${window.gsraKanaele?.hatKanaele(activeChatId) ? "#" : ""}`;
 const nurDieserKanal = (abfrage, chatId) => (window.gsraKanaele ? window.gsraKanaele.filter(abfrage, chatId) : abfrage);
@@ -2539,6 +2540,7 @@ function renderChatInfo() {
     }
     if (window.gsraLesen) general.appendChild(createInfoRow("fa-solid fa-magnifying-glass", "Im Chat suchen", () => { closeChatInfo(); window.gsraLesen.suche(); }));
     if (window.gsraChatExtras) general.appendChild(createInfoRow("fa-solid fa-photo-film", "Medien, Links und Setups", () => window.gsraChatExtras.medienUebersicht(chat)));
+    if (window.gsraThemen?.moeglich(chat.id)) general.appendChild(createInfoRow("fa-solid fa-comments", "Themen der Gruppe", () => { closeChatInfo(); window.gsraThemen.uebersicht(); }));
     for (const [icon, text, tun, an] of window.gsraOrdnung?.infoZeilen(chat) ?? []) general.appendChild(createInfoRow(`fa-solid ${icon}`, text, tun, an ? "favorited" : ""));
     // Rollen, Rechte, Kanäle, Langsam-Modus, Regeln und Sperren (SQL 073 und 079)
     if (isGroup && window.gsraGruppen?.gueltig(chat.id)) {
@@ -2878,6 +2880,7 @@ async function offenenChatLive(meldung) {
         return;
     }
     if (verlaufLaedt) liveWartend.push(meldung);
+    window.gsraThemen?.stand(meldung.new);
     if (messageWindow.sicht !== sichtJetzt() || !applyRealtimeChange(meldung)) return;
     if (meldung.eventType === "INSERT") window.gsraKanaele?.hier(meldung.new);
     const eigene = String(meldung.new.sender_id) === String(currentUser?.id), neu = meldung.eventType === "INSERT";
@@ -2992,11 +2995,8 @@ function watchForOlderMessages() {
 // Zitat antippen: liegt die Nachricht weiter oben, wird bis dorthin nachgeladen (höchstens 10 Seiten)
 async function jumpToMessage(id) {
     const chatId = activeChatId;
-    // Liegt sie in einem anderen Kanal, zuerst dorthin wechseln
-    if (window.gsraKanaele?.hatKanaele(chatId) && !document.getElementById(`msg-${id}`)) {
-        const kanal = await window.gsraKanaele.kanalDerNachricht(id);
-        if (chatId === activeChatId && kanal !== undefined && kanal !== kanalJetzt()) await window.gsraKanaele.wechseln(kanal);
-    }
+    // Liegt sie in einem anderen Kanal oder in einem Thema, zuerst dorthin wechseln
+    if (!document.getElementById(`msg-${id}`)) await window.gsraKanaele?.dorthin(id);
     for (let pages = 0, waits = 0; pages <= 10 && waits < 100 && chatId === activeChatId;) {
         const target = document.getElementById(`msg-${id}`);
         if (target) {
@@ -3419,7 +3419,7 @@ async function appendSingleMessage(msg, isSystem = false) {
         }
 
         if (isOwn) {
-            if (msg.text && !msg.audio_url && !msg.umfrage && !msg.liste && !msg.sticker && !msg.anruf) {
+            if (msg.text && !msg.audio_url && !msg.umfrage && !msg.liste && !msg.termin && !msg.standort && !msg.sticker && !msg.anruf) {
                 const editOption = document.createElement("button");
                 editOption.innerHTML = '<i class="fa-solid fa-pen"></i> Bearbeiten';
                 editOption.addEventListener("click", (e) => {
@@ -3483,14 +3483,15 @@ async function appendSingleMessage(msg, isSystem = false) {
                 dropdownMenu.insertBefore(option, vor);
             };
             const danach = copyOption.nextSibling;
-            if (window.gsraChatExtras?.bereit() && !msg.umfrage && !msg.anruf && !msg.liste) dazu("fa-share", "Weiterleiten", danach, () => window.gsraChatExtras.weiterleiten(msg));
+            if (window.gsraChatExtras?.bereit() && !msg.umfrage && !msg.anruf && !msg.liste && !msg.termin && !msg.standort) dazu("fa-share", "Weiterleiten", danach, () => window.gsraChatExtras.weiterleiten(msg));
             if (window.gsraSticker?.kannBehalten(msg)) dazu("fa-note-sticky", msg.sticker.art === "gif" ? "Zu meinen GIFs" : "Zu meinen Stickern", danach, () => window.gsraSticker.behalten(msg), false, true);
             if (window.gsraKanaele?.darfAnpinnen()) {
                 const an = window.gsraKanaele.istAngepinnt(msg.id);
                 dazu("fa-thumbtack", an ? "Nicht mehr anpinnen" : "Anpinnen", danach, () => window.gsraKanaele.anpinnen(msg.id, !an), false, true);
             }
             if (!isOwn && socialReady && msg.sender_id && darfModerieren()) dazu("fa-trash", "Für alle löschen (Admin)", dropdownMenu.lastElementChild, () => deleteMessageForAllAsAdmin(msg), true);
-            for (const [icon, text, tun, sofort] of window.gsraLesen?.menue(msg, isOwn) ?? []) dazu(icon, text, danach, tun, false, !sofort);
+            const thema = window.gsraThemen?.menue(msg);
+            for (const [icon, text, tun, sofort] of [...(thema ? [thema] : []), ...(window.gsraLesen?.menue(msg, isOwn) ?? [])]) dazu(icon, text, danach, tun, false, !sofort);
             // Löschen und Melden bleiben ganz unten, davor klappt „Mehr“ den Rest auf
             const rest = [...dropdownMenu.querySelectorAll("[data-mehr]")];
             dropdownMenu.classList.remove("alles");
@@ -3698,8 +3699,14 @@ async function appendSingleMessage(msg, isSystem = false) {
     const isListe = Boolean(!isDeleted && msg.liste && window.gsraSchreiben);
     if (isListe) window.gsraSchreiben.karte(bubble, msg);
 
+    // Termin (SQL 093): Karte mit Zu- und Absage statt Text
+    const isTermin = Boolean(!isDeleted && msg.termin && window.gsraTermine);
+    if (isTermin) window.gsraTermine.karte(bubble, msg);
+    const isStandort = Boolean(!isDeleted && msg.standort && window.gsraStandort);
+    if (isStandort) window.gsraStandort.karte(bubble, msg);
+
     let longTextDiv = null;
-    if (msg.text && msg.text !== "[Medien]" && !isVoice && !isUmfrage && !isListe && !isSticker && !isAnruf && !(isSetup && msg.text.startsWith("[Setup] "))) {
+    if (msg.text && msg.text !== "[Medien]" && !isVoice && !isUmfrage && !isListe && !isTermin && !isStandort && !isSticker && !isAnruf && !(isSetup && msg.text.startsWith("[Setup] "))) {
         const textDiv = document.createElement("div");
         textDiv.className = "message-text";
         if (isSystem) {
@@ -3719,6 +3726,10 @@ async function appendSingleMessage(msg, isSystem = false) {
         }
         bubble.appendChild(textDiv);
     }
+
+    // Thema (SQL 093): Zahl der Antworten, öffnet die Unterhaltung dazu
+    if (longTextDiv) window.gsraTermine?.vorschlag(bubble, msg);
+    if (!isSystem && msg.thema_stand) window.gsraThemen?.zeile(bubble, msg);
 
     const footerDiv = document.createElement("div");
     footerDiv.className = "message-footer";
@@ -3974,9 +3985,9 @@ if (chatForm) {
         const files = imageUploadInput ? Array.from(imageUploadInput.files) : [];
 
         // Der Chat und die Antwort zum Zeitpunkt des Sendens – danach darf man in Ruhe den Chat wechseln
-        const zielChat = activeChatId, zielKanal = kanalJetzt(), zielOrt = ortJetzt(), antwortAuf = replyingToId;
+        const zielChat = activeChatId, zielKanal = kanalJetzt(), zielThema = themaJetzt(), zielOrt = ortJetzt(), antwortAuf = replyingToId;
         if ((!text && files.length === 0) || !zielChat || !currentUser?.id || !supabase || laufendeSendungen.has(zielOrt)) return;
-        const zusatz = { ...(zielKanal ? { channel_id: zielKanal } : {}), ...window.gsraChatExtras?.erwaehnungen(text), ...window.gsraSchreiben?.zusatz() };
+        const zusatz = { ...(zielKanal ? { channel_id: zielKanal } : {}), ...(zielThema ? { thema: zielThema } : {}), ...window.gsraChatExtras?.erwaehnungen(text), ...window.gsraSchreiben?.zusatz() };
 
         for (const file of files) {
             if (file.size > medienGrenze(file)) {

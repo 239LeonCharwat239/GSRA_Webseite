@@ -260,7 +260,7 @@ async function subscribeChatReads(chatId) {
 // Geöffneten Chat als gelesen melden: kurz nach dem Öffnen, danach höchstens alle 5 Sekunden (große Gruppen: 30 Sekunden) –
 // auch wenn in der Zwischenzeit viele Nachrichten kommen. Beim Chatwechsel und beim Verlassen der Seite sofort.
 function scheduleMarkRead() {
-    const ort = ortJetzt();
+    const ort = ortVon(activeChatId, kanalJetzt()); // ein Thema gehört zum Lesestand seines Kanals
     if (!activeChatId || document.hidden || gelesenWartet === ort) return;
     gelesenMelden();
     gelesenWartet = ort;

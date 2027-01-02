@@ -158,7 +158,7 @@ async function senden(s: Sticker): Promise<void> {
   const antwort = messenger().antwortAuf?.() ?? null;
   schliessen();
   const ok = await einfuegen({
-    chat_id: k.chatId, ...(k.kanal ? { channel_id: k.kanal } : {}), sender_id: k.userId, ...(antwort ? { reply_to: antwort } : {}),
+    chat_id: k.chatId, ...(k.kanal ? { channel_id: k.kanal } : {}), ...(k.thema ? { thema: k.thema } : {}), sender_id: k.userId, ...(antwort ? { reply_to: antwort } : {}),
     text: s.art === "gif" ? "🎞️ GIF" : "🏁 Sticker", sticker: s.gsra ? { gsra: s.gsra } : { id: s.id },
   }, s.art === "gif" ? "Das GIF konnte nicht gesendet werden." : "Der Sticker konnte nicht gesendet werden.");
   sendet = false;

@@ -27,7 +27,7 @@ export const RECHTE: { id: Recht; text: string; erklaert: string; bereich: Berei
   { id: "dateien", text: "Dateien senden", erklaert: "Fotos, Videos, Sprachnachrichten und Setups", bereich: "mitmachen" },
   { id: "links", text: "Links senden", erklaert: "Internetadressen in Nachrichten", bereich: "mitmachen", neu: true },
   { id: "reagieren", text: "Reagieren", erklaert: "Mit Emojis auf Nachrichten antworten", bereich: "mitmachen", neu: true },
-  { id: "umfragen", text: "Umfragen starten", erklaert: "Die Gruppe abstimmen lassen", bereich: "mitmachen", neu: true },
+  { id: "umfragen", text: "Umfragen und Termine", erklaert: "Die Gruppe abstimmen lassen und Termine anlegen", bereich: "mitmachen", neu: true },
   { id: "spitzname", text: "Eigenen Namen ändern", erklaert: "Sich in dieser Gruppe anders nennen", bereich: "mitmachen", neu: true },
   { id: "einladen", text: "Mitglieder einladen", erklaert: "Eigene Freunde hinzufügen und Einladungslinks erstellen", bereich: "mitmachen" },
   { id: "sprechen", text: "Sprechen", erklaert: "In Gruppenanrufen und Sprachräumen mitreden. Aus: nur zuhören", bereich: "anruf", neu: true },
@@ -62,10 +62,10 @@ export async function rufen(name: string, werte: Record<string, unknown>, ok = "
 
 /** Was messenger.js bereitstellt, und der gerade geöffnete Chat */
 export const messenger = () => w.gsraMessenger ?? {};
-export const lage = (): { chatId: string | null; userId: string | null; canPost: boolean; kanal: string | null } => messenger().context?.() ?? { chatId: null, userId: null, canPost: false, kanal: null };
+export const lage = (): { chatId: string | null; userId: string | null; canPost: boolean; kanal: string | null; thema: string | null } => messenger().context?.() ?? { chatId: null, userId: null, canPost: false, kanal: null, thema: null };
 
-/** Eine Nachricht einfügen; Ablehnungen der Datenbank verständlich zeigen */
-export async function einfuegen(zeile: Record<string, unknown>, sonst: string): Promise<boolean> {
+/** Eine Nachricht einfügen; Ablehnungen der Datenbank verständlich zeigen. Antwort: ihre Nummer oder false */
+export async function einfuegen(zeile: Record<string, unknown>, sonst: string): Promise<string | false> {
   const { data, error } = await db().from("messages").insert([zeile]).select("*");
   if (error) {
     toast((await w.gsraSendeGrund?.(error)) || sonst, "error");
@@ -73,7 +73,7 @@ export async function einfuegen(zeile: Record<string, unknown>, sonst: string): 
   }
   if (zeile.chat_id === lage().chatId) messenger().afterSend?.(data?.[0]);
   else messenger().eigeneNachricht?.(data?.[0]);
-  return true;
+  return String(data?.[0]?.id ?? "gesendet");
 }
 
 /** Fenster mit Symbol, Überschrift und Kreuz; Esc und Klick daneben schließen nur das oberste */

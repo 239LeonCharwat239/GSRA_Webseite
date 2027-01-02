@@ -115,7 +115,7 @@ function sucheZiele(begriff: string, angemeldet: boolean): Ziel[] {
   return beste(ZIELE.filter((z) => angemeldet || !z.konto).filter((z) => !(angemeldet && z.href === "login.html") && !(z.tat === "sprache" && !(window as unknown as Fenster).gsraSpracheWaehlen))
     .map((z) => ({ punkte: passung(begriff, [beides(z.titel), z.worte, beides(z.unter)]), x: z })), 4);
 }
-type Fenster = { gsraSpracheWaehlen?: () => void; gsraMitteilungen?: () => void; gsraMeldungen?: { oeffnen: () => unknown }; gsraAnruf?: { einstellungen?: () => unknown }; gsraMessenger?: { context?: () => { userId?: string | null } } };
+type Fenster = { gsraSpracheWaehlen?: () => void; gsraMitteilungen?: () => void; gsraMeldungen?: { oeffnen: () => unknown }; gsraLesen?: { sammlung: (seite: string) => void }; gsraAnruf?: { einstellungen?: () => unknown }; gsraMessenger?: { context?: () => { userId?: string | null } } };
 
 async function sucheWissen(begriff: string): Promise<WissenTreffer[]> {
   if (begriff.trim().length < 2) return [];
@@ -347,11 +347,11 @@ function starte() {
 /** Treffer wie „messenger.html?oeffnen=meldungen“: nach dem Laden gleich das Richtige öffnen, sobald die Anmeldung steht */
 function gleichOeffnen(): void {
   const u = new URL(location.href), was = u.searchParams.get("oeffnen"), w = window as unknown as Fenster;
-  if (was !== "meldungen" && was !== "anrufe") return;
+  if (was !== "meldungen" && was !== "anrufe" && was !== "termine") return;
   u.searchParams.delete("oeffnen");
   history.replaceState(history.state, "", u);
   const ende = Date.now() + 15_000, uhr = window.setInterval(() => {
-    const tun = was === "meldungen" ? w.gsraMeldungen?.oeffnen : w.gsraAnruf?.einstellungen;
+    const tun = was === "meldungen" ? w.gsraMeldungen?.oeffnen : was === "termine" ? w.gsraLesen && (() => w.gsraLesen!.sammlung("termine")) : w.gsraAnruf?.einstellungen;
     if (Date.now() > ende) clearInterval(uhr);
     if (!tun || !w.gsraMessenger?.context?.().userId) return;
     clearInterval(uhr);

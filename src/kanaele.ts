@@ -13,7 +13,7 @@ export interface Kanal {
 interface Haupt { pins: number; neu_am: string | null; gelesen_am: string | null; erwaehnt: boolean }
 interface KanalStand { kanaele: Kanal[] | null; haupt: Haupt | null }
 interface Chat { id: string; title: string | null; user1_id: string; user2_id: string; kanal_stand?: string | null; pins?: number; erwaehnt?: boolean }
-interface Nachricht { id: string; chat_id: string; channel_id?: string | null; sender_id: string | null; created_at: string; text: string | null; erwaehnt?: string[] | null; rollen_erwaehnt?: string[] | null; alle_erwaehnt?: boolean; system_art?: string | null }
+interface Nachricht { id: string; chat_id: string; channel_id?: string | null; sender_id: string | null; created_at: string; text: string | null; erwaehnt?: string[] | null; rollen_erwaehnt?: string[] | null; alle_erwaehnt?: boolean; system_art?: string | null; thema?: string | null }
 interface Pin { id: string; sender_id: string | null; text: string | null; created_at: string; bild: boolean; ton: boolean; pinned_by: string | null; pinned_at: string }
 
 /** Zuletzt bekannter Stand je Gruppe – damit die Leiste beim nächsten Öffnen sofort da ist */
@@ -38,8 +38,10 @@ const aktiv = (chatId: string | null) => (chat && chat.id === chatId ? kanalId :
 /** Die Chatliste weiß es schon vor dem ersten Laden der Gruppe (kanal_stand) */
 const hatKanaele = (chatId: string | null) => Boolean(chat && chat.id === chatId && (kanaele().length || kanalId || (!bekannt.has(chat.id) && chat.kanal_stand)));
 /** Nur die Nachrichten des offenen Kanals; Chats ohne Kanäle bleiben ungefiltert */
-const filter = (abfrage: any, chatId: string) => (!hatKanaele(chatId) ? abfrage : kanalId ? abfrage.eq("channel_id", kanalId) : abfrage.is("channel_id", null));
-const passt = (msg: Nachricht) => (msg.channel_id ?? null) === kanalId;
+const nurKanal = (abfrage: any, chatId: string) => (!hatKanaele(chatId) ? abfrage : kanalId ? abfrage.eq("channel_id", kanalId) : abfrage.is("channel_id", null));
+/** Dazu: im Thema nur dessen Nachrichten, sonst nur, was in keinem steht (src/chat-themen.ts) */
+const filter = (abfrage: any, chatId: string) => { const f = nurKanal(abfrage, chatId); return w.gsraThemen ? w.gsraThemen.filter(f, chatId) : f; };
+const passt = (msg: Nachricht) => (msg.channel_id ?? null) === kanalId && (w.gsraThemen?.passt(msg) ?? true);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Öffnen, Stand übernehmen, wechseln
@@ -75,8 +77,10 @@ function uebernehmen(chatId: string, stand: any): boolean {
 }
 
 async function wechseln(id: string | null): Promise<void> {
-  if (!chat || kanalId === id) return;
+  if (!chat) return;
+  if (kanalId === id) return w.gsraThemen?.schliessen(); // der offene Kanal: aus einem Thema zurück in den Verlauf
   messenger().kanalVerlassen?.();
+  w.gsraThemen?.vergessen();
   kanalId = id;
   pins = null;
   gelesenMerken();
@@ -97,7 +101,9 @@ const meintMich = (msg: Nachricht) => msg.sender_id !== ich() && (msg.alle_erwae
 /** Live-Meldung zum offenen Chat, aber aus einem anderen Kanal: nur den Punkt setzen */
 function anderswo(meldung: { eventType: string; new: Nachricht }): void {
   const msg = meldung.new;
-  if (!chat || meldung.eventType !== "INSERT") return;
+  if (!chat) return;
+  w.gsraThemen?.stand(msg); // neue Antwort: Die Ausgangsnachricht meldet ihren Stand
+  if (meldung.eventType !== "INSERT" || (msg.thema && (msg.channel_id ?? null) === kanalId)) return;
   const s = standJetzt(), ziel = msg.channel_id ? kanalVon(msg.channel_id) : s?.haupt;
   if (!ziel) { messenger().gruppeAuffrischen?.(); return; } // ein Kanal, den die Leiste noch nicht kennt
   if (msg.sender_id === ich()) return;
@@ -130,7 +136,7 @@ function schreibSperre(): string | null | undefined {
   return k.stufe >= 2 ? null : "In diesem Kanal kannst du nur lesen.";
 }
 const moderiert = () => Boolean(kanalId && (kanalVon(kanalId)?.stufe ?? 0) >= 3);
-const platzhalter = () => { const k = kanalVon(kanalId); return k ? `Nachricht in # ${k.name}` : ""; };
+const platzhalter = () => { if (w.gsraThemen?.aktiv(chat?.id ?? null)) return "Im Thema antworten …"; const k = kanalVon(kanalId); return k ? `Nachricht in # ${k.name}` : ""; };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Kanalleiste unter der Kopfzeile
@@ -316,10 +322,15 @@ async function anpinnen(id: string, an: boolean): Promise<boolean> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-/** In welchem Kanal liegt diese Nachricht? undefined = nicht (mehr) sichtbar */
-async function kanalDerNachricht(id: string): Promise<string | null | undefined> {
-  const { data } = await db().from("messages").select("id, chat_id, channel_id").eq("id", id).maybeSingle();
-  return data && data.chat_id === chat?.id ? data.channel_id ?? null : undefined;
+/** Zum Kanal und Thema einer Nachricht wechseln, wenn sie nicht in der offenen Ansicht liegt (Zitat, Suche, Erinnerung) */
+async function dorthin(id: string): Promise<void> {
+  const wo = chat?.id, themen = Boolean(w.gsraThemen?.bereit());
+  if (!wo || (!themen && !hatKanaele(wo))) return;
+  const { data } = await db().from("messages").select(`id, chat_id, channel_id${themen ? ", thema" : ""}`).eq("id", id).maybeSingle();
+  if (data?.chat_id !== wo || chat?.id !== wo) return;
+  if ((data.channel_id ?? null) !== kanalId) await wechseln(data.channel_id ?? null);
+  if (data.thema) await w.gsraThemen.oeffnen(data.thema);
+  else if (w.gsraThemen?.aktiv(wo) && w.gsraThemen.aktiv(wo) !== id) await w.gsraThemen.schliessen();
 }
 
 /** „Alle als gelesen markieren“: auch die Kanäle */
@@ -331,7 +342,7 @@ function alleGelesen(): void {
 
 w.gsraKanaele = {
   oeffnen, uebernehmen, wechseln, aktiv, hatKanaele, filter, passt, anderswo, hier, meintMich, erwaehnungOffen, schreibSperre, moderiert, platzhalter,
-  darfAnpinnen, istAngepinnt, anpinnen, kanalDerNachricht, alleGelesen, gelesen: gelesenMerken, raeume: hatRaeume, zeigen: leisteZeigen,
+  darfAnpinnen, istAngepinnt, anpinnen, dorthin, alleGelesen, gelesen: gelesenMerken, raeume: hatRaeume, raumListe: () => kanaele().filter(istRaum), zeigen: leisteZeigen,
   name: (id: string | null) => kanalVon(id)?.name ?? "Allgemein",
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && chat) { gelesenMerken(); leisteZeigen(); } });

@@ -10,7 +10,7 @@
 type SimInfo = { key: string; label: string; ext: string; ordner: string; autoOrdner: boolean };
 type SetupMeta = { kind: "setup"; sim: string; size: number; sub?: string };
 type ChatNachricht = { id: string; file_path?: string | null; file_name?: string | null; file_meta?: SetupMeta | null; sender_id?: string };
-type Kontext = { chatId: string | null; userId: string | null; canPost: boolean; kanal?: string | null };
+type Kontext = { chatId: string | null; userId: string | null; canPost: boolean; kanal?: string | null; thema?: string | null; };
 type Rechte = { queryPermission?: (o: { mode: string }) => Promise<string>; requestPermission?: (o: { mode: string }) => Promise<string> };
 type OrdnerHandle = FileSystemDirectoryHandle & Rechte;
 type Waehler = {
@@ -217,7 +217,7 @@ async function setupSenden() {
     const hoch = await sb.storage.from("chat_attachments").upload(pfad, datei, { contentType: SETUP_TYP, upsert: false });
     if (hoch.error) throw hoch.error;
     const { data: gesendet, error } = await sb.from("messages").insert([{
-      chat_id: k.chatId, ...(k.kanal ? { channel_id: k.kanal } : {}), sender_id: k.userId, text: `[Setup] ${datei.name}`, file_path: pfad, file_name: datei.name, file_meta: meta,
+      chat_id: k.chatId, ...(k.kanal ? { channel_id: k.kanal } : {}), ...(k.thema ? { thema: k.thema } : {}), sender_id: k.userId, text: `[Setup] ${datei.name}`, file_path: pfad, file_name: datei.name, file_meta: meta,
     }]).select("*");
     if (error) {
       await sb.storage.from("chat_attachments").remove([pfad]); // nichts Verwaistes liegen lassen
@@ -367,6 +367,8 @@ function anhangMenue() {
     { icon: "fa-film", titel: "Videos", text: "aus deinen Videos", aktion: () => { eingabe.accept = "video/*"; eingabe.click(); } },
     { icon: "fa-sliders", titel: "Setups", text: "iRacing, ACC, AC …", aktion: () => { setupSenden(); } },
     { icon: "fa-square-poll-vertical", titel: "Umfrage", text: "alle stimmen ab", aktion: () => w.gsraChatExtras?.umfrageErstellen(), wenn: () => Boolean(w.gsraChatExtras?.bereit()) },
+    { icon: "fa-calendar-plus", titel: "Termin", text: "wer ist dabei?", aktion: () => w.gsraTermine?.erstellen(), wenn: () => Boolean(w.gsraTermine?.bereit()) },
+    { icon: "fa-location-dot", titel: "Standort", text: "wo bist du?", aktion: () => w.gsraStandort?.senden(), wenn: () => Boolean(w.gsraStandort?.bereit()) },
     { icon: "fa-list-check", titel: "Checkliste", text: "zum Abhaken", aktion: () => w.gsraSchreiben?.listeErstellen(), wenn: () => Boolean(w.gsraSchreiben?.kannListe()) },
     { icon: "fa-clock", titel: "Später senden", text: "zur Wunschzeit", aktion: () => w.gsraSchreiben?.planen(), wenn: () => Boolean(w.gsraSchreiben?.kannPlanen()) },
   ];

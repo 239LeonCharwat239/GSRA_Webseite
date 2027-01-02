@@ -1427,6 +1427,9 @@ w.gsraHintergrund?.(weghoeren, () => void hoeren());
 w.gsraAnruf = {
   beitreten, auflegen, karte, raumOeffnen, imRaum, raeumeLaden, tat, bereit: () => bereit, laeuft: () => (jetzt ? { id: jetzt.id, ...jetzt.ort, liste: jetzt.liste, stumm: jetzt.stumm } : null),
   einstellungen: optionen,
+  /** Für Termine (chat-termine.ts): Anruf im offenen Chat, mit demselben Vorraum wie über die Knöpfe oben */
+  erlaubt: () => darfAnrufen(offen),
+  anrufen: (video: boolean) => { if (darfAnrufen(offen)) void starten({ chat: offen.id, kanal: null, titel: titelVon(offen), direkt: !istGruppe(offen) }, video); else toast("Anrufe sind in diesem Chat nicht möglich.", "info"); },
   _netz: () => jetzt?.netz ?? null, _dort: () => jetzt?.dort ?? null, _guete: gueteMessen, _daten: datenVon, _laufend: () => jetzt,
 };
 // Anmeldung abwarten; bei einem anderen Konto neu anfangen

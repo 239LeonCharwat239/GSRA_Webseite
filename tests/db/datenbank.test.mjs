@@ -8138,6 +8138,151 @@ if (BY_NUMBER["091"] && BY_NUMBER["092"]) {
     await db.exec(`delete from public.reports where reported_id in (${alle.map((x) => `'${x}'`).join(", ")}); delete from public.chats where id in ('${GR}', '${GR2}', '${DM}'); delete from public.message_history where chat_id in ('${GR}', '${GR2}', '${DM}'); delete from auth.users where id in (${alle.map((x) => `'${x}'`).join(", ")})`);
 } else check("091/092 fehlen im Ordner supabase/migrations", false);
 
+// --- 093: Themen und Termine im Messenger (02.01.2027) ---
+if (BY_NUMBER["093"]) {
+    const id = (n) => "93000000-0000-0000-0000-" + String(n).padStart(12, "0"), [CHEF, MIT, STILL, FREMD, BANN] = [1, 2, 3, 4, 5].map(id), alle = [CHEF, MIT, STILL, FREMD, BANN];
+    const GR = id(50), GR2 = id(51), DM = id(52), N = id(61), N2 = id(62), NG = id(63), ND = id(64);
+    await db.exec(`insert into auth.users (id) values ${alle.map((x) => "('" + x + "')").join(", ")};
+      insert into public.profiles (id, username) values ${alle.map((x, i) => "('" + x + "', 'Themen" + i + "')").join(", ")} on conflict (id) do update set username = excluded.username;
+      insert into public.chats (id, user1_id, user2_id, title) values ('${GR}', '${CHEF}', '${CHEF}', 'Themen 93'), ('${GR2}', '${CHEF}', '${CHEF}', 'Andere 93'), ('${DM}', '${CHEF}', '${MIT}', null);
+      insert into public.chat_members (chat_id, user_id, role) values ('${GR}', '${CHEF}', 'admin'), ('${GR}', '${MIT}', 'member'), ('${GR}', '${STILL}', 'member'), ('${GR}', '${BANN}', 'member'), ('${GR2}', '${CHEF}', 'admin') on conflict (chat_id, user_id) do update set role = excluded.role;`);
+    await db.exec(readFileSync(BY_NUMBER["093"], "utf8"));
+    const k = await db.exec(readFileSync(BY_NUMBER["093"], "utf8")), kr = k[k.length - 1].rows;
+    check("Kontrolle 093: bereit, nichts direkt erreichbar", kr[0].ergebnis === "bereit" && kr[1].ergebnis === "ja", JSON.stringify(kr));
+    const ruf = async (wer, sql) => { const x = await as(wer, () => q("select " + sql + " as w")); return x.error ? { fehler: x.error } : x.rows[0]?.w; };
+    const txt = (x) => x.replace(/'/g, "''"), js = (x) => "'" + txt(JSON.stringify(x)) + "'::jsonb";
+    const sag = (wer, chat, text, mehr = {}) => as(wer, () => q("insert into public.messages (chat_id, sender_id, text" + Object.keys(mehr).map((s) => ", " + s).join("") + ") values ('" + chat + "', '" + wer + "', '" + txt(text) + "'" + Object.values(mehr).map((v) => ", " + v).join("") + ") returning *"));
+    const ja = (was, x, passt = () => true) => check("093 erlaubt: " + was, !x?.error && !x?.fehler && passt(x?.rows ? x.rows[0] : x), x?.error ?? x?.fehler ?? JSON.stringify(x?.rows ? x.rows[0] : x)?.slice(0, 300));
+    const nein = (was, x, grund) => check("093 verboten: " + was, grund.test(x?.error ?? x?.fehler ?? ""), x?.error ?? x?.fehler ?? "durchgelassen!");
+    const zeile = (m, s = "*") => one("select " + s + " from public.messages where id = '" + m + "'");
+    const kanal = await ruf(CHEF, "public.group_channel_save('" + GR + "', null, 'Leitung', null, null, '[{\"rolle\":null,\"stufe\":0}]')");
+    const KANAL = typeof kanal === "string" ? kanal : (await one("insert into public.group_channels (chat_id, name) values ('" + GR + "', 'Leitung') returning id")).id;
+    await db.exec("delete from public.group_channel_rights where channel_id = '" + KANAL + "'; insert into public.group_channel_rights (channel_id, role_id, stufe) values ('" + KANAL + "', null, 0)");
+    await db.exec("insert into public.messages (id, chat_id, sender_id, text, channel_id) values ('" + N + "', '" + GR + "', '" + STILL + "', 'Welcher Reifen?', null), ('" + N2 + "', '" + GR2 + "', '" + CHEF + "', 'Andere Gruppe', null), ('" + NG + "', '" + GR + "', '" + CHEF + "', 'Geheim', '" + KANAL + "'), ('" + ND + "', '" + DM + "', '" + CHEF + "', 'Zu zweit', null)");
+    await db.exec("insert into public.user_bans (user_id, reason) values ('" + BANN + "', 'Test')");
+    const T = (m) => ({ thema: "'" + m + "'" });
+
+    // Themen
+    const a1 = await sag(MIT, GR, "Weich!", T(N));
+    ja("im Thema antworten", a1, (z) => z.thema === N);
+    ja("zweite Antwort", await sag(CHEF, GR, "Hart.", T(N)));
+    let st = (await zeile(N, "thema_stand")).thema_stand;
+    check("093: An der Ausgangsnachricht steht die Zahl der Antworten", st?.n === 2 && st.von === CHEF && Boolean(st.am), JSON.stringify(st));
+    check("093: Die Gruppe weiß, dass es Themen gibt", Boolean((await one("select themen_seit from public.chats where id = '" + GR + "'")).themen_seit));
+    check("093: Liste der Themen", (await ruf(MIT, "public.themen_liste('" + GR + "')")).length === 1);
+    nein("Thema einer fremden Gruppe", await sag(MIT, GR, "x", T(N2)), /gibt es nicht mehr/);
+    nein("Thema aus einem verborgenen Kanal", await sag(MIT, GR, "x", T(NG)), /gibt es nicht mehr/);
+    nein("Thema im falschen Kanal", await sag(CHEF, GR, "x", T(NG)), /anderen Kanal/);
+    nein("Thema im Thema", await sag(CHEF, GR, "x", T(a1.rows[0].id)), /kein Thema/);
+    nein("Thema im Chat zu zweit", await sag(CHEF, DM, "x", T(ND)), /nur in Gruppen/);
+    nein("als Fremder ins Thema schreiben", await sag(FREMD, GR, "x", T(N)), /./);
+    nein("Stand selbst setzen", await as(STILL, () => q("update public.messages set thema_stand = '{\"n\":99}' where id = '" + N + "'")), /nicht ändern/);
+    nein("Antwort in den Verlauf verschieben", await as(MIT, () => q("update public.messages set thema = null where id = '" + a1.rows[0].id + "'")), /nicht ändern/);
+    ja("Stand beim Senden wird verworfen", await sag(MIT, GR, "frech", { thema_stand: js({ n: 50 }) }), (z) => z.thema_stand === null);
+    ja("im verborgenen Kanal darf der Gründer", await sag(CHEF, GR, "intern", { ...T(NG), channel_id: "'" + KANAL + "'" }));
+    check("093: Verborgenes steht nicht in der Liste", (await ruf(MIT, "public.themen_liste('" + GR + "')")).length === 1 && (await ruf(CHEF, "public.themen_liste('" + GR + "')")).length === 2);
+    check("093 verboten: Fremde und Gäste sehen keine Themen", (await ruf(FREMD, "public.themen_liste('" + GR + "')")).length === 0 && /denied/.test((await ruf(null, "public.themen_liste('" + GR + "')")).fehler ?? ""));
+    await as(CHEF, () => q("update public.chats set themen_seit = null where id = '" + GR + "'"));
+    check("093: themen_seit setzt nur die Datenbank", Boolean((await one("select themen_seit from public.chats where id = '" + GR + "'")).themen_seit));
+    // Mitteilungen: STILL hat die Ausgangsnachricht geschrieben, MIT und CHEF schreiben mit; BANN liest nur
+    const ziele = async (m) => (await db.query("select x::text as u from public.messages m, public.push_ziele(m) x where m.id = '" + m + "'")).rows.map((x) => x.u).sort().join();
+    check("093: Mitteilung zum Thema nur an Beteiligte", (await ziele(a1.rows[0].id)) === [CHEF, STILL].sort().join(), await ziele(a1.rows[0].id));
+    const offen = (await sag(MIT, GR, "für alle")).rows[0].id;
+    check("093: normale Nachricht weiterhin an alle", (await ziele(offen)).split(",").length === 3, await ziele(offen));
+    await db.exec("delete from public.messages where id = '" + a1.rows[0].id + "'");
+    check("093: endgültig gelöschte Antwort zählt nicht mehr", (await zeile(N, "thema_stand")).thema_stand.n === 1);
+    await db.exec("delete from public.messages where id = '" + N + "'");
+    check("093: mit der Ausgangsnachricht verschwindet das Thema", (await one("select count(*)::int as n from public.messages where thema = '" + N + "'")).n === 0);
+
+    // Termine
+    const in2 = new Date(Date.now() + 2 * 86400000).toISOString(), in3 = new Date(Date.now() + 3 * 86400000).toISOString(), termin = (mehr = {}) => ({ termin: js({ titel: " Training ", am: in2, dauer: 60, ort: "Spa", text: "Pünktlich", abgesagt: true, extra: 1, ...mehr }) });
+    const t1 = await sag(CHEF, GR, "", termin());
+    ja("Termin anlegen, sauber aufgeräumt", t1, (z) => z.text === "📅 Training" && z.termin.titel === "Training" && z.termin.abgesagt === false && !("extra" in z.termin));
+    const TE = t1.rows[0]?.id, zu = (wer, wahl, m = TE) => ruf(wer, "public.termin_zusage('" + m + "', " + wahl + ")"), marke = (wer) => one("select erinnern_am, gemerkt from public.message_marks where user_id = '" + wer + "' and message_id = '" + TE + "'");
+    for (const [was, mehr] of [["ohne Titel", { titel: " " }], ["in der Vergangenheit", { am: "2020-01-01T10:00:00Z" }], ["ohne Zeitpunkt", { am: null }], ["mit Unsinn als Zeit", { am: "bald" }], ["über drei Tage", { dauer: 5000 }], ["mit zu langem Ort", { ort: "x".repeat(121) }], ["mit zu langer Beschreibung", { text: "x".repeat(501) }]])
+        nein("Termin " + was, await sag(CHEF, GR, "", termin(mehr)), /Titel|Zeitpunkt|höchstens/);
+    nein("Termin mit Umfrage", await sag(CHEF, GR, "", { ...termin(), umfrage: js({ frage: "x", optionen: ["a", "b"] }) }), /keine Dateien/);
+    await db.exec("insert into public.group_settings (chat_id, mitglied_rechte, wortfilter) values ('" + GR + "', array['schreiben'], array['gesperrtes']) on conflict (chat_id) do update set mitglied_rechte = excluded.mitglied_rechte, wortfilter = excluded.wortfilter");
+    nein("Termin ohne das Recht", await sag(MIT, GR, "", termin()), /keine Termine/);
+    await db.exec("update public.group_settings set mitglied_rechte = array['schreiben', 'umfragen'] where chat_id = '" + GR + "'");
+    nein("gesperrtes Wort in der Beschreibung", await sag(MIT, GR, "", termin({ text: "ein gesperrtes Wort" })), /nicht erlaubt/);
+    nein("Link ohne Recht im Ort", await sag(MIT, GR, "", termin({ ort: "https://example.com" })), /keine Links/);
+    ja("Termin als Mitglied mit Recht", await sag(MIT, GR, "", termin({ titel: "Von mir" })));
+    let s = await zu(MIT, 1);
+    check("093 erlaubt: zusagen – mit Erinnerung 15 Minuten vorher", s[TE]?.zahlen.join() === "1,0,0" && s[TE].meine === 1 && Math.abs(new Date((await marke(MIT)).erinnern_am) - new Date(in2) + 900000) < 1000, JSON.stringify(s));
+    s = await zu(STILL, 2);
+    check("093 erlaubt: vielleicht", s[TE]?.zahlen.join() === "1,1,0");
+    s = await zu(MIT, 3);
+    check("093 erlaubt: umentscheiden – eine Stimme je Person, Erinnerung weg", s[TE]?.zahlen.join() === "0,1,1" && !(await marke(MIT)), JSON.stringify(s));
+    await zu(MIT, 1);
+    nein("zusagen als Fremder", await zu(FREMD, 1), /gibt es nicht/);
+    nein("zusagen als Gast", await zu(null, 1), /denied/);
+    nein("zusagen mit gesperrtem Konto", await zu(BANN, 1), /gesperrt/);
+    nein("unbekannte Antwort", await zu(MIT, 7), /drei Antworten/);
+    nein("Zusagen direkt lesen", await as(MIT, () => q("select * from public.termin_zusagen")), /denied/);
+    nein("Zusagen direkt schreiben", await as(MIT, () => q("insert into public.termin_zusagen values ('" + TE + "', '" + CHEF + "', 1)")), /denied/);
+    check("093 verboten: Stand und Namen für Fremde", Object.keys(await ruf(FREMD, "public.termin_stand(array['" + TE + "'])")).length === 0 && (await ruf(FREMD, "public.termin_wer('" + TE + "')")) === null);
+    check("093: wer ist dabei?", (await ruf(MIT, "public.termin_wer('" + TE + "')")).map((x) => x.name + x.wahl).sort().join() === "Themen12,Themen21".replace("12,Themen21", "11,Themen22"), JSON.stringify(await ruf(MIT, "public.termin_wer('" + TE + "')")));
+    check("093: kommende Termine nur aus eigenen Chats", (await ruf(MIT, "public.termine_kommend()")).length === 2 && (await ruf(FREMD, "public.termine_kommend()")).length === 0);
+    nein("fremden Termin ändern", await ruf(MIT, "public.termin_aendern('" + TE + "', null)"), /angelegt hat/);
+    nein("Termin direkt ändern", await as(CHEF, () => q("update public.messages set termin = '{}' where id = '" + TE + "'")), /anpassen/);
+    nein("Text des Termins ändern", await as(CHEF, () => q("update public.messages set text = 'x' where id = '" + TE + "'")), /bearbeiten/);
+    const neu = await ruf(CHEF, "public.termin_aendern('" + TE + "', " + js({ titel: "Quali", am: in3 }) + ")");
+    check("093 erlaubt: eigenen Termin verschieben – Erinnerungen ziehen mit", neu.titel === "Quali" && neu.ort === null && (await zeile(TE, "text")).text === "📅 Quali" && Math.abs(new Date((await marke(MIT)).erinnern_am) - new Date(in3) + 900000) < 1000, JSON.stringify(neu));
+    const aus = await ruf(CHEF, "public.termin_aendern('" + TE + "', null)");
+    check("093 erlaubt: absagen – Erinnerungen weg, nicht mehr in der Liste", aus.abgesagt === true && !(await marke(MIT)) && !(await marke(STILL)) && (await ruf(MIT, "public.termine_kommend()")).length === 1, JSON.stringify(aus));
+    nein("zu Abgesagtem zusagen", await zu(MIT, 1), /abgesagt/);
+    nein("Abgesagtes ändern", await ruf(CHEF, "public.termin_aendern('" + TE + "', " + js({ titel: "x", am: in3 }) + ")"), /abgesagt/);
+    const t2 = (await sag(CHEF, GR, "", termin())).rows[0].id;
+    await zu(MIT, 1, t2);
+    await db.exec("update public.messages set termin = termin || jsonb_build_object('am', now() - interval '5 hours') where id = '" + t2 + "'");
+    nein("zu Vergangenem zusagen", await zu(STILL, 1, t2), /vorbei/);
+    const weg = await as(CHEF, () => q("update public.messages set text = 'Du hast diese Nachricht gelöscht' where id = '" + t2 + "' returning termin"));
+    check("093 erlaubt: Termin löschen – Zusagen sind weg", weg.error === null && weg.rows[0].termin === null && (await one("select count(*)::int as n from public.termin_zusagen where message_id = '" + t2 + "'")).n === 0, weg.error ?? "");
+    ja("Termin im Chat zu zweit", await sag(MIT, DM, "", termin()));
+
+    // Standort
+    const ort = (mehr = {}) => ({ standort: js({ breite: 50.3356712345, laenge: 6.9475098765, name: " Nürburgring ", extra: 1, ...mehr }) });
+    const s1 = await sag(MIT, DM, "", ort());
+    ja("Standort senden, auf gut einen Meter gerundet", s1, (z) => z.standort.breite === 50.33567 && z.standort.laenge === 6.94751 && z.text === "📍 Nürburgring" && !("extra" in z.standort));
+    ja("ungefährer Standort: die Datenbank rundet auf einen Kilometer", await sag(MIT, DM, "", ort({ ungefaehr: true, name: null })), (z) => z.standort.breite === 50.34 && z.standort.laenge === 6.95 && z.text === "📍 Standort");
+    for (const [was, mehr] of [["außerhalb der Erde", { breite: 91 }], ["ohne Länge", { laenge: null }], ["als Text", { breite: "50" }], ["mit zu langem Namen", { name: "x".repeat(121) }]]) nein("Standort " + was, await sag(MIT, DM, "", ort(mehr)), /Standort|höchstens/);
+    // Live-Standort
+    const live = (mehr = {}) => ({ standort: js({ live: 15, breite: 1, laenge: 1, ...mehr }) });
+    const l1 = await sag(MIT, DM, "", live()), LI = l1.rows?.[0]?.id, setz = (wer, b = 50.1234567, l = 6.7654321) => ruf(wer, "public.standort_live_setzen('" + LI + "', " + b + ", " + l + ", 12)"), punkt = async (wer) => (await ruf(wer, "public.standort_live_stand(array['" + LI + "'])"))?.[LI];
+    ja("Live-Standort: in der Nachricht steht nur die Dauer, kein Punkt", l1, (z) => z.standort.live === 15 && !("breite" in z.standort) && Math.abs(new Date(z.standort.bis) - Date.now() - 900000) < 60000 && z.text === "📍 Live-Standort");
+    nein("Live für drei Tage", await sag(MIT, DM, "", live({ live: 4320 })), /15 Minuten/);
+    check("093 erlaubt: eigener Live-Punkt", (await setz(MIT)) === true && (await punkt(MIT))?.breite === 50.12346, JSON.stringify(await punkt(MIT)));
+    check("093 verboten: Live-Punkt eines anderen setzen", (await setz(CHEF)) === false);
+    check("093 verboten: Live-Punkt für Fremde und Gäste", (await punkt(FREMD)) === undefined && /denied/.test((await ruf(null, "public.standort_live_stand(array['" + LI + "'])")).fehler ?? "") && /denied/.test((await as(MIT, () => q("select * from public.standort_live"))).error ?? ""));
+    await setz(MIT, 51, 7);
+    check("093: höchstens alle paar Sekunden ein neuer Punkt", (await punkt(MIT))?.breite === 50.12346);
+    await db.exec("update public.standort_live set am = now() - interval '10 seconds'");
+    await setz(MIT, 51, 7);
+    check("093: gespeichert ist nur der letzte Punkt", (await punkt(MIT))?.breite === 51 && (await one("select count(*)::int as n from public.standort_live")).n === 1);
+    const le = await ruf(MIT, "public.standort_live_beenden('" + LI + "')");
+    check("093 erlaubt: Live beenden – der Punkt ist weg und kommt nicht wieder", new Date(le.bis) <= new Date(Date.now() + 60000) && (await one("select count(*)::int as n from public.standort_live")).n === 0 && (await setz(MIT)) === false, JSON.stringify(le));
+    const l2 = (await sag(MIT, DM, "", live({ live: 60, ungefaehr: true }))).rows[0].id;
+    await ruf(MIT, "public.standort_live_setzen('" + l2 + "', 50.1234567, 6.7654321)");
+    check("093: ungefähr gilt auch live", Number((await one("select breite from public.standort_live where message_id = '" + l2 + "'")).breite) === 50.12);
+    await as(MIT, () => q("update public.messages set text = 'Du hast diese Nachricht gelöscht' where id = '" + l2 + "'"));
+    check("093: Nachricht gelöscht – Live-Punkt weg", (await one("select count(*)::int as n from public.standort_live")).n === 0);
+
+    // Termin mit Anruf oder Sprachraum
+    ja("Termin als Sprachanruf", await sag(MIT, DM, "", termin({ art: "sprache" })), (z) => z.termin.art === "sprache" && z.termin.raum === null);
+    nein("unbekannte Art", await sag(MIT, DM, "", termin({ art: "boese" })), /gibt es nicht/);
+    nein("Sprachraum ohne Auswahl", await sag(MIT, DM, "", termin({ art: "raum" })), /wähle einen Sprachraum/);
+    nein("Sprachraum einer anderen Gruppe", await sag(MIT, DM, "", termin({ art: "raum", raum: "00000000-0000-4000-8000-00000000abcd" })), /gibt es hier nicht/);
+
+    nein("Standort mit Termin", await sag(MIT, DM, "", { ...ort(), ...termin() }), /keine Dateien/);
+    nein("gesperrtes Wort im Namen des Ortes", await sag(MIT, GR, "", ort({ name: "gesperrtes Gelände" })), /nicht erlaubt/);
+    nein("Standort nachträglich ändern", await as(MIT, () => q("update public.messages set standort = " + js({ breite: 1, laenge: 1 }) + " where id = '" + s1.rows[0].id + "'")), /nicht ändern/);
+    check("093 verboten: Fremde lesen keinen Standort", (await as(FREMD, () => q("select standort from public.messages where id = '" + s1.rows[0].id + "'"))).rows.length === 0);
+    const sw = await as(MIT, () => q("update public.messages set text = 'Du hast diese Nachricht gelöscht' where id = '" + s1.rows[0].id + "' returning standort"));
+    check("093 erlaubt: Nachricht löschen – der Standort ist weg", sw.error === null && sw.rows[0].standort === null, sw.error ?? "");
+    await db.exec("delete from public.messages where chat_id in ('" + GR + "', '" + GR2 + "', '" + DM + "'); delete from public.chats where id in ('" + GR + "', '" + GR2 + "', '" + DM + "'); delete from public.message_history where chat_id in ('" + GR + "', '" + GR2 + "', '" + DM + "'); delete from public.user_bans where user_id = '" + BANN + "'; delete from auth.users where id in (" + alle.map((x) => "'" + x + "'").join(", ") + "); delete from realtime.messages");
+} else check("093 fehlt im Ordner supabase/migrations", false);
+
 // --- Der Nachbau steht am Ende wirklich auf dem Stand der letzten Skripte (Fund 30.12.) ---
 {
     // Diese bessern 021 und 024 mit Absicht nach, ohne den ganzen Text zu wiederholen

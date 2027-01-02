@@ -69,7 +69,7 @@ export async function oeffnen(): Promise<void> {
       kopf.append(symbol(m.art === "sperre" ? "fa-ban" : "fa-triangle-exclamation"), el("strong", "", m.art === "verwarnung" ? "Verwarnung" : m.aufgehoben_am ? "Sperre (aufgehoben)" : laeuft ? (m.bis ? `Sperre bis ${tag(m.bis)}` : "Dauerhafte Sperre") : "Sperre (abgelaufen)"), el("time", "", tag(m.am)));
       k.append(kopf);
       if (m.grund) k.append(el("p", "ml-grund", `Grund: ${m.grund}`));
-      if (m.text && m.text !== m.grund) k.append(el("p", "ml-text", m.text));
+      if (m.text && m.text !== m.grund) k.append(el("p", "ml-wortlaut", m.text));
       einspruchTeil(k, m, m.meldung, "Ein anderer Mensch aus dem GSRA-Team schaut sich die Entscheidung noch einmal an. Schreib kurz, was aus deiner Sicht wirklich passiert ist.", () => void zeigen());
       inhalt.append(k);
     }
@@ -104,7 +104,7 @@ async function mitCode(code: string): Promise<void> {
   else {
     if (m.art === "sperre") box.append(el("p", "gsra-dialog-message", m.bis ? `Die Sperre gilt bis zum ${tag(m.bis)}.` : "Die Sperre gilt dauerhaft."));
     if (m.grund) box.append(el("p", "ml-grund", `Grund: ${m.grund}`));
-    if (m.text && m.text !== m.grund) box.append(el("p", "ml-text", m.text));
+    if (m.text && m.text !== m.grund) box.append(el("p", "ml-wortlaut", m.text));
     if (m.einspruch) box.append(el("p", "ml-einspruch", `${EINSPRUCH[m.einspruch.status]}${m.einspruch.antwort ? ` Antwort: ${m.einspruch.antwort}` : ""}`));
     if (m.einspruch_moeglich) unten.append(knopf("Einspruch einlegen", "secondary", async () => { if (await einspruchFenster(code, "Ein Mensch aus dem GSRA-Team schaut sich die Entscheidung noch einmal an. Die Antwort bekommst du per E-Mail.", true)) zu(); }));
   }

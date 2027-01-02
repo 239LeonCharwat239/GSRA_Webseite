@@ -168,7 +168,7 @@ function umfrageErstellen(): void {
     if (new Set(texte.map((t) => t.toLowerCase())).size < texte.length) return toast("Jede Antwort darf nur einmal vorkommen.", "info");
     senden.disabled = true;
     const bis = dauer.wahl.value ? new Date(Date.now() + Number(dauer.wahl.value) * 3_600_000).toISOString() : null;
-    const ok = await einfuegen({ chat_id: k.chatId, ...(k.kanal ? { channel_id: k.kanal } : {}), sender_id: k.userId, text: `📊 ${frage.value.trim()}`, umfrage: { frage: frage.value.trim(), optionen: texte, mehrfach: mehrfach.feld.checked, bis } }, "Die Umfrage konnte nicht gesendet werden.");
+    const ok = await einfuegen({ chat_id: k.chatId, ...(k.kanal ? { channel_id: k.kanal } : {}), ...(k.thema ? { thema: k.thema } : {}), sender_id: k.userId, text: `📊 ${frage.value.trim()}`, umfrage: { frage: frage.value.trim(), optionen: texte, mehrfach: mehrfach.feld.checked, bis } }, "Die Umfrage konnte nicht gesendet werden.");
     senden.disabled = false;
     if (ok) zu();
   });
@@ -200,7 +200,7 @@ async function kopie(pfad: string, chatId: string, vorschau: string | null): Pro
 async function weiterleitenAn(msg: Nachricht, chatId: string): Promise<boolean> {
   const medien = w.gsraChatMedia, speicher = db().storage.from("chat_attachments");
   const zeile: Record<string, unknown> = { chat_id: chatId, sender_id: lage().userId, text: msg.text || "[Medien]", weitergeleitet: true };
-  if (msg.sticker) return einfuegen({ ...zeile, sticker: w.gsraSticker.verweis(msg) }, "Der Sticker konnte nicht weitergeleitet werden.");
+  if (msg.sticker) return Boolean(await einfuegen({ ...zeile, sticker: w.gsraSticker.verweis(msg) }, "Der Sticker konnte nicht weitergeleitet werden."));
   try {
     const adresse = async (url: string) => {
       const pfad = medien.pathOf(url);
@@ -214,7 +214,7 @@ async function weiterleitenAn(msg: Nachricht, chatId: string): Promise<boolean> 
     toast((await w.gsraSendeGrund?.(e)) || "Dieser Anhang lässt sich nicht weiterleiten – vielleicht ist er schon abgelaufen.", "error");
     return false;
   }
-  return einfuegen(zeile, "Die Nachricht konnte nicht weitergeleitet werden.");
+  return Boolean(await einfuegen(zeile, "Die Nachricht konnte nicht weitergeleitet werden."));
 }
 
 const WEITER_HOECHSTENS = 5;
